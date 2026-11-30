@@ -246,10 +246,11 @@ def _profile_default_effort(store: SessionStore, bot, runner: str) -> Optional[s
 
     if runner == "agy":
         raw = os.getenv(f"{profile_name.upper()}_AGY_EFFORT") if profile_name else None
-        if raw is None:
+        if not (raw or "").strip():
             raw = os.getenv("AGY_EFFORT")
         value = (raw or "").strip().lower()
-        return value if value in AGY_EFFORT_LEVELS else None
+        # Hydrogen / Neon 多一档 xhigh（其它模型由 runner 收敛到 high）
+        return value if value in (*AGY_EFFORT_LEVELS, "xhigh") else None
 
     if runner == "qoder":
         raw = os.getenv(f"{profile_name.upper()}_QODER_EFFORT") if profile_name else None

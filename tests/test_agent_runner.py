@@ -323,3 +323,31 @@ def test_run_agent_dispatches_to_agy(monkeypatch):
     # agy 的 MCP 子进程继承 env，wake_context 直接透传就能定向到本话题
     assert captured["extra_env"]["CC_LARK_THREAD_ID"] == "omt_agy"
     assert captured["extra_env"]["CC_LARK_PROFILE"] == profile.name
+
+
+def test_run_agent_agy_uses_profile_default_effort(monkeypatch):
+    """会话没 /effort 时用 <PROFILE>_AGY_EFFORT；显式 effort 仍优先；没配则交给 runner 落全局。"""
+    captured = []
+
+    async def fake_agy(**kwargs):
+        captured.append(kwargs["effort"])
+        return "ok", "conv-agy", False
+
+    monkeypatch.setattr("agent_runner.run_agy", fake_agy)
+    profile = _profile("agy")
+    env_key = f"{profile.name.upper()}_AGY_EFFORT"
+
+    def run(effort):
+        return asyncio.run(run_agent(
+            profile=profile, runner="agy", message="hi",
+            model="gemini-4-hydrogen", effort=effort, cwd="/tmp",
+        ))
+
+    monkeypatch.setenv(env_key, "XHigh")
+    run(None)
+    run("low")
+    monkeypatch.setenv(env_key, "bogus")
+    run(None)
+    monkeypatch.delenv(env_key)
+    run(None)
+    assert captured == ["xhigh", "low", None, None]

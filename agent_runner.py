@@ -90,6 +90,15 @@ def _with_claude_context(
     return f"{append_system_prompt}\n\n{brief}" if append_system_prompt else brief
 
 
+_AGY_EFFORT_VALUES = ("none", "minimal", "low", "medium", "high", "xhigh", "max")
+
+
+def _profile_agy_effort(profile_name: str) -> Optional[str]:
+    """`<PROFILE>_AGY_EFFORT`（每次现读，.env 热重读会同步进 os.environ）；没配或不认识返回 None。"""
+    raw = (os.getenv(f"{(profile_name or '').upper()}_AGY_EFFORT") or "").strip().lower()
+    return raw if raw in _AGY_EFFORT_VALUES else None
+
+
 async def run_agent(
     *,
     profile: Profile,
@@ -247,6 +256,10 @@ async def run_agent(
         append_system_prompt = _with_claude_context(
             profile, "agy", append_system_prompt, cwd, full=not session_id,
         )
+        if not effort:
+            # 会话没 /effort 时先用这个 bot 自己的 <PROFILE>_AGY_EFFORT，没配再由 runner
+            # 落到全局 AGY_EFFORT。同一台机器上几个 agy bot 默认档位可以不一样。
+            effort = _profile_agy_effort(profile.name)
         return await run_agy(
             message=message,
             session_id=session_id,

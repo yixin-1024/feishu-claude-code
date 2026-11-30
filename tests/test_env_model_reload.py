@@ -28,6 +28,11 @@ def _armed(path, monkeypatch, base_env=None, **kw) -> Profile:
     """像启动时那样从 .env 读出 profile，并记下 .env 的样子（参与热重读）。"""
     monkeypatch.setattr(bot_config, "_BASE_ENVIRON", dict(base_env or {}))
     monkeypatch.setattr(user_acl, "_ENV_RELOADER", bot_config.reload_acl_from_env)
+    # 热重读会把全局的现读项（PI_MODEL / AGY_EFFORT）同步进 os.environ，测试 .env 里没有就删掉；
+    # 先经 monkeypatch 登记一下，用例结束时恢复成本机 .env 灌进来的值，不串到别的用例。
+    for key in bot_config._LIVE_ENV_MODEL_KEYS:
+        if "{prefix}" not in key and key in os.environ:
+            monkeypatch.setenv(key, os.environ[key])
     vals = {k: v for k, v in dotenv_values(str(path)).items() if v is not None}
     merged = {**(base_env or {}), **vals}
     base = dict(name="test", app_id="cli_test", app_secret="secret", platform="lark",
@@ -196,3 +201,17 @@ def test_bot_instance_registers_reload_hook(monkeypatch, tmp_path):
     p.default_model = "opus"
     bot._on_env_models_reloaded(p)
     assert bot.store._default_model == "opus"
+
+
+def test_agy_effort_synced_into_process_env(tmp_path, monkeypatch):
+    """agy 的默认推理强度（<PREFIX>_AGY_EFFORT）每次现读 os.environ：热重读时同步进去。"""
+    monkeypatch.delenv("TEST_AGY_EFFORT", raising=False)
+    env = tmp_path / ".env"
+    env.write_text("TEST_AGY_EFFORT=high\n", encoding="utf-8")
+    p = _armed(env, monkeypatch, runner="agy")
+    _rewrite(env, "TEST_AGY_EFFORT=xhigh\n")
+    user_acl.refresh(p)
+    assert os.environ["TEST_AGY_EFFORT"] == "xhigh"
+    _rewrite(env, "# 删了\n")
+    user_acl.refresh(p)
+    assert "TEST_AGY_EFFORT" not in os.environ

@@ -687,9 +687,9 @@ def _models_from_env(name: str, environ) -> dict:
     )
 
 
-# 不在 Profile 上、而是 runner 每次现读 os.environ 的模型配置（pi 的默认模型）。
-# 热重读时把 .env 里的新值同步进进程环境，它们也就不用重启了。
-_LIVE_ENV_MODEL_KEYS = ("{prefix}_PI_MODEL", "PI_MODEL")
+# 不在 Profile 上、而是 runner 每次现读 os.environ 的模型配置（pi 的默认模型、agy 的默认
+# 推理强度）。热重读时把 .env 里的新值同步进进程环境，它们也就不用重启了。
+_LIVE_ENV_MODEL_KEYS = ("{prefix}_PI_MODEL", "PI_MODEL", "{prefix}_AGY_EFFORT", "AGY_EFFORT")
 
 
 def _env_file_sig(path: str) -> tuple:
