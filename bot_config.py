@@ -687,9 +687,20 @@ def _models_from_env(name: str, environ) -> dict:
     )
 
 
-# 不在 Profile 上、而是 runner 每次现读 os.environ 的模型配置（pi 的默认模型、agy 的默认
+# 不在 Profile 上、而是 runner 每次现读 os.environ 的模型配置（pi 的默认模型、各后端的默认
 # 推理强度）。热重读时把 .env 里的新值同步进进程环境，它们也就不用重启了。
-_LIVE_ENV_MODEL_KEYS = ("{prefix}_PI_MODEL", "PI_MODEL", "{prefix}_AGY_EFFORT", "AGY_EFFORT")
+# 2026-12-02 起各后端的默认 effort 全部在这里（yixin：改默认 effort 不该要重启服务）。
+_LIVE_ENV_MODEL_KEYS = (
+    "{prefix}_PI_MODEL", "PI_MODEL",
+    # 默认推理强度：话题里 /effort 钉过的仍优先，这里只管没钉的
+    "{prefix}_AGY_EFFORT", "AGY_EFFORT",
+    "{prefix}_CODEX_REASONING_EFFORT", "CODEX_REASONING_EFFORT",
+    "CLAUDE_EFFORT",  # profile 自己的 claude env 文件里写了 CLAUDE_EFFORT 的，以那份为准（本来就每次现读）
+    "{prefix}_PI_EFFORT", "PI_EFFORT",
+    "{prefix}_KIRO_EFFORT", "KIRO_EFFORT",
+    "{prefix}_GROK_EFFORT", "GROK_EFFORT",
+    "{prefix}_QODER_EFFORT", "QODER_EFFORT",
+)
 
 
 def _env_file_sig(path: str) -> tuple:

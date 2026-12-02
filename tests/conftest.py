@@ -20,6 +20,21 @@ import session_store as _ss
 
 
 @pytest.fixture(autouse=True)
+def _restore_live_env_keys():
+    """.env 热重读会把全局的现读项（PI_MODEL、CLAUDE_EFFORT、CODEX_REASONING_EFFORT…）
+    同步进 / 删出 os.environ。测试里的热重读用的是假 .env，用例结束后恢复原值，别串到后面的用例。"""
+    import bot_config
+    keys = [k for k in bot_config._LIVE_ENV_MODEL_KEYS if "{prefix}" not in k]
+    saved = {k: os.environ.get(k) for k in keys}
+    yield
+    for k, v in saved.items():
+        if v is None:
+            os.environ.pop(k, None)
+        else:
+            os.environ[k] = v
+
+
+@pytest.fixture(autouse=True)
 def _isolate_sessions(tmp_path, monkeypatch):
     """自动隔离: 将 SESSIONS_DIR 指向临时目录"""
     monkeypatch.setattr(_ss, "SESSIONS_DIR", str(tmp_path))
@@ -50,6 +65,10 @@ def _isolate_sessions(tmp_path, monkeypatch):
     monkeypatch.setenv("CC_LARK_PI_CLAUDE_CONTEXT", "0")
     # codex / agy 的同一份简报由 agent_runner 拼（CC_LARK_CLAUDE_CONTEXT / <PREFIX>_CLAUDE_CONTEXT）
     monkeypatch.setenv("CC_LARK_CLAUDE_CONTEXT", "0")
+    # codex 运行中推送的额度快照同理：真文件 ~/.feishu-claude/codex_rate_limits_pushed.json
+    # 6 小时内有效，本机刚跑过 codex bot 时 /usage 的回退用例会读到真额度而变红。
+    import codex_quota_watcher as _cqw
+    monkeypatch.setattr(_cqw, "_PUSHED_FILE", str(tmp_path / "codex_rate_limits_pushed.json"))
     # pi 的会话文件别落到真 ~/.feishu-claude/pi-sessions
     monkeypatch.setenv("PI_SESSION_DIR", str(tmp_path / "pi-sessions"))
     # agy 账号快照 / keychain 同理，而且更凶：~/.gemini/accounts 里是**真凭证**，

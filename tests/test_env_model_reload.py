@@ -215,3 +215,33 @@ def test_agy_effort_synced_into_process_env(tmp_path, monkeypatch):
     _rewrite(env, "# 删了\n")
     user_acl.refresh(p)
     assert "TEST_AGY_EFFORT" not in os.environ
+
+
+def test_default_efforts_of_all_runners_synced_without_restart(tmp_path, monkeypatch):
+    """改 .env 里各后端的默认 effort 不用重启：codex / claude / pi / kiro / grok / qoder 都同步进 os.environ。"""
+    keys = ("TEST_CODEX_REASONING_EFFORT", "CODEX_REASONING_EFFORT", "CLAUDE_EFFORT",
+            "TEST_PI_EFFORT", "TEST_KIRO_EFFORT", "TEST_GROK_EFFORT", "TEST_QODER_EFFORT")
+    for k in keys:  # 先登记，用例结束时恢复（delenv 对不存在的键不登记，热重读写进去会串到别的用例）
+        monkeypatch.setenv(k, "placeholder")
+        monkeypatch.delenv(k)
+    env = tmp_path / ".env"
+    env.write_text("TEST_CODEX_REASONING_EFFORT=xhigh\n", encoding="utf-8")
+    p = _armed(env, monkeypatch, runner="codex")
+
+    _rewrite(env, "TEST_CODEX_REASONING_EFFORT=ultra\nCODEX_REASONING_EFFORT=high\nCLAUDE_EFFORT=max\n"
+                  "TEST_PI_EFFORT=low\nTEST_KIRO_EFFORT=medium\nTEST_GROK_EFFORT=high\nTEST_QODER_EFFORT=max\n")
+    user_acl.refresh(p)
+    assert os.environ["TEST_CODEX_REASONING_EFFORT"] == "ultra"
+    assert os.environ["CODEX_REASONING_EFFORT"] == "high"
+    assert os.environ["CLAUDE_EFFORT"] == "max"
+    assert (os.environ["TEST_PI_EFFORT"], os.environ["TEST_KIRO_EFFORT"],
+            os.environ["TEST_GROK_EFFORT"], os.environ["TEST_QODER_EFFORT"]) == ("low", "medium", "high", "max")
+
+    # codex runner 每次现读：不重启就拿到新档位
+    import codex_runner
+    assert codex_runner._reasoning_effort({"CC_LARK_PROFILE": "test"}) == "ultra"
+
+    # 删掉的行回到“没配”，不粘着旧值
+    _rewrite(env, "# 删了\n")
+    user_acl.refresh(p)
+    assert not any(k in os.environ for k in keys)
