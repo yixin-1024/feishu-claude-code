@@ -119,41 +119,6 @@ def _reasoning_effort(
     return val
 
 
-def _model_identity_note(model: Optional[str], effort: Optional[str]) -> str:
-    """告诉模型它这次跑在哪个型号上。
-
-    Codex 自带的系统提示只写 "You are Codex, an agent based on GPT-6"，不提具体型号；
-    用户问「你是什么模型 / 具体型号」时它只能答「基于 GPT-6」，看起来像被降级了
-    （2026-12-02 用户据此觉得 bot 变蠢）。这里把 runner 实际传给 -m 的型号和 effort
-    写进开发者指令。放在系统提示末尾，型号/effort 不变时不影响前缀缓存。
-    """
-    m = (model or "").strip()
-    if not m:
-        return ""
-    note = f"【当前模型】你这次运行在 `{m}` 上"
-    e = (effort or "").strip()
-    if e:
-        note += f"（reasoning effort：{e}）"
-    return note + "。用户问你是什么模型、具体型号时，直接按这个回答，不用去翻日志。"
-
-
-def _with_model_identity(
-    append_system_prompt: Optional[str],
-    model: Optional[str],
-    extra_env: Optional[dict],
-    reasoning_effort: Optional[str],
-) -> Optional[str]:
-    try:
-        effort = _reasoning_effort(extra_env, reasoning_effort)
-    except ValueError:
-        effort = None  # 非法值照旧交给后面的正式解析去报错
-    note = _model_identity_note(model, effort)
-    if not note:
-        return append_system_prompt
-    base = (append_system_prompt or "").strip()
-    return f"{base}\n\n{note}" if base else note
-
-
 def _max_continue_passes() -> int:
     try:
         return max(0, int(os.getenv("CODEX_MAX_CONTINUE", "8")))
@@ -736,17 +701,12 @@ async def run_codex(
         return "", session_id, False
 
     if codex_transport(extra_env) == "app-server":
-        # 只在 app-server 注入型号说明：这里系统提示走 developerInstructions；exec 回退
-        # 通道会把系统提示拼进每条用户消息，不往那边塞。
         return await _run_codex_app_server(
             message, session_id=session_id, model=model, cwd=cwd,
             on_text_chunk=on_text_chunk, on_tool_use=on_tool_use,
             on_process_start=on_process_start, on_usage=on_usage, on_status=on_status,
             on_input_ready=on_input_ready, should_stop=should_stop,
-            append_system_prompt=_with_model_identity(
-                append_system_prompt, model, extra_env, reasoning_effort,
-            ),
-            codex_bin=codex_bin,
+            append_system_prompt=append_system_prompt, codex_bin=codex_bin,
             sandbox_mode=sandbox_mode, approval_policy=approval_policy,
             dangerous_bypass_level=dangerous_bypass_level,
             idle_timeout_sec=idle_timeout_sec, extra_env=extra_env,

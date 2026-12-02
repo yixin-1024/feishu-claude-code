@@ -299,25 +299,3 @@ def test_auto_continue_does_not_spawn_if_stop_arrives_during_boundary(monkeypatc
 
     assert (text, sid, fallback) == ("partial result", "thread_stop", False)
     assert calls == [("do work", None)]
-
-
-def test_model_identity_note_names_model_and_effort(monkeypatch):
-    """Codex 自带提示只说 "based on GPT-6"，要把实际型号和 effort 告诉模型。"""
-    monkeypatch.delenv("CODEX_REASONING_EFFORT", raising=False)
-    monkeypatch.setenv("LARKGPT_CODEX_REASONING_EFFORT", "xhigh")
-    env = {"CC_LARK_PROFILE": "larkgpt"}
-
-    out = codex_runner._with_model_identity("SYS", "gpt-6.2-sol", env, None)
-    assert out.startswith("SYS\n\n")
-    assert "`gpt-6.2-sol`" in out and "xhigh" in out
-
-    # 话题里 /effort 钉的值优先于 profile 默认
-    assert "max" in codex_runner._with_model_identity("SYS", "gpt-6.2-sol", env, "max")
-    # 没有系统提示时只给型号说明
-    assert codex_runner._with_model_identity(None, "gpt-6.2-sol", env, None).startswith("【当前模型】")
-    # 不知道型号（交给 config.toml 默认）就什么都不加
-    assert codex_runner._with_model_identity("SYS", None, env, None) == "SYS"
-    assert codex_runner._with_model_identity(None, "", env, None) is None
-    # 非法 effort 不在这里抛错，只是不写 effort
-    note = codex_runner._with_model_identity("SYS", "gpt-6.2-sol", env, "turbo")
-    assert "`gpt-6.2-sol`" in note and "turbo" not in note
