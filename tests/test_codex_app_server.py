@@ -100,7 +100,10 @@ def test_first_turn_streams_tools_usage_and_final(fake):
     start = _requests(log, "thread/start")[0]["params"]
     assert start["sandbox"] == "danger-full-access"
     assert start["approvalPolicy"] == "never"
-    assert start["developerInstructions"] == "SYSTEM PROMPT"
+    # 系统提示原样在前，末尾补一行型号说明（Codex 自带提示只说 "based on GPT-6"）
+    dev = start["developerInstructions"]
+    assert dev.startswith("SYSTEM PROMPT\n\n")
+    assert "`gpt-6-astra`" in dev and "xhigh" in dev
     assert start["model"] == "gpt-6-astra" and start["cwd"] == "/tmp"
     turn = _requests(log, "turn/start")[0]["params"]
     # 系统提示走 developerInstructions，不再拼进用户消息
