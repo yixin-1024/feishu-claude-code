@@ -39,7 +39,7 @@ def _bot(pushes: list) -> BotInstance:
     bot.active_runs = mock.MagicMock()
     bot.chat_locks = {}
 
-    async def slow_update_card(msg_id, content):
+    async def slow_update_card(msg_id, content, **_kw):
         await asyncio.sleep(_SLOW_PATCH)
         pushes.append((time.monotonic(), content))
 

@@ -357,7 +357,7 @@ def _display_test_context():
 async def test_restart_during_final_card_update_suppresses_success_notice():
     bot, _active_run, session = _display_test_context()
 
-    async def restart_while_patching(_message_id, _content):
+    async def restart_while_patching(_message_id, _content, **_kw):
         dispatcher._restart_in_progress = True
         dispatcher._restart_committed = True
 
@@ -373,14 +373,15 @@ async def test_restart_during_final_card_update_suppresses_success_notice():
         )
 
     assert result is None
-    bot.feishu.update_card_final.assert_awaited_once_with("om_card", "finished")
+    bot.feishu.update_card_final.assert_awaited_once()
+    assert bot.feishu.update_card_final.await_args.args == ("om_card", "finished")
     bot.feishu.send_text_to_user.assert_not_awaited()
 
 
 async def test_restart_during_error_card_update_suppresses_error_notice():
     bot, _active_run, session = _display_test_context()
 
-    async def restart_while_patching(_message_id, _content):
+    async def restart_while_patching(_message_id, _content, **_kw):
         dispatcher._restart_in_progress = True
         dispatcher._restart_committed = True
 
@@ -404,7 +405,7 @@ async def test_restart_during_error_card_update_suppresses_error_notice():
 async def test_restart_during_failed_card_update_suppresses_result_fallback():
     bot, _active_run, session = _display_test_context()
 
-    async def fail_as_restart_starts(_message_id, _content):
+    async def fail_as_restart_starts(_message_id, _content, **_kw):
         dispatcher._restart_in_progress = True
         dispatcher._restart_committed = True
         raise RuntimeError("card request interrupted")
@@ -468,7 +469,8 @@ async def test_cancelled_restart_probe_does_not_swallow_existing_run_result():
     assert restarted is False
     assert dispatcher._restart_in_progress is False
     assert dispatcher._restart_committed is False
-    bot.feishu.update_card_final.assert_awaited_once_with("om_card", "finished during probe")
+    bot.feishu.update_card_final.assert_awaited_once()
+    assert bot.feishu.update_card_final.await_args.args == ("om_card", "finished during probe")
     assert any(call.args[1] == "✅" for call in bot.feishu.send_text_to_user.await_args_list)
     trigger.assert_not_called()
 

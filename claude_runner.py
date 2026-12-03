@@ -296,6 +296,64 @@ def stream_input_enabled(extra_env: Optional[dict] = None) -> bool:
     return str(raw).strip().lower() in ("1", "true", "yes", "on")
 
 
+def ask_user_supported(permission_mode: Optional[str] = None,
+                       extra_env: Optional[dict] = None) -> bool:
+    """AskUserQuestion 能不能接成 Lark 提问卡（见 ask_user.py）。
+
+    要 print 后端 + stream-json 输入（得往 stdin 回 control_response），且只在全自动
+    模式下开：加了 `--permission-prompt-tool stdio` 之后，非全自动模式里每个要授权的
+    工具都会来问，那套交互 bot 没接（之前这些在 -p 下是直接拒）。
+    CC_LARK_ASK_USER=0 整个关掉。
+    """
+    if (os.getenv("CC_LARK_ASK_USER", "1") or "1").strip().lower() in ("0", "false", "off", "no"):
+        return False
+    if _runner_backend_from_env(extra_env) != "print" or not stream_input_enabled(extra_env):
+        return False
+    return (permission_mode or PERMISSION_MODE) == "bypassPermissions"
+
+
+_ASK_DENY_MSG = (
+    "用户没有在 Lark 卡片上回答（超时、任务被停，或者卡片发不出去）。"
+    "不要再调用 AskUserQuestion；把问题和选项写进你的最终回复里，结束本轮，等用户回复。"
+)
+
+
+async def _answer_control_request(run_input: "RunInput", data: dict, on_ask_user) -> None:
+    """CLI 发来的 control_request（目前只有 can_use_tool）：回一个 control_response。
+
+    AskUserQuestion → 交给 on_ask_user 等用户答，答了 allow + answers，没答 deny；
+    别的工具一律 deny（全自动模式下本来就不会来问，这里只是兜底，别让 CLI 干等）。
+    """
+    rid = data.get("request_id")
+    req = data.get("request") or {}
+    if req.get("subtype") != "can_use_tool":
+        run_input._write({"type": "control_response", "response": {
+            "subtype": "error", "request_id": rid,
+            "error": f"cc-lark 不支持控制请求 {req.get('subtype')!r}"}})
+        await run_input._drain()
+        return
+    tool = str(req.get("tool_name") or "")
+    inp = req.get("input") if isinstance(req.get("input"), dict) else {}
+    if tool == "AskUserQuestion" and on_ask_user is not None:
+        try:
+            answers = await on_ask_user(inp)
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:  # noqa: BLE001 —— 发卡失败之类：回 deny 让模型改用文字问
+            print(f"[ask] on_ask_user 失败: {type(e).__name__}: {e}", flush=True)
+            answers = None
+        if answers:
+            resp = {"behavior": "allow", "updatedInput": {**inp, "answers": answers}}
+        else:
+            resp = {"behavior": "deny", "message": _ASK_DENY_MSG}
+    else:
+        resp = {"behavior": "deny",
+                "message": f"cc-lark 是非交互环境，没法向用户申请 {tool or '这个工具'} 的权限。"}
+    run_input._write({"type": "control_response", "response": {
+        "subtype": "success", "request_id": rid, "response": resp}})
+    await run_input._drain()
+
+
 class RunInput:
     """一个正在跑的 `claude --print --input-format stream-json` 进程的输入端。
 
@@ -559,6 +617,7 @@ async def run_claude(
     extra_env: Optional[dict] = None,
     effort: Optional[str] = None,
     on_input_ready: Optional[Callable[["RunInput"], None]] = None,
+    on_ask_user: Optional[Callable[[dict], Any]] = None,
 ) -> tuple[str, Optional[str], bool]:
     """
     调用 Claude Code CLI 并流式解析输出。
@@ -604,6 +663,7 @@ async def run_claude(
                 append_system_prompt=append_system_prompt,
                 extra_env=extra_env,
                 on_input_ready=on_input_ready,
+                on_ask_user=on_ask_user,
             )
         # 默认 PTY 后端：延迟 import 避免 print-only 部署没装 termios 的奇怪环境出错
         from claude_pty import run_claude as _run_claude_pty
@@ -648,10 +708,13 @@ async def _run_claude_print(
     extra_env: Optional[dict] = None,
     effort: Optional[str] = None,
     on_input_ready: Optional[Callable[[RunInput], None]] = None,
+    on_ask_user: Optional[Callable[[dict], Any]] = None,
 ) -> tuple[str, Optional[str], bool]:
     """`claude --print --output-format stream-json` 模式（兼容/兜底后端）。"""
 
     stream_input = stream_input_enabled(extra_env)
+    # 模型调 AskUserQuestion 时不再干等：CLI 发 control_request 过来，bot 发提问卡收答案
+    ask_enabled = on_ask_user is not None and ask_user_supported(permission_mode, extra_env)
     stopped_by_user = False  # 本次进程是被 RunInput.stop() 软停的
 
     # extra_env 里的 ANTHROPIC_MODEL 覆盖命令行 --model（供应商路由用）
@@ -668,6 +731,8 @@ async def _run_claude_print(
         ]
         if stream_input:
             cmd += ["--input-format", "stream-json"]
+        if ask_enabled:
+            cmd += ["--permission-prompt-tool", "stdio"]
         # /rewind、/fork 记下的「下次启动要带的参数」（见 session_branch），等第一个 system
         # 事件证明 CLI 接受了才删
         branch_opt = session_branch.get_option(active_session_id) if active_session_id else None
@@ -743,6 +808,9 @@ async def _run_claude_print(
         # 插话会让一个进程跑好几轮：每条插话开跑时把上限顺延一个 limit，但整个进程
         # 最多 2 个 limit，防止一直插话让进程永远不结束。
         wall_deadline = start_time + wall_clock_limit
+        # 在等用户回答提问卡的 control_request（AskUserQuestion）。等的时候 CLI 一声不吭，
+        # 不能被空闲超时当成卡死杀掉，wall-clock 也顺延。
+        ask_tasks: set[asyncio.Task] = set()
 
         try:
             while True:
@@ -760,6 +828,10 @@ async def _run_claude_print(
                     )
                     idle_seconds = 0  # 收到输出，重置计时
                 except asyncio.TimeoutError:
+                    if ask_tasks:
+                        idle_seconds = 0
+                        wall_deadline += _CHECK_INTERVAL
+                        continue
                     idle_seconds += _CHECK_INTERVAL
                     if (
                         run_input is not None and run_input.open and run_input._idle
@@ -814,6 +886,15 @@ async def _run_claude_print(
                 elif event_type == "control_response":
                     if run_input is not None:
                         run_input._on_control_response(data)
+
+                elif event_type == "control_request":
+                    # CLI 反过来问我们（--permission-prompt-tool stdio）：AskUserQuestion 等
+                    # 用户在卡片上回答。另起任务等，读流循环不能停（停了 CLI 的其它输出会堵）。
+                    if run_input is not None:
+                        t = asyncio.create_task(
+                            _answer_control_request(run_input, data, on_ask_user if ask_enabled else None))
+                        ask_tasks.add(t)
+                        t.add_done_callback(ask_tasks.discard)
 
                 elif event_type == "system":
                     sid = data.get("session_id")
@@ -922,6 +1003,9 @@ async def _run_claude_print(
                         await run_input._on_result(data, final_text)
 
         finally:
+            # 进程收尾了还没答上的提问：取消掉，提问卡标成失效（on_ask_user 里处理）
+            for t in list(ask_tasks):
+                t.cancel()
             # 任何退出路径（含上面 raise 错误）都要关 stdin：stream-json 输入下进程
             # 会一直等下一条消息，不关就成了孤儿进程。
             if run_input is not None:

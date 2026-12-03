@@ -113,7 +113,7 @@ async def test_heartbeat_does_not_overwrite_error_card_on_watchdog_kill():
 
     card_history: list[str] = []
 
-    async def fake_update_card(_msg_id, content):
+    async def fake_update_card(_msg_id, content, **_kw):
         # 心跳 push 用快 API 模拟（生产 ~100ms）；error patch 慢一点（让 race window 打开）。
         # 关键：err patch 的 await 期间，心跳能从 sleep 醒过来再 push 一次。
         card_history.append(content)

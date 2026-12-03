@@ -180,9 +180,12 @@ def main():
             steer_thread=dispatcher.steer_or_append_thread,
             schedule_cron=schedule_cron,
             list_crons=list_crons,
+            card_action_ext=dispatcher.card_action_ext,
         ),
         control_token=control_token,
     )
+    # /cron 卡片上的暂停 / 恢复 / 删除按钮改完 yaml 后要重载（同 http /reload）
+    dispatcher.CRON_RELOAD = _make_reload_all(ext_cfg_path)
 
     runtime.configure(
         bot_loop=bot_loop,

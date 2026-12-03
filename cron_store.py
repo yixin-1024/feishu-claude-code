@@ -404,6 +404,22 @@ def update(name: str, *, chat_id: str, reload_fn: Callable[[], dict],
             "changed": sorted(changes) + (["prompt"] if prompt is not None else [])}
 
 
+def list_active(chat_id: str) -> list[dict]:
+    """本群在跑的任务（主 yaml 里归属本群的条目）。/cron 卡片用。"""
+    _, blocks = split_entries(_read(tasks_path()))
+    out = []
+    for b in blocks:
+        if not block_in_chat(b, chat_id):
+            continue
+        out.append({
+            "name": field_value(b, "name") or "?",
+            "cron": field_value(b, "cron") or "?",
+            "title": field_value(b, "topic_title") or "",
+            "model": field_value(b, "model") or "",
+        })
+    return out
+
+
 def list_paused(chat_id: str) -> list[dict]:
     """本群暂停中的任务（scheduler 里没有它们，list_crons 看不见，得从这边补）。"""
     out = []

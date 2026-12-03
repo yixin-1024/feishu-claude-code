@@ -104,6 +104,7 @@ async def test_status_for_opencode_does_not_probe_claude_quota(
     reply = await handle_command(
         "status", "", "user_1", "oc_hermes", opencode_store, bot=_bot()
     )
+    reply = reply["text"] if isinstance(reply, dict) else reply  # 卡片版带 body
 
     assert "Runner: `opencode`" in reply
     assert f"模型: `{GEMINI_31}`" in reply

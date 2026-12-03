@@ -390,6 +390,7 @@ def render_lark_prompt(
             else 'lark-cli ... im +messages-reply ... --text "<问题>"'
         ),
     }
+    shared_ctx["ask_user_rule"] = _ask_user_rule(profile, backend, shared_ctx["ask_cmd"])
     # qoder 的 MCP 工具名与 Claude 完全一致（mcp__cc-lark__*），直接用 Claude 那份
     if backend in {"claude", "codex", "agy", "qoder", "kiro", "pi"}:
         runtime_mcp_section = render("_runtime_mcp_claude", shared_ctx)
@@ -613,3 +614,32 @@ def _self_test():
 
 if __name__ == "__main__":
     _self_test()
+
+
+# 能接 Lark 提问卡时（claude print 后端 + stream-json 输入 + 全自动，见 ask_user.py）
+_ASK_USER_RULE_CARD = (
+    "- **需要用户拍板 / 让用户选的时候，可以直接调 `AskUserQuestion`**：bot 会把问题做成一张"
+    "选项卡片发到话题里（会推送通知），用户点选或直接打字回答后，答案在**同一轮**里回到你手上，"
+    "你接着干，不用结束本轮。适合「做到一半要用户选方案 / 确认有风险的操作」。注意：\n"
+    "  1. 每题 2~4 个选项、写清楚，选项的 label 本身就是答案；用户也可能写「其他」，按原话理解。\n"
+    "  2. 用户最长 30 分钟不回答会返回「没回答」——那时把问题写进最终回复、结束本轮，别再调。\n"
+    "  3. 只在全自动模式（bypassPermissions，默认）下可用；用户用 `/mode` 切到别的模式时别调，会一直挂着。\n"
+    "  4. 本轮主体已经做完、只是顺带问下一步的，直接在最终回复里问就行，不必用卡片。"
+)
+# 接不了提问卡的后端 / 渠道：沿用老规矩（${ask_cmd} 在下面现填）
+_ASK_USER_RULE_TEXT = """- **不要调用 `AskUserQuestion`**：cc-lark 环境没有承接选项卡 UI 的前端，AskUserQuestion 会一直挂着等不到响应（卡片上表现为「⚠️ 无输出 N 分钟」直到 15 分钟红线被强杀），用户根本看不到选项也没法点。需要向用户提问 / 让用户做决策时，二选一：
+  1. **直接在本轮文字回复里把问题问出来**（带选项编号或清晰候选），用户下一条消息就是答案，下一轮自然继续；
+  2. **或者用 `${ask_cmd}` 主动把问题作为一条新消息发到当前 thread**，然后本轮收尾结束对话，等用户回复触发下一轮。
+  两种都行，由你根据"这个问题是不是本轮回复的自然延伸"来决定——是就走方式 1，不是（比如本轮主体已经做完一件事，只是顺便要确认下一步方向）就走方式 2 或直接收尾。"""
+
+
+def _ask_user_rule(profile, backend: str, ask_cmd: str) -> str:
+    if backend == "claude" and not getattr(profile, "is_telegram", False):
+        try:
+            from claude_runner import ask_user_supported
+            env = {"CLAUDE_RUNNER": profile.claude_runner} if getattr(profile, "claude_runner", "") else None
+            if ask_user_supported(None, env):
+                return _ASK_USER_RULE_CARD
+        except Exception:  # noqa: BLE001 —— 判断不了就按老规矩
+            pass
+    return _ASK_USER_RULE_TEXT.replace("${ask_cmd}", ask_cmd)

@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import json
 import os
 import re
@@ -34,6 +35,8 @@ from bot_config import (
     normalize_model_for_runner,
 )
 from bot_instance import BotInstance
+import ask_user
+import card_ui
 import user_acl
 from card_security import (
     card_action_allowed,
@@ -168,8 +171,15 @@ async def _announce_stopped_run(bot: BotInstance, active_run: ActiveRun):
     body = (getattr(active_run, "last_body", "") or "").strip()
     if body and body != "⏳ 思考中...":
         content = f"{body}\n\n---\n\n⏹ **任务已被停止**（以上为停止前的进度）"
+        card = card_ui.card(
+            [card_ui.text_panel("🔍 停止前的进度（点开看）", body)]
+            + card_ui.md("⏹ **任务已被停止**"),
+            head=card_ui.header("stopped"), summary="⏹ 已停止",
+        )
     else:
         content = "⏹ 已停止当前任务（尚无输出）"
+        card = card_ui.card(card_ui.md(content), head=card_ui.header("stopped"),
+                            summary="⏹ 已停止")
     # 抢不到锁也照写：此时 stop_requested 已置位，push() 会自己 return，不存在
     # 被流式帧覆盖的竞态；持锁的那位多半是一次永远回不来的请求。
     locked = await _acquire_card_lock(active_run, _PUSH_TIMEOUT)
@@ -177,7 +187,7 @@ async def _announce_stopped_run(bot: BotInstance, active_run: ActiveRun):
         log(bot.profile.name, "stop", "warn", "卡片锁被占住，改为无锁写停止卡")
     try:
         try:
-            await bot.feishu.update_card(active_run.card_msg_id, content)
+            await bot.feishu.update_card(active_run.card_msg_id, content, card=card)
         except Exception as exc:
             log(bot.profile.name, "stop", "warn", f"update stopped card failed: {exc}")
         try:
@@ -1011,6 +1021,7 @@ _COMMAND_MENU_GROUPS = [
         {"text": "📊 状态",        "value": {"action": "run_cmd", "cmd": "/status"}},
         {"text": "📈 用量",        "value": {"action": "run_cmd", "cmd": "/usage"}},
         {"text": "🖥 服务器",      "value": {"action": "run_cmd", "cmd": "/server"}},
+        {"text": "⏰ 定时任务",    "value": {"action": "run_cmd", "cmd": "/cron"}},
         {"text": "🛠 Skills",      "value": {"action": "run_cmd", "cmd": "/skills"}},
         {"text": "🔌 MCP",         "value": {"action": "run_cmd", "cmd": "/mcp"}},
         {"text": "📄 目录",        "value": {"action": "run_cmd", "cmd": "/ls"}},
@@ -1056,13 +1067,44 @@ async def _show_command_menu(bot: BotInstance, user_id: str, chat_id: str, is_gr
         log(bot.profile.name, "menu", "error", f"命令菜单发送失败: {e}")
 
 
-def _command_card_layout(reply) -> dict:
-    """命令回复里的额外排版（目前只有 /all 用）：`corner` 标题右边的灰色小字、
-    `after` 按钮下面的正文。原样转给 update_card_with_buttons；没有就是空 dict，
-    老的调用（和测试里的假客户端）完全不受影响。"""
+# 命令回复 dict 里能带的排版键（原样转给 update_card_with_buttons）：
+#   corner / after   /all 的右上角小字、按钮下面的正文
+#   select           一组按钮收成下拉框（/model、/effort）
+#   body             用这组卡片元素代替 text 渲染正文（/server、/status、/cron）
+#   lead / trail     正文上面 / 下面再放的元素（/usage 的柱状图）
+#   head / summary   标题栏、会话列表预览
+_LAYOUT_KEYS = ("corner", "after", "select", "body", "lead", "trail", "head", "summary")
+_RICH_LAYOUT_KEYS = ("select", "body", "lead", "trail", "head", "summary")
+
+
+def _bind_card_values(node, bot: BotInstance, user_id: str) -> None:
+    """命令卡自定义元素里的回调值（按钮 / 下拉框）补上 profile + 发起人，好验签。"""
+    for el in card_ui.iter_elements(node):
+        for behavior in el.get("behaviors", []) or []:
+            val = behavior.get("value")
+            if behavior.get("type") == "callback" and isinstance(val, dict):
+                val.setdefault("profile", bot.profile.name)
+                val["_cc_uid"] = user_id
+        if isinstance(el.get("value"), dict):
+            el["value"].setdefault("profile", bot.profile.name)
+            el["value"]["_cc_uid"] = user_id
+
+
+def _command_card_layout(reply, bot: Optional[BotInstance] = None, user_id: str = "") -> dict:
+    """命令回复里的额外排版（见 _LAYOUT_KEYS）。没有就是空 dict，老的调用（和测试里的
+    假客户端）完全不受影响。给了 bot/user_id 时顺手把自定义元素里的回调值绑上发起人。"""
     if not isinstance(reply, dict):
         return {}
-    return {k: reply[k] for k in ("corner", "after") if reply.get(k)}
+    layout = {k: reply[k] for k in _LAYOUT_KEYS if reply.get(k)}
+    if bot is not None:
+        for k in ("body", "lead", "trail"):
+            if k in layout:
+                _bind_card_values(layout[k], bot, user_id)
+    return layout
+
+
+def _has_rich_layout(layout: dict) -> bool:
+    return any(k in layout for k in _RICH_LAYOUT_KEYS)
 
 
 def _command_plain_text(text: str, layout: dict) -> str:
@@ -1084,7 +1126,7 @@ async def _send_command_reply(
         reply_text, reply_buttons = reply["text"], reply.get("buttons", [])
     else:
         reply_text, reply_buttons = reply, []
-    layout = _command_card_layout(reply)
+    layout = _command_card_layout(reply, bot, user_id)
 
     for btn in reply_buttons:
         val = btn.get("value")
@@ -1098,7 +1140,7 @@ async def _send_command_reply(
     else:
         card_id = await bot.feishu.send_card_to_user(user_id, content=first_text, loading=False)
 
-    if reply_buttons:
+    if reply_buttons or _has_rich_layout(layout):
         try:
             short = all(len(b["text"]) <= 12 for b in reply_buttons)
             await bot.feishu.update_card_with_buttons(
@@ -1649,6 +1691,18 @@ async def _inject_or_steer(
     if raw.startswith("/"):
         return False  # 命令走原路径（排队后照常处理）
     steer = raw[:1] in _STEER_MARKS
+    # 模型正在等提问卡的回答：打的字直接当回答交给它（不当插话排队）
+    _ask_id = getattr(run, "pending_ask", "")
+    if not steer and isinstance(_ask_id, str) and _ask_id and raw.strip():
+        ask = ask_user.get(_ask_id)
+        if ask is not None and ask_user.resolve(
+                ask, ask_user.answers_from_text(ask, raw.strip()), via="text"):
+            log(tag, "ask", "info", f"用户在话题里打字回答了提问 len={len(raw.strip())}")
+            try:
+                await bot.feishu.reply_text(msg.message_id, "✅ 收到，已作为对上面那个问题的回答交给 AI")
+            except Exception:
+                pass
+            return True
     run_input = getattr(run, "input", None)
     if not steer and not (run_input is not None and getattr(run_input, "open", False)):
         return False
@@ -1978,8 +2032,13 @@ async def _execute_run(
 
     accumulated = ""
     tool_history: list[str] = []
+    # 与 tool_history 一一对应：不截断入参的完整版，进卡片的折叠面板
+    tool_full: list[str] = []
     # 与 tool_history 一一对应的 (工具名, 入参标识)，用于判断覆盖还是新起一行
     tool_idents: list[tuple[str, str]] = []
+    # 运行卡上的「⏹ 停止」按钮：只认发起人点（签名绑 _cc_uid），只停这张卡对应的任务
+    stop_value = {"action": "stop_run", "cid": chat_id,
+                  "profile": bot.profile.name, "_cc_uid": user_id}
     ask_options: list[tuple[str, str]] = []
     plan_exited = False
     final_usage: dict = {}
@@ -1991,6 +2050,7 @@ async def _execute_run(
     full_process = (session.runner or "").strip().lower() == "agy"
 
     start_ts = time.time()
+    run_t0 = start_ts  # 整轮起点（start_ts 在重试 / 切模型时会被重置，标题栏的总耗时看这个）
     last_output_ts = start_ts
     # 2026-08-27 实测：一次 maka 轮次里 runner 已返回、"完成"已落日志，卡片却被心跳
     # 一路刷到 12 分钟且始终停在流式帧（无终态、无 ✅），/stop 才解开。cancel 路径看不
@@ -2010,7 +2070,7 @@ async def _execute_run(
         h, m = divmod(m, 60)
         return f"{h}h{m:02d}m"
 
-    async def push(content: str):
+    async def push(content: str, card: Optional[dict] = None):
         """推一帧卡片。三条硬约束，缺一个就会出现"任务还在跑、卡片永久定格"：
 
         1. 拿锁要有上限 —— 上一帧还挂在网络里时，直接跳过这一帧，绝不能把调用方
@@ -2034,8 +2094,10 @@ async def _execute_run(
         try:
             if _stopping():
                 return
+            if card is None:
+                card = _simple_live_card(content, model=session.model or "", stop_value=stop_value)
             await asyncio.wait_for(
-                bot.feishu.update_card(card_msg_id, content), timeout=_PUSH_TIMEOUT)
+                bot.feishu.update_card(card_msg_id, content, card=card), timeout=_PUSH_TIMEOUT)
             push_failures = 0
         except Exception as push_err:
             push_failures += 1
@@ -2048,6 +2110,13 @@ async def _execute_run(
         finally:
             active_run.card_update_lock.release()
 
+    def _stream_text() -> str:
+        d = accumulated
+        if len(d) > _MAX_STREAM_DISPLAY:
+            d = ("…（运行中显示最近进度，结束后展示完整过程）\n\n"
+                 if full_process else "...\n\n") + d[-_MAX_STREAM_DISPLAY:]
+        return d
+
     def _build_display() -> str:
         parts = []
         if tool_history:
@@ -2055,11 +2124,7 @@ async def _execute_run(
         if accumulated:
             if parts:
                 parts.append("")
-            d = accumulated
-            if len(d) > _MAX_STREAM_DISPLAY:
-                d = ("…（运行中显示最近进度，结束后展示完整过程）\n\n"
-                     if full_process else "...\n\n") + d[-_MAX_STREAM_DISPLAY:]
-            parts.append(d)
+            parts.append(_stream_text())
         body = "\n".join(parts) if parts else "⏳ 思考中..."
         # 快照正文（不含 footer），供 /stop 保留停止前进度用。收到停止后不再
         # 改写快照，避免终止竞态把“自动续跑”分隔等迟到内容混进停止卡。
@@ -2073,7 +2138,10 @@ async def _execute_run(
             label = f"{tname} {targ}" if targ else tname
             footer.append(f"🔧 {label} {_fmt_duration(now - t_started)}")
         idle = now - last_output_ts
-        if idle >= 30:
+        _ask_id = getattr(active_run, "pending_ask", "")
+        if isinstance(_ask_id, str) and _ask_id:
+            footer.append(f"❓ 等你回答 {_fmt_duration(idle)}")
+        elif idle >= 30:
             _r = (session.runner or "").strip().lower()
             if _r in _NON_STREAMING_RUNNERS:
                 # 这个后端天生不流式，别把常态渲染成"疑似卡死"
@@ -2083,7 +2151,21 @@ async def _execute_run(
         if pty_warning:
             label, since = pty_warning
             footer.append(f"🚦 {label} {_fmt_duration(now - since)}")
-        return f"{body}\n\n`{' · '.join(footer)}`"
+        footer_text = " · ".join(footer)
+        nonlocal live_card
+        live_card = _live_run_card(
+            tools_short=tool_history, tools_full=tool_full,
+            body=_stream_text() if accumulated else "",
+            footer=footer_text, model=session.model or "", stop_value=stop_value,
+        )
+        return f"{body}\n\n`{footer_text}`"
+
+    # _build_display 顺手拼好的同一帧富卡片（标题栏 / 折叠面板 / 停止按钮）
+    live_card: Optional[dict] = None
+
+    async def push_live():
+        text = _build_display()
+        await push(text, live_card)
 
     async def on_tool_use(name: str, inp: dict):
         nonlocal accumulated, last_push_time, plan_exited, current_tool, last_output_ts
@@ -2106,6 +2188,21 @@ async def _execute_run(
             log(bot.profile.name, "worktree", "info", "退出")
             return
         if name.lower() == "askuserquestion":
+            if isinstance(inp, dict) and isinstance(inp.get("questions"), list):
+                # 新格式（questions 列表）：能接提问卡时由 on_ask_user 出卡，这里不画；
+                # 接不了（非全自动模式等）就把问题和选项写到卡上、选项做成收尾按钮。
+                if ask_enabled:
+                    return
+                qs = ask_user.normalize_questions(inp)
+                if qs:
+                    accumulated += "\n\n❓ **等待回复：**\n" + "\n".join(
+                        q["question"] for q in qs)
+                    labels = [o["label"] for o in qs[0]["options"]]
+                    if len(labels) >= 2:
+                        ask_options.clear()
+                        ask_options.extend((lb[:18], lb) for lb in labels)
+                    await push_live()
+                    return
             question = inp.get("question", inp.get("text", ""))
             if question:
                 accumulated += f"\n\n❓ **等待回复：**\n{question}"
@@ -2113,9 +2210,10 @@ async def _execute_run(
                 if detected:
                     ask_options.clear()
                     ask_options.extend(detected)
-                await push(_build_display())
+                await push_live()
                 return
         tool_line = _format_tool(name, inp)
+        tool_line_full = _format_tool_full(name, inp)
         # 同一个工具的后续状态（先报名字后补入参 / 开始→完成）覆盖上一行；
         # 换了工具或换了入参就新起一行——否则卡片上永远只剩一条记录。
         ident = _tool_identity(name, inp)
@@ -2123,13 +2221,15 @@ async def _execute_run(
             not tool_idents[-1][1] or tool_idents[-1][1] == ident
         ):
             tool_history[-1] = tool_line
+            tool_full[-1] = tool_line_full
             tool_idents[-1] = ((name or "").lower(), ident)
         else:
             tool_history.append(tool_line)
+            tool_full.append(tool_line_full)
             tool_idents.append(((name or "").lower(), ident))
         current_tool = (name, _short_arg(_tool_primary_arg(inp), 36), time.time())
         last_output_ts = time.time()
-        await push(_build_display())
+        await push_live()
         last_push_time = time.time()
 
     async def on_text_chunk(chunk: str):
@@ -2142,7 +2242,7 @@ async def _execute_run(
         last_output_ts = time.time()
         now = time.time()
         if now - last_push_time >= _PUSH_INTERVAL:
-            await push(_build_display())
+            await push_live()
             # 水位线必须取 push **返回后**的时间。取发起前的 now 会让节流在
             # 「单帧耗时 > _PUSH_INTERVAL」时彻底失效：push 一返回就已经超阈值，
             # 于是每个 text_delta 都推一整卡。而 on_text_chunk 是在 runner 读
@@ -2171,7 +2271,7 @@ async def _execute_run(
                 return  # 同一 label 不刷计时
             pty_warning = (label, time.time())
             log(bot.profile.name, "pty", "warn", f"PTY 抓到 API 异常: {label}")
-        await push(_build_display())
+        await push_live()
         last_push_time = time.time()
 
     async def _heartbeat():
@@ -2182,7 +2282,7 @@ async def _execute_run(
                 if run_finished or _stopping():
                     return
                 if time.time() - last_push_time >= 1.5:
-                    await push(_build_display())
+                    await push_live()
                     last_push_time = time.time()
         except asyncio.CancelledError:
             pass
@@ -2213,17 +2313,83 @@ async def _execute_run(
             return
         label = "⏹ **打断，改为**" if steer else "📩 **插话**"
         accumulated += f"\n\n{label}：{preview}\n\n"
-        await push(_build_display())
+        await push_live()
         last_push_time = time.time()
 
     active_run.on_inject = _mark_injection
+
+    # ── AskUserQuestion → 提问卡（见 ask_user.py）────────────────────────
+    from claude_runner import ask_user_supported
+    ask_enabled = (
+        (session.runner or bot.profile.runner or "claude").strip().lower() == "claude"
+        and not getattr(bot.profile, "is_telegram", False)
+        and ask_user_supported(session.permission_mode, None)
+    )
+
+    async def on_ask_user(inp: dict) -> Optional[dict]:
+        nonlocal accumulated, last_output_ts, last_push_time
+        questions = ask_user.normalize_questions(inp)
+        if not questions or _stopping():
+            return None
+        ask = ask_user.create(questions, user_id=user_id, chat_id=chat_id,
+                              profile=bot.profile.name)
+        q_card, q_text = ask_user.question_card(ask), ask_user.question_text(ask)
+        try:
+            if is_group and notify_msg_id:
+                ask.card_msg_id = await bot.feishu.reply_rich_card(notify_msg_id, q_card, q_text)
+            else:
+                ask.card_msg_id = await bot.feishu.send_rich_card_to_user(user_id, q_card, q_text)
+        except Exception as e:
+            log(bot.profile.name, "ask", "error", f"提问卡发送失败: {_err_desc(e)}")
+            ask_user.discard(ask.ask_id)
+            return None
+        log(bot.profile.name, "ask", "info",
+            f"AskUserQuestion → 提问卡 {ask.card_msg_id[:14]} 共 {len(questions)} 题")
+        active_run.pending_ask = ask.ask_id
+        accumulated += "\n\n❓ **等你回答**（问题在下面那张卡片里，也可以直接在话题里打字回答）\n\n"
+        last_output_ts = time.time()
+        await push_live()
+        last_push_time = time.time()
+        answers: Optional[dict] = None
+        reason = ""
+        try:
+            answers = await asyncio.wait_for(asyncio.shield(ask.future), ask_user.ask_timeout())
+        except asyncio.TimeoutError:
+            reason = f"⌛ {int(ask_user.ask_timeout() // 60)} 分钟没人回答，AI 先把问题写进回复里了。"
+        except asyncio.CancelledError:
+            reason = "⌛ 任务已经结束，这个问题失效了。"
+            raise
+        finally:
+            ask_user.discard(ask.ask_id)
+            active_run.pending_ask = ""
+            if answers is None:
+                try:
+                    card, text = ask_user.expired_card(ask, reason or "⌛ 这个问题失效了。")
+                    await bot.feishu.update_card(ask.card_msg_id, text, card=card)
+                except Exception as e:
+                    log(bot.profile.name, "ask", "warn", f"提问卡标失效失败: {_err_desc(e)}")
+        if answers is None:
+            log(bot.profile.name, "ask", "info", "提问超时没人回答，回 deny 让模型改用文字问")
+            return None
+        try:
+            card, text = ask_user.answered_card(ask, answers)
+            await bot.feishu.update_card(ask.card_msg_id, text, card=card)
+        except Exception as e:
+            log(bot.profile.name, "ask", "warn", f"提问卡标已回答失败: {_err_desc(e)}")
+        log(bot.profile.name, "ask", "info",
+            f"提问已回答 via={ask.answered_via} {ask_user.answers_brief(answers, 60)!r}")
+        accumulated += f"✅ **你的回答：** {ask_user.answers_brief(answers, 200)}\n\n"
+        last_output_ts = time.time()
+        await push_live()
+        last_push_time = time.time()
+        return answers
 
     async def _mark_note(note: str):
         nonlocal accumulated, last_push_time
         if _stopping():
             return
         accumulated += f"\n\n{note}\n\n"
-        await push(_build_display())
+        await push_live()
         last_push_time = time.time()
 
     active_run.on_note = _mark_note
@@ -2300,6 +2466,7 @@ async def _execute_run(
                         append_system_prompt=append_system_prompt or None,
                         wake_context=wake_context,
                         on_input_ready=_attach_input,
+                        **({"on_ask_user": on_ask_user} if ask_enabled else {}),
                     )
                     # /stop 或 /restart 已接管最终卡片；runner 被 TERM 后即使带着
                     # partial output“成功”返回，也不能再把中断提示覆盖成结果 + ✅。
@@ -2695,11 +2862,22 @@ async def _execute_run(
                 )
             else:
                 err_card = err_brief
+            lost_block = ""
             if lost:
-                err_card += (
+                lost_block = (
                     "\n\n📭 任务中途补充的这些话还没来得及处理，需要的话请重发：\n"
                     + "\n".join(f"- {_short_arg(t.strip(), 60)}" for t in lost)
                 )
+                err_card += lost_block
+            # 富卡片版：出错前的工具轨迹 + 半截输出收进折叠面板，报错原因放在明面上
+            err_parts = _final_run_parts(
+                status="incomplete" if incomplete else "error",
+                elapsed=time.time() - run_t0, model=session.model or "",
+                tools_full=tool_full,
+                process_text=(accumulated[-_MAX_STREAM_DISPLAY:] if accumulated else ""),
+                body_md=err_brief + lost_block,
+                panel_title="🔍 已执行的进度" if incomplete else "🔍 出错前的进度",
+            )
             async with active_run.card_update_lock:
                 if _stopping():
                     return
@@ -2711,7 +2889,8 @@ async def _execute_run(
                             reply_to=notify_msg_id if is_group else None,
                             user_id=user_id, stopped=_stopping)
                     else:
-                        await bot.feishu.update_card_final(card_msg_id, err_card)
+                        await bot.feishu.update_card_final(
+                            card_msg_id, err_card, card=_assemble(err_parts))
                 except Exception:
                     pass
                 if _stopping():
@@ -2767,6 +2946,19 @@ async def _execute_run(
         footer = _format_usage_footer(final_usage, session.model)
         if footer:
             final = f"{final}\n\n{footer}"
+        # 富卡片版：「过程」（完整工具轨迹 + 中间叙述）收进折叠面板，结论放明面上
+        if used_fresh_session_fallback:
+            result_md = (
+                "⚠️ 无法接续上一轮会话（resume 失败），已自动开新会话继续"
+                "——之前的上下文没有带过来。\n\n" + (result_text or "（无输出）")
+            )
+        else:
+            result_md = result_text or "（无输出）"
+        final_parts = _final_run_parts(
+            status="done", elapsed=time.time() - run_t0, model=session.model or "",
+            tools_full=tool_full, process_text=process_text,
+            body_md=result_md, footer_md=footer,
+        )
         card_patched = False
         async with active_run.card_update_lock:
             if _stopping():
@@ -2795,11 +2987,15 @@ async def _execute_run(
                     ]
                     short = all(len(b["text"]) <= 10 for b in buttons)
                     # 流式卡：update_card_with_buttons 内部会推最终文本 + 关流式 + 加按钮
-                    await bot.feishu.update_card_with_buttons(card_msg_id, final, buttons, flow=short)
+                    await bot.feishu.update_card_with_buttons(
+                        card_msg_id, final, buttons, flow=short,
+                        head=final_parts["head"], summary=final_parts["summary"],
+                        lead=final_parts["lead"], body=final_parts["body"])
                 else:
                     # 终态卡走确认写：抗飞书对紧邻两次 patch 的乱序/合并，防止卡片
                     # 停在带 `⏱ 计时` 的流式快照不翻完成态（见 update_card_final）。
-                    await bot.feishu.update_card_final(card_msg_id, final)
+                    await bot.feishu.update_card_final(
+                        card_msg_id, final, card=_assemble(final_parts))
                     if _stopping():
                         return
                     # 无按钮的流式卡推完最终文本后需手动关流式（非流式则 no-op）
@@ -3562,8 +3758,16 @@ _TOOL_PRIMARY_KEYS = (
 )
 
 
+# 折叠面板里要看完整命令：_format_tool_full 临时把 _short_arg 的截断放宽到这么长
+_TOOL_ARG_LIMIT: contextvars.ContextVar[int] = contextvars.ContextVar("_TOOL_ARG_LIMIT", default=0)
+_TOOL_FULL_ARG_LIMIT = 300
+
+
 def _short_arg(value: object, limit: int = 96) -> str:
     """把入参压成一行短文本：家目录换 ~、去掉换行、超长中间省略。"""
+    wide = _TOOL_ARG_LIMIT.get()
+    if wide and limit < wide:
+        limit = wide
     text = str(value or "").replace("\n", " ").strip()
     if not text:
         return ""
@@ -3695,6 +3899,141 @@ def _tool_identity(name: str, inp: dict) -> str:
     return _tool_primary_arg(inp)
 
 
+def _format_tool_full(name: str, inp: dict) -> str:
+    """同 _format_tool，但入参不截到 96 字（运行卡折叠面板里看完整命令）。"""
+    token = _TOOL_ARG_LIMIT.set(_TOOL_FULL_ARG_LIMIT)
+    try:
+        return _format_tool(name, inp)
+    finally:
+        _TOOL_ARG_LIMIT.reset(token)
+
+
+# ── 任务卡的富排版（标题栏状态色 / 工具轨迹折叠 / 停止按钮）─────────────
+# 运行卡上直接露出最近几步。运行中不放折叠面板：卡片每 1.5 秒整卡刷新一次，
+# 用户点开的面板会被刷新弹回去（12-03 实测「会收」）；完整轨迹等收尾卡里的「过程」面板。
+_RUN_TOOLS_VISIBLE = 3
+# 折叠面板里的工具轨迹最多放多少字（Lark 卡片整体有体积上限，超了只留最近的）
+_PANEL_TOOLS_MAX_CHARS = 6000
+
+
+def _model_tag(model: str) -> str:
+    m = (model or "").strip()
+    return m[len("claude-"):] if m.startswith("claude-") else m
+
+
+def _tools_panel_text(lines: list[str]) -> str:
+    """工具轨迹拼成面板正文；太长就只留最近的，前面注明省略了几步。"""
+    kept: list[str] = []
+    size = 0
+    for line in reversed(lines):
+        size += len(line) + 1
+        if kept and size > _PANEL_TOOLS_MAX_CHARS:
+            break
+        kept.append(line)
+    kept.reverse()
+    dropped = len(lines) - len(kept)
+    head = f"<font color='grey'>…更早的 {dropped} 步省略</font>\n" if dropped else ""
+    return head + "\n".join(kept)
+
+
+def _stop_button(stop_value: Optional[dict]) -> Optional[dict]:
+    if not stop_value:
+        return None
+    return card_ui.button(
+        "⏹ 停止", stop_value, type="danger",
+        confirm=("停止这个任务？", "已经跑出来的进度会留在卡片上。"),
+    )
+
+
+def _live_run_card(*, tools_short: list[str], tools_full: list[str], body: str,
+                   footer: str, model: str = "", stop_value: Optional[dict] = None) -> dict:
+    """运行中的任务卡：蓝色标题栏 + 最近几步工具 + 正文 + 计时 / 停止按钮。
+
+    tools_full 运行中不用（见 _RUN_TOOLS_VISIBLE 的说明），留着参数给调用方对齐。
+    """
+    els: list[dict] = []
+    hidden = len(tools_short) - _RUN_TOOLS_VISIBLE
+    if hidden > 0:
+        els.append(card_ui.note(f"…前面还有 {hidden} 步，跑完后在「过程」里展开看全部"))
+    visible = tools_short[-_RUN_TOOLS_VISIBLE:] if tools_short else []
+    if visible:
+        els += card_ui.md("\n".join(visible))
+    if body:
+        els += card_ui.md(body)
+    if not els:
+        els += card_ui.md("⏳ 思考中...")
+    els.append(card_ui.footer_row(footer, _stop_button(stop_value)))
+    return card_ui.card(
+        els, head=card_ui.header("running", tags=[_model_tag(model)]),
+        summary="⏳ 运行中…",
+    )
+
+
+def _simple_live_card(text: str, *, model: str = "", stop_value: Optional[dict] = None) -> dict:
+    """运行中途的一句话状态（「🔄 重试中」之类）：同样的标题栏 + 停止按钮。"""
+    els = card_ui.md(text or "⏳ 思考中...")
+    btn = _stop_button(stop_value)
+    if btn:
+        els.append(card_ui.button_row([btn]))
+    return card_ui.card(els, head=card_ui.header("running", tags=[_model_tag(model)]),
+                        summary="⏳ 运行中…")
+
+
+def _fmt_elapsed(seconds: float) -> str:
+    s = int(max(0, seconds))
+    if s < 60:
+        return f"{s}s"
+    m, sec = divmod(s, 60)
+    if m < 60:
+        return f"{m}m{sec:02d}s"
+    h, m = divmod(m, 60)
+    return f"{h}h{m:02d}m"
+
+
+def _process_panel(title: str, tools_full: list[str], process_text: str) -> list[dict]:
+    """「过程」折叠面板：完整工具轨迹 + 中间叙述。两样都没有就不出面板。"""
+    parts = []
+    if tools_full:
+        parts.append(_tools_panel_text(tools_full))
+    if process_text and process_text.strip():
+        parts.append(process_text.strip())
+    if not parts:
+        return []
+    n = len(tools_full)
+    label = f"{title} · {n} 步（点开看）" if n else f"{title}（点开看）"
+    return [card_ui.panel(label, card_ui.md("\n\n---\n\n".join(parts)))]
+
+
+def _final_run_parts(*, status: str, elapsed: float, model: str, tools_full: list[str],
+                     process_text: str, body_md: str, footer_md: str = "",
+                     panel_title: str = "🔍 过程") -> dict:
+    """收尾卡的各部分（给 update_card_with_buttons 的 head/summary/lead/body 用）。"""
+    title = f"{card_ui.STATUS_STYLES[status][1]} · {_fmt_elapsed(elapsed)}"
+    body = card_ui.md(body_md or "（无输出）")
+    if footer_md:
+        body.append(card_ui.note(footer_md))
+    prefix = {"done": "✅ ", "error": "❌ ", "incomplete": "⚠️ ", "stopped": "⏹ "}.get(status, "")
+    return {
+        "head": card_ui.header(status, title, tags=[_model_tag(model)]),
+        "summary": prefix + (card_ui.summary_text(body_md) or card_ui.STATUS_STYLES[status][1]),
+        "lead": _process_panel(panel_title, tools_full, process_text),
+        "body": body,
+    }
+
+
+def _assemble(parts: dict) -> dict:
+    return card_ui.card(parts["lead"] + parts["body"], head=parts["head"], summary=parts["summary"])
+
+
+def _split_usage_footer(text: str) -> tuple[str, str]:
+    """把 _format_usage_footer 拼在末尾的「— 📊 上下文 …」拆出来，单独做成灰色小字。"""
+    marker = "\n\n— 📊"
+    i = text.rfind(marker)
+    if i < 0:
+        return text, ""
+    return text[:i], text[i + 2:].strip()
+
+
 def _format_tool(name: str, inp: dict) -> str:
     n = (name or "").lower()
     inp = inp if isinstance(inp, dict) else {}
@@ -3710,6 +4049,9 @@ def _format_tool(name: str, inp: dict) -> str:
             return "❌"
         return running
 
+    if n == "askuserquestion":
+        # 只会是 content_block_start 那一下（入参还没到）；带问题的那次在 on_tool_use 里另走
+        return "❓ **向你提问**"
     if n in ("bash", "run_command", "shell"):
         cmd = _short_arg(inp.get("command") or inp.get("CommandLine") or "")
         status = str(inp.get("status") or "").lower()
@@ -3773,6 +4115,72 @@ def _resolve_bot_from_value(value: dict) -> Optional[BotInstance]:
     return None
 
 
+# ── 新卡片动作（停止按钮 / 下拉框 / 提问卡 / 定时任务按钮）─────────────────
+# WS 长连接（on_card_action）和公网 HTTP 回调（http_server）两条路径共用。验签、白名单、
+# 去重都在调用方做完了；这里只认动作、把活扔回 bot 事件循环，3 秒内返回 toast。
+
+async def _stop_from_card(bot: BotInstance, user_id: str, chat_id: str, card_msg_id: str) -> None:
+    """运行卡上的「⏹ 停止」：只停这张卡对应的那次运行（防止旧卡的按钮停掉后来的新任务）。"""
+    run = bot.active_runs.get_run(user_id, chat_id)
+    if run is None or run.card_msg_id != card_msg_id or run.stop_requested:
+        return
+    log(bot.profile.name, "stop", "info", f"运行卡停止按钮 user={user_id[:8]}... chat={chat_id[:24]}")
+    await stop_run(bot.active_runs, user_id, chat_id,
+                   on_stopped=lambda r: _announce_stopped_run(bot, r))
+
+
+def card_action_ext(bot: BotInstance, action_type: str, value: dict, *, user_id: str,
+                    chat_id: str, clicked_msg_id: str, option: str = "",
+                    form_value: Optional[dict] = None) -> Optional[tuple[str, str]]:
+    """返回 (toast 类型, 文案)；不是这里管的动作返回 None。跑在回调线程里。"""
+
+    def submit(coro):
+        asyncio.run_coroutine_threadsafe(coro, _bot_loop)
+
+    if action_type == "stop_run":
+        run = bot.active_runs.get_run(user_id, chat_id)
+        if run is None or run.card_msg_id != clicked_msg_id:
+            return "info", "这个任务已经结束了"
+        if run.stop_requested:
+            return "info", "正在停止，请稍候"
+        submit(_stop_from_card(bot, user_id, chat_id, clicked_msg_id))
+        return "info", "正在停止…"
+
+    if action_type == "run_cmd_select":
+        opts = value.get("opts") or []
+        if not option or option not in opts:
+            return "warning", "选项无效，请重新打开菜单"
+        submit(handle_menu_command(bot, user_id, chat_id, option, clicked_msg_id))
+        from commands import run_cmd_toast
+        return "info", run_cmd_toast(option)
+
+    if action_type == "ask_answer":
+        ask = ask_user.get(str(value.get("ask_id") or ""))
+        if ask is None:
+            return "info", "这个问题已经失效了"
+        if value.get("form"):
+            answers, err = ask_user.answers_from_form(ask, form_value)
+            if answers is None:
+                return "warning", err
+        else:
+            answers = ask_user.answers_from_option(ask, value.get("opt"))
+            if answers is None:
+                return "warning", "选项无效"
+        if not ask_user.resolve(ask, answers, via="card"):
+            return "info", "已经回答过了"
+        return "success", "已提交，AI 接着干"
+
+    if action_type == "cron_op":
+        op = str(value.get("op") or "")
+        name = str(value.get("name") or "")
+        if op not in ("pause", "resume", "cancel") or not name:
+            return "warning", "按钮无效"
+        submit(handle_cron_op(bot, user_id, chat_id, op, name, clicked_msg_id))
+        return "info", {"pause": "正在暂停…", "resume": "正在恢复…", "cancel": "正在删除…"}[op]
+
+    return None
+
+
 def on_card_action(bot: BotInstance, data: P2CardActionTrigger) -> P2CardActionTriggerResponse:
     """用户点击卡片按钮（SDK 长连接回调路径）"""
     # 通知 runtime 刷新最近活动时间
@@ -3831,6 +4239,19 @@ def on_card_action(bot: BotInstance, data: P2CardActionTrigger) -> P2CardActionT
         toast = CallBackToast()
         toast.type = "info"
         toast.content = "该操作已处理"
+        resp.toast = toast
+        return resp
+
+    ext = card_action_ext(
+        bot, action_type, value, user_id=user_id, chat_id=chat_id,
+        clicked_msg_id=clicked_msg_id or "",
+        option=getattr(event.action, "option", None) or "",
+        form_value=getattr(event.action, "form_value", None) or {},
+    )
+    if ext is not None:
+        resp = P2CardActionTriggerResponse()
+        toast = CallBackToast()
+        toast.type, toast.content = ext
         resp.toast = toast
         return resp
 
@@ -3926,7 +4347,7 @@ async def handle_menu_command(bot: BotInstance, user_id: str, chat_id: str, cmd_
         reply_text, reply_buttons = reply["text"], reply.get("buttons", [])
     else:
         reply_text, reply_buttons = reply, []
-    layout = _command_card_layout(reply)
+    layout = _command_card_layout(reply, bot, user_id)
 
     for btn in reply_buttons:
         val = btn.get("value")
@@ -3936,7 +4357,7 @@ async def handle_menu_command(bot: BotInstance, user_id: str, chat_id: str, cmd_
 
     if card_msg_id:
         try:
-            if reply_buttons:
+            if reply_buttons or _has_rich_layout(layout):
                 short = all(len(b["text"]) <= 12 for b in reply_buttons)
                 await bot.feishu.update_card_with_buttons(
                     card_msg_id, reply_text, reply_buttons, flow=short, **layout)
@@ -3944,6 +4365,57 @@ async def handle_menu_command(bot: BotInstance, user_id: str, chat_id: str, cmd_
                 await bot.feishu.update_card(card_msg_id, _command_plain_text(reply_text, layout))
         except Exception as e:
             log(bot.profile.name, "menu", "error", f"菜单命令卡片更新失败: {e}")
+
+
+# main.py 启动时填：改完定时任务 yaml 后重载 scheduler（同 http /reload）
+CRON_RELOAD = None
+
+
+async def handle_cron_op(bot: BotInstance, user_id: str, chat_id: str, op: str, name: str,
+                         card_msg_id: str) -> None:
+    """/cron 卡片上的暂停 / 恢复 / 删除：改完原地把卡片刷新成最新列表。"""
+    import cron_store
+    from commands import cron_overview
+    raw_chat = chat_id.split(":", 1)[0]
+    fn = {"pause": cron_store.pause, "resume": cron_store.resume, "cancel": cron_store.cancel}[op]
+    reload_fn = CRON_RELOAD
+    if reload_fn is None:
+        import scheduler
+        reload_fn = scheduler.reload_tasks
+    try:
+        res = await asyncio.to_thread(fn, name, chat_id=raw_chat, reload_fn=reload_fn)
+    except Exception as e:  # noqa: BLE001
+        res = {"ok": False, "error": f"{type(e).__name__}: {e}"}
+    verb = {"pause": "暂停", "resume": "恢复", "cancel": "删除"}[op]
+    headline = f"✅ 已{verb} `{name}`" if res.get("ok") else f"❌ {verb}失败：{res.get('error')}"
+    log(bot.profile.name, "cron", "info" if res.get("ok") else "warn",
+        f"卡片{verb}定时任务 {name}: {headline}")
+    if card_msg_id:
+        await handle_menu_command_reply(bot, user_id, card_msg_id,
+                                        await asyncio.to_thread(cron_overview, chat_id, headline))
+
+
+async def handle_menu_command_reply(bot: BotInstance, user_id: str, card_msg_id: str, reply) -> None:
+    """把一个命令回复（str 或 dict）原地画到已有卡片上。"""
+    if isinstance(reply, dict):
+        reply_text, reply_buttons = reply["text"], reply.get("buttons", [])
+    else:
+        reply_text, reply_buttons = reply, []
+    layout = _command_card_layout(reply, bot, user_id)
+    for btn in reply_buttons:
+        val = btn.get("value")
+        if isinstance(val, dict):
+            val.setdefault("profile", bot.profile.name)
+            val["_cc_uid"] = user_id
+    try:
+        if reply_buttons or _has_rich_layout(layout):
+            short = all(len(b["text"]) <= 12 for b in reply_buttons)
+            await bot.feishu.update_card_with_buttons(
+                card_msg_id, reply_text, reply_buttons, flow=short, **layout)
+        else:
+            await bot.feishu.update_card(card_msg_id, _command_plain_text(reply_text, layout))
+    except Exception as e:
+        log(bot.profile.name, "menu", "error", f"命令卡片更新失败: {e}")
 
 
 async def handle_switch_usage(bot: BotInstance, user_id: str, chat_id: str, name: str, card_msg_id: str):
@@ -3974,6 +4446,7 @@ async def handle_switch_usage(bot: BotInstance, user_id: str, chat_id: str, name
         usage_text, buttons = usage["text"], usage.get("buttons", [])
     else:
         usage_text, buttons = usage, []
+    layout = _command_card_layout(usage, bot, user_id)
 
     text = f"{headline}\n\n{usage_text}" if headline else usage_text
 
@@ -3988,7 +4461,8 @@ async def handle_switch_usage(bot: BotInstance, user_id: str, chat_id: str, name
     try:
         if buttons:
             short = all(len(b["text"]) <= 12 for b in buttons)
-            await bot.feishu.update_card_with_buttons(card_msg_id, text, buttons, flow=short)
+            await bot.feishu.update_card_with_buttons(card_msg_id, text, buttons, flow=short,
+                                                      **layout)
         else:
             await bot.feishu.update_card(card_msg_id, text)
     except Exception as e:
@@ -4508,6 +4982,34 @@ async def notify_resume_skipped(bot: BotInstance, rec: dict, why: str) -> None:
         log(bot.profile.name, "resume", "warn", f"跳过续跑的提示发送失败: {type(e).__name__}: {e}")
 
 
+def _dispatch_summary_card(results: list, durations: dict) -> tuple[dict, str]:
+    """一波子任务的汇总表：任务 / 状态（彩色标签）/ 耗时 / 结果摘要。"""
+    rows, lines = [], []
+    n_ok = sum(1 for r in results if r[3])
+    for title, thread, text, ok in results:
+        dur = durations.get(thread)
+        dur_s = _fmt_elapsed(dur) if isinstance(dur, (int, float)) else "—"
+        brief = card_ui.summary_text(text or "", 60) or "（无文本输出）"
+        rows.append({
+            "t": title,
+            "s": card_ui.tag_cell("完成" if ok else "未完成", "green" if ok else "red"),
+            "d": dur_s,
+            "r": brief,
+        })
+        lines.append(f"- {'✅' if ok else '⚠️'} {title}（{dur_s}）：{brief}")
+    status = "done" if n_ok == len(results) else "incomplete"
+    title = f"🔔 子任务全部跑完 · {n_ok}/{len(results)} 完成"
+    card = card_ui.card(
+        [card_ui.table([card_ui.col("t", "任务", width="auto"),
+                        card_ui.col("s", "状态", "options"),
+                        card_ui.col("d", "耗时"),
+                        card_ui.col("r", "结果摘要")], rows)],
+        head=card_ui.header(status, title, force=True),
+        summary=title,
+    )
+    return card, title + "\n" + "\n".join(lines)
+
+
 async def _dispatch_safe_reply(bot: BotInstance, anchor: str, text: str) -> None:
     """往父 thread 贴一行（best-effort，失败只 log）。"""
     try:
@@ -4533,6 +5035,13 @@ async def _dispatch_wake_parent(grp: dict) -> None:
             body = body[:1500] + f'\n…（截断，完整用 read_thread(thread_id="{thread}")）'
         blocks.append(f"{head}\n{body}")
     joined = "\n\n".join(blocks) or "（无结果）"
+    # 父话题里先贴一张汇总表（任务 / 状态 / 耗时 / 摘要），再贴公告唤醒父 agent
+    if grp.get("anchor") and results:
+        try:
+            card, text = _dispatch_summary_card(results, grp.get("durations") or {})
+            await bot.feishu.reply_rich_card(grp["anchor"], card, text)
+        except Exception as e:
+            log(bot.profile.name, "dispatch", "warn", f"子任务汇总表发送失败: {_err_desc(e)}")
     prompt = (
         f"[🔔 子任务批次完成] 你派出的 {len(results)} 个子任务都跑完了，结果已**内联**在下面"
         f"（无需再 read_thread，除非要看完整细节）：\n\n{joined}\n\n"
@@ -4718,6 +5227,7 @@ async def dispatch_task(
             "chat": parent_chat or group_chat_id, "user": user, "pending": 0, "results": [],
         })
         grp["pending"] += 1
+        grp.setdefault("t0", {})[thread_id] = time.time()
         # 新 dispatch 进来 → 作废上一次"疑似收口"的 debounce（把这一波并进来），
         # 修 wave-split：不让先跑完的子会话提前用半波结果唤醒父 agent。
         _timer = grp.pop("wake_timer", None)
@@ -4800,6 +5310,9 @@ async def dispatch_task(
         grp2 = _DISPATCH_PARENTS.get(_ptid) if _ptid else None
         if grp2 is not None:
             grp2["pending"] -= 1
+            _t0 = (grp2.get("t0") or {}).get(_thread)
+            if _t0:
+                grp2.setdefault("durations", {})[_thread] = time.time() - _t0
             grp2.setdefault("results", []).append(
                 (_title, _thread, result_text if ok else f"（未完成）{fail_reason}", ok))
             if grp2["pending"] <= 0:

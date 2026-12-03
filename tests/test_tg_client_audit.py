@@ -534,7 +534,7 @@ def test_public_surface_matches_feishu_client():
         "send_post_to_chat", "reply_post", "download_image", "download_file",
         "speech_to_text", "get_bot_open_id", "get_message_thread_id",
         "list_thread_messages", "batch_resolve_names", "get_card_text",
-        "save_outbox",
+        "save_outbox", "patch_card", "reply_rich_card", "send_rich_card_to_user",
     ]
     # 已知的形参**命名**分歧（审计 #9）：现有调用点都是位置传参，所以今天不炸；
     # 见下面 test_get_card_text_parameter_name_diverges。

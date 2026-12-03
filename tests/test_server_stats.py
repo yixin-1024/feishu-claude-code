@@ -98,8 +98,10 @@ def test_get_report_never_raises(monkeypatch):
 @pytest.mark.parametrize("cmd", ["server", "sys"])
 async def test_server_command_returns_report_with_refresh_button(monkeypatch, cmd):
     monkeypatch.setattr(ss, "get_report", lambda: "REPORT")
+    monkeypatch.setattr(ss, "get_report_rich", lambda: ("REPORT", [{"tag": "markdown", "content": "R"}]))
     reply = await commands.handle_command(cmd, "", "ou_user", "oc_chat", store=None)
     assert reply["text"] == "REPORT"
+    assert reply["body"] == [{"tag": "markdown", "content": "R"}]  # 卡片上画指标卡
     assert reply["buttons"][0]["value"] == {
         "action": "run_cmd", "cmd": "/server", "cid": "oc_chat",
     }

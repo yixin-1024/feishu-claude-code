@@ -678,8 +678,10 @@ class TelegramClient:
                 if self._flush_tasks.get(message_id) is me:
                     self._flush_tasks.pop(message_id, None)
 
-    async def update_card(self, message_id: str, content: str):
-        """一帧更新。间隔不够就攒着、由延迟任务补写（合并，不丢弃）。"""
+    async def update_card(self, message_id: str, content: str, *, card: Optional[dict] = None):
+        """一帧更新。间隔不够就攒着、由延迟任务补写（合并，不丢弃）。
+
+        card 是飞书富卡片（标题栏 / 折叠面板）的排版，Telegram 用不上，只认 content。"""
         text = tail_md(content or "")
         seq = self._issue_and_prune(message_id)
         now = time.time()
@@ -699,8 +701,8 @@ class TelegramClient:
                 self._rendered[message_id] = text
             self._remember_card_text(message_id, content or "")
 
-    async def update_card_final(self, message_id: str, content: str):
-        """终态：不受节流限制，超长自动续段，重复收尾幂等且**内容感知**。"""
+    async def update_card_final(self, message_id: str, content: str, *, card: Optional[dict] = None):
+        """终态：不受节流限制，超长自动续段，重复收尾幂等且**内容感知**。card 同上，忽略。"""
         text = content or ""
         chunks = split_md(text) or [text]
         seq = self._issue_and_prune(message_id)
@@ -807,7 +809,14 @@ class TelegramClient:
 
     async def update_card_with_buttons(self, message_id: str, content: str,
                                        buttons: list[dict], flow: bool = False,
-                                       corner: str = "", after: str = ""):
+                                       corner: str = "", after: str = "",
+                                       *, head: Optional[dict] = None, summary: str = "",
+                                       body: Optional[list[dict]] = None,
+                                       select: Optional[dict] = None,
+                                       lead: Optional[list[dict]] = None,
+                                       trail: Optional[list[dict]] = None):
+        # head / summary / body / select / lead / trail 是飞书富卡片的排版（标题栏、
+        # 折叠面板、下拉框、图表），Telegram 没有，只认 content + buttons。
         # corner / after 是飞书卡片的排版（右上角小字、按钮下面的正文）；Telegram
         # 按钮只能挂在消息底部，所以 corner 接在标题行后面、after 拼到正文末尾。
         text = content or ""
@@ -836,6 +845,16 @@ class TelegramClient:
         self._remember_card_text(message_id, text)
         self.buffer.update_text(message_id, text)
         await self._sync_continuations(message_id, chunks[1:])
+
+    # ── 飞书富卡片接口的 Telegram 版：没有那些排版，退回纯文字 ───────────
+    async def patch_card(self, message_id: str, card: dict, text: str):
+        await self.update_card(message_id, text)
+
+    async def reply_rich_card(self, message_id: str, card: dict, text: str) -> str:
+        return await self.reply_card(message_id, content=text, loading=False)
+
+    async def send_rich_card_to_user(self, open_id: str, card: dict, text: str) -> str:
+        return await self.send_card_to_user(open_id, content=text, loading=False)
 
     async def update_card_elements(self, message_id: str, elements: list[dict]):
         """Lark 的 elements 混排（markdown + 按钮）→ Telegram 文本 + inline keyboard。"""

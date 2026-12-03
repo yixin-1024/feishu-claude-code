@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import os
-from typing import Callable, Optional
+from typing import Awaitable, Callable, Optional
 
 from bot_config import Profile, _profile_env_prefix, load_claude_extra_env, resolve_cc_lark_gates
 from claude_context import build_claude_context_brief
@@ -118,8 +118,12 @@ async def run_agent(
     append_system_prompt: Optional[str] = None,
     wake_context: Optional[dict] = None,
     on_input_ready: Optional[Callable[[object], None]] = None,
+    on_ask_user: Optional[Callable[[dict], Awaitable[Optional[dict]]]] = None,
 ) -> tuple[str, Optional[str], bool]:
     """wake_context: 本轮 Lark 会话上下文（CC_LARK_* 形态）。
+
+    on_ask_user: claude print 后端里模型调 AskUserQuestion 时回调（见 ask_user.py），
+    拿 AskUserQuestion 的 input、返回 {问题: 答案}，返回 None = 没答上来。其他后端忽略。
 
     Claude/Codex 后端会把它透传给 cc_mcp_server，让 wake/dispatch/cron 能定向到本话题。
     on_input_ready: claude print 后端（开了 CLAUDE_PRINT_STREAM_INPUT）和 codex app-server
@@ -404,6 +408,8 @@ async def run_agent(
         # profile 级子后端选择优先于 claude env 文件，便于单独切换某个 bot。
         claude_env = {**claude_env, "CLAUDE_RUNNER": profile.claude_runner}
     input_kwargs = {"on_input_ready": on_input_ready} if on_input_ready is not None else {}
+    if on_ask_user is not None:
+        input_kwargs["on_ask_user"] = on_ask_user
     return await run_claude(
         message=message,
         session_id=session_id,

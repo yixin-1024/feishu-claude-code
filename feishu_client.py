@@ -132,6 +132,16 @@ def _use_v1_card() -> bool:
     return _card_mode() == "v1"
 
 
+def _callback_value(el: dict):
+    """2.0 交互元素的回调值：优先 value，没有就取 behaviors 里 callback 的 value。"""
+    if isinstance(el.get("value"), dict):
+        return el["value"]
+    for behavior in el.get("behaviors", []) or []:
+        if behavior.get("type") == "callback" and isinstance(behavior.get("value"), dict):
+            return behavior["value"]
+    return None
+
+
 def _downgrade_button(btn: dict) -> dict:
     """Card 2.0 button → v1 button（保留 value 供点击回调 action.value 读取）"""
     out = {
@@ -139,11 +149,37 @@ def _downgrade_button(btn: dict) -> dict:
         "text": btn.get("text", {"tag": "plain_text", "content": ""}),
         "type": btn.get("type", "default"),
     }
+    if out["type"] not in ("default", "primary", "danger"):
+        out["type"] = "primary" if "primary" in out["type"] else (
+            "danger" if "danger" in out["type"] else "default")
     if "size" in btn:
         out["size"] = btn["size"]
-    if "value" in btn:
-        out["value"] = btn["value"]
+    value = _callback_value(btn)
+    if value is not None:
+        out["value"] = value
+    for behavior in btn.get("behaviors", []) or []:
+        if behavior.get("type") == "open_url" and behavior.get("default_url"):
+            out["url"] = behavior["default_url"]
+    if "confirm" in btn:
+        out["confirm"] = btn["confirm"]
     return out
+
+
+def _downgrade_select(sel: dict) -> dict:
+    out = {k: sel[k] for k in ("tag", "placeholder", "options", "initial_option") if k in sel}
+    value = _callback_value(sel)
+    if value is not None:
+        out["value"] = value
+    return out
+
+
+# v1 能放进 action 行的交互元素
+_V1_ACTION_TAGS = {"button", "select_static", "overflow", "date_picker",
+                   "picker_time", "picker_datetime"}
+
+
+def _downgrade_action_item(el: dict) -> dict:
+    return _downgrade_button(el) if el.get("tag") == "button" else _downgrade_select(el)
 
 
 def _downgrade_element(el: dict) -> list:
@@ -151,21 +187,40 @@ def _downgrade_element(el: dict) -> list:
     tag = el.get("tag")
     if tag == "markdown":
         return [{"tag": "div", "text": {"tag": "lark_md", "content": el.get("content", "")}}]
-    if tag == "button":
-        return [{"tag": "action", "actions": [_downgrade_button(el)]}]
+    if tag in _V1_ACTION_TAGS:
+        return [{"tag": "action", "actions": [_downgrade_action_item(el)]}]
     if tag == "column_set":
-        # v1 无 flow 列布局：列里的 button 收拢成一个 action 行，其余元素逐个降级
+        # v1 无 flow 列布局：列里的按钮 / 下拉收拢成一个 action 行，其余元素逐个降级
         actions, others = [], []
         for col in el.get("columns", []):
             for sub in (col.get("elements") or []):
-                if sub.get("tag") == "button":
-                    actions.append(_downgrade_button(sub))
+                if sub.get("tag") in _V1_ACTION_TAGS:
+                    actions.append(_downgrade_action_item(sub))
                 else:
                     others.extend(_downgrade_element(sub))
         result = list(others)
         if actions:
             result.append({"tag": "action", "actions": actions})
         return result
+    if tag == "collapsible_panel":
+        # v1 没有折叠面板：标题一行 + 内容平铺
+        title = (((el.get("header") or {}).get("title") or {}).get("content") or "").strip()
+        out = [{"tag": "div", "text": {"tag": "lark_md", "content": title}}] if title else []
+        for sub in el.get("elements") or []:
+            out.extend(_downgrade_element(sub))
+        return out
+    if tag in ("form", "interactive_container"):
+        out = []
+        for sub in el.get("elements") or []:
+            out.extend(_downgrade_element(sub))
+        return out
+    if tag == "table":
+        import card_ui
+        text = card_ui.table_markdown(el)
+        return [{"tag": "div", "text": {"tag": "lark_md", "content": text}}] if text else []
+    if tag in ("chart", "person", "person_list", "input", "multi_select_static",
+               "select_person", "multi_select_person", "checker", "select_img"):
+        return []  # v1 不认，降级时直接丢掉（v1 只是 2.0 故障时的保命模式）
     if tag == "hr":
         return [{"tag": "hr"}]
     return [el]  # div/lark_md/img 等 v1 也认，原样保留
@@ -178,7 +233,11 @@ def _serialize_card(card: dict) -> str:
         v1_elements = []
         for el in elements:
             v1_elements.extend(_downgrade_element(el))
-        card = {"config": {"wide_screen_mode": True}, "elements": v1_elements}
+        v1 = {"config": {"wide_screen_mode": True}, "elements": v1_elements}
+        head = card.get("header")
+        if isinstance(head, dict) and head.get("title"):
+            v1["header"] = {"title": head["title"], "template": head.get("template", "blue")}
+        card = v1
     return json.dumps(card, ensure_ascii=False)
 
 
@@ -265,6 +324,40 @@ def _corner_title_row(title: str, corner: str) -> dict:
     }
 
 
+def _select_from_buttons(buttons: list[dict], spec: dict) -> tuple[Optional[dict], list[dict]]:
+    """把一组「run_cmd 同前缀」的按钮收成一个下拉框，剩下的按钮照旧。
+
+    spec = {"prefix": "/model ", "placeholder": "切换模型", "initial": "/model opus",
+            "keep": ["/model default"]}
+    下拉框的回调值 = {"action": "run_cmd_select", "opts": [可选命令…], cid/profile/_cc_uid}，
+    选中后 Lark 回调带 action.option（就是命令本身），dispatcher 核对在 opts 里才执行。
+    少于 2 个可收的按钮时不做下拉，原样返回。
+    """
+    prefix = spec.get("prefix") or ""
+    keep = set(spec.get("keep") or ())
+    picked, rest = [], []
+    for btn in buttons:
+        value = btn.get("value") if isinstance(btn.get("value"), dict) else {}
+        cmd = str(value.get("cmd") or "")
+        if (value.get("action") == "run_cmd" and prefix and cmd.startswith(prefix)
+                and cmd not in keep):
+            picked.append((btn, cmd))
+        else:
+            rest.append(btn)
+    if len(picked) < 2:
+        return None, buttons
+    base = {k: v for k, v in picked[0][0]["value"].items()
+            if k in ("cid", "profile", "_cc_uid")}
+    value = {"action": "run_cmd_select", "opts": [cmd for _, cmd in picked], **base}
+    import card_ui
+    dropdown = card_ui.select(
+        [(btn["text"], cmd) for btn, cmd in picked], value,
+        placeholder=spec.get("placeholder") or "请选择",
+        initial=spec.get("initial") or "",
+    )
+    return dropdown, rest
+
+
 def _card_json(content: str, loading: bool = False) -> str:
     """生成卡片 JSON 字符串（默认 Card JSON 2.0；LARK_CARD_MODE=v1 时降级 v1）"""
     return _serialize_card(_card_dict(content, loading=loading))
@@ -318,7 +411,8 @@ class FeishuClient:
         )
 
     def _protect_card_elements(self, elements: list[dict], message_id: str) -> list[dict]:
-        """Sign every callback button in an arbitrary Card JSON element tree."""
+        """Sign every callback value (buttons, dropdowns, form submits …) in an
+        arbitrary Card JSON element tree."""
         protected = copy.deepcopy(elements)
 
         def visit(node):
@@ -328,16 +422,18 @@ class FeishuClient:
                 return
             if not isinstance(node, dict):
                 return
-            if node.get("tag") == "button":
-                raw = node.get("value")
-                if not isinstance(raw, dict):
+            if "tag" in node:
+                raw = node.get("value") if isinstance(node.get("value"), dict) else None
+                if raw is None:
                     for behavior in node.get("behaviors", []) or []:
                         if behavior.get("type") == "callback" and isinstance(behavior.get("value"), dict):
                             raw = behavior["value"]
                             break
                 if isinstance(raw, dict):
                     signed = self._signed_action_value(raw, message_id)
-                    node["value"] = signed
+                    # 2.0 按钮两处都写（老客户端读 value）；其它元素只改原本就有的字段
+                    if node.get("tag") == "button" or isinstance(node.get("value"), dict):
+                        node["value"] = signed
                     for behavior in node.get("behaviors", []) or []:
                         if behavior.get("type") == "callback":
                             behavior["value"] = signed
@@ -526,8 +622,15 @@ class FeishuClient:
             self._remember_card_text(mid, content)
         return mid
 
-    async def update_card(self, message_id: str, content: str):
-        """更新已发送的卡片内容（带重试）。流式卡走 CardKit 增量推送，否则 PATCH。"""
+    async def update_card(self, message_id: str, content: str, *, card: Optional[dict] = None):
+        """更新已发送的卡片内容（带重试）。流式卡走 CardKit 增量推送，否则 PATCH。
+
+        card：同内容的富卡片（card_ui.card 拼的，带标题栏 / 折叠面板 / 停止按钮）。
+        给了就按它渲染，content 只进文本快照；流式卡不支持这些排版，仍推 content。
+        """
+        if card is not None and message_id not in self._streaming_cards:
+            await self.patch_card(message_id, card, content)
+            return
         if message_id in self._streaming_cards:
             await self._stream_update_text(message_id, content)
             self._remember_card_text(message_id, content)
@@ -551,7 +654,7 @@ class FeishuClient:
         await self._retry_with_backoff(_update, max_retries=3)
         self._remember_card_text(message_id, content)
 
-    async def update_card_final(self, message_id: str, content: str):
+    async def update_card_final(self, message_id: str, content: str, *, card: Optional[dict] = None):
         """卡片收尾：把内容钉成终态（完成/报错），抗飞书 patch 乱序。
 
         背景：v2 静态卡每次更新都是整卡 `apatch`，飞书对同一条消息「紧邻的两次
@@ -564,17 +667,71 @@ class FeishuClient:
         胜出；这次 patch 事件也顺带逼客户端重渲染（即便首次是纯客户端没刷新也兜住）。
         cardkit 流式卡本身用 sequence 号保序，不受此问题影响，直接走 update_card。
         """
-        await self.update_card(message_id, content)
+        rich = {"card": card} if card is not None else {}
+        await self.update_card(message_id, content, **rich)
         # 流式卡（cardkit）已由 sequence 保序，且收尾另有 finalize_streaming_card；
         # 不做二次写，避免多推一条打字机动画。
         if message_id in self._streaming_cards or self._FINAL_CONFIRM_DELAY <= 0:
             return
         await asyncio.sleep(self._FINAL_CONFIRM_DELAY)
         try:
-            await self.update_card(message_id, content)
+            await self.update_card(message_id, content, **rich)
         except Exception as e:
             # 确认写失败不影响主流程：首次 patch 绝大多数情况下已经成功。
             print(f"[card] 收尾确认写失败（忽略）: {e}", flush=True)
+
+    # ── 富卡片（标题栏 / 折叠面板 / 停止按钮 …）────────────────────
+    def _render_rich(self, message_id: str, card: dict) -> str:
+        """签名回调值 + 归一 markdown + 序列化（v1 模式自动降级）。"""
+        card = dict(card)
+        body = dict(card.get("body") or {})
+        elements = self._protect_card_elements(body.get("elements") or [], message_id)
+        import card_ui
+        for el in card_ui.iter_elements(elements):
+            if el.get("tag") == "markdown" and isinstance(el.get("content"), str):
+                el["content"] = normalize_lark_md(el["content"])
+        body["elements"] = elements
+        card["body"] = body
+        return _serialize_card(card)
+
+    async def patch_card(self, message_id: str, card: dict, text: str):
+        """用一张完整的 2.0 卡片（card_ui.card 拼的）原地更新消息。
+
+        text 是同内容的纯文字版：进文本快照（thread_context 读历史卡片用），
+        流式卡（cardkit）不支持这些排版时也拿它降级成整段文字推送。
+        """
+        if message_id in self._streaming_cards:
+            await self.update_card(message_id, text)
+            return
+        content = self._render_rich(message_id, card)
+
+        async def _update():
+            req = (
+                PatchMessageRequest.builder()
+                .message_id(message_id)
+                .request_body(PatchMessageRequestBody.builder().content(content).build())
+                .build()
+            )
+            resp = await self.client.im.v1.message.apatch(req)
+            if not resp.success():
+                raise FeishuApiError("patch 卡片失败", resp.code, resp.msg)
+
+        await self._retry_with_backoff(_update, max_retries=3)
+        self._remember_card_text(message_id, text)
+
+    async def reply_rich_card(self, message_id: str, card: dict, text: str) -> str:
+        """回复一条富卡片：先发纯文字占位拿到消息 id，再按这个 id 签名回调值 patch 上去。
+
+        回调值的签名绑定消息 id，发出去之前拿不到，所以必须两步。
+        """
+        mid = await self.reply_card(message_id, content=text or "…", loading=False)
+        await self.patch_card(mid, card, text)
+        return mid
+
+    async def send_rich_card_to_user(self, open_id: str, card: dict, text: str) -> str:
+        mid = await self.send_card_to_user(open_id, content=text or "…", loading=False)
+        await self.patch_card(mid, card, text)
+        return mid
 
     # ── CardKit 流式卡片（LARK_CARD_MODE=cardkit 时启用）──────────
     # 语义：建卡片实体 → 用消息 API 发"卡片引用" → card_element.content 传全量文本
@@ -1126,11 +1283,22 @@ class FeishuClient:
         return result
 
     async def update_card_with_buttons(self, message_id: str, content: str, buttons: list[dict],
-                                      flow: bool = False, corner: str = "", after: str = ""):
+                                      flow: bool = False, corner: str = "", after: str = "",
+                                      *, head: Optional[dict] = None, summary: str = "",
+                                      body: Optional[list[dict]] = None,
+                                      select: Optional[dict] = None,
+                                      lead: Optional[list[dict]] = None,
+                                      trail: Optional[list[dict]] = None):
         """更新卡片内容并附加操作按钮。flow=True 时横排自动换行，False 时竖排。
 
         corner：非空时把 content 第一行当标题，标题右边放这行灰色小字（/all 的刷新时间）。
         after：按钮**下面**再放一段正文（/all 的服务器状态）。
+        head / summary：卡片标题栏（card_ui.header）和会话列表预览文字。
+        lead：正文**上面**先放的一组元素（任务收尾卡的「过程」折叠面板）。
+        trail：正文**下面**、按钮上面放的一组元素（/usage 的柱状图）。
+        body：用这组元素代替 content 渲染正文（/server 的指标卡 + 表格）；
+              content 仍是纯文字版，进文本快照、流式卡降级时用。
+        select：把一组按钮收成下拉框（/model、/effort），见 _select_from_buttons。
 
         流式卡：先推最终全量文本，再关流式 + 用 CardKit 追加按钮（按钮必须等
         streaming_mode 关掉后才能交互），最后注销登记。流式卡不支持这两样排版，
@@ -1148,22 +1316,39 @@ class FeishuClient:
             title, _, content = content.partition("\n")
             title_row = _corner_title_row(title, corner)
             content = content.lstrip("\n")
-        base = _card_dict(content) if (content.strip() or not title_row) else {
-            "schema": "2.0", "body": {"elements": []}}
+        if body is not None:
+            base = {"schema": "2.0", "body": {"elements": copy.deepcopy(body)}}
+        else:
+            base = _card_dict(content) if (content.strip() or not title_row) else {
+                "schema": "2.0", "body": {"elements": []}}
         if title_row:
             base["body"]["elements"].insert(0, title_row)
+        if lead:
+            base["body"]["elements"][0:0] = copy.deepcopy(lead)
+        if trail:
+            base["body"]["elements"].extend(copy.deepcopy(trail))
+        if select:
+            dropdown, buttons = _select_from_buttons(buttons, select)
+            if dropdown is not None:
+                base["body"]["elements"].append(dropdown)
         btn_elements = []
         for i, btn in enumerate(buttons):
             signed_value = self._signed_action_value(btn["value"], message_id)
-            btn_elements.append({
+            el = {
                 "tag": "button",
                 "text": {"tag": "plain_text", "content": btn["text"]},
-                "type": "default",
+                "type": btn.get("type", "default"),
                 "size": "small",
                 "name": f"btn_{i}",
                 "value": signed_value,
                 "behaviors": [{"type": "callback", "value": signed_value}],
-            })
+            }
+            if btn.get("confirm"):
+                el["confirm"] = {
+                    "title": {"tag": "plain_text", "content": btn["confirm"][0]},
+                    "text": {"tag": "plain_text", "content": btn["confirm"][1]},
+                }
+            btn_elements.append(el)
         # 按钮可带 `group`（一行 markdown 小标题）：相邻同组的排在一起，换组时另起一段、
         # 先写小标题（/all 的「全局默认模型」那排）。不带 group 的就是老样子。
         groups: list[tuple[str, list[dict]]] = []
@@ -1184,7 +1369,15 @@ class FeishuClient:
                 base["body"]["elements"].extend(els)
         if after:
             base["body"]["elements"].extend(_card_dict(after)["body"]["elements"])
-        card_content = _serialize_card(base)
+        if head:
+            base["header"] = head
+        if summary:
+            base["config"] = {"update_multi": True, "summary": {"content": summary[:100]}}
+        if body is not None or lead or select or trail:
+            # 自定义元素里可能还有别的回调（下拉框等），统一签名 + 归一 markdown
+            card_content = self._render_rich(message_id, base)
+        else:
+            card_content = _serialize_card(base)
 
         async def _update():
             req = (

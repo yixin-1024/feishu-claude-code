@@ -174,12 +174,14 @@ async def test_status_shows_profile_default_and_conversation_override(
     default_status = await commands.handle_command(
         "status", "", "ou_user", "oc_chat", store, bot=_bot("codex")
     )
+    default_status = default_status["text"] if isinstance(default_status, dict) else default_status
     assert "推理强度: `ultra`（跟随默认）" in default_status
 
     await store.set_effort("ou_user", "oc_chat", "low")
     override_status = await commands.handle_command(
         "status", "", "ou_user", "oc_chat", store, bot=_bot("codex")
     )
+    override_status = override_status["text"] if isinstance(override_status, dict) else override_status
     assert "推理强度: `low`（当前对话覆盖）" in override_status
 
 
@@ -191,6 +193,7 @@ async def test_status_omits_effort_for_unsupported_runner(tmp_path, monkeypatch)
     status = await commands.handle_command(
         "status", "", "ou_user", "oc_chat", store, bot=_bot("opencode")
     )
+    status = status["text"] if isinstance(status, dict) else status  # 卡片版带 body
 
     assert "Runner: `opencode`" in status
     assert "推理强度:" not in status

@@ -75,7 +75,7 @@ async def test_hung_patch_does_not_wedge_the_run():
     bot, active_run = _bot()
     started = []
 
-    async def update_card(message_id, content):
+    async def update_card(message_id, content, **_kw):
         started.append(content)
         if len(started) == 1:
             await asyncio.sleep(3600)  # 模拟死连接：永不返回、永不报错
@@ -128,7 +128,7 @@ async def test_push_failures_mute_then_recover():
     calls = []
     fail = {"on": True}
 
-    async def update_card(message_id, content):
+    async def update_card(message_id, content, **_kw):
         calls.append(content)
         if fail["on"]:
             raise RuntimeError("boom")

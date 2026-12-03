@@ -438,6 +438,7 @@ HELP_TEXT = """\
 `/accounts` — 账户全景（Claude runner：Max 用量 + 智能切换状态；agy runner：Antigravity 账号）
 `/switch <账户>` — 切换本机全局账户（Claude Code；agy runner 下切 Antigravity 账号，`/switch save [名字]` 存当前号）
 `/server` 或 `/sys` — 本机 CPU / 负载 / 内存 / 磁盘 / 进程一屏看
+`/cron` — 本群的定时任务，卡片上直接暂停 / 恢复 / 删除
 `/all` — 用量 + 服务器状态一张卡（刷新按钮两块一起刷）；管理员还能在卡上一键换默认模型（Fable / Opus / Sonnet / Haiku）和默认推理强度（Low ~ Max）：**私聊里改全局**（所有 Claude bot），**群里改只对本群生效**（有「跟随全局」按钮）；也可发 `/all model fable`、`/all effort high`、`/all model global`
 
 **审计：**
@@ -465,6 +466,146 @@ HELP_TEXT = """\
 
 **发送任意普通消息即可与当前 runner 对话。**\
 """
+
+
+def _fmt_next_run(raw) -> str:
+    if not raw:
+        return "—"
+    try:
+        dt = datetime.fromisoformat(str(raw))
+        return dt.strftime("%m-%d %H:%M")
+    except Exception:  # noqa: BLE001
+        return str(raw)[:16]
+
+
+def cron_overview(chat_id: str, headline: str = "") -> "str | dict":
+    """/cron：本群的重复定时任务，每个一行，带暂停 / 恢复 / 删除按钮。"""
+    import card_ui
+    import cron_store
+    raw_chat = (chat_id or "").split(":", 1)[0]
+    if not raw_chat.startswith("oc_"):
+        return "⏰ 定时任务是按群归属的，请在群里（或群里的话题里）发 `/cron`。"
+    try:
+        active = cron_store.list_active(raw_chat)
+        paused = cron_store.list_paused(raw_chat)
+    except Exception as e:  # noqa: BLE001
+        return f"❌ 读取定时任务失败：{type(e).__name__}: {e}"
+    next_runs: dict[str, str] = {}
+    try:
+        import scheduler
+        res = scheduler.list_crons(raw_chat)
+        for j in res.get("jobs") or []:
+            next_runs[str(j.get("name"))] = j.get("next_run") or ""
+    except Exception:  # noqa: BLE001 —— 拿不到下次时间不影响列表
+        pass
+
+    head = f"⏰ **本群定时任务**　{len(active)} 个在跑" + (f"，{len(paused)} 个暂停" if paused else "")
+    lines = ([headline, ""] if headline else []) + [head]
+    if not active and not paused:
+        lines.append("（本群还没有定时任务。让 AI 用 schedule_cron 排一个，或者说「每天 9 点帮我…」）")
+        return {"text": "\n".join(lines), "buttons": [{
+            "text": "🔄 刷新", "value": {"action": "run_cmd", "cmd": "/cron", "cid": chat_id}}]}
+
+    def _btn(text, op, name, typ="default", confirm=None):
+        return card_ui.button(text, {"action": "cron_op", "op": op, "name": name, "cid": chat_id},
+                              type=typ, confirm=confirm)
+
+    els = card_ui.md("\n".join(lines))
+    for t in active:
+        title = t["title"] or t["name"]
+        nxt = _fmt_next_run(next_runs.get(t["name"]))
+        meta = f"`{t['cron']}` · 下次 {nxt}" + (f" · {t['model']}" if t["model"] else "")
+        lines.append(f"- ▶️ **{title}**　{meta}　<font color='grey'>{t['name']}</font>")
+        els.append(_cron_row(
+            f"▶️ **{title}**\n<font color='grey'>{meta} · {t['name']}</font>",
+            [_btn("⏸ 暂停", "pause", t["name"]),
+             _btn("🗑 删除", "cancel", t["name"], "danger",
+                  ("删除这个定时任务？", f"「{title}」会被删掉（留档可人工找回）。"))]))
+    for t in paused:
+        title = t["title"] or t["name"]
+        lines.append(f"- ⏸ **{title}**　`{t['cron']}`（已暂停）　<font color='grey'>{t['name']}</font>")
+        els.append(_cron_row(
+            f"⏸ **{title}**　<font color='grey'>已暂停</font>\n"
+            f"<font color='grey'>`{t['cron']}` · {t['name']}</font>",
+            [_btn("▶️ 恢复", "resume", t["name"], "primary"),
+             _btn("🗑 删除", "cancel", t["name"], "danger",
+                  ("删除这个定时任务？", f"「{title}」会被删掉（留档可人工找回）。"))]))
+    els.append(card_ui.note("cron 写法：分 时 日 月 周（上海时间）；改时间 / 改内容直接跟 AI 说"))
+    return {
+        "text": "\n".join(lines),
+        "buttons": [{"text": "🔄 刷新", "value": {"action": "run_cmd", "cmd": "/cron", "cid": chat_id}}],
+        "body": els,
+    }
+
+
+def _cron_row(left_md: str, buttons: list[dict]) -> dict:
+    return {
+        "tag": "column_set", "flex_mode": "none", "horizontal_spacing": "8px",
+        "margin": "4px 0px 0px 0px",
+        "columns": [
+            {"tag": "column", "width": "weighted", "weight": 1, "vertical_align": "center",
+             "elements": [{"tag": "markdown", "content": left_md}]},
+            {"tag": "column", "width": "auto", "vertical_align": "center",
+             "elements": [{"tag": "column_set", "flex_mode": "none", "horizontal_spacing": "4px",
+                           "columns": [{"tag": "column", "width": "auto", "elements": [b]}
+                                       for b in buttons]}]},
+        ],
+    }
+
+
+def _status_card_elements(lines: list[str], *, model: str, context_line: str) -> list[dict]:
+    """/status 的卡片版：上面三个指标（模型 / 推理强度 / 上下文占比），下面一张两列表。"""
+    import card_ui
+    rows = []
+    kv: dict[str, str] = {}
+    for line in lines[1:]:
+        m = re.match(r"^([^:：`]{1,12})[:：]\s*(.*)$", line)
+        if m:
+            k, v = m.group(1).strip(), m.group(2).strip()
+        else:
+            k, v = "", line.strip()
+        if not v:
+            continue
+        kv[k] = v
+        if k not in ("模型", "推理强度", "上下文"):  # 这三个上面指标卡里有了
+            rows.append({"k": k, "v": v})
+    if not rows:
+        return []
+    effort = re.sub(r"[`*]", "", kv.get("推理强度", "")).split("（")[0].strip()
+    pct = re.search(r"\(([\d.]+)%\)", context_line or "") or re.search(r"([\d.]+)%", context_line or "")
+    ctx_val = f"{float(pct.group(1)):.0f}%" if pct else "—"
+    ctx_color = ("red" if pct and float(pct.group(1)) >= 80 else
+                 "orange" if pct and float(pct.group(1)) >= 50 else "green")
+    short_model = re.sub(r"^claude-", "", re.sub(r"[`*]", "", model or "")) or "—"
+    kpis = [("模型", short_model, "", "blue")]
+    if effort:
+        kpis.append(("推理强度", effort, "", "violet"))
+    ctx_sub = re.sub(r"[`]", "", (context_line or "").split(":", 1)[-1]).strip()
+    kpis.append(("上下文", ctx_val, ctx_sub if pct else "", ctx_color))
+    return (card_ui.md(lines[0]) + [card_ui.kpi_row(kpis)]
+            + [card_ui.table([card_ui.col("k", "项目", width="90px"),
+                              card_ui.col("v", "当前值", "lark_md")], rows, page_size=10)])
+
+
+def _current_option_cmd(buttons: list[dict], prefix: str, current: str, runner: str = "") -> str:
+    """一排切换按钮里，哪个对应当前值（下拉框默认选中它）。认别名：/model opus ↔ claude-opus-…"""
+    cur = (current or "").strip().lower()
+    if not cur:
+        return ""
+    for btn in buttons:
+        cmd = str((btn.get("value") or {}).get("cmd") or "")
+        if not cmd.startswith(prefix):
+            continue
+        arg = cmd[len(prefix):].strip()
+        if not arg or arg in ("default",):
+            continue
+        try:
+            resolved = resolve_model_alias(arg, runner) if prefix.startswith("/model") else arg
+        except Exception:  # noqa: BLE001
+            resolved = arg
+        if arg.lower() == cur or str(resolved or "").lower() == cur:
+            return cmd
+    return ""
 
 
 def parse_command(text: str) -> Optional[Tuple[str, str]]:
@@ -514,7 +655,7 @@ EFFORT_SHORTCUTS: Tuple[str, ...] = ("low", "medium", "high", "xhigh", "max")
 BOT_COMMANDS = {
     "help", "h", "new", "clear", "resume", "runner", "model", "effort", "mode", "status", "cd", "ls",
     "exec", "workspace", "ws", "skills", "mcp", "usage", "accounts", "switch", "stop",
-    "restart", "group", "acl", "defaults", "server", "sys", "all",
+    "restart", "group", "acl", "defaults", "server", "sys", "all", "cron", "crons",
     *MODEL_SHORTCUTS,
     *EFFORT_SHORTCUTS,
 }
@@ -536,6 +677,8 @@ READONLY_WHEN_BARE = frozenset({
     "resume", "workspace", "ws", "model", "runner", "effort", "mode",
     # `/all switch <token>` 是卡片上的切号按钮，会改本机全局凭证
     "all",
+    # 裸 /cron 只列本群定时任务；暂停 / 恢复 / 删除走卡片按钮（cron_op）
+    "cron", "crons",
 })
 
 
@@ -993,6 +1136,32 @@ def _usage_other_line(a, tail: str = "", countdown: bool = False) -> str:
     return f"`{a.name}` {mark} " + " · ".join(parts) + tail
 
 
+def _usage_chart(accounts, current: Optional[str]) -> Optional[dict]:
+    """/usage 的柱状图：每个账户 / token 的周额度、5 小时额度还剩多少（%）。"""
+    import card_ui
+    values = []
+    for a in accounts:
+        if getattr(a, "probe_error", None) or getattr(a, "u7d", None) is None:
+            continue
+        name = ("● " if a.name == current else "") + a.name
+        values.append({"acct": name, "kind": "周额度剩余", "left": round(max(0.0, 1 - a.u7d) * 100)})
+        if getattr(a, "u5h", None) is not None:
+            values.append({"acct": name, "kind": "5 小时剩余", "left": round(max(0.0, 1 - a.u5h) * 100)})
+    if not values:
+        return None
+    return card_ui.chart({
+        "type": "bar",
+        "title": {"text": "各账户剩余额度（%）"},
+        "data": {"values": values},
+        "xField": ["acct", "kind"],
+        "yField": "left",
+        "seriesField": "kind",
+        "axes": [{"orient": "left", "min": 0, "max": 100}],
+        "label": {"visible": True},
+        "legends": {"visible": True, "orient": "bottom"},
+    }, aspect_ratio="16:9" if len(values) > 4 else "2:1")
+
+
 def _account_usage_data(acc) -> dict:
     """Account → _usage_single_account_lines 吃的 dict。"""
     return {
@@ -1044,7 +1213,12 @@ def _get_env_token_usage(chat_id: Optional[str] = None, compact: bool = False) -
         return "\n".join(lines).rstrip()
     if any(b.get("value", {}).get("action") == "switch_usage" for b in buttons):
         lines.append("👇 点按钮切 token" if compact else "👇 点按钮切 token（只影响新任务）")
-    return {"text": "\n".join(lines), "buttons": buttons}
+    reply = {"text": "\n".join(lines), "buttons": buttons}
+    if not compact and len(accounts) > 1:
+        chart = _usage_chart(accounts.values(), active)
+        if chart:
+            reply["trail"] = [chart]  # 正文下面、按钮上面
+    return reply
 
 
 def _get_usage(chat_id: Optional[str] = None, compact: bool = False) -> "str | dict":
@@ -1173,7 +1347,12 @@ def _get_usage(chat_id: Optional[str] = None, compact: bool = False) -> "str | d
     if buttons:
         if any(b.get("value", {}).get("action") == "switch_usage" for b in buttons):
             lines.append("👇 点按钮切换 Claude Code 账户")
-        return {"text": "\n".join(lines), "buttons": buttons}
+        reply = {"text": "\n".join(lines), "buttons": buttons}
+        if not compact and len(accounts) > 1:
+            chart = _usage_chart(accounts.values(), current)
+            if chart:
+                reply["trail"] = [chart]  # 正文下面、按钮上面
+        return reply
     return "\n".join(lines)
 
 
@@ -3249,6 +3428,12 @@ async def handle_command(
                     f"{default_line}{hint}"
                 ),
                 "buttons": buttons,
+                # 飞书卡片上收成一个下拉框（当前模型默认选中）；Telegram 仍是一排按钮
+                "select": {
+                    "prefix": "/model ", "placeholder": "切换模型",
+                    "initial": _current_option_cmd(buttons, "/model ", cur.model, runner),
+                    "keep": ["/model default"],
+                },
             }
         # /model default|reset|clear|默认 → 清除 override，回落 profile 默认
         if args.strip().lower() in {"default", "reset", "clear", "默认", "跟随默认"}:
@@ -3324,6 +3509,11 @@ async def handle_command(
                     "可用档位受当前模型能力限制。"
                 ),
                 "buttons": buttons,
+                "select": {
+                    "prefix": "/effort ", "placeholder": "切换推理强度",
+                    "initial": f"/effort {str(effective).lower()}",
+                    "keep": ["/effort default"],
+                },
             }
 
         requested = args.strip().lower()
@@ -3389,7 +3579,11 @@ async def handle_command(
             lines.append(context_line)
         if quota_line:
             lines.append(quota_line)
-        return "\n".join(lines)
+        text = "\n".join(lines)
+        if not chat_id:
+            return text
+        body = _status_card_elements(lines, model=model, context_line=context_line)
+        return {"text": text, "buttons": [], "body": body} if body else text
 
     elif cmd == "mode":
         if not args:
@@ -3678,18 +3872,24 @@ async def handle_command(
     elif cmd == "all":
         return await _get_all(args, user_id, chat_id, store, bot)
 
+    elif cmd in ("cron", "crons"):
+        return await asyncio.to_thread(cron_overview, chat_id)
+
     elif cmd in ("server", "sys"):
         import server_stats
-        text = await asyncio.to_thread(server_stats.get_report)
         if not chat_id:
-            return text
-        return {
+            return await asyncio.to_thread(server_stats.get_report)
+        text, elements = await asyncio.to_thread(server_stats.get_report_rich)
+        reply = {
             "text": text,
             "buttons": [{
                 "text": "🔄 刷新",
                 "value": {"action": "run_cmd", "cmd": "/server", "cid": chat_id},
             }],
         }
+        if elements:
+            reply["body"] = elements  # 卡片上画指标卡 + 表格，text 是文字版
+        return reply
 
     elif cmd == "accounts":
         cur = await store.get_current(user_id, chat_id)

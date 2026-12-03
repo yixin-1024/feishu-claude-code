@@ -404,3 +404,86 @@ def get_report(compact: bool = False) -> str:
         return render_compact(snap) if compact else render(snap)
     except Exception as e:  # noqa: BLE001 —— 看板命令本身不能把 bot 带崩
         return f"❌ 读取服务器指标失败：{type(e).__name__}: {e}"
+
+
+# ── 卡片版（/server 的指标卡 + 表格）──────────────────────────
+
+_LVL_COLOR = {"🟢": "green", "🟡": "orange", "🔴": "red", "⚪": "grey"}
+
+
+def render_elements(snap: dict) -> list[dict]:
+    """同一份快照画成卡片元素：顶上一排指标卡，下面磁盘 / 进程表，详情折叠。
+
+    文字版 render() 照旧生成，放进最底下的折叠面板（内存压力、cgroup 这些细项
+    只在那里有），同时也是 Telegram / 文本快照用的版本。
+    """
+    import card_ui
+
+    cores = snap["cores"]
+    kpis = []
+    cpu = snap.get("cpu")
+    if cpu is not None:
+        kpis.append(("CPU", f"{cpu:.0f}%", f"{cores} 核", _LVL_COLOR[_lvl(cpu, 70, 90)]))
+    mem = snap.get("mem") or {}
+    if mem.get("MemTotal"):
+        total, avail = mem["MemTotal"], mem.get("MemAvailable", mem.get("MemFree", 0))
+        used_pct = (total - avail) / total * 100
+        kpis.append(("内存", f"{used_pct:.0f}%", f"可用 {_size(avail)} / {_size(total)}",
+                     _LVL_COLOR[_lvl(used_pct, 80, 90)]))
+    disks = snap.get("disks") or []
+    root = next((d for d in disks if d["mount"] == "/"), disks[0] if disks else None)
+    if root:
+        denom = root["used"] + root["free"]
+        pct = root["used"] / denom * 100 if denom else 0.0
+        kpis.append((f"磁盘 {root['mount']}", f"{pct:.0f}%", f"剩 {_size(root['free'])}",
+                     _LVL_COLOR[_lvl(pct, 80, 90)]))
+    if snap.get("load"):
+        l1, l5, _ = snap["load"]
+        kpis.append(("负载", f"{l1:.2f}", f"5 分钟 {l5:.2f} · 满载≈{cores}",
+                     _LVL_COLOR[_lvl(l1 / cores * 100, 80, 150)]))
+
+    head_bits = [f"`{snap['host']}`", snap["now"].strftime("%m-%d %H:%M:%S")]
+    if snap.get("uptime"):
+        head_bits.append(f"已运行 {_dur(snap['uptime'])}")
+    els = card_ui.md("🖥️ **服务器状态** · " + " · ".join(head_bits))
+    if kpis:
+        els.append(card_ui.kpi_row(kpis))
+
+    if len(disks) > 1:
+        rows = []
+        for d in disks:
+            denom = d["used"] + d["free"]
+            pct = d["used"] / denom * 100 if denom else 0.0
+            color = _LVL_COLOR[_lvl(pct, 80, 90)]
+            rows.append({"m": d["mount"], "p": card_ui.tag_cell(f"{pct:.0f}%", color),
+                         "u": f"{_size(d['used'])} / {_size(d['total'])}", "f": _size(d["free"])})
+        els.append(card_ui.table(
+            [card_ui.col("m", "挂载点"), card_ui.col("p", "已用", "options"),
+             card_ui.col("u", "已用 / 总量"), card_ui.col("f", "剩余")], rows))
+
+    procs = snap.get("procs") or []
+    if procs:
+        top = sorted(procs, key=lambda p: p["rss"], reverse=True)[:_TOP_N]
+        rows = [{"n": p["comm"], "pid": str(p["pid"]), "mem": _size(p["rss"]),
+                 "cpu": f"{p['cpu']:.0f}%"} for p in top]
+        n_claude = sum(1 for p in procs if p["comm"] == "claude")
+        els += card_ui.md(f"**进程**　共 {len(procs)} 个，其中 claude {n_claude} 个；内存占用前 {_TOP_N}：")
+        els.append(card_ui.table(
+            [card_ui.col("n", "进程"), card_ui.col("pid", "PID"),
+             card_ui.col("mem", "内存"), card_ui.col("cpu", "CPU")], rows))
+
+    els.append(card_ui.text_panel("📋 详细指标（内存压力 / Swap / 服务 cgroup …）", render(snap)))
+    return els
+
+
+def get_report_rich() -> tuple[str, list[dict] | None]:
+    """(文字版, 卡片元素)。采集失败时卡片元素为 None，只给文字。"""
+    try:
+        snap = collect()
+    except Exception as e:  # noqa: BLE001
+        return f"❌ 读取服务器指标失败：{type(e).__name__}: {e}", None
+    text = render(snap)
+    try:
+        return text, render_elements(snap)
+    except Exception:  # noqa: BLE001 —— 卡片画不出来就退回文字版
+        return text, None

@@ -76,6 +76,9 @@ class HttpHandlers:
     schedule_cron: Callable[..., dict]
     list_crons: Callable[..., dict]
     cancel_wake: Optional[Callable[..., dict]] = None
+    # 同步：停止按钮 / 下拉框 / 提问卡 / 定时任务按钮（dispatcher.card_action_ext）。
+    # 返回 (toast 类型, 文案)，不认识的动作返回 None。
+    card_action_ext: Optional[Callable[..., Optional[tuple]]] = None
 
 
 _bot_loop: Optional[asyncio.AbstractEventLoop] = None
@@ -1101,6 +1104,17 @@ class _CardCallbackHandler(BaseHTTPRequestHandler):
 
         log(bot.profile.name, "http", "info",
             f"卡片回调 user={user_id[:8]}... action={action_type or 'reply'}")
+
+        ext_handler = getattr(_handlers, "card_action_ext", None)
+        if ext_handler is not None:
+            ext = ext_handler(
+                bot, action_type, value, user_id=user_id, chat_id=chat_id,
+                clicked_msg_id=clicked_msg_id, option=str(action.get("option") or ""),
+                form_value=action.get("form_value") if isinstance(action.get("form_value"), dict) else {},
+            )
+            if ext is not None:
+                self._respond(200, {"toast": {"type": ext[0], "content": ext[1]}})
+                return
 
         if action_type == "set_mode":
             mode = value.get("mode", "")

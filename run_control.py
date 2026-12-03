@@ -110,6 +110,9 @@ class ActiveRun:
     on_inject: Callable[[str, bool], Awaitable[None]] | None = field(default=None, repr=False)
     # on_note(text)：在卡片上补一行说明（如「撤回了一条插话」）。
     on_note: Callable[[str], Awaitable[None]] | None = field(default=None, repr=False)
+    # 模型调了 AskUserQuestion、正在等用户在提问卡上回答时 = 那个提问的 ask_id
+    # （ask_user.py）。这期间用户在话题里打的字直接当作回答。
+    pending_ask: str = ""
 
 
 def _key(user_id: str, chat_id: str) -> str:
