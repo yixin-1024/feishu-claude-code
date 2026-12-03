@@ -221,6 +221,23 @@ async def test_tool_use_and_result_summaries(make_gw):
     assert tr["name"] == "Bash" and tr["is_error"] is False and "Test Co" in tr["summary"]
 
 
+async def test_subagent_tool_calls_carry_parent_and_its_text_is_not_the_answer(make_gw):
+    gw, client, cwd = await make_gw()
+    rid = await _start(client, prompt="MODE:subagent")
+    evts = await client.events(rid)
+    uses = [e["data"] for e in evts if e["type"] == "tool_use"]
+    results = [e["data"] for e in evts if e["type"] == "tool_result"]
+    assert uses == [
+        {"id": "toolu_a", "name": "Agent", "summary": json.dumps(
+            {"description": "fetch", "prompt": "fetch https://example.com/"})},
+        {"id": "toolu_s", "name": "WebFetch", "summary": "https://example.com/", "parent": "toolu_a"},
+    ]
+    assert [(r["id"], r["name"], r.get("parent")) for r in results] == [
+        ("toolu_s", "WebFetch", "toolu_a"), ("toolu_a", "Agent", None)]
+    assert "".join(e["data"]["text"] for e in evts if e["type"] == "text_delta") == "Example Domain"
+    assert evts[-1]["type"] == "done" and evts[-1]["data"]["text"] == "Example Domain"
+
+
 async def test_cli_flags_restricted_toolset(make_gw):
     gw, client, cwd = await make_gw()
     (cwd / "CLAUDE.md").write_text("# agent\n")

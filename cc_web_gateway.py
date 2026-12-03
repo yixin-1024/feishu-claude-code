@@ -475,6 +475,12 @@ def summarize_tool_input(name: str, inp: Any) -> str:
     return _clip(json.dumps(inp, ensure_ascii=False))
 
 
+def _parent_of(data: dict) -> dict[str, str]:
+    """stream-json 里子 agent 的消息带 parent_tool_use_id（主 agent 的为 null）→ {"parent": id} 或 {}。"""
+    pid = data.get("parent_tool_use_id")
+    return {"parent": _clip(str(pid), 128)} if isinstance(pid, str) and pid else {}
+
+
 def summarize_tool_result(content: Any) -> str:
     if isinstance(content, list):
         parts = []
@@ -1501,12 +1507,16 @@ class Gateway:
                                                       "agent_version": run.agent_version})
                 elif et == "stream_event":
                     evt = data.get("event") or {}
-                    if evt.get("type") == "content_block_delta":
+                    # 子 agent（Task / Agent）自己的文字不是本轮回答（带 parent_tool_use_id 的不收）
+                    if evt.get("type") == "content_block_delta" and not data.get("parent_tool_use_id"):
                         delta = evt.get("delta") or {}
                         if delta.get("type") == "text_delta" and delta.get("text"):
                             full_text += delta["text"]
                             await run.emit("text_delta", {"text": delta["text"]})
                 elif et == "assistant":
+                    # 子 agent 的工具调用也推（parent = 派它的那次 Task / Agent 调用的 id），
+                    # 调用方据此记出网、在步骤里标「子任务」
+                    parent = _parent_of(data)
                     for block in (data.get("message") or {}).get("content") or []:
                         if isinstance(block, dict) and block.get("type") == "tool_use":
                             name = str(block.get("name") or "")
@@ -1515,8 +1525,10 @@ class Gateway:
                             await run.emit("tool_use", {
                                 "id": tid, "name": name,
                                 "summary": summarize_tool_input(name, block.get("input")),
+                                **parent,
                             })
                 elif et == "user":
+                    parent = _parent_of(data)
                     content = (data.get("message") or {}).get("content")
                     for block in content if isinstance(content, list) else []:
                         if isinstance(block, dict) and block.get("type") == "tool_result":
@@ -1525,6 +1537,7 @@ class Gateway:
                                 "id": tid, "name": tool_names.get(tid, ""),
                                 "is_error": bool(block.get("is_error")),
                                 "summary": summarize_tool_result(block.get("content")),
+                                **parent,
                             })
                 elif et == "result":
                     sid = data.get("session_id")

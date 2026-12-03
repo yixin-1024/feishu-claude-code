@@ -6,6 +6,7 @@
     MODE:silent → 吐完 init 就一声不吭睡 60s（测 idle 超时）
     MODE:chatty → 不停吐无关事件（测 wall-clock 超时）
     MODE:tools  → 一次 Bash(rg-tool) 工具调用 + 结果，再回文本
+    MODE:subagent → Agent 调用，子 agent（parent_tool_use_id）里一次 WebFetch + 它自己的文字，再回文本
     MODE:recall → 回 "PREV=<上一轮 prompt>"（测 resume）
     MODE:echoenv→ 回 RG_RUN_TOKEN 的值（测脱敏）
     MODE:echorelay→ 回 ANTHROPIC_AUTH_TOKEN 的值（测中转站 token 脱敏）
@@ -92,6 +93,24 @@ def main():
              "content": [{"type": "text", "text": "{\"id\": 42, \"name\": \"Test Co\"}"}]}]}})
         text_delta("Customer is Test Co")
         result("Customer is Test Co", sid)
+        return
+    if "MODE:subagent" in prompt:
+        out({"type": "assistant", "parent_tool_use_id": None, "message": {"content": [
+            {"type": "tool_use", "id": "toolu_a", "name": "Agent",
+             "input": {"description": "fetch", "prompt": "fetch https://example.com/"}}]}})
+        out({"type": "assistant", "parent_tool_use_id": "toolu_a", "message": {"content": [
+            {"type": "tool_use", "id": "toolu_s", "name": "WebFetch",
+             "input": {"url": "https://example.com/", "prompt": "title"}}]}})
+        out({"type": "user", "parent_tool_use_id": "toolu_a", "message": {"content": [
+            {"type": "tool_result", "tool_use_id": "toolu_s", "is_error": False,
+             "content": [{"type": "text", "text": "Example Domain"}]}]}})
+        out({"type": "stream_event", "parent_tool_use_id": "toolu_a",
+             "event": {"type": "content_block_delta", "delta": {"type": "text_delta", "text": "SUBTEXT "}}})
+        out({"type": "user", "parent_tool_use_id": None, "message": {"content": [
+            {"type": "tool_result", "tool_use_id": "toolu_a", "is_error": False,
+             "content": [{"type": "text", "text": "title: Example Domain"}]}]}})
+        text_delta("Example Domain")
+        result("Example Domain", sid)
         return
     if "MODE:recall" in prompt:
         msg = "PREV=" + (prev[-1] if prev else "<none>")
