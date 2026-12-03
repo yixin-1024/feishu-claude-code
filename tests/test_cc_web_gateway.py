@@ -281,6 +281,118 @@ async def test_cli_flags_system_prompt_replace_mode(make_gw):
         assert "--system-prompt-file" in argv and "--append-system-prompt-file" not in argv
 
 
+_OPEN_APP = {
+    "CC_WEB_APP_RG_NEXT_RESTRICTED": "0",
+    "CC_WEB_APP_RG_NEXT_STRICT_MCP": "0",
+    "CC_WEB_APP_RG_NEXT_ALLOW_BYPASS": "1",
+    "CC_WEB_APP_RG_NEXT_PERMISSION_MODE": "bypassPermissions",
+    "CC_WEB_APP_RG_NEXT_ALLOWED_TOOLS": "*",
+    "CC_WEB_APP_RG_NEXT_SYSTEM_PROMPT_MODE": "replace",
+}
+
+
+async def test_cli_flags_open_app_runs_like_cc_lark(make_gw):
+    """RG V10：应用显式放开后像 cc-lark 主 bot 一样跑——不 restricted、加载 MCP、bypassPermissions、
+    不点名工具（全部内置工具）；规则仍按 replace 挂。"""
+    gw, client, cwd = await make_gw(**_OPEN_APP)
+    (cwd / "CLAUDE.md").write_text("# agent\n")
+    rid = await _start(client)
+    await client.events(rid)
+    argv = _calls(cwd)[-1]["argv"]
+    for flag in ("--restricted", "--strict-mcp-config", "--tools", "--allowedTools", "--disallowedTools",
+                 "--dangerously-skip-permissions"):
+        assert flag not in argv, flag
+    assert argv[argv.index("--permission-mode") + 1] == "bypassPermissions"
+    assert argv[argv.index("--system-prompt-file") + 1] == str(cwd / "CLAUDE.md")
+    assert argv[argv.index("--model") + 1] == "sonnet"
+
+
+async def test_cli_flags_each_switch_is_independent(make_gw):
+    # 只关 STRICT_MCP：仍 restricted、仍白名单
+    gw, client, cwd = await make_gw(CC_WEB_APP_RG_NEXT_STRICT_MCP="0")
+    rid = await _start(client)
+    await client.events(rid)
+    argv = _calls(cwd)[-1]["argv"]
+    assert "--restricted" in argv and "--strict-mcp-config" not in argv
+    assert argv[argv.index("--tools") + 1] == "Bash,Read,Grep,Glob,WebSearch,WebFetch"
+    assert argv[argv.index("--permission-mode") + 1] == "dontAsk"
+
+
+async def test_cli_flags_empty_allowed_tools_means_all_tools(make_gw):
+    gw, client, cwd = await make_gw(CC_WEB_APP_RG_NEXT_ALLOWED_TOOLS="",
+                                    CC_WEB_APP_RG_NEXT_DISALLOWED_TOOLS="Bash(rm:*)")
+    rid = await _start(client)
+    await client.events(rid)
+    argv = _calls(cwd)[-1]["argv"]
+    assert "--tools" not in argv and "--allowedTools" not in argv
+    # 拒绝规则照样带（空才不带）；没放开的部分仍是默认
+    assert argv[argv.index("--disallowedTools") + 1] == "Bash(rm:*)"
+    assert "--restricted" in argv and "--strict-mcp-config" in argv
+    assert argv[argv.index("--permission-mode") + 1] == "dontAsk"
+
+
+async def test_set_env_and_path_extra_reach_claude(make_gw, monkeypatch):
+    monkeypatch.setenv("SHELL", "/usr/sbin/nologin")
+    gw, client, cwd = await make_gw(
+        **_OPEN_APP,
+        CC_WEB_APP_RG_NEXT_PATH_EXTRA="/var/lib/x/.npm-global/bin,/opt/claude/bin",
+        CC_WEB_APP_RG_NEXT_SET_ENV="NPM_CONFIG_PREFIX=/var/lib/x/.npm-global, PLAYWRIGHT_BROWSERS_PATH=/opt/pw,SHELL=/bin/bash")
+    rid = await _start(client, env={"RG_RUN_TOKEN": "rt-1"})
+    await client.events(rid)
+    env = _calls(cwd)[-1]["env"]
+    parts = env["PATH"].split(":")
+    assert parts[:3] == [str(cwd / "bin"), "/var/lib/x/.npm-global/bin", "/opt/claude/bin"]
+    assert "/usr/bin" in parts and parts.index("/usr/bin") > 2
+    assert env["NPM_CONFIG_PREFIX"] == "/var/lib/x/.npm-global"
+    assert env["PLAYWRIGHT_BROWSERS_PATH"] == "/opt/pw"
+    assert env["SHELL"] == "/bin/bash"          # 配置盖过继承来的 nologin
+    assert env["RG_RUN_TOKEN"] == "rt-1"
+    assert env["CLAUDE_CODE_OAUTH_TOKEN"] == "fake-cred"
+
+
+async def test_set_env_cannot_be_overridden_by_request(make_gw):
+    gw, client, cwd = await make_gw(CC_WEB_APP_RG_NEXT_SET_ENV="NPM_CONFIG_PREFIX=/a")
+    st, body = await client.req("POST", "/v1/runs", {"app": "rg-next", "conversation_id": "e", "prompt": "x",
+                                                     "env": {"NPM_CONFIG_PREFIX": "/evil"}})
+    assert st == 400 and body["error"]["code"] == "env_key_not_allowed"
+
+
+def test_config_open_switches_need_explicit_opt_in(tmp_path):
+    base = _env(tmp_path)
+    # 默认 = 现状
+    app = gwmod.load_config(base).apps["rg-next"]
+    assert app.restricted and app.strict_mcp and not app.all_tools
+    assert app.set_env == {} and app.path_extra == []
+    # bypassPermissions：没 ALLOW_BYPASS 不行；restricted 下也不行（claude 自己会拒）
+    with pytest.raises(gwmod.ConfigError, match="ALLOW_BYPASS"):
+        gwmod.load_config({**base, "CC_WEB_APP_RG_NEXT_PERMISSION_MODE": "bypassPermissions",
+                           "CC_WEB_APP_RG_NEXT_RESTRICTED": "0"})
+    with pytest.raises(gwmod.ConfigError, match="RESTRICTED=0"):
+        gwmod.load_config({**base, "CC_WEB_APP_RG_NEXT_PERMISSION_MODE": "bypassPermissions",
+                           "CC_WEB_APP_RG_NEXT_ALLOW_BYPASS": "1"})
+    # 打开开关也只放 bypassPermissions，别的危险模式照旧拒
+    for mode in ("acceptEdits", "auto"):
+        with pytest.raises(gwmod.ConfigError):
+            gwmod.load_config({**base, **_OPEN_APP, "CC_WEB_APP_RG_NEXT_PERMISSION_MODE": mode})
+    # 开关值写错不默默当默认
+    with pytest.raises(gwmod.ConfigError):
+        gwmod.load_config({**base, "CC_WEB_APP_RG_NEXT_RESTRICTED": "nope"})
+    # 显式工具名单里仍不许点名写文件 / 子 agent（要全开就用 *）
+    with pytest.raises(gwmod.ConfigError):
+        gwmod.load_config({**base, **_OPEN_APP, "CC_WEB_APP_RG_NEXT_ALLOWED_TOOLS": "Read,Write"})
+    app = gwmod.load_config({**base, **_OPEN_APP}).apps["rg-next"]
+    assert app.permission_mode == "bypassPermissions" and app.all_tools
+    assert not app.restricted and not app.strict_mcp
+    # SET_ENV 碰不了凭证 / 配置目录 / PATH，和 ENV_KEYS 不能重名；PATH_EXTRA 只收绝对路径
+    for bad in ("PATH=/x", "ANTHROPIC_AUTH_TOKEN=x", "ANTHROPIC_FOO=x", "CLAUDE_CONFIG_DIR=/x",
+                "CLAUDE_CODE_OAUTH_TOKEN=x", "HOME=/x", "novalue", "bad key=1", "RG_RUN_TOKEN=x"):
+        with pytest.raises(gwmod.ConfigError):
+            gwmod.load_config({**base, "CC_WEB_APP_RG_NEXT_SET_ENV": bad})
+    for bad in ("relative/bin", "/a:/b"):
+        with pytest.raises(gwmod.ConfigError):
+            gwmod.load_config({**base, "CC_WEB_APP_RG_NEXT_PATH_EXTRA": bad})
+
+
 async def test_cli_flags_system_prompt_append_by_default(make_gw):
     gw, client, cwd = await make_gw()
     (cwd / "CLAUDE.md").write_text("# agent\n")

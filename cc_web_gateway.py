@@ -16,8 +16,11 @@ Lark 会话的父进程，不能为了网页需求重启它。本模块只 impor
 
 安全边界：
   · cwd / 模型白名单 / 工具白名单 / 权限模式只来自配置（env 文件），请求改不了。
-  · Claude 以 `--restricted` 跑：文件工具锁在 cwd 内、不读 user/project settings、
+  · 默认 Claude 以 `--restricted` 跑：文件工具锁在 cwd 内、不读 user/project settings、
     不带任何 MCP server（--strict-mcp-config），权限模式 dontAsk（白名单外一律拒，不弹）。
+    应用可以显式放开（CC_WEB_APP_<X>_RESTRICTED=0 / STRICT_MCP=0 / ALLOW_BYPASS=1 +
+    PERMISSION_MODE=bypassPermissions / ALLOWED_TOOLS=*）——像 cc-lark 主 bot 一样全工具跑，
+    隔离交给机器本身（独立主机、非 root 用户、防火墙）。不配就是上面的默认。
   · 子进程 env 是**显式白名单**拼出来的（不继承本进程 env，本进程 env 里有 cc-lark .env
     的全部密钥），请求只能带配置里允许的键（RG_RUN_TOKEN 等）。
   · 只续本网关为同一 app + conversation 建过的 session，防止拿任意 session id 去
@@ -65,6 +68,11 @@ _FORBIDDEN_TOOLS = frozenset({
     "Edit", "Write", "MultiEdit", "NotebookEdit", "Task", "Agent", "Workflow",
 })
 _FORBIDDEN_PERMISSION_MODES = frozenset({"bypassPermissions", "acceptEdits", "auto"})
+# 上面这些里，应用显式 CC_WEB_APP_<X>_ALLOW_BYPASS=1 后可以用的（只有 bypassPermissions）
+_OPT_IN_PERMISSION_MODES = frozenset({"bypassPermissions"})
+# CC_WEB_APP_<X>_ALLOWED_TOOLS 取这些值 = 不传 --tools / --allowedTools（Claude Code 全部内置工具）。
+# 不配这个键仍是 _DEFAULT_TOOLS（行为不变）。
+_ALL_TOOLS_VALUES = frozenset({"", "*", "all"})
 
 _DEFAULT_TOOLS = "Bash(rg-tool:*),Read,Grep,Glob,WebSearch,WebFetch"
 # 一条拒绝规则：工具名，或 工具名(规则内容)；不许空白、嵌套括号混进 argv。
@@ -80,6 +88,13 @@ _CLAUDE_ENV_FILE_KEYS = frozenset({
 })
 _CLAUDE_ENV_SECRET_KEYS = ("ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY")
 _DEFAULT_ENV_KEYS = "RG_RUN_TOKEN,RG_API_BASE,RG_LOCALE"
+# CC_WEB_APP_<X>_SET_ENV（配置里写死、每轮都带的非机密变量，如 NPM_CONFIG_PREFIX /
+# PLAYWRIGHT_BROWSERS_PATH）不许碰的键：凭证、配置目录、PATH（PATH 用 PATH_EXTRA）。
+_SET_ENV_RESERVED = frozenset({
+    "PATH", "HOME", "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_OAUTH_TOKEN", "CC_LARK_MIRROR_OFF",
+    "DISABLE_AUTOUPDATER", "CLAUDE_CODE_EFFORT_LEVEL",
+}) | _CLAUDE_ENV_FILE_KEYS
+_SET_ENV_RESERVED_PREFIXES = ("ANTHROPIC_",)
 
 _CONV_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$")
 _APP_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
@@ -187,6 +202,17 @@ class AppConfig:
     # 通道会把「Claude Code 默认提示」那一段整段换成它自己的，接在后面的规则跟着丢（RG fix-r3 B-01：
     # 深入档不知道 rg-tool），replace 模式下规则是独立一段，不受影响。
     system_prompt_mode: str = "append"
+    # False = 不带 --restricted（CC_WEB_APP_<X>_RESTRICTED=0）：读 CLAUDE_CONFIG_DIR 里的 user settings、
+    # 文件工具不锁 cwd、Bash 等不用 --tools 点名也在。默认 True（现状）。
+    restricted: bool = True
+    # False = 不带 --strict-mcp-config（CC_WEB_APP_<X>_STRICT_MCP=0）：用户级 / 项目级 MCP 都加载。
+    strict_mcp: bool = True
+    # True = 不传 --tools / --allowedTools（CC_WEB_APP_<X>_ALLOWED_TOOLS=* 或空值）。
+    all_tools: bool = False
+    # 每轮都带的非机密变量（CC_WEB_APP_<X>_SET_ENV=K=V,K2=V2），请求覆盖不了（请求只能带 ENV_KEYS）
+    set_env: dict[str, str] = field(default_factory=dict)
+    # 插在 PATH_PREPEND 和系统 PATH 之间的目录（CC_WEB_APP_<X>_PATH_EXTRA）：AI 用户自己装东西的地方
+    path_extra: list[str] = field(default_factory=list)
 
     @property
     def builtin_tools(self) -> list[str]:
@@ -279,7 +305,9 @@ def load_config(env: Optional[dict] = None) -> GatewayConfig:
         effort = (env.get(p + "EFFORT") or default_effort).strip().lower()
         if effort and effort not in CLAUDE_EFFORT_LEVELS:
             raise ConfigError(f"{p}EFFORT={effort!r} 不在 {CLAUDE_EFFORT_LEVELS}")
-        tools = _csv(env.get(p + "ALLOWED_TOOLS") or _DEFAULT_TOOLS)
+        raw_tools = env.get(p + "ALLOWED_TOOLS")
+        all_tools = raw_tools is not None and raw_tools.strip().lower() in _ALL_TOOLS_VALUES
+        tools = [] if all_tools else _csv(raw_tools or _DEFAULT_TOOLS)
         bad = [t for t in tools if _tool_base(t) in _FORBIDDEN_TOOLS]
         if bad:
             raise ConfigError(f"{p}ALLOWED_TOOLS 含禁用工具：{bad}")
@@ -288,8 +316,14 @@ def load_config(env: Optional[dict] = None) -> GatewayConfig:
         if bad:
             raise ConfigError(f"{p}DISALLOWED_TOOLS 含非法规则：{bad[:3]}")
         perm = (env.get(p + "PERMISSION_MODE") or "dontAsk").strip()
-        if perm in _FORBIDDEN_PERMISSION_MODES:
-            raise ConfigError(f"{p}PERMISSION_MODE 不允许 {perm}")
+        allow_bypass = _env_flag(env, p + "ALLOW_BYPASS", False)
+        if perm in _FORBIDDEN_PERMISSION_MODES and not (allow_bypass and perm in _OPT_IN_PERMISSION_MODES):
+            raise ConfigError(f"{p}PERMISSION_MODE 不允许 {perm}"
+                              + (f"（要用就显式 {p}ALLOW_BYPASS=1）" if perm in _OPT_IN_PERMISSION_MODES else ""))
+        restricted = _env_flag(env, p + "RESTRICTED", True)
+        if restricted and perm == "bypassPermissions":
+            # claude --restricted 自己就拒 bypassPermissions：配置期报出来，别等每轮失败
+            raise ConfigError(f"{p}PERMISSION_MODE=bypassPermissions 要 {p}RESTRICTED=0")
         model = (env.get(p + "MODEL") or default_model).strip()
         models = _csv(env.get(p + "MODELS") or "") or [model]
         if model not in models:
@@ -299,6 +333,14 @@ def load_config(env: Optional[dict] = None) -> GatewayConfig:
             if not _ENV_KEY_RE.match(k):
                 raise ConfigError(f"{p}ENV_KEYS 含非法键 {k!r}")
         path_prepend = _csv(env.get(p + "PATH_PREPEND") or os.path.join(cwd, "bin"))
+        path_extra = _csv(env.get(p + "PATH_EXTRA") or "")
+        bad = [d for d in path_extra if not os.path.isabs(d) or ":" in d]
+        if bad:
+            raise ConfigError(f"{p}PATH_EXTRA 只收绝对路径：{bad[:3]}")
+        set_env = _parse_set_env(env.get(p + "SET_ENV") or "", p)
+        clash = sorted(set(set_env) & set(env_keys))
+        if clash:
+            raise ConfigError(f"{p}SET_ENV 和 ENV_KEYS 重复：{clash}")
         sp_mode = (env.get(p + "SYSTEM_PROMPT_MODE") or "append").strip().lower()
         if sp_mode not in _SYSTEM_PROMPT_MODES:
             raise ConfigError(f"{p}SYSTEM_PROMPT_MODE={sp_mode!r} 不在 {_SYSTEM_PROMPT_MODES}")
@@ -311,8 +353,40 @@ def load_config(env: Optional[dict] = None) -> GatewayConfig:
             system_prompt_mode=sp_mode,
             isolate_cwd=(env.get(p + "ISOLATE_CWD") or "1").strip().lower()
             not in ("0", "false", "no", "off"),
+            restricted=restricted,
+            strict_mcp=_env_flag(env, p + "STRICT_MCP", True),
+            all_tools=all_tools,
+            set_env=set_env,
+            path_extra=path_extra,
         )
     return cfg
+
+
+def _env_flag(env: dict, key: str, default: bool) -> bool:
+    raw = (env.get(key) or "").strip().lower()
+    if not raw:
+        return default
+    if raw in ("1", "true", "yes", "on"):
+        return True
+    if raw in ("0", "false", "no", "off"):
+        return False
+    raise ConfigError(f"{key}={raw!r} 不是开关值（1/0）")
+
+
+def _parse_set_env(raw: str, p: str) -> dict[str, str]:
+    """K=V,K2=V2 → dict。值里不能有逗号 / 换行（配置写的是目录、开关一类的东西，不是机密）。"""
+    out: dict[str, str] = {}
+    for item in _csv(raw):
+        k, sep, v = item.partition("=")
+        k, v = k.strip(), v.strip()
+        if not sep or not _ENV_KEY_RE.match(k):
+            raise ConfigError(f"{p}SET_ENV 含非法项 {item[:40]!r}（要 KEY=VALUE）")
+        if k in _SET_ENV_RESERVED or k.startswith(_SET_ENV_RESERVED_PREFIXES):
+            raise ConfigError(f"{p}SET_ENV 不许设 {k}")
+        if "\n" in v or "\r" in v or "\0" in v:
+            raise ConfigError(f"{p}SET_ENV 的 {k} 值含控制字符")
+        out[k] = v
+    return out
 
 
 def read_env_file(path: str) -> dict[str, str]:
@@ -1223,13 +1297,15 @@ class Gateway:
             "--output-format", "stream-json",
             "--verbose",
             "--include-partial-messages",
-            # 文件工具锁在 cwd、不读 user/project/local settings（hooks、全局权限放行）
-            "--restricted",
-            # 不带任何 MCP server（user 级配置里有浏览器 / Mac 控制类 MCP）
-            "--strict-mcp-config",
-            "--tools", ",".join(app.builtin_tools),
-            "--allowedTools", *app.allowed_tools,
         ]
+        if app.restricted:
+            # 文件工具锁在 cwd、不读 user/project/local settings（hooks、全局权限放行）
+            cmd.append("--restricted")
+        if app.strict_mcp:
+            # 不带任何 MCP server（user 级配置里有浏览器 / Mac 控制类 MCP）
+            cmd.append("--strict-mcp-config")
+        if not app.all_tools:
+            cmd += ["--tools", ",".join(app.builtin_tools), "--allowedTools", *app.allowed_tools]
         if app.disallowed_tools:
             cmd += ["--disallowedTools", *app.disallowed_tools]
         cmd += [
@@ -1239,7 +1315,8 @@ class Gateway:
         if effort:
             cmd += ["--effort", effort]
         sp_file = app.system_prompt_file or os.path.join(app.cwd, "CLAUDE.md")
-        # --restricted 下 CLAUDE.md 不会自动加载，显式挂进 system prompt（append / replace 见 AppConfig）
+        # --restricted 下 CLAUDE.md 不会自动加载（不 restricted 时 cwd 是话题工作目录，也没有它），
+        # 显式挂进 system prompt（append / replace 见 AppConfig）
         if os.path.isfile(sp_file):
             cmd += [_SYSTEM_PROMPT_MODES[app.system_prompt_mode], sp_file]
         if resume_sid:
@@ -1260,8 +1337,9 @@ class Gateway:
         env = {k: os.environ[k] for k in _INHERIT_ENV_KEYS if os.environ.get(k)}
         env.setdefault("HOME", os.path.expanduser("~"))
         env.setdefault("LANG", "C.UTF-8")
-        env["PATH"] = ":".join([*app.path_prepend, _BASE_PATH,
+        env["PATH"] = ":".join([*app.path_prepend, *app.path_extra, _BASE_PATH,
                                 os.path.expanduser("~/.local/bin")])
+        env.update(app.set_env)
         if self.cfg.claude_env_file:
             # 中转站 / API key：只用这个文件里的白名单键，订阅凭证不进子进程
             env.update(load_claude_env_file(self.cfg.claude_env_file))
