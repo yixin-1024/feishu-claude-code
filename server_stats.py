@@ -428,7 +428,7 @@ def render_elements(snap: dict) -> list[dict]:
     if mem.get("MemTotal"):
         total, avail = mem["MemTotal"], mem.get("MemAvailable", mem.get("MemFree", 0))
         used_pct = (total - avail) / total * 100
-        kpis.append(("内存", f"{used_pct:.0f}%", f"可用 {_size(avail)} / {_size(total)}",
+        kpis.append(("内存", f"{used_pct:.0f}%", f"可用 {_size(avail)}",
                      _LVL_COLOR[_lvl(used_pct, 80, 90)]))
     disks = snap.get("disks") or []
     root = next((d for d in disks if d["mount"] == "/"), disks[0] if disks else None)
@@ -449,28 +449,31 @@ def render_elements(snap: dict) -> list[dict]:
     if kpis:
         els.append(card_ui.kpi_row(kpis))
 
-    if len(disks) > 1:
+    # 手机上表格每列最少约 105pt，4 列就挤出屏幕要横滑（12-03 截图）：只留 3 列、定宽，
+    # /boot 这类小分区不进表（文字版详情里还有）
+    shown_disks = [d for d in disks if not d["mount"].startswith("/boot")]
+    if len(shown_disks) > 1:
         rows = []
-        for d in disks:
+        for d in shown_disks:
             denom = d["used"] + d["free"]
             pct = d["used"] / denom * 100 if denom else 0.0
             color = _LVL_COLOR[_lvl(pct, 80, 90)]
             rows.append({"m": d["mount"], "p": card_ui.tag_cell(f"{pct:.0f}%", color),
-                         "u": f"{_size(d['used'])} / {_size(d['total'])}", "f": _size(d["free"])})
+                         "f": f"{_size(d['free'])} / {_size(d['total'])}"})
         els.append(card_ui.table(
-            [card_ui.col("m", "挂载点"), card_ui.col("p", "已用", "options"),
-             card_ui.col("u", "已用 / 总量"), card_ui.col("f", "剩余")], rows))
+            [card_ui.col("m", "磁盘", width="30%"), card_ui.col("p", "已用", "options", width="25%"),
+             card_ui.col("f", "剩余 / 总量", width="45%")], rows))
 
     procs = snap.get("procs") or []
     if procs:
         top = sorted(procs, key=lambda p: p["rss"], reverse=True)[:_TOP_N]
-        rows = [{"n": p["comm"], "pid": str(p["pid"]), "mem": _size(p["rss"]),
-                 "cpu": f"{p['cpu']:.0f}%"} for p in top]
+        rows = [{"n": f"{p['comm']} <font color='grey'>{p['pid']}</font>",
+                 "mem": _size(p["rss"]), "cpu": f"{p['cpu']:.0f}%"} for p in top]
         n_claude = sum(1 for p in procs if p["comm"] == "claude")
         els += card_ui.md(f"**进程**　共 {len(procs)} 个，其中 claude {n_claude} 个；内存占用前 {_TOP_N}：")
         els.append(card_ui.table(
-            [card_ui.col("n", "进程"), card_ui.col("pid", "PID"),
-             card_ui.col("mem", "内存"), card_ui.col("cpu", "CPU")], rows))
+            [card_ui.col("n", "进程 / PID", "lark_md", width="50%"),
+             card_ui.col("mem", "内存", width="28%"), card_ui.col("cpu", "CPU", width="22%")], rows))
 
     els.append(card_ui.text_panel("📋 详细指标（内存压力 / Swap / 服务 cgroup …）", render(snap)))
     return els

@@ -122,6 +122,28 @@ def note(content: str) -> dict:
             "content": normalize_lark_md(f"<font color='grey'>{content}</font>")}
 
 
+def plain_line(text: str, *, size: str = "notation", color: str = "grey",
+               lines: int = 0) -> dict:
+    """一行纯文本（不解析 markdown，所以不用转义）。lines>0 时超出的行用「…」截掉。"""
+    t: dict[str, Any] = {"tag": "plain_text", "content": text, "text_size": size,
+                         "text_color": color}
+    if lines > 0:
+        t["lines"] = lines
+    return {"tag": "div", "text": t}
+
+
+_MD_INLINE = re.compile(r"\*\*|`|<[^>]+>")
+
+
+def md_to_plain(line: str) -> str:
+    """把一行带 **加粗** / `代码` / <font> 的 markdown 去掉格式符，给 plain_line 用。"""
+    return _MD_INLINE.sub("", line or "").strip()
+
+
+def hr() -> dict:
+    return {"tag": "hr"}
+
+
 def panel(title_md: str, elements: list[dict], *, expanded: bool = False) -> dict:
     """折叠面板。title_md 是标题栏里的一行 markdown。"""
     return {

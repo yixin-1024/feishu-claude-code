@@ -513,24 +513,25 @@ def cron_overview(chat_id: str, headline: str = "") -> "str | dict":
     els = card_ui.md("\n".join(lines))
     for t in active:
         title = t["title"] or t["name"]
+        when = cron_human(t["cron"])
         nxt = _fmt_next_run(next_runs.get(t["name"]))
-        meta = f"`{t['cron']}` · 下次 {nxt}" + (f" · {t['model']}" if t["model"] else "")
-        lines.append(f"- ▶️ **{title}**　{meta}　<font color='grey'>{t['name']}</font>")
-        els.append(_cron_row(
-            f"▶️ **{title}**\n<font color='grey'>{meta} · {t['name']}</font>",
-            [_btn("⏸ 暂停", "pause", t["name"]),
-             _btn("🗑 删除", "cancel", t["name"], "danger",
-                  ("删除这个定时任务？", f"「{title}」会被删掉（留档可人工找回）。"))]))
+        bits = [when] + ([f"下次 {nxt}"] if nxt != "—" else []) + ([t["model"]] if t["model"] else [])
+        lines.append(f"- ▶️ **{title}**　{' · '.join(bits)}　`{t['cron']}`　"
+                     f"<font color='grey'>{t['name']}</font>")
+        els += _cron_item(f"▶️ **{title}**", " · ".join(bits),
+                          [_btn("⏸ 暂停", "pause", t["name"]),
+                           _btn("🗑", "cancel", t["name"], "danger",
+                                ("删除这个定时任务？", f"「{title}」会被删掉（留档可人工找回）。"))])
     for t in paused:
         title = t["title"] or t["name"]
-        lines.append(f"- ⏸ **{title}**　`{t['cron']}`（已暂停）　<font color='grey'>{t['name']}</font>")
-        els.append(_cron_row(
-            f"⏸ **{title}**　<font color='grey'>已暂停</font>\n"
-            f"<font color='grey'>`{t['cron']}` · {t['name']}</font>",
-            [_btn("▶️ 恢复", "resume", t["name"], "primary"),
-             _btn("🗑 删除", "cancel", t["name"], "danger",
-                  ("删除这个定时任务？", f"「{title}」会被删掉（留档可人工找回）。"))]))
-    els.append(card_ui.note("cron 写法：分 时 日 月 周（上海时间）；改时间 / 改内容直接跟 AI 说"))
+        when = cron_human(t["cron"])
+        lines.append(f"- ⏸ **{title}**　{when}（已暂停）　`{t['cron']}`　"
+                     f"<font color='grey'>{t['name']}</font>")
+        els += _cron_item(f"⏸ **{title}**", f"{when} · 已暂停",
+                          [_btn("▶️ 恢复", "resume", t["name"], "primary"),
+                           _btn("🗑", "cancel", t["name"], "danger",
+                                ("删除这个定时任务？", f"「{title}」会被删掉（留档可人工找回）。"))])
+    els.append(card_ui.note("改时间、改内容直接跟 AI 说；🗑 是删除"))
     return {
         "text": "\n".join(lines),
         "buttons": [{"text": "🔄 刷新", "value": {"action": "run_cmd", "cmd": "/cron", "cid": chat_id}}],
@@ -538,53 +539,117 @@ def cron_overview(chat_id: str, headline: str = "") -> "str | dict":
     }
 
 
-def _cron_row(left_md: str, buttons: list[dict]) -> dict:
-    return {
+_DOW_CN = {"mon": "一", "tue": "二", "wed": "三", "thu": "四", "fri": "五", "sat": "六", "sun": "日"}
+
+
+def cron_human(expr: str) -> str:
+    """常见的 cron 写法翻成人话（上海时间）；认不出的原样返回。
+
+    星期只认英文缩写：本机 APScheduler 的数字星期 0=周一（和标准 cron 不一样，
+    见 memory project_apscheduler_crontab_dow_bug），数字的不翻，免得翻错。
+    """
+    parts = (expr or "").split()
+    if len(parts) != 5:
+        return expr
+    mi, hr, dom, mon, dow = parts
+    if mon != "*":
+        return expr
+    if mi.startswith("*/") and mi[2:].isdigit() and hr == dom == dow == "*":
+        return f"每 {mi[2:]} 分钟"
+    if not mi.isdigit():
+        return expr
+    m = int(mi)
+    if hr == "*" and dom == dow == "*":
+        return "每小时整点" if m == 0 else f"每小时第 {m} 分"
+    if hr.startswith("*/") and hr[2:].isdigit() and dom == dow == "*":
+        return f"每 {hr[2:]} 小时" + (f"（第 {m} 分）" if m else "")
+    hours = hr.split(",")
+    if not all(h.isdigit() for h in hours):
+        return expr
+    at = "、".join(f"{int(h):02d}:{m:02d}" for h in hours)
+    if dom == "*" and dow == "*":
+        return f"每天 {at}"
+    if dom.isdigit() and dow == "*":
+        return f"每月 {int(dom)} 号 {at}"
+    if dom != "*":
+        return expr
+    d = dow.lower()
+    if d == "mon-fri":
+        return f"工作日 {at}"
+    if d in ("sat,sun", "sun,sat", "sat-sun"):
+        return f"周末 {at}"
+    days = d.split(",")
+    if all(x in _DOW_CN for x in days):
+        return "每周" + "、".join(_DOW_CN[x] for x in days) + f" {at}"
+    return expr
+
+
+def _cron_item(title_md: str, meta: str, buttons: list[dict]) -> list[dict]:
+    """一个定时任务：标题和按钮一行（按钮靠右），下面一行灰字写时间。
+
+    时间放到整行宽度的第二行：和按钮挤一行的话手机上左边只剩半屏，cron 被折成好几截。
+    """
+    import card_ui
+    return [{
         "tag": "column_set", "flex_mode": "none", "horizontal_spacing": "8px",
-        "margin": "4px 0px 0px 0px",
+        "margin": "8px 0px 0px 0px",
         "columns": [
             {"tag": "column", "width": "weighted", "weight": 1, "vertical_align": "center",
-             "elements": [{"tag": "markdown", "content": left_md}]},
+             "elements": [{"tag": "markdown", "content": title_md}]},
             {"tag": "column", "width": "auto", "vertical_align": "center",
              "elements": [{"tag": "column_set", "flex_mode": "none", "horizontal_spacing": "4px",
                            "columns": [{"tag": "column", "width": "auto", "elements": [b]}
                                        for b in buttons]}]},
         ],
-    }
+    }, card_ui.plain_line(meta, lines=2)]
 
 
 def _status_card_elements(lines: list[str], *, model: str, context_line: str) -> list[dict]:
-    """/status 的卡片版：上面三个指标（模型 / 推理强度 / 上下文占比），下面一张两列表。"""
+    """/status 的卡片版：上面 2×2 指标卡（模型 / 推理强度 / 上下文 / 周额度），下面细项。
+
+    细项不用表格：两列表在手机上会把长值（工作目录、并发说明）截成「…」（12-03 截图）。
+    """
     import card_ui
-    rows = []
     kv: dict[str, str] = {}
+    rest: list[tuple[str, str]] = []
     for line in lines[1:]:
         m = re.match(r"^([^:：`]{1,12})[:：]\s*(.*)$", line)
-        if m:
-            k, v = m.group(1).strip(), m.group(2).strip()
-        else:
-            k, v = "", line.strip()
+        k, v = (m.group(1).strip(), m.group(2).strip()) if m else ("", line.strip())
         if not v:
             continue
         kv[k] = v
-        if k not in ("模型", "推理强度", "上下文"):  # 这三个上面指标卡里有了
-            rows.append({"k": k, "v": v})
-    if not rows:
+        rest.append((k, v))
+    if not rest:
         return []
-    effort = re.sub(r"[`*]", "", kv.get("推理强度", "")).split("（")[0].strip()
+    plain = lambda v: re.sub(r"[`*]", "", v or "").strip()  # noqa: E731
+    effort = plain(kv.get("推理强度", "")).split("（")[0].strip()
     pct = re.search(r"\(([\d.]+)%\)", context_line or "") or re.search(r"([\d.]+)%", context_line or "")
     ctx_val = f"{float(pct.group(1)):.0f}%" if pct else "—"
     ctx_color = ("red" if pct and float(pct.group(1)) >= 80 else
                  "orange" if pct and float(pct.group(1)) >= 50 else "green")
-    short_model = re.sub(r"^claude-", "", re.sub(r"[`*]", "", model or "")) or "—"
+    short_model = re.sub(r"^claude-", "", plain(model)) or "—"
     kpis = [("模型", short_model, "", "blue")]
+    shown = {"模型", "上下文"}
     if effort:
         kpis.append(("推理强度", effort, "", "violet"))
-    ctx_sub = re.sub(r"[`]", "", (context_line or "").split(":", 1)[-1]).strip()
+        shown.add("推理强度")
+    ctx_sub = re.sub(r"[`]", "", (context_line or "").split(":", 1)[-1]).split("(")[0].strip()
     kpis.append(("上下文", ctx_val, ctx_sub if pct else "", ctx_color))
+    quota = kv.get("Claude 配额", "")
+    q7 = re.search(r"7d ([\d.]+)%", quota)
+    if q7:
+        used = float(q7.group(1))
+        q5 = re.search(r"5h ([\d.]+)%", quota)
+        kpis.append(("周额度已用", f"{used:.0f}%", f"5 小时 {float(q5.group(1)):.0f}%" if q5 else "",
+                     "red" if used >= 90 else "orange" if used >= 70 else "green"))
+        shown.add("Claude 配额")
+    if len(kpis) < 4 and kv.get("Runner"):
+        kpis.append(("Runner", plain(kv["Runner"]), "", "default"))
+        shown.add("Runner")
+    detail = [f"<font color='grey'>{k}</font>　{v}" if k else v
+              for k, v in rest if k not in shown]
     return (card_ui.md(lines[0]) + [card_ui.kpi_row(kpis)]
-            + [card_ui.table([card_ui.col("k", "项目", width="90px"),
-                              card_ui.col("v", "当前值", "lark_md")], rows, page_size=10)])
+            + (card_ui.md("\n".join(detail)) if detail else []))
 
 
 def _current_option_cmd(buttons: list[dict], prefix: str, current: str, runner: str = "") -> str:
@@ -1136,8 +1201,12 @@ def _usage_other_line(a, tail: str = "", countdown: bool = False) -> str:
     return f"`{a.name}` {mark} " + " · ".join(parts) + tail
 
 
-def _usage_chart(accounts, current: Optional[str]) -> Optional[dict]:
-    """/usage 的柱状图：每个账户 / token 的周额度、5 小时额度还剩多少（%）。"""
+def _usage_chart(accounts, current: Optional[str]) -> Optional[list[dict]]:
+    """/usage 的柱状图：每个账户 / token 的周额度、5 小时额度还剩多少（%）。
+
+    返回 [图, 图例那行字]。Lark 手机端不画 VChart 的 title / legends（12-03 截图），
+    两种颜色各代表什么只能自己写一行；图的配色钉死，和那行字的颜色对上。
+    """
     import card_ui
     values = []
     for a in accounts:
@@ -1149,17 +1218,21 @@ def _usage_chart(accounts, current: Optional[str]) -> Optional[dict]:
             values.append({"acct": name, "kind": "5 小时剩余", "left": round(max(0.0, 1 - a.u5h) * 100)})
     if not values:
         return None
-    return card_ui.chart({
+    has_5h = any(v["kind"] == "5 小时剩余" for v in values)
+    legend = "<font color='blue'>■</font> 周额度还剩（%）" + (
+        "　<font color='wathet'>■</font> 5 小时额度还剩（%）" if has_5h else "")
+    return [card_ui.chart({
         "type": "bar",
-        "title": {"text": "各账户剩余额度（%）"},
         "data": {"values": values},
         "xField": ["acct", "kind"],
         "yField": "left",
         "seriesField": "kind",
+        "color": ["#3370FF", "#7DC3F7"],
         "axes": [{"orient": "left", "min": 0, "max": 100}],
         "label": {"visible": True},
         "legends": {"visible": True, "orient": "bottom"},
-    }, aspect_ratio="16:9" if len(values) > 4 else "2:1")
+    }, aspect_ratio="16:9" if len(values) > 4 else "2:1"),
+        {"tag": "markdown", "text_size": "notation", "content": legend}]
 
 
 def _account_usage_data(acc) -> dict:
@@ -1217,7 +1290,7 @@ def _get_env_token_usage(chat_id: Optional[str] = None, compact: bool = False) -
     if not compact and len(accounts) > 1:
         chart = _usage_chart(accounts.values(), active)
         if chart:
-            reply["trail"] = [chart]  # 正文下面、按钮上面
+            reply["trail"] = chart  # 正文下面、按钮上面
     return reply
 
 
@@ -1351,7 +1424,7 @@ def _get_usage(chat_id: Optional[str] = None, compact: bool = False) -> "str | d
         if not compact and len(accounts) > 1:
             chart = _usage_chart(accounts.values(), current)
             if chart:
-                reply["trail"] = [chart]  # 正文下面、按钮上面
+                reply["trail"] = chart  # 正文下面、按钮上面
         return reply
     return "\n".join(lines)
 

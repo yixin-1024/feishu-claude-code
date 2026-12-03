@@ -181,15 +181,19 @@ def resolve(ask: PendingAsk, answers: dict, *, via: str) -> bool:
 
 # ── 卡片 ───────────────────────────────────────────────────────
 
-def _question_block(q: dict, idx: int, total: int) -> str:
+def _question_block(q: dict, idx: int, total: int, *, on_card: bool = False) -> str:
+    """题目 + 选项说明。on_card=True 时：没说明的选项不再列一遍（按钮 / 下拉框里就有），
+    「可多选」也不写（下拉框占位字写了）。"""
     num = f"{idx + 1}. " if total > 1 else ""
     chip = f"<text_tag color='orange'>{q['header']}</text_tag> " if q["header"] else ""
     lines = [f"{chip}**{num}{q['question']}**"]
     if any(o["description"] for o in q["options"]):
         for o in q["options"]:
+            if on_card and not o["description"]:
+                continue
             desc = f"：{o['description']}" if o["description"] else ""
             lines.append(f"- **{o['label']}**{desc}")
-    if q["multi"]:
+    if q["multi"] and not on_card:
         lines.append("<font color='grey'>（可多选）</font>")
     return "\n".join(lines)
 
@@ -203,9 +207,8 @@ def _other_input(i: int) -> dict:
     return {
         "tag": "input",
         "name": f"q{i}_other",
-        "placeholder": card_ui.plain("其他：直接写你的回答（选填）"),
+        "placeholder": card_ui.plain("都不合适？写你的回答"),
         "width": "fill",
-        "max_length": 1000,
     }
 
 
@@ -217,7 +220,7 @@ def question_card(ask: PendingAsk) -> dict:
     els: list[dict] = []
     form_els: list[dict] = []
     for i, q in enumerate(qs):
-        block = card_ui.md(_question_block(q, i, len(qs)))
+        block = card_ui.md(_question_block(q, i, len(qs), on_card=True))
         if quick:
             els += block
             els.append(card_ui.button_row([
@@ -238,18 +241,30 @@ def question_card(ask: PendingAsk) -> dict:
                             for j, o in enumerate(q["options"])],
             })
         form_els.append(_other_input(i))
-    form_els.append({
+    submit = {
         "tag": "button",
         "name": "ask_submit",
-        "text": card_ui.plain("用这句回答" if quick else "提交"),
-        "type": "primary_filled",
+        "text": card_ui.plain("发送" if quick else "提交"),
+        "type": "default" if quick else "primary_filled",
         "form_action_type": "submit",
         "behaviors": [{"type": "callback", "value": {**base, "form": 1}}],
-    })
+    }
+    if quick:
+        # 一键按钮那种：表单只给「自己写」用，输入框和发送钮放一行，别比选项还显眼
+        form_els = [{
+            "tag": "column_set", "flex_mode": "none", "horizontal_spacing": "8px",
+            "columns": [
+                {"tag": "column", "width": "weighted", "weight": 1, "vertical_align": "center",
+                 "elements": form_els},
+                {"tag": "column", "width": "auto", "vertical_align": "center",
+                 "elements": [submit]},
+            ],
+        }]
+    else:
+        form_els.append(submit)
     els.append({"tag": "form", "name": "ask_form", "elements": form_els})
     mins = int(ask_timeout() // 60)
-    els.append(card_ui.note(
-        f"也可以直接在话题里打字回答。{mins} 分钟没人回答，AI 会把问题写进回复里先结束这一轮。"))
+    els.append(card_ui.note(f"也可以直接在话题里回复 · {mins} 分钟内有效"))
     first = qs[0]["question"] if qs else ""
     return card_ui.card(els, head=card_ui.header("ask", force=True),
                         summary="❓ " + card_ui.summary_text(first, 50))

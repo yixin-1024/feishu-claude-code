@@ -223,7 +223,12 @@ def _downgrade_element(el: dict) -> list:
         return []  # v1 不认，降级时直接丢掉（v1 只是 2.0 故障时的保命模式）
     if tag == "hr":
         return [{"tag": "hr"}]
-    return [el]  # div/lark_md/img 等 v1 也认，原样保留
+    if tag == "div" and isinstance(el.get("text"), dict):
+        # 2.0 的 text_size / text_color v1 不认，只留内容和行数
+        t = el["text"]
+        keep = {k: t[k] for k in ("tag", "content", "lines") if k in t}
+        return [{"tag": "div", "text": keep}]
+    return [el]  # lark_md/img 等 v1 也认，原样保留
 
 
 def _serialize_card(card: dict) -> str:

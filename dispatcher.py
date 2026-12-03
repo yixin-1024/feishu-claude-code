@@ -3954,10 +3954,11 @@ def _live_run_card(*, tools_short: list[str], tools_full: list[str], body: str,
     els: list[dict] = []
     hidden = len(tools_short) - _RUN_TOOLS_VISIBLE
     if hidden > 0:
-        els.append(card_ui.note(f"…前面还有 {hidden} 步，跑完后在「过程」里展开看全部"))
-    visible = tools_short[-_RUN_TOOLS_VISIBLE:] if tools_short else []
-    if visible:
-        els += card_ui.md("\n".join(visible))
+        els.append(card_ui.plain_line(f"⋯ 前面还有 {hidden} 步（跑完可展开）"))
+    # 工具步骤用灰色小字纯文本、每步最多两行：手机上 `代码` 胶囊一折行就散架（12-03 截图），
+    # 小字也让模型正在说的话更显眼
+    for line in (tools_short[-_RUN_TOOLS_VISIBLE:] if tools_short else []):
+        els.append(card_ui.plain_line(card_ui.md_to_plain(line), lines=2))
     if body:
         els += card_ui.md(body)
     if not els:
@@ -4001,7 +4002,12 @@ def _process_panel(title: str, tools_full: list[str], process_text: str) -> list
         return []
     n = len(tools_full)
     label = f"{title} · {n} 步（点开看）" if n else f"{title}（点开看）"
-    return [card_ui.panel(label, card_ui.md("\n\n---\n\n".join(parts)))]
+    inner: list[dict] = []
+    for i, part in enumerate(parts):
+        if i:
+            inner.append(card_ui.hr())
+        inner += card_ui.md(part)
+    return [card_ui.panel(label, inner)]
 
 
 def _final_run_parts(*, status: str, elapsed: float, model: str, tools_full: list[str],
@@ -4983,30 +4989,25 @@ async def notify_resume_skipped(bot: BotInstance, rec: dict, why: str) -> None:
 
 
 def _dispatch_summary_card(results: list, durations: dict) -> tuple[dict, str]:
-    """一波子任务的汇总表：任务 / 状态（彩色标签）/ 耗时 / 结果摘要。"""
-    rows, lines = [], []
+    """一波子任务的汇总：每个任务一段（状态 + 标题 + 耗时，下面一行灰字结果摘要）。
+
+    不用表格：手机上 4 列放不下，结果摘要那列被挤到屏幕外要横滑（12-03 截图）。
+    """
+    els: list[dict] = []
+    lines = []
     n_ok = sum(1 for r in results if r[3])
     for title, thread, text, ok in results:
         dur = durations.get(thread)
-        dur_s = _fmt_elapsed(dur) if isinstance(dur, (int, float)) else "—"
-        brief = card_ui.summary_text(text or "", 60) or "（无文本输出）"
-        rows.append({
-            "t": title,
-            "s": card_ui.tag_cell("完成" if ok else "未完成", "green" if ok else "red"),
-            "d": dur_s,
-            "r": brief,
-        })
-        lines.append(f"- {'✅' if ok else '⚠️'} {title}（{dur_s}）：{brief}")
+        dur_s = _fmt_elapsed(dur) if isinstance(dur, (int, float)) else ""
+        brief = card_ui.summary_text(text or "", 80) or "（无文本输出）"
+        mark = "✅" if ok else "⚠️"
+        tail = f"　<font color='grey'>{dur_s}</font>" if dur_s else ""
+        els += card_ui.md(f"{mark} **{title}**{tail}")
+        els.append(card_ui.plain_line(brief, size="normal", lines=3))
+        lines.append(f"- {mark} {title}" + (f"（{dur_s}）" if dur_s else "") + f"：{brief}")
     status = "done" if n_ok == len(results) else "incomplete"
     title = f"🔔 子任务全部跑完 · {n_ok}/{len(results)} 完成"
-    card = card_ui.card(
-        [card_ui.table([card_ui.col("t", "任务", width="auto"),
-                        card_ui.col("s", "状态", "options"),
-                        card_ui.col("d", "耗时"),
-                        card_ui.col("r", "结果摘要")], rows)],
-        head=card_ui.header(status, title, force=True),
-        summary=title,
-    )
+    card = card_ui.card(els, head=card_ui.header(status, title, force=True), summary=title)
     return card, title + "\n" + "\n".join(lines)
 
 

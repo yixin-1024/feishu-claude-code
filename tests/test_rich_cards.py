@@ -277,13 +277,16 @@ def test_ask_user_supported_needs_print_stream_and_bypass(monkeypatch):
 # ── dispatcher：卡片排版 / 回调动作 ────────────────────────────────
 
 def test_live_run_card_shows_recent_steps_and_stop_button():
-    tools = [f"🔧 **执行命令：** `cmd{i}`" for i in range(7)]
+    tools = [f"🔧 **执行命令：** `cmd{i} *.py`" for i in range(7)]
     card = dispatcher._live_run_card(
         tools_short=tools, tools_full=tools, body="正在想", footer="⏱ 5s",
         model="claude-opus-5-5[1m]", stop_value={"action": "stop_run"})
     els = card["body"]["elements"]
-    assert "前面还有 4 步" in els[0]["content"]
-    assert "cmd6" in els[1]["content"] and "cmd3" not in els[1]["content"]
+    assert "前面还有 4 步" in els[0]["text"]["content"]
+    steps = [e["text"] for e in els[1:4]]
+    # 步骤是灰色小字纯文本（手机上不折散），去掉了 ** 和 `，最多两行
+    assert [t["content"] for t in steps] == [f"🔧 执行命令： cmd{i} *.py" for i in (4, 5, 6)]
+    assert all(t["tag"] == "plain_text" and t["lines"] == 2 for t in steps)
     assert not any(e["tag"] == "collapsible_panel" for e in els)  # 运行中不放面板（刷新会弹回去）
     footer = els[-1]
     btn = footer["columns"][1]["elements"][0]
@@ -300,7 +303,9 @@ def test_final_parts_fold_process_and_keep_conclusion():
     panel = parts["lead"][0]
     assert panel["tag"] == "collapsible_panel" and panel["expanded"] is False
     assert "2 步" in panel["header"]["title"]["content"]
-    assert "先看了日志" in panel["elements"][0]["content"]
+    inner = panel["elements"]
+    assert [e["tag"] for e in inner] == ["markdown", "hr", "markdown"]
+    assert "🔧 b" in inner[0]["content"] and "先看了日志" in inner[2]["content"]
     assert parts["body"][-1]["text_size"] == "notation"
     # 没工具也没过程：不出面板
     assert dispatcher._final_run_parts(status="done", elapsed=1, model="", tools_full=[],
@@ -442,18 +447,19 @@ def test_bind_card_values_adds_profile_and_requester():
     assert val["profile"] == "test" and val["_cc_uid"] == "ou_9"
 
 
-def test_dispatch_summary_card_table():
+def test_dispatch_summary_card_lists_each_task():
     card, text = dispatcher._dispatch_summary_card(
         [("查日志", "omt_a", "**没问题**，一切正常", True),
          ("跑测试", "omt_b", "（未完成）超时", False)],
         {"omt_a": 65})
     assert card["header"]["template"] == "orange"
     assert "1/2 完成" in card["header"]["title"]["content"]
-    table = card["body"]["elements"][0]
-    assert table["tag"] == "table"
-    assert table["rows"][0]["d"] == "1m05s" and table["rows"][1]["d"] == "—"
-    assert table["rows"][0]["s"][0]["color"] == "green"
-    assert "查日志" in text and "没问题" in text
+    els = card["body"]["elements"]
+    assert not any(e["tag"] == "table" for e in els)  # 手机上 4 列表格放不下
+    assert els[0]["content"].startswith("✅ **查日志**") and "1m05s" in els[0]["content"]
+    assert els[1]["text"]["content"] == "没问题，一切正常"
+    assert els[2]["content"] == "⚠️ **跑测试**"  # 没耗时就不写
+    assert "查日志（1m05s）：没问题" in text and "跑测试：" in text
 
 
 # ── commands ─────────────────────────────────────────────────────────
@@ -472,11 +478,16 @@ def test_cron_overview_requires_group():
 def test_cron_overview_lists_tasks_with_buttons(monkeypatch):
     import cron_store
     monkeypatch.setattr(cron_store, "list_active", lambda chat: [
-        {"name": "agent_cron_1", "cron": "0 9 * * *", "title": "早报", "model": ""}])
+        {"name": "agent_cron_1", "cron": "0 9 * * mon-fri", "title": "早报", "model": "haiku"}])
     monkeypatch.setattr(cron_store, "list_paused", lambda chat: [
         {"name": "agent_cron_2", "cron": "0 18 * * *", "title": "晚报"}])
     reply = commands.cron_overview("oc_1:omt_1")
     assert "1 个在跑，1 个暂停" in reply["text"]
+    # 文字版（给 AI / 快照）保留原始 cron 和任务名
+    assert "`0 9 * * mon-fri`" in reply["text"] and "agent_cron_2" in reply["text"]
+    metas = [e["text"]["content"] for e in reply["body"] if e["tag"] == "div"]
+    assert metas[0].startswith("工作日 09:00") and metas[0].endswith("haiku")
+    assert metas[1] == "每天 18:00 · 已暂停"
     ops = []
     for el in card_ui.iter_elements(reply["body"]):
         for b in el.get("behaviors", []) or []:
@@ -487,16 +498,77 @@ def test_cron_overview_lists_tasks_with_buttons(monkeypatch):
     assert sum(1 for o in ops if o[0] == "cancel") == 2
 
 
-def test_status_card_elements_kpis_and_table():
+@pytest.mark.parametrize("expr,human", [
+    ("0 9 * * *", "每天 09:00"),
+    ("30 8 * * mon-fri", "工作日 08:30"),
+    ("0 10 * * sat,sun", "周末 10:00"),
+    ("0 9 * * mon,wed", "每周一、三 09:00"),
+    ("0 9,18 * * *", "每天 09:00、18:00"),
+    ("*/30 * * * *", "每 30 分钟"),
+    ("0 * * * *", "每小时整点"),
+    ("15 */2 * * *", "每 2 小时（第 15 分）"),
+    ("0 9 1 * *", "每月 1 号 09:00"),
+    ("0 9 * * 0", "0 9 * * 0"),        # 数字星期（本机 0=周一）不翻，免得翻错
+    ("0 9-18 * * *", "0 9-18 * * *"),
+    ("0 9 * 6 *", "0 9 * 6 *"),
+    ("bad", "bad"),
+])
+def test_cron_human(expr, human):
+    assert commands.cron_human(expr) == human
+
+
+def test_status_card_elements_kpis_and_details():
     lines = ["📊 **当前 Session 状态**", "Session ID: `abc`", "Runner: `claude`",
              "模型: `claude-opus-5-5[1m]`", "推理强度: `high`（跟随默认）",
-             "上下文: `70k / 1M (7.0%)`"]
+             "工作目录: `/home/yixin/feishu-claude-code`",
+             "上下文: `70k / 1M (7.0%)`",
+             "Claude 配额: `5h 12.0% · 7d 75.5%` （5h 重置 1h2m 后）"]
     els = commands._status_card_elements(lines, model="claude-opus-5-5[1m]",
                                          context_line="上下文: `70k / 1M (7.0%)`")
     kpi = els[1]
+    titles = [c["elements"][0]["content"] for c in kpi["columns"]]
     vals = [c["elements"][1]["content"] for c in kpi["columns"]]
+    assert len(kpi["columns"]) == 4  # 2×2，手机上不会剩一个孤零零的
+    assert "周额度已用" in titles[3] and "76%" in vals[3] and "orange" in vals[3]
     assert any("opus-5-5[1m]" in v for v in vals) and any("high" in v for v in vals)
-    assert any("7%" in v for v in vals)
-    table = els[2]
-    keys = [r["k"] for r in table["rows"]]
-    assert keys == ["Session ID", "Runner"]  # 指标卡里有的不重复进表
+    detail = els[2]["content"]
+    assert els[2]["tag"] == "markdown"  # 不用表格：长值不会被截成「…」
+    assert "/home/yixin/feishu-claude-code" in detail and "Session ID" in detail
+    assert "Claude 配额" not in detail and "推理强度" not in detail  # 指标卡里有的不重复
+
+
+def test_status_card_falls_back_to_runner_tile():
+    lines = ["📊 **当前 Session 状态**", "Session ID: `abc`", "Runner: `opencode`",
+             "模型: `x`", "上下文: `1k / 200k (0.5%)`"]
+    els = commands._status_card_elements(lines, model="x", context_line="上下文: `1k / 200k (0.5%)`")
+    titles = [c["elements"][0]["content"] for c in els[1]["columns"]]
+    assert any("Runner" in t for t in titles)
+
+async def test_ask_quick_card_keeps_free_text_compact():
+    ask = ask_user.create(ask_user.normalize_questions({"questions": [
+        {"question": "部署到哪？", "options": [{"label": "staging", "description": "先验"},
+                                              {"label": "都不要", "description": ""}]}]}),
+        user_id="ou_1", chat_id="oc_1", profile="p")
+    try:
+        card = ask_user.question_card(ask)
+        els = card["body"]["elements"]
+        text = els[0]["content"]
+        assert "staging" in text and "都不要" not in text  # 没说明的选项按钮上有，不再列一遍
+        form = [e for e in els if e["tag"] == "form"][0]
+        row = form["elements"][0]
+        assert row["tag"] == "column_set"  # 输入框和发送钮一行
+        inp = row["columns"][0]["elements"][0]
+        btn = row["columns"][1]["elements"][0]
+        assert inp["tag"] == "input" and "max_length" not in inp  # 不出 0/1000 计数
+        assert btn["form_action_type"] == "submit" and btn["type"] == "default"
+    finally:
+        ask_user.discard(ask.ask_id)
+
+
+def test_v1_downgrade_keeps_plain_line_content(monkeypatch):
+    monkeypatch.setenv("LARK_CARD_MODE", "v1")
+    v1 = json.loads(feishu_client._serialize_card(card_ui.card(
+        [card_ui.plain_line("🔧 执行命令： ls", lines=2), card_ui.hr()])))
+    assert v1["elements"][0] == {"tag": "div", "text": {"tag": "plain_text",
+                                                        "content": "🔧 执行命令： ls", "lines": 2}}
+    assert v1["elements"][1] == {"tag": "hr"}
