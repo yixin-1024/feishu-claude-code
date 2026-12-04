@@ -276,18 +276,19 @@ def test_ask_user_supported_needs_print_stream_and_bypass(monkeypatch):
 
 # ── dispatcher：卡片排版 / 回调动作 ────────────────────────────────
 
-def test_live_run_card_shows_recent_steps_and_stop_button():
+def test_live_run_card_folds_steps_and_shows_stop_button():
     tools = [f"🔧 **执行命令：** `cmd{i} *.py`" for i in range(7)]
     card = dispatcher._live_run_card(
         tools_short=tools, tools_full=tools, body="正在想", footer="⏱ 5s",
         model="claude-opus-5-5[1m]", stop_value={"action": "stop_run"})
     els = card["body"]["elements"]
-    assert "前面还有 4 步" in els[0]["text"]["content"]
-    steps = [e["text"] for e in els[1:4]]
-    # 步骤是灰色小字纯文本（手机上不折散），去掉了 ** 和 `，最多两行
-    assert [t["content"] for t in steps] == [f"🔧 执行命令： cmd{i} *.py" for i in (4, 5, 6)]
-    assert all(t["tag"] == "plain_text" and t["lines"] == 2 for t in steps)
-    assert not any(e["tag"] == "collapsible_panel" for e in els)  # 运行中不放面板（刷新会弹回去）
+    # 运行中步骤也收进默认不展开的「过程」面板（12-04），跟收尾卡同款
+    panel = els[0]
+    assert panel["tag"] == "collapsible_panel" and panel["expanded"] is False
+    assert "7 步" in panel["header"]["title"]["content"]
+    assert all(f"cmd{i}" in panel["elements"][0]["content"] for i in range(7))
+    assert sum(e["tag"] == "collapsible_panel" for e in els) == 1
+    assert els[1]["content"] == "正在想"
     footer = els[-1]
     btn = footer["columns"][1]["elements"][0]
     assert btn["tag"] == "button" and btn["value"] == {"action": "stop_run"} and "confirm" in btn

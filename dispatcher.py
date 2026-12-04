@@ -3909,9 +3909,9 @@ def _format_tool_full(name: str, inp: dict) -> str:
 
 
 # ── 任务卡的富排版（标题栏状态色 / 工具轨迹折叠 / 停止按钮）─────────────
-# 运行卡上直接露出最近几步。运行中不放折叠面板：卡片每 1.5 秒整卡刷新一次，
-# 用户点开的面板会被刷新弹回去（12-03 实测「会收」）；完整轨迹等收尾卡里的「过程」面板。
-_RUN_TOOLS_VISIBLE = 3
+# 运行卡的工具步骤也收进默认不展开的「过程」面板（12-04 yixin：手机上一屏全是步骤）。
+# 代价：卡片每 1.5 秒整卡刷新一次，运行中点开的面板会被刷新弹回去（12-03 实测「会收」）；
+# 正在跑哪一步 footer 里有，完整轨迹跑完在收尾卡的同款面板里看。
 # 折叠面板里的工具轨迹最多放多少字（Lark 卡片整体有体积上限，超了只留最近的）
 _PANEL_TOOLS_MAX_CHARS = 6000
 
@@ -3947,18 +3947,11 @@ def _stop_button(stop_value: Optional[dict]) -> Optional[dict]:
 
 def _live_run_card(*, tools_short: list[str], tools_full: list[str], body: str,
                    footer: str, model: str = "", stop_value: Optional[dict] = None) -> dict:
-    """运行中的任务卡：蓝色标题栏 + 最近几步工具 + 正文 + 计时 / 停止按钮。
+    """运行中的任务卡：蓝色标题栏 + 折起来的「过程」面板 + 正文 + 计时 / 停止按钮。
 
-    tools_full 运行中不用（见 _RUN_TOOLS_VISIBLE 的说明），留着参数给调用方对齐。
+    tools_short 运行中不用了（步骤全进面板，跟收尾卡一个样），留着参数给调用方对齐。
     """
-    els: list[dict] = []
-    hidden = len(tools_short) - _RUN_TOOLS_VISIBLE
-    if hidden > 0:
-        els.append(card_ui.plain_line(f"⋯ 前面还有 {hidden} 步（跑完可展开）"))
-    # 工具步骤用灰色小字纯文本、每步最多两行：手机上 `代码` 胶囊一折行就散架（12-03 截图），
-    # 小字也让模型正在说的话更显眼
-    for line in (tools_short[-_RUN_TOOLS_VISIBLE:] if tools_short else []):
-        els.append(card_ui.plain_line(card_ui.md_to_plain(line), lines=2))
+    els: list[dict] = _process_panel("🔍 过程", tools_full or tools_short, "")
     if body:
         els += card_ui.md(body)
     if not els:
