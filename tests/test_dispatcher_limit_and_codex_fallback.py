@@ -77,7 +77,7 @@ async def test_rate_limit_switches_account_and_resumes_same_session(monkeypatch)
     calls = []
     switch_calls = []
 
-    def fake_switch():
+    def fake_switch(*_a, **_k):
         switch_calls.append(1)
         return {"switched": "reg", "from": "mar", "reason": "5h 已用 12% / 7d 已用 40%",
                 "current_reset_epoch": None}
@@ -106,7 +106,7 @@ async def test_rate_limit_without_spare_account_schedules_wake_at_reset(monkeypa
     reset_at = time.time() + 30 * 60
 
     monkeypatch.setattr(dispatcher, "_emergency_account_switch",
-                        lambda: {"switched": None, "from": "mar", "reason": "无可切换账户",
+                        lambda *_a, **_k: {"switched": None, "from": "mar", "reason": "无可切换账户",
                                  "current_reset_epoch": reset_at})
     wakes = []
 
@@ -136,7 +136,7 @@ async def test_rate_limit_wake_falls_back_to_parsing_reset_text(monkeypatch):
     bot = _bot()
     session = _session()
     monkeypatch.setattr(dispatcher, "_emergency_account_switch",
-                        lambda: {"switched": None, "from": None, "reason": "没有 saved 账户",
+                        lambda *_a, **_k: {"switched": None, "from": None, "reason": "没有 saved 账户",
                                  "current_reset_epoch": None})
     wakes = []
     monkeypatch.setattr(scheduler, "schedule_wake",
@@ -153,7 +153,7 @@ async def test_rate_limit_in_private_chat_has_no_wake(monkeypatch):
     bot = _bot()
     session = _session()
     monkeypatch.setattr(dispatcher, "_emergency_account_switch",
-                        lambda: {"switched": None, "from": "mar", "reason": "x", "current_reset_epoch": time.time() + 600})
+                        lambda *_a, **_k: {"switched": None, "from": "mar", "reason": "x", "current_reset_epoch": time.time() + 600})
     called = []
     monkeypatch.setattr(scheduler, "schedule_wake", lambda **kw: called.append(kw))
 
@@ -204,7 +204,7 @@ async def test_auth_failure_switches_account_and_resumes_same_session(monkeypatc
     session = _session()
     calls, switch_calls = [], []
 
-    def fake_switch():
+    def fake_switch(*_a, **_k):
         switch_calls.append(1)
         return {"switched": "info", "from": "mar", "reason": "5h 已用 3% / 7d 已用 1%",
                 "current_reset_epoch": None}
@@ -234,7 +234,7 @@ async def test_auth_failure_does_not_switch_when_credentials_pinned(monkeypatch)
     session = _session()
     calls, switch_calls = [], []
     monkeypatch.setattr(dispatcher, "_emergency_account_switch",
-                        lambda: switch_calls.append(1) or {"switched": "info"})
+                        lambda *_a, **_k: switch_calls.append(1) or {"switched": "info"})
 
     async def fake_run_agent(**kwargs):
         calls.append(kwargs["session_id"])
@@ -252,7 +252,7 @@ async def test_auth_failure_without_spare_account_hints_sync(monkeypatch):
     bot = _bot()
     session = _session()
     monkeypatch.setattr(dispatcher, "_emergency_account_switch",
-                        lambda: {"switched": None, "from": "mar", "reason": "无可切换账户",
+                        lambda *_a, **_k: {"switched": None, "from": "mar", "reason": "无可切换账户",
                                  "current_reset_epoch": None})
     wakes = []
     monkeypatch.setattr(scheduler, "schedule_wake", lambda **kw: wakes.append(kw) or {"ok": True})

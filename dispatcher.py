@@ -916,10 +916,17 @@ def _minutes_until(epoch: Optional[float], now: Optional[float] = None) -> Optio
     return max(1, min(1440, minutes))
 
 
-def _emergency_account_switch() -> dict:
-    """同步、走网络（probe 所有账户）；调用方丢到 to_thread 里跑。"""
+# 一轮任务里撞用量墙最多切几次号。撞墙的号会记下来不再当候选（limit_walled），
+# 所以不会来回切；多给几次是因为「池里已经是别的号、直接续跑」也算一次，那个号也可能没额度。
+_LIMIT_SWITCH_MAX = 3
+
+
+def _emergency_account_switch(run_account: str = "", exclude: tuple = ()) -> dict:
+    """同步、走网络（probe 所有账户）；调用方丢到 to_thread 里跑。
+    run_account = 撞墙那次 spawn 实际用的号（runner 挂在 exc.cc_account 上），
+    exclude = 本轮之前撞过墙的号。"""
     from account_switcher import emergency_switch_on_limit
-    return emergency_switch_on_limit()
+    return emergency_switch_on_limit(run_account=run_account, exclude=exclude)
 
 
 async def _schedule_limit_wake(
@@ -2416,7 +2423,8 @@ async def _execute_run(
         retry_count = 0
         stall_count = 0
         safeguards_switched = False
-        limit_switched = False          # 用量墙紧急切账户，一轮只切一次
+        limit_walled: set[str] = set()  # 本轮撞过用量墙的号，不再切回去（防来回切）
+        limit_attempts = 0              # 本轮用量墙切号次数，上限 _LIMIT_SWITCH_MAX
         auth_switched = False           # 凭证失效紧急切账户，一轮只切一次
         limit_info: dict = {}           # 切换探测结果（含当前账户 5h 重置时刻）
         codex_model_switched = False    # codex 模型被拒 → fallback，一轮只换一次
@@ -2575,17 +2583,28 @@ async def _execute_run(
                         and _is_auth_failure_error(e)
                         and not _account_pool_pinned(bot)
                     )
+                    # 撞墙那次 spawn 实际用的号。任务跑了一阵，池里选中的号可能早被别的任务 /
+                    # 手动切过了；撞墙的是它，不是池里现在那个（12-04 token6→token4 回切事故）。
+                    run_acct = str(getattr(e, "cc_account", "") or "")
+                    limit_ok = (
+                        is_rate_limit
+                        and limit_attempts < _LIMIT_SWITCH_MAX
+                        and run_acct not in limit_walled
+                        and (run_acct or limit_attempts == 0)  # 认不出是哪个号：只切一次
+                    )
                     if (
                         (
-                            (is_rate_limit and not limit_switched
-                             and _env_flag("ACCOUNT_SWITCH_ON_LIMIT"))
+                            (limit_ok and _env_flag("ACCOUNT_SWITCH_ON_LIMIT"))
                             or (is_auth_fail and not auth_switched
                                 and _env_flag("ACCOUNT_SWITCH_ON_AUTH_FAIL"))
                         )
                         and (session.runner or "claude").lower() == "claude"
                     ):
+                        walled_before = tuple(sorted(limit_walled))
                         if is_rate_limit:
-                            limit_switched = True
+                            limit_attempts += 1
+                            if run_acct:
+                                limit_walled.add(run_acct)
                         else:
                             auth_switched = True
                         if _account_pool_pinned(bot) and not _env_token_pool_switchable():
@@ -2597,7 +2616,10 @@ async def _execute_run(
                                 else "🔁 当前账户凭证已失效（token 被顶掉 / 吊销），正在探测其他账户…"
                             )
                         try:
-                            limit_info = await asyncio.to_thread(_emergency_account_switch)
+                            limit_info = await asyncio.to_thread(
+                                _emergency_account_switch, run_acct,
+                                walled_before if is_rate_limit else (),
+                            )
                         except Exception as sw_err:  # noqa: BLE001
                             limit_info = {"switched": None,
                                           "reason": f"{type(sw_err).__name__}: {sw_err}"}
@@ -2617,13 +2639,22 @@ async def _execute_run(
                                     )
                             else:
                                 claude_msg = _turn_header(notify_msg_id, user_id, thread_id=thread_id) + text
+                            kept = bool(limit_info.get("kept"))
                             log(bot.profile.name, "limit" if is_rate_limit else "auth", "warn",
                                 f"{'用量墙' if is_rate_limit else '凭证失效'}："
                                 f"账户 {limit_info.get('from') or '?'} → {target}"
+                                f"{'（池里已经是它，没切）' if kept else ''}"
                                 f"（{limit_info.get('reason')}），续跑 "
                                 f"session={(resumable or 'fresh')[:8]} write_op={blacklisted}")
+                            src = limit_info.get("from") or "?"
+                            what = (f"撞到 Claude Max 用量墙（{_limit_detail(e)}）"
+                                    if is_rate_limit else "凭证已失效")
                             notice = (
-                                f"🔁 账户 `{limit_info.get('from') or '?'}` 撞到 Claude Max 用量墙"
+                                # 池里选中的号早就不是撞墙那个了（别的任务 / 手动切过），没动池子
+                                f"🔁 账户 `{src}` {what}；现在用的已经是 `{target}`"
+                                f"（{limit_info.get('reason')}），不用再切号，直接续跑本任务。"
+                            ) if kept else (
+                                f"🔁 账户 `{src}` 撞到 Claude Max 用量墙"
                                 f"（{_limit_detail(e)}），已自动切到 `{target}`"
                                 f"（{limit_info.get('reason')}）并续跑本任务。"
                                 if is_rate_limit else

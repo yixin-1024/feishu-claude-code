@@ -1725,23 +1725,85 @@ def probe_env_tokens(parallel: int = 4) -> dict[str, Account]:
     return {a.name: a for a in accs}
 
 
+def spawn_credential_name(extra_env: Optional[dict] = None) -> str:
+    """这次 spawn 的 claude 实际用的是哪个号：token 池里的名字 / saved 账户名 /
+    `env:<变量名>`。撞墙时拿它当「撞墙的号」——不能拿撞墙那一刻池里选中的号，
+    任务跑的这段时间里池子可能已经被切过了（见 emergency_switch_on_limit）。
+    profile 自带凭证（extra_env 里给了 token，不归池管）或认不出来返回 ""。"""
+    extra = extra_env or {}
+    if any((extra.get(k) or "").strip() for k in _POOL_PINNING_ENVS):
+        return ""
+    for key in _POOL_PINNING_ENVS:
+        val = (os.environ.get(key) or "").strip()
+        if not val:
+            continue
+        if key == _ENV_TOKEN_KEY:
+            # 按 token 本身认，不按 active 认：两者在并发切号时可能对不上
+            for name, tok in _load_env_tokens()["tokens"].items():
+                if tok == val:
+                    return name
+        return f"env:{key}"
+    return current_account_name() or ""
+
+
+def _walled_accounts(hit: Optional[str], exclude: tuple = ()) -> set:
+    """撞过墙、不能再当候选的号：这次撞墙的 + 这一轮任务之前撞过的。"""
+    return {n for n in (hit, *(exclude or ())) if n}
+
+
+def _usage_summary(acc: Optional["Account"]) -> str:
+    if acc is None or acc.u7d is None:
+        return "额度未探到"
+    u5 = f"{acc.u5h*100:.0f}%" if acc.u5h is not None else "无"
+    return f"5h 已用 {u5} / 7d 已用 {acc.u7d*100:.0f}%"
+
+
+def _keep_current_if_moved_on(out: dict, accounts: dict, current: Optional[str],
+                              skip: set, *, kind: str) -> bool:
+    """池里选中的号已经不是撞墙的那个（别的任务撞墙切过 / 有人手动切过）→ 它没撞墙，
+    不再切，直接用它续跑。只有探测拿到了数据、明确说它也没余量时才返回 False，
+    让调用方往下走正常切换（探测失败 / 没数据都按「有额度」算：撞墙的毕竟不是它）。"""
+    if not current or current in skip:
+        return False
+    cur = accounts.get(current)
+    if cur is not None and cur.u7d is not None and not cur.usable:
+        return False
+    out["switched"] = current
+    out["kept"] = True
+    out["reason"] = _usage_summary(cur)
+    print(f"[switcher] 用量墙：撞墙的是 {out.get('from') or '?'}，{kind}已经是 {current}"
+          f"（{out['reason']}），不再切换", flush=True)
+    return True
+
+
 def switch_on_limit_enabled() -> bool:
     raw = os.getenv("ACCOUNT_SWITCH_ON_LIMIT", "1")
     return (raw or "1").strip().lower() not in ("0", "false", "no", "off")
 
 
-def emergency_switch_on_limit(*, notify: bool = True) -> dict:
+def emergency_switch_on_limit(*, notify: bool = True, run_account: str = "",
+                              exclude: tuple = ()) -> dict:
     """撞用量墙时的一次性紧急切换。
 
+    run_account：撞墙的那次 spawn 实际用的号（见 spawn_credential_name）。撞墙的是它，
+      不一定是池里此刻选中的号——任务跑了几十分钟，中途别的任务撞墙切过号、或者有人
+      手动切过号，池里早就换了（12-04 实测：任务在 token4 上起跑，15:49 别的任务把池切到
+      token6，15:56 这个任务撞墙，旧逻辑把 token6 当成撞墙的号排除掉，又切回了刚撞墙的
+      token4）。所以：撞墙的号 ≠ 当前选中的号 → 当前那个没撞墙，不切，直接在它上面续跑。
+      不传 = 认不出来，按撞墙的就是当前选中的号处理（旧行为）。
+    exclude：这一轮任务已经撞过墙的号，不再当候选（防同一任务在几个号之间来回切）。
+
     返回 dict：
-      switched            切到的账户名；None = 没切（reason 说明为什么）
-      from                切换前的账户名（可能 None）
-      reason              人读文案（切成功时是新账户的余量摘要）
+      switched            续跑要用的账户名；None = 没切（reason 说明为什么）
+      kept                True = 没动池子，池里选中的号本来就不是撞墙那个，直接用它续跑
+      from                撞墙的账户名（可能 None）
+      reason              人读文案（切成功 / kept 时是该账户的余量摘要）
       current_reset_epoch 原账户 5h 窗口重置时刻（epoch 秒），没切成时供调用方排
                           「配额恢复自动唤醒」用；探测不到为 None
     同步、走网络（probe_all）；在 asyncio 里请丢到 to_thread。
     """
-    out: dict = {"switched": None, "from": None, "reason": "", "current_reset_epoch": None}
+    out: dict = {"switched": None, "kept": False, "from": None, "reason": "",
+                 "current_reset_epoch": None}
     if not switch_on_limit_enabled():
         out["reason"] = "ACCOUNT_SWITCH_ON_LIMIT=0（已关闭）"
         return out
@@ -1751,7 +1813,8 @@ def emergency_switch_on_limit(*, notify: bool = True) -> dict:
     try:
         pin_key, _ = pinned_env_credential()
         if pin_key == _ENV_TOKEN_KEY and len(env_token_names()) > 1:
-            return _emergency_switch_env_token(out, notify=notify)
+            return _emergency_switch_env_token(out, notify=notify, run_account=run_account,
+                                               exclude=exclude)
         if pin_key:
             # 凭证被 env 钉死：切账户池不会改变真正发出去的请求，切了反而把活跃
             # slot 改乱。只探它自己的窗口，把准确的恢复时刻交给调用方排唤醒。
@@ -1766,7 +1829,8 @@ def emergency_switch_on_limit(*, notify: bool = True) -> dict:
             return out
         accounts = probe_all()
         current = current_account_name()
-        out["from"] = current
+        hit = run_account or current
+        out["from"] = hit
         if not accounts:
             out["reason"] = "没有 saved 账户（~/.claude/accounts/ 为空）"
             return out
@@ -1776,12 +1840,15 @@ def emergency_switch_on_limit(*, notify: bool = True) -> dict:
         cur = accounts.get(current) if current else None
         if cur is not None and cur.r5h:
             out["current_reset_epoch"] = float(cur.r5h)
-        # 当前账户刚在 API 上撞墙，不管 headers 怎么说都不算候选
-        candidates = [a for a in accounts.values() if a.usable and a.name != current]
+        skip = _walled_accounts(hit, exclude)
+        if _keep_current_if_moved_on(out, accounts, current, skip, kind="账户"):
+            return out
+        # 撞墙的号刚在 API 上撞墙，不管 headers 怎么说都不算候选
+        candidates = [a for a in accounts.values() if a.usable and a.name not in skip]
         if not candidates:
             why = "; ".join(
                 f"{a.name}: {', '.join(a.reasons) if a.reasons else 'ok'}"
-                for a in accounts.values() if a.name != current
+                for a in accounts.values() if a.name not in skip
             ) or "只有当前这一个账户"
             out["reason"] = f"无可切换账户（{why}）"
             return out
@@ -1824,23 +1891,29 @@ def emergency_switch_on_limit(*, notify: bool = True) -> dict:
         _ACCOUNT_SWITCH_LOCK.release()
 
 
-def _emergency_switch_env_token(out: dict, *, notify: bool) -> dict:
+def _emergency_switch_env_token(out: dict, *, notify: bool, run_account: str = "",
+                                exclude: tuple = ()) -> dict:
     """emergency_switch_on_limit 的 token 池分支（调用方已持有 _ACCOUNT_SWITCH_LOCK）：
-    当前 token 撞墙 → 切到池里最有余量的另一个。"""
+    撞墙的 token → 池里选中的已经是别的 token 就直接用它；否则切到最有余量的另一个。"""
     accounts = probe_env_tokens()
     current = active_env_token_name()
-    out["from"] = current
+    hit = run_account or current
+    out["from"] = hit
     now = time.time()
     for acc in accounts.values():
         evaluate(acc, current, now=now)
     cur = accounts.get(current)
     if cur is not None and cur.r5h:
         out["current_reset_epoch"] = float(cur.r5h)
-    candidates = [a for a in accounts.values() if a.usable and a.name != current]
+    skip = _walled_accounts(hit, exclude)
+    if _keep_current_if_moved_on(out, accounts, current, skip, kind="token"):
+        sync_env_token_from_pool()
+        return out
+    candidates = [a for a in accounts.values() if a.usable and a.name not in skip]
     if not candidates:
         why = "; ".join(
             f"{a.name}: {', '.join(a.reasons) if a.reasons else 'ok'}"
-            for a in accounts.values() if a.name != current
+            for a in accounts.values() if a.name not in skip
         )
         out["reason"] = f"其他 token 也没余量（{why}）"
         return out

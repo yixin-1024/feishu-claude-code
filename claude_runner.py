@@ -645,6 +645,16 @@ async def run_claude(
         await asyncio.get_event_loop().run_in_executor(None, maybe_switch_before_spawn)
     except Exception:
         pass
+    # 记下这次 spawn 实际用的号，出错时挂在异常上（exc.cc_account）：撞用量墙时 dispatcher
+    # 要知道撞墙的是哪个号，而不是撞墙那一刻池里选中的号（任务跑的这段时间里池子可能被
+    # 别的任务 / 手动切过了，见 account_switcher.emergency_switch_on_limit）。
+    spawn_account = ""
+    try:
+        from account_switcher import spawn_credential_name
+        spawn_account = await asyncio.get_event_loop().run_in_executor(
+            None, spawn_credential_name, extra_env)
+    except Exception:
+        pass
 
     try:
         runner_backend = _runner_backend_from_env(extra_env)
@@ -682,6 +692,13 @@ async def run_claude(
             append_system_prompt=append_system_prompt,
             extra_env=extra_env,
         )
+    except BaseException as exc:
+        if spawn_account and not getattr(exc, "cc_account", None):
+            try:
+                exc.cc_account = spawn_account
+            except Exception:  # noqa: BLE001
+                pass
+        raise
     finally:
         # spawn 结束后（含异常）：Claude CLI 这一轮可能自行轮换过 keychain token，
         # 把它回收进对应 saved 快照，否则快照与 keychain 脱节 →「未识别」+ 下次拿旧
