@@ -304,6 +304,12 @@ CANCEL_WAKE_TOOL = {
     },
 }
 
+# 每群子会话上限，与 dispatcher.DISPATCH_CONCURRENCY_CAP 同口径（本进程继承 bot 的 env）。
+try:
+    _DISPATCH_CAP = int(str(os.getenv("DISPATCH_CONCURRENCY_CAP", "")).strip() or 7)
+except ValueError:
+    _DISPATCH_CAP = 7
+
 DISPATCH_TASK_TOOL = {
     "name": "dispatch_task",
     "description": (
@@ -316,7 +322,7 @@ DISPATCH_TASK_TOOL = {
         "progress/result later with read_thread(thread_id). Write `prompt` SELF-CONTAINED "
         "(working dir, scope, acceptance criteria, any 'do not touch prod' guards) — the "
         "worker has none of your context. HARD LIMIT: the bot enforces a PER-GROUP concurrency "
-        "cap (default 7; excess dispatches in the same group are rejected) — dispatch in waves "
+        f"cap ({_DISPATCH_CAP} on this machine; excess dispatches in the same group are rejected) — dispatch in waves "
         "and wait for the prior wave before launching the next. The recipient is supplied automatically. "
         + _WS_DOC +
         "AUTO-REPORT: each sub-agent posts a completion line back to YOUR thread when it "

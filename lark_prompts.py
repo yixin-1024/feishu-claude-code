@@ -283,6 +283,18 @@ def _build_global_run_gate() -> str:
             "由 `CC_LARK_MAX_CONCURRENT_RUNS` 配置")
 
 
+def _build_dispatch_cap() -> str:
+    """每群子会话上限（DISPATCH_CONCURRENCY_CAP，缺省 7），和 dispatcher 同一口径。
+
+    模板里原来写死「上限 7」，本机 .env 调大后 agent 还会照着 7 个一波去分批派。
+    """
+    try:
+        cap = int(str(os.getenv("DISPATCH_CONCURRENCY_CAP", "")).strip() or 7)
+    except ValueError:
+        cap = 7
+    return str(cap)
+
+
 def _build_workspace_routing(profile: Profile) -> str:
     """dispatch_task 的「派到哪个群」子说明（从工作域路由表生成）。没配表就空串。
 
@@ -383,6 +395,7 @@ def render_lark_prompt(
         **timeout_ctx,
         "workspace_routing": _build_workspace_routing(profile),
         "global_run_gate": _build_global_run_gate(),
+        "dispatch_cap": _build_dispatch_cap(),
         "ask_cmd": (
             f"{os.path.join(os.path.dirname(PROMPTS_DIR), 'tg-cli')} send "
             '--text "<问题>"'
