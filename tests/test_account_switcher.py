@@ -679,8 +679,11 @@ def test_get_usage_multi_account(monkeypatch):
     assert "当前 `via`" in out
     # 当前账户还有 5 小时限额：多一行，写剩余（已用 29% → 剩 71%）
     assert "5 小时剩余 **71%**" in out
-    # 其他账户的简表行（5h 已用 93% → 剩 7%）
-    assert "`reg` ✅ 剩 79% · 5 小时剩 7%" in out
+    # 其他账户的简表行（5h 已用 93% → 剩 7%），周额度和 5 小时各跟自己的重置时刻
+    reg_line = next(l for l in out.splitlines() if l.startswith("`reg` "))
+    weekly, five = reg_line.split(" · 5 小时剩 ")
+    assert weekly.startswith("`reg` ✅ 剩 79% · ") and weekly.endswith(" 重置"), reg_line
+    assert five.startswith("7% · ") and five.endswith(" 重置"), reg_line
     # 自动切换状态
     assert "自动切换" in out and "未启用" in out
 

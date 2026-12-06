@@ -70,6 +70,26 @@ def _acc(name, u7d, r7d, usable=True):
     )
 
 
+def test_other_token_line_puts_each_reset_next_to_its_own_quota():
+    """2026-12-06 截图：M2 的 5 小时额度撞墙，那行只有周额度的重置时刻（22:00），
+    看不到 5 小时窗口什么时候解除（实际 17:10），还像是要等到 22:00。"""
+    now = int(time.time())
+    r7d, r5h = now + 5 * 3600 + 43 * 60 + 30, now + 53 * 60 + 30
+    when = commands._fmt_reset_when
+    acc = SimpleNamespace(
+        name="M2", probe_error=None, u7d=0.53, u5h=1.0, r5h=r5h, r7d=r7d,
+        s5h="rejected", s7d="allowed", scoped7d=[], usable=False, score=0.0,
+    )
+    assert commands._usage_other_line(acc, countdown=True) == (
+        f"`M2` ❌ 剩 47% · {when(r7d)} 重置 (5小时43分后)"
+        f" · 5 小时剩 0% · ⛔ 已撞墙 · {when(r5h)} 重置 (53分钟后)")
+
+    # 撞的是周额度：⛔ 跟在周额度后面，不挂到 5 小时那段
+    acc.u7d, acc.s7d, acc.u5h, acc.s5h = 1.0, "rejected", 0.2, "allowed"
+    assert commands._usage_other_line(acc) == (
+        f"`M2` ❌ 剩 0% · ⛔ 已撞墙 · {when(r7d)} 重置 · 5 小时剩 80% · {when(r5h)} 重置")
+
+
 def test_env_token_usage_compact_matches_template(monkeypatch):
     import account_switcher
 

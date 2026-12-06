@@ -218,7 +218,12 @@ def test_usage_card_shows_every_token_and_switch_buttons(monkeypatch):
 
     text = out["text"]
     assert "当前 `a`" in text and "剩余 **6%**" in text
-    assert "**其他 token**" in text and "`b` ✅ 剩 80% · 5 小时剩 90%" in text
+    assert "**其他 token**" in text
+    # 每个额度后面跟它自己的重置时刻：周额度的在前，5 小时的在后
+    b_line = next(l for l in text.splitlines() if l.startswith("`b` "))
+    weekly, five = b_line.split(" · 5 小时剩 ")
+    assert weekly.startswith("`b` ✅ 剩 80% · ") and weekly.endswith(" 重置"), b_line
+    assert five.startswith("90% · ") and five.endswith(" 重置"), b_line
     switch = [b for b in out["buttons"] if b["value"]["action"] == "switch_usage"]
     assert [b["text"] for b in switch] == ["● a", "b"]
     assert switch[1]["value"]["name"] == "b"
