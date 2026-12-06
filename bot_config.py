@@ -700,6 +700,8 @@ _LIVE_ENV_MODEL_KEYS = (
     "{prefix}_KIRO_EFFORT", "KIRO_EFFORT",
     "{prefix}_GROK_EFFORT", "GROK_EFFORT",
     "{prefix}_QODER_EFFORT", "QODER_EFFORT",
+    # 不是模型项，借同一条同步通道：暂停 / 恢复「Claude Max 用量通报」（quota_watcher 每次 poll 现读）
+    "QUOTA_NOTIFY_PAUSED",
 )
 
 

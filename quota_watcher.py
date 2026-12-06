@@ -38,6 +38,18 @@ DEFAULT_INTERVAL_SEC = 600  # 10 分钟
 _STATE_DIR = os.path.expanduser("~/.feishu-claude")
 _STATE_FILE = os.path.join(_STATE_DIR, "quota_state.json")
 
+_TRUTHY = ("1", "true", "yes", "on")
+
+
+def notify_paused() -> bool:
+    """.env 里 QUOTA_NOTIFY_PAUSED=1 = 暂停发「用量通报」。
+
+    只停这一条通报：额度照常拉、阈值水位照常记（恢复后不会把攒下的旧水位一口气补发），
+    账户智能切换和它自己的切换通报也不受影响。每次 poll 现读 os.environ，
+    .env 热重读（bot_config._LIVE_ENV_MODEL_KEYS）会把改动同步进来，所以开关不用重启。
+    """
+    return os.getenv("QUOTA_NOTIFY_PAUSED", "").strip().lower() in _TRUTHY
+
 
 def _load_state() -> dict:
     if not os.path.isfile(_STATE_FILE):
@@ -189,7 +201,13 @@ def poll_once(send_fn: Callable[[str], None], switcher: Optional[Any] = None) ->
 
     _save_state(state)
 
-    if alert_lines:
+    if alert_lines and notify_paused():
+        print(
+            "[quota_watcher] 通报已暂停（QUOTA_NOTIFY_PAUSED），本次不发: "
+            + " | ".join(line.strip() for line in alert_lines),
+            flush=True,
+        )
+    elif alert_lines:
         msg = "📊 **Claude Max 用量通报**\n\n" + "\n".join(alert_lines)
         try:
             send_fn(msg)
@@ -228,7 +246,8 @@ def start_watcher_thread(
     t.start()
     print(
         f"[quota_watcher] 已启动，每 {interval}s 拉一次 quota（阈值 {THRESHOLDS}）"
-        + (f"；账户智能切换：开" if switcher is not None else ""),
+        + (f"；账户智能切换：开" if switcher is not None else "")
+        + ("；用量通报：已暂停（QUOTA_NOTIFY_PAUSED）" if notify_paused() else ""),
         flush=True,
     )
     return t
