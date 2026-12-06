@@ -36,6 +36,7 @@ from runtime import install_loop_proxy
 
 install_loop_proxy()
 
+import all_autorefresh
 import bot_config as config
 import dispatcher
 import external_api
@@ -289,6 +290,13 @@ def main():
         ext_watcher = ExternalWebWatcher(ext_cfg_path)
         asyncio.run_coroutine_threadsafe(ext_watcher.start(), bot_loop)
 
+
+    # 8.3) /all 卡自动刷新：只跟 .env 里点了名的人私聊里最后一条 /all（见 all_autorefresh）
+    auto_all = all_autorefresh.configured_profiles(_bots)
+    if auto_all:
+        asyncio.run_coroutine_threadsafe(
+            all_autorefresh.run_loop(_bots, dispatcher.refresh_all_card), bot_loop)
+        print(f"🔁 /all 卡自动刷新: 每 {all_autorefresh.interval_sec()}s（{', '.join(auto_all)}）")
 
     # 9) Claude Max 用量监控：跨阈值 / 窗口重置时主动给 owner 私聊通报
     # 通报通道：QUOTA_NOTIFY_PROFILE / QUOTA_NOTIFY_OPEN_ID 显式指定，

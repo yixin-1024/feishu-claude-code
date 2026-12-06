@@ -18,6 +18,7 @@ import sys
 import time
 import traceback
 import uuid
+import weakref
 from collections import OrderedDict
 from typing import Optional
 
@@ -59,6 +60,7 @@ from lark_prompts import render_lark_prompt
 from passthrough import is_builtin_passthrough
 from session_store import _find_session_file
 from log_util import log
+import all_autorefresh
 import handover_store
 import resume_store
 import session_branch
@@ -1122,8 +1124,8 @@ def _command_plain_text(text: str, layout: dict) -> str:
 
 async def _send_command_reply(
     bot: BotInstance, user_id: str, is_group: bool, msg_id: str, reply,
-) -> None:
-    """把 handle_command 的返回值渲染成一张卡片发出去。
+) -> str:
+    """把 handle_command 的返回值渲染成一张卡片发出去，返回这张卡的 message_id。
 
     reply 可以是纯文本，也可以是 {"text", "buttons"}（/model、/usage 这类带
     切换按钮的卡），/all 还多 `corner` / `after` 两个排版键。群里回原消息、
@@ -1155,6 +1157,20 @@ async def _send_command_reply(
             )
         except Exception as btn_err:
             log(bot.profile.name, "btn", "warn", f"按钮渲染失败: {btn_err}")
+    return card_id
+
+
+def _track_all_card(bot: BotInstance, user_id: str, is_group: bool, cmd: str, card_id: str) -> None:
+    """私聊里发出去的 /all 卡交给 all_autorefresh 跟着定时刷（只跟 .env 里点了名的人、
+    每人只跟最后一条）。记不上不影响这次回复。"""
+    if cmd != "all" or is_group or not card_id:
+        return
+    try:
+        if all_autorefresh.track(bot.profile.name, user_id, card_id):
+            log(bot.profile.name, "autorefresh", "info",
+                f"/all 卡 {card_id} 起每 {all_autorefresh.interval_sec()}s 自动刷新")
+    except Exception as e:
+        log(bot.profile.name, "autorefresh", "warn", f"/all 卡没记上自动刷新: {_err_desc(e)}")
 
 
 async def _run_lock_free_command(
@@ -1178,9 +1194,11 @@ async def _run_lock_free_command(
     if reply is None:
         return
     try:
-        await _send_command_reply(bot, user_id, is_group, msg_id, reply)
+        card_id = await _send_command_reply(bot, user_id, is_group, msg_id, reply)
     except Exception as e:
         log(tag, "cmd", "error", f"/{cmd} 回复失败: {_err_desc(e)}")
+        return
+    _track_all_card(bot, user_id, is_group, cmd, card_id)
 
 
 # ── Dots：Lark 私聊 ⇄ 豆包 ─────────────────────────────────
@@ -3209,7 +3227,8 @@ async def _process_message(
         log(tag, "cmd", "info", f"执行 {cmd}")
         reply = await handle_command(cmd, args, user_id, chat_id, bot.store, bot=bot)
         if reply is not None:
-            await _send_command_reply(bot, user_id, is_group, msg.message_id, reply)
+            card_id = await _send_command_reply(bot, user_id, is_group, msg.message_id, reply)
+            _track_all_card(bot, user_id, is_group, cmd, card_id)
             return
 
     # ── 普通消息 → 调用当前 profile 的 agent ─────────────────
@@ -4369,10 +4388,26 @@ async def handle_menu_command(bot: BotInstance, user_id: str, chat_id: str, cmd_
         )
         return
 
-    reply = await handle_command(cmd, args, user_id, chat_id, bot.store, bot=bot)
-    if reply is None:
-        return
+    async def _run() -> None:
+        reply = await handle_command(cmd, args, user_id, chat_id, bot.store, bot=bot)
+        if reply is None or not card_msg_id:
+            return
+        try:
+            await _render_command_card(bot, user_id, card_msg_id, reply)
+        except Exception as e:
+            log(bot.profile.name, "menu", "error", f"菜单命令卡片更新失败: {e}")
 
+    if cmd == "all" and card_msg_id:
+        # 和自动刷新排队：两边各算各的再抢着写，旧结果可能盖掉刚切的号
+        lock = _all_card_lock(card_msg_id)
+        async with lock:
+            await _run()
+    else:
+        await _run()
+
+
+async def _render_command_card(bot: BotInstance, user_id: str, card_msg_id: str, reply) -> None:
+    """把 handle_command 的返回值原地渲染到一张已有的卡上。失败抛异常，调用方自己决定怎么办。"""
     if isinstance(reply, dict):
         reply_text, reply_buttons = reply["text"], reply.get("buttons", [])
     else:
@@ -4385,16 +4420,37 @@ async def handle_menu_command(bot: BotInstance, user_id: str, chat_id: str, cmd_
             val.setdefault("profile", bot.profile.name)
             val["_cc_uid"] = user_id
 
-    if card_msg_id:
-        try:
-            if reply_buttons or _has_rich_layout(layout):
-                short = all(len(b["text"]) <= 12 for b in reply_buttons)
-                await bot.feishu.update_card_with_buttons(
-                    card_msg_id, reply_text, reply_buttons, flow=short, **layout)
-            else:
-                await bot.feishu.update_card(card_msg_id, _command_plain_text(reply_text, layout))
-        except Exception as e:
-            log(bot.profile.name, "menu", "error", f"菜单命令卡片更新失败: {e}")
+    if reply_buttons or _has_rich_layout(layout):
+        short = all(len(b["text"]) <= 12 for b in reply_buttons)
+        await bot.feishu.update_card_with_buttons(
+            card_msg_id, reply_text, reply_buttons, flow=short, **layout)
+    else:
+        await bot.feishu.update_card(card_msg_id, _command_plain_text(reply_text, layout))
+
+
+# 同一张 /all 卡上的「重算 + 写卡」一次只跑一个（按钮点的和自动刷新的）。
+# 弱引用表：没人在用的锁自己回收，不用另外清。
+_all_card_locks: "weakref.WeakValueDictionary[str, asyncio.Lock]" = weakref.WeakValueDictionary()
+
+
+def _all_card_lock(card_msg_id: str) -> asyncio.Lock:
+    lock = _all_card_locks.get(card_msg_id)
+    if lock is None:
+        lock = asyncio.Lock()
+        _all_card_locks[card_msg_id] = lock
+    return lock
+
+
+async def refresh_all_card(bot: BotInstance, user_id: str, card_msg_id: str) -> None:
+    """自动刷新（all_autorefresh）：按私聊重跑一遍 /all，原地写回这张卡。写不上抛异常。"""
+    # 和点卡上按钮同一道名单：这人后来被拿出名单了，就别再往他的卡上写用量
+    if not card_action_allowed(bot.profile, user_id, user_id):
+        raise PermissionError("这人已不在可用名单里")
+    lock = _all_card_lock(card_msg_id)
+    async with lock:
+        reply = await handle_command("all", "", user_id, user_id, bot.store, bot=bot)
+        if reply is not None:
+            await _render_command_card(bot, user_id, card_msg_id, reply)
 
 
 # main.py 启动时填：改完定时任务 yaml 后重载 scheduler（同 http /reload）

@@ -48,6 +48,12 @@ def _isolate_sessions(tmp_path, monkeypatch):
     # 重启续跑的落盘同理：测试里跑的假 run 绝不能留在 data/pending_resumes.json，
     # 否则下次 bot 启动会真的去把"上次没跑完的活"投回群里。
     monkeypatch.setenv("CC_LARK_RESUME_STORE", str(tmp_path / "pending_resumes.json"))
+    # /all 卡自动刷新跟的是真卡片（~/.feishu-claude/all_autorefresh.json）：测试别去改它，
+    # 本机 .env 里开的名单和间隔也别漏进来（要测的用例自己 setenv）。
+    monkeypatch.setenv("CC_LARK_ALL_AUTOREFRESH_STORE", str(tmp_path / "all_autorefresh.json"))
+    for _k in list(os.environ):
+        if _k == "ALL_AUTO_REFRESH_SEC" or _k.endswith("_ALL_AUTO_REFRESH_OPEN_IDS"):
+            monkeypatch.delenv(_k, raising=False)
     monkeypatch.setenv("CC_LARK_TASK_ROUTES", str(tmp_path / "task_routes.json"))
     monkeypatch.setenv("CC_LARK_TASK_RESULTS_DIR", str(tmp_path / "task_results"))
     # 会话移交简报同理：测试里的假移交不该在仓库 data/handovers/ 里堆文件。
