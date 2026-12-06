@@ -1645,9 +1645,22 @@ def sync_env_token_from_pool() -> str:
     return name
 
 
+_VALID_TOKEN_NAME_RE = __import__("re").compile(r"^[\w.\-]{1,32}$")
+
+
+def _validate_token_name(name: str) -> Optional[str]:
+    """token 名只是池文件里的 key，不像 saved 账户那样落成文件名，所以中文也行
+    （「温泉」）；空白、反引号、斜杠这些会弄坏 `/all switch <名>` 和卡片的不收。"""
+    if not name:
+        return "name required"
+    if not _VALID_TOKEN_NAME_RE.match(name):
+        return "token 名只能用字母、数字、中文和 . _ -（最长 32 个字）"
+    return None
+
+
 def add_env_token(name: str, token: str) -> tuple[bool, str]:
     """登记（或覆盖同名）一个 setup-token。池里第一个自动成为选中项。"""
-    err = _validate_name(name)
+    err = _validate_token_name(name)
     if err:
         return False, err
     token = (token or "").strip()
@@ -1678,6 +1691,28 @@ def remove_env_token(name: str) -> tuple[bool, str]:
     if not pool["tokens"]:
         msg += "；池已空，正在跑的 bot 仍用它直到重启（重启后回到 .env 那份）"
     return True, msg
+
+
+def rename_env_token(old: str, new: str) -> tuple[bool, str]:
+    """把登记名 old 改成 new：token 本身、登记顺序、选中项都不动，所以正在跑的任务
+    和 bot 进程里钉着的那份 env 不受影响（它们认的是 token，不是名字）。"""
+    err = _validate_token_name(new)
+    if err:
+        return False, err
+    with _ACCOUNT_SWITCH_LOCK:
+        pool = _load_env_tokens()
+        if old not in pool["tokens"]:
+            avail = "、".join(f"`{n}`" for n in pool["tokens"]) or "（无）"
+            return False, f"没有登记名为 `{old}` 的 token（已登记：{avail}）"
+        if new == old:
+            return True, f"token 已经叫 `{new}`"
+        if new in pool["tokens"]:
+            return False, f"已经有一个叫 `{new}` 的 token"
+        pool["tokens"] = {(new if n == old else n): t for n, t in pool["tokens"].items()}
+        if pool["active"] == old:
+            pool["active"] = new
+        _save_env_tokens(pool)
+    return True, f"已把 token `{old}` 改名为 `{new}`"
 
 
 def _activate_env_token_locked(name: str) -> tuple[bool, str]:
@@ -2148,6 +2183,9 @@ def _cli_main(argv: list[str]) -> int:
     tu.add_argument("name")
     tr = sub.add_parser("token-rm", help="Unregister env token <name>")
     tr.add_argument("name")
+    tn = sub.add_parser("token-rename", help="Rename env token <old> to <new> (token, order and selection unchanged)")
+    tn.add_argument("old")
+    tn.add_argument("new")
 
     args = p.parse_args(argv)
 
@@ -2232,6 +2270,11 @@ def _cli_main(argv: list[str]) -> int:
 
     if args.cmd == "token-rm":
         ok, msg = remove_env_token(args.name)
+        print(msg)
+        return 0 if ok else 1
+
+    if args.cmd == "token-rename":
+        ok, msg = rename_env_token(args.old, args.new)
         print(msg)
         return 0 if ok else 1
 

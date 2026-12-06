@@ -114,6 +114,44 @@ def test_remove_refuses_active_when_others_exist():
     assert accs.env_token_names() == ["a"]
 
 
+def test_rename_keeps_token_order_and_selection(monkeypatch):
+    """yixin 12-06：token1~6 改成 M1 / P1 / 温泉 / M2 / C1。改的只是名字。"""
+    monkeypatch.delenv(KEY, raising=False)
+    _pool_ab()
+    assert accs.switch_env_token("b") == (True, "switched")
+    ok, msg = accs.rename_env_token("a", "温泉")
+    assert ok, msg
+    assert accs.rename_env_token("b", "C1")[0]
+    assert accs.env_token_names() == ["温泉", "C1"], "登记顺序不变"
+    assert accs.active_env_token_name() == "C1", "选中的那个跟着改名"
+    assert os.environ[KEY] == TOK_B, "钉着的 token 没动"
+    assert accs._load_env_tokens()["tokens"] == {"温泉": TOK_A, "C1": TOK_B}
+    assert stat.S_IMODE(os.stat(accs.ENV_TOKENS_FILE).st_mode) == 0o600
+    # 改完名照样能切、能认出 spawn 用的是哪个号
+    assert accs.switch_env_token("温泉") == (True, "switched")
+    assert accs.spawn_credential_name() == "温泉"
+
+
+def test_rename_refuses_unknown_taken_and_bad_names():
+    _pool_ab()
+    ok, msg = accs.rename_env_token("zzz", "x")
+    assert not ok and "`a`" in msg and "`b`" in msg
+    ok, msg = accs.rename_env_token("a", "b")
+    assert not ok and "`b`" in msg, "不能盖掉另一个 token"
+    for bad in ("", "a b", "a/b", "a`b", "x" * 33):
+        assert not accs.rename_env_token("a", bad)[0], bad
+    assert accs.rename_env_token("a", "a")[0]
+    assert accs._load_env_tokens()["tokens"] == {"a": TOK_A, "b": TOK_B}
+
+
+def test_add_accepts_chinese_name_so_a_renamed_token_can_be_replaced():
+    """「温泉」那份失效后要能 `token-add 温泉` 原名换新，不能被名字校验挡住。"""
+    assert accs.add_env_token("温泉", TOK_A)[0]
+    ok, msg = accs.add_env_token("温泉", TOK_B)
+    assert ok and "已更新" in msg
+    assert accs._load_env_tokens()["tokens"] == {"温泉": TOK_B}
+
+
 def test_probe_one_not_refreshable_skips_refresh(monkeypatch):
     monkeypatch.setattr(accs, "_refresh_account_inplace",
                         mock.Mock(side_effect=AssertionError("不该按同名 slot 刷新")))
@@ -275,3 +313,12 @@ def test_cli_token_add_reads_stdin_and_lists_fingerprint(monkeypatch, capsys):
     assert accs._cli_main(["token-list"]) == 0
     out = capsys.readouterr().out
     assert "* a" in out and "sha256:" in out and TOK_A not in out
+
+
+def test_cli_token_rename(capsys):
+    _pool_ab()
+    assert accs._cli_main(["token-rename", "a", "M1"]) == 0
+    assert accs._cli_main(["token-rename", "nope", "x"]) == 1
+    assert accs._cli_main(["token-list"]) == 0
+    out = capsys.readouterr().out
+    assert "* M1" in out and TOK_A not in out
