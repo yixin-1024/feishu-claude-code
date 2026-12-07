@@ -295,6 +295,41 @@ def test_live_run_card_folds_steps_and_shows_stop_button():
     assert card["header"]["text_tag_list"][0]["text"]["content"] == "opus-5-5[1m]"
 
 
+def test_header_shows_effort_next_to_model():
+    # 12-07 yixin：标题栏模型旁边带上当前推理强度
+    card = dispatcher._live_run_card(
+        tools_short=[], tools_full=[], body="", footer="⏱ 1s",
+        model="opus[1m]", effort="medium")
+    assert [t["text"]["content"] for t in card["header"]["text_tag_list"]] == ["opus[1m]", "medium"]
+    simple = dispatcher._simple_live_card("🔄 重试中", model="opus[1m]", effort="xhigh")
+    assert [t["text"]["content"] for t in simple["header"]["text_tag_list"]] == ["opus[1m]", "xhigh"]
+    parts = dispatcher._final_run_parts(status="done", elapsed=3, model="opus[1m]", effort="max",
+                                        tools_full=[], process_text="", body_md="ok")
+    assert [t["text"]["content"] for t in parts["head"]["text_tag_list"]] == ["opus[1m]", "max"]
+    # 档位不知道（CLI 默认）就只显示模型
+    parts = dispatcher._final_run_parts(status="done", elapsed=3, model="opus[1m]",
+                                        tools_full=[], process_text="", body_md="ok")
+    assert [t["text"]["content"] for t in parts["head"]["text_tag_list"]] == ["opus[1m]"]
+
+
+def test_card_effort_prefers_thread_override_then_profile_default(monkeypatch):
+    from types import SimpleNamespace
+    bot = SimpleNamespace(store=SimpleNamespace(profile="main"),
+                          profile=SimpleNamespace(name="main", claude_env_file=""))
+    # /medium 快捷或 /effort 落到 session.effort（群级默认也已并进来）
+    sess = SimpleNamespace(effort="medium", runner="claude")
+    assert dispatcher._card_effort(bot, sess) == "medium"
+    # 没覆盖：跟 runner 一样落到全局 CLAUDE_EFFORT
+    monkeypatch.setenv("CLAUDE_EFFORT", "xhigh")
+    assert dispatcher._card_effort(bot, SimpleNamespace(effort=None, runner="claude")) == "xhigh"
+    # 什么都没配 = CLI 默认，不显示
+    monkeypatch.delenv("CLAUDE_EFFORT")
+    assert dispatcher._card_effort(bot, SimpleNamespace(effort=None, runner="claude")) == ""
+    # codex 走 <PROFILE>_CODEX_REASONING_EFFORT
+    monkeypatch.setenv("MAIN_CODEX_REASONING_EFFORT", "ultra")
+    assert dispatcher._card_effort(bot, SimpleNamespace(effort=None, runner="codex")) == "ultra"
+
+
 def test_final_parts_fold_process_and_keep_conclusion():
     parts = dispatcher._final_run_parts(
         status="done", elapsed=125, model="opus", tools_full=["🔧 a", "🔧 b"],

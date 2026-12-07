@@ -2073,6 +2073,8 @@ async def _execute_run(
     _PUSH_INTERVAL = 0.4
     _MAX_STREAM_DISPLAY = 2500
     full_process = (session.runner or "").strip().lower() == "agy"
+    # 标题栏模型旁边的推理强度标签；一轮里 effort 不会变，开跑算一次
+    card_effort = _card_effort(bot, session)
 
     start_ts = time.time()
     run_t0 = start_ts  # 整轮起点（start_ts 在重试 / 切模型时会被重置，标题栏的总耗时看这个）
@@ -2120,7 +2122,8 @@ async def _execute_run(
             if _stopping():
                 return
             if card is None:
-                card = _simple_live_card(content, model=session.model or "", stop_value=stop_value)
+                card = _simple_live_card(content, model=session.model or "", effort=card_effort,
+                                         stop_value=stop_value)
             await asyncio.wait_for(
                 bot.feishu.update_card(card_msg_id, content, card=card), timeout=_PUSH_TIMEOUT)
             push_failures = 0
@@ -2181,7 +2184,8 @@ async def _execute_run(
         live_card = _live_run_card(
             tools_short=tool_history, tools_full=tool_full,
             body=_stream_text() if accumulated else "",
-            footer=footer_text, model=session.model or "", stop_value=stop_value,
+            footer=footer_text, model=session.model or "", effort=card_effort,
+            stop_value=stop_value,
         )
         return f"{body}\n\n`{footer_text}`"
 
@@ -2921,7 +2925,7 @@ async def _execute_run(
             # 富卡片版：出错前的工具轨迹 + 半截输出收进折叠面板，报错原因放在明面上
             err_parts = _final_run_parts(
                 status="incomplete" if incomplete else "error",
-                elapsed=time.time() - run_t0, model=session.model or "",
+                elapsed=time.time() - run_t0, model=session.model or "", effort=card_effort,
                 tools_full=tool_full,
                 process_text=(accumulated[-_MAX_STREAM_DISPLAY:] if accumulated else ""),
                 body_md=err_brief + lost_block,
@@ -3005,7 +3009,7 @@ async def _execute_run(
             result_md = result_text or "（无输出）"
         final_parts = _final_run_parts(
             status="done", elapsed=time.time() - run_t0, model=session.model or "",
-            tools_full=tool_full, process_text=process_text,
+            effort=card_effort, tools_full=tool_full, process_text=process_text,
             body_md=result_md, footer_md=footer,
         )
         card_patched = False
@@ -3971,6 +3975,30 @@ def _model_tag(model: str) -> str:
     return m[len("claude-"):] if m.startswith("claude-") else m
 
 
+def _header_tags(model: str, effort: str = "") -> list[str]:
+    """标题栏右边的标签：模型 + 这一轮实际的推理强度（12-07 yixin：要看得出当前 effort）。"""
+    return [_model_tag(model), (effort or "").strip()]
+
+
+def _card_effort(bot, session) -> str:
+    """这一轮实际跑的推理强度，给卡片标题栏看。
+
+    话题 /effort（含 `/medium xxx` 快捷）或群级默认已经在 session.effort 里；没有就按
+    runner 落到 profile/全局默认（Claude 是 profile env 文件 > CLAUDE_EFFORT，和
+    claude_runner 取值同序）。都没配 = CLI 自己的默认，档位不知道，返回空串不显示。
+    """
+    eff = getattr(session, "effort", None)
+    if isinstance(eff, str) and eff.strip():
+        return eff.strip().lower()
+    runner = getattr(session, "runner", None)
+    try:
+        from commands import _profile_default_effort
+        eff = _profile_default_effort(bot.store, bot, runner if isinstance(runner, str) else "")
+    except Exception:  # noqa: BLE001 — 只是标签，取不到就不显示
+        return ""
+    return eff if isinstance(eff, str) else ""
+
+
 def _tools_panel_text(lines: list[str]) -> str:
     """工具轨迹拼成面板正文；太长就只留最近的，前面注明省略了几步。"""
     kept: list[str] = []
@@ -3996,7 +4024,8 @@ def _stop_button(stop_value: Optional[dict]) -> Optional[dict]:
 
 
 def _live_run_card(*, tools_short: list[str], tools_full: list[str], body: str,
-                   footer: str, model: str = "", stop_value: Optional[dict] = None) -> dict:
+                   footer: str, model: str = "", effort: str = "",
+                   stop_value: Optional[dict] = None) -> dict:
     """运行中的任务卡：蓝色标题栏 + 折起来的「过程」面板 + 正文 + 计时 / 停止按钮。
 
     tools_short 运行中不用了（步骤全进面板，跟收尾卡一个样），留着参数给调用方对齐。
@@ -4008,18 +4037,19 @@ def _live_run_card(*, tools_short: list[str], tools_full: list[str], body: str,
         els += card_ui.md("⏳ 思考中...")
     els.append(card_ui.footer_row(footer, _stop_button(stop_value)))
     return card_ui.card(
-        els, head=card_ui.header("running", tags=[_model_tag(model)]),
+        els, head=card_ui.header("running", tags=_header_tags(model, effort)),
         summary="⏳ 运行中…",
     )
 
 
-def _simple_live_card(text: str, *, model: str = "", stop_value: Optional[dict] = None) -> dict:
+def _simple_live_card(text: str, *, model: str = "", effort: str = "",
+                      stop_value: Optional[dict] = None) -> dict:
     """运行中途的一句话状态（「🔄 重试中」之类）：同样的标题栏 + 停止按钮。"""
     els = card_ui.md(text or "⏳ 思考中...")
     btn = _stop_button(stop_value)
     if btn:
         els.append(card_ui.button_row([btn]))
-    return card_ui.card(els, head=card_ui.header("running", tags=[_model_tag(model)]),
+    return card_ui.card(els, head=card_ui.header("running", tags=_header_tags(model, effort)),
                         summary="⏳ 运行中…")
 
 
@@ -4055,7 +4085,7 @@ def _process_panel(title: str, tools_full: list[str], process_text: str) -> list
 
 def _final_run_parts(*, status: str, elapsed: float, model: str, tools_full: list[str],
                      process_text: str, body_md: str, footer_md: str = "",
-                     panel_title: str = "🔍 过程") -> dict:
+                     panel_title: str = "🔍 过程", effort: str = "") -> dict:
     """收尾卡的各部分（给 update_card_with_buttons 的 head/summary/lead/body 用）。"""
     title = f"{card_ui.STATUS_STYLES[status][1]} · {_fmt_elapsed(elapsed)}"
     body = card_ui.md(body_md or "（无输出）")
@@ -4063,7 +4093,7 @@ def _final_run_parts(*, status: str, elapsed: float, model: str, tools_full: lis
         body.append(card_ui.note(footer_md))
     prefix = {"done": "✅ ", "error": "❌ ", "incomplete": "⚠️ ", "stopped": "⏹ "}.get(status, "")
     return {
-        "head": card_ui.header(status, title, tags=[_model_tag(model)]),
+        "head": card_ui.header(status, title, tags=_header_tags(model, effort)),
         "summary": prefix + (card_ui.summary_text(body_md) or card_ui.STATUS_STYLES[status][1]),
         "lead": _process_panel(panel_title, tools_full, process_text),
         "body": body,
