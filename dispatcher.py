@@ -926,9 +926,60 @@ _LIMIT_SWITCH_MAX = 3
 def _emergency_account_switch(run_account: str = "", exclude: tuple = ()) -> dict:
     """同步、走网络（probe 所有账户）；调用方丢到 to_thread 里跑。
     run_account = 撞墙那次 spawn 实际用的号（runner 挂在 exc.cc_account 上），
-    exclude = 本轮之前撞过墙的号。"""
+    exclude = 本轮之前撞过墙的号。
+
+    notify=False：切号通报统一由 dispatcher 私聊 owner 发（_notify_owner_account_switch），
+    这里再发会和它重复。"""
     from account_switcher import emergency_switch_on_limit
-    return emergency_switch_on_limit(run_account=run_account, exclude=exclude)
+    return emergency_switch_on_limit(notify=False, run_account=run_account, exclude=exclude)
+
+
+# ── 切号通报：私聊 owner 一条，不在每个话题里各发一条（yixin 2026-12-09）──
+# 一次撞墙往往同时卡住好几个在跑的任务（12-09 12:22 M2→温泉 一次切号，5 个话题各收到一条
+# 「🔁 账户 M2 撞到 Claude Max…」）。现在话题里只在运行卡片上闪一下状态，通报改成私聊
+# owner（QUOTA_NOTIFY_PROFILE / QUOTA_NOTIFY_OPEN_ID，和用量通报同一个收件人），
+# 同一次切号（原因 + 撞墙的号 + 切到的号）在窗口内只发一条。
+_SWITCH_NOTIFY_SENT: dict[str, float] = {}
+_SWITCH_NOTIFY_TTL_SEC = 3 * 3600
+
+
+def _owner_notify_target(bot: BotInstance) -> tuple["BotInstance | None", str]:
+    """切号私聊发给谁、用哪个 bot 发。open_id 按 app 隔离，所以 bot 和 open_id 必须配套：
+    配了 QUOTA_NOTIFY_PROFILE 就只用那个 bot（没加载就不发）；没配就用本轮的 bot。"""
+    prof = (os.getenv("QUOTA_NOTIFY_PROFILE") or "").strip()
+    if prof:
+        target = _bots.get(prof) or (bot if bot.profile.name == prof else None)
+    else:
+        target = bot
+    if target is None:
+        return None, ""
+    oid = (os.getenv("QUOTA_NOTIFY_OPEN_ID") or "").strip()
+    if not oid:
+        # 同 main.py 的用量通报：没钉收件人就退回白名单里排第一的（sorted 保证确定性）
+        oid = next(iter(sorted(getattr(target.profile, "allowed_open_ids", None) or ())), "")
+    return target, oid
+
+
+async def _notify_owner_account_switch(bot: BotInstance, key: str, text: str) -> bool:
+    """同一 key 在 _SWITCH_NOTIFY_TTL_SEC 内只私聊一次；返回这次是否真发了。"""
+    now = time.time()
+    for k, ts in list(_SWITCH_NOTIFY_SENT.items()):
+        if now - ts > _SWITCH_NOTIFY_TTL_SEC:
+            _SWITCH_NOTIFY_SENT.pop(k, None)
+    if key in _SWITCH_NOTIFY_SENT:
+        return False
+    target, oid = _owner_notify_target(bot)
+    if target is None or not oid:
+        log(bot.profile.name, "limit", "warn", f"切号通报没有收件人，只写日志：{text}")
+        return False
+    _SWITCH_NOTIFY_SENT[key] = now
+    try:
+        await target.feishu.send_text_to_user(oid, text)
+        return True
+    except Exception as e:  # noqa: BLE001
+        _SWITCH_NOTIFY_SENT.pop(key, None)  # 没发出去，下一个撞墙的任务再试
+        log(bot.profile.name, "limit", "warn", f"切号通报私聊失败: {type(e).__name__}: {e}")
+        return False
 
 
 async def _schedule_limit_wake(
@@ -2686,14 +2737,14 @@ async def _execute_run(
                                 "\n凭证是两台机器共用同一批订阅号被顶掉的，跑 `~/bin/cc-acct-sync` 可把死掉那份补回来。"
                             )
                             accumulated = ""
+                            # 话题里只在运行卡片上闪一下（续跑的输出会盖掉），不另发消息；
+                            # 通报私聊 owner 一条，同一次切号的其他任务不重复发。
                             await push(f"🔄 {notice}")
-                            try:
-                                if is_group and notify_msg_id:
-                                    await bot.feishu.reply_text(notify_msg_id, notice)
-                                else:
-                                    await bot.feishu.send_text_to_user(user_id, notice)
-                            except Exception:
-                                pass
+                            cause = "limit" if is_rate_limit else "auth"
+                            dm = notice.replace("本任务", "受影响的任务", 1)
+                            await _notify_owner_account_switch(
+                                bot, f"{cause}:{src}->{target}", dm,
+                            )
                             if active_run.stop_requested:
                                 return
                             last_output_ts = time.time()

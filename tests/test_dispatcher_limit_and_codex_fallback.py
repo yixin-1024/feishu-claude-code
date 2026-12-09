@@ -9,6 +9,8 @@ import asyncio
 import os
 import sys
 import time
+
+import pytest
 from unittest import mock
 
 os.environ.setdefault("FEISHU_APP_ID", "test-app-id")
@@ -37,6 +39,8 @@ def _bot() -> BotInstance:
     bot.store = mock.MagicMock()
     bot.store.on_agent_response = mock.AsyncMock()
     bot.store.set_model_override = mock.AsyncMock()
+    # 切号私聊 owner 有按次去重，别让上一个用例的记录挡住这个用例
+    dispatcher._SWITCH_NOTIFY_SENT.clear()
     return bot
 
 
@@ -64,6 +68,19 @@ async def _run(bot, session, fake_run_agent, chat_id="c1", text="帮我查一下
 
 def _notices(bot):
     return [c.args[1] for c in bot.feishu.reply_text.await_args_list if len(c.args) > 1]
+
+
+def _owner_dms(bot):
+    """切号通报：私聊 owner 的 (open_id, 正文)。"""
+    return [(c.args[0], c.args[1]) for c in bot.feishu.send_text_to_user.await_args_list
+            if len(c.args) > 1]
+
+
+@pytest.fixture(autouse=True)
+def _owner_env(monkeypatch):
+    # 切号通报的收件人；不让本机 .env 里的真实配置漏进测试
+    monkeypatch.delenv("QUOTA_NOTIFY_PROFILE", raising=False)
+    monkeypatch.setenv("QUOTA_NOTIFY_OPEN_ID", "ou_owner")
 
 
 def _final_body(bot):
@@ -95,7 +112,11 @@ async def test_rate_limit_switches_account_and_resumes_same_session(monkeypatch)
     assert switch_calls == [1]
     assert len(calls) == 2, "撞墙后应切账户并自动续跑"
     assert calls[1][1] == "sid_rl" and calls[1][0] == dispatcher._LIMIT_RESUME_NUDGE
-    assert any("reg" in t and "用量墙" in t for t in _notices(bot)), _notices(bot)
+    # 话题里不再另发切号消息，改为私聊 owner 一条
+    assert not any("用量墙" in t for t in _notices(bot)), _notices(bot)
+    dms = _owner_dms(bot)
+    assert len(dms) == 1 and dms[0][0] == "ou_owner", dms
+    assert "`mar`" in dms[0][1] and "`reg`" in dms[0][1] and "用量墙" in dms[0][1]
     body = _final_body(bot)
     assert "余额 100 USD" in body and "❌" not in body
 
@@ -222,7 +243,9 @@ async def test_auth_failure_switches_account_and_resumes_same_session(monkeypatc
     assert switch_calls == [1]
     assert len(calls) == 2, "凭证失效后应切账户并自动续跑"
     assert calls[1][1] == "sid_auth" and calls[1][0] == dispatcher._AUTH_RESUME_NUDGE
-    assert any("info" in t and "凭证已失效" in t for t in _notices(bot)), _notices(bot)
+    assert not any("凭证已失效" in t for t in _notices(bot)), _notices(bot)
+    dms = _owner_dms(bot)
+    assert len(dms) == 1 and "`info`" in dms[0][1] and "凭证已失效" in dms[0][1], dms
     body = _final_body(bot)
     assert "余额 100 USD" in body and "❌" not in body
 

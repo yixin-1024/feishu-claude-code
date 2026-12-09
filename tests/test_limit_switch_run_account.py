@@ -201,7 +201,7 @@ async def test_run_claude_tags_exception_with_spawn_account(monkeypatch):
 # ── dispatcher：把 cc_account 传下去、kept 时的提示、来回切的闸 ──────────
 
 from tests.test_dispatcher_limit_and_codex_fallback import (  # noqa: E402
-    _bot, _final_body, _limit_exc, _notices, _run, _session,
+    _bot, _final_body, _limit_exc, _notices, _owner_dms, _owner_env, _run, _session,
 )
 
 
@@ -231,7 +231,8 @@ async def test_dispatcher_passes_run_account_and_says_no_switch_needed(monkeypat
 
     assert seen == [("token4", ())]
     assert calls == [None, "sid_rl"], "应在同一 session 上续跑"
-    notice = next(t for t in _notices(bot) if "用量墙" in t)
+    assert not any("用量墙" in t for t in _notices(bot)), "话题里不再另发切号消息"
+    notice = next(t for oid, t in _owner_dms(bot) if "用量墙" in t)
     assert "`token4`" in notice and "`token6`" in notice and "不用再切号" in notice
     assert "已自动切到" not in notice
     assert "完成" in _final_body(bot)
@@ -296,3 +297,67 @@ async def test_dispatcher_unknown_account_switches_only_once(monkeypatch):
 
     await _run(bot, session, fake_run_agent)
     assert seen == [""] and len(calls) == 2
+
+
+async def test_same_switch_dms_owner_once_across_concurrent_tasks(monkeypatch):
+    """一次切号同时卡住好几个任务：第一个真切号，后面的看到池里已是新号（kept）。
+    owner 只收到一条私聊，各话题里都不另发消息（12-09 M2→温泉 5 个话题各刷一条）。"""
+    def fake_switch(run_account="", exclude=()):
+        first = not seen
+        seen.append(run_account)
+        return {"switched": "温泉", "kept": not first, "from": "M2",
+                "reason": "5h 已用 无 / 7d 已用 0%", "current_reset_epoch": None}
+    seen = []
+    monkeypatch.setattr(dispatcher, "_emergency_account_switch", fake_switch)
+
+    bots = []
+    for _ in range(3):
+        bot = _bot_keep_dedup() if bots else _bot()
+        session = _session()
+        bots.append(bot)
+        calls = []
+
+        async def fake_run_agent(calls=calls, **kwargs):
+            calls.append(1)
+            if len(calls) == 1:
+                raise _limit_on("M2")
+            return "完成", "sid_rl", False
+
+        await _run(bot, session, fake_run_agent)
+        assert "完成" in _final_body(bot)
+        assert not any("用量墙" in t for t in _notices(bot))
+
+    dms = [d for b in bots for d in _owner_dms(b)]
+    assert len(seen) == 3 and len(dms) == 1, dms
+    assert dms[0][0] == "ou_owner" and "已自动切到 `温泉`" in dms[0][1]
+    assert "受影响的任务" in dms[0][1]
+
+
+def _bot_keep_dedup():
+    """同 _bot()，但不清切号去重记录（模拟同一进程里并发的另一个任务）。"""
+    saved = dict(dispatcher._SWITCH_NOTIFY_SENT)
+    bot = _bot()
+    dispatcher._SWITCH_NOTIFY_SENT.update(saved)
+    return bot
+
+
+async def test_switch_dm_uses_configured_notify_profile(monkeypatch):
+    """QUOTA_NOTIFY_PROFILE 指定的 bot 来发（open_id 按 app 隔离，不能拿本轮的 bot 发）。"""
+    bot, session = _bot(), _session()
+    owner_bot = _bot()
+    owner_bot.profile.name = "main"
+    monkeypatch.setenv("QUOTA_NOTIFY_PROFILE", "main")
+    monkeypatch.setattr(dispatcher, "_bots", {"main": owner_bot})
+    monkeypatch.setattr(dispatcher, "_emergency_account_switch",
+                        lambda run_account="", exclude=(): {"switched": "b", "from": "a", "reason": "x"})
+    calls = []
+
+    async def fake_run_agent(**kwargs):
+        calls.append(1)
+        if len(calls) == 1:
+            raise _limit_on("a")
+        return "完成", "sid_rl", False
+
+    await _run(bot, session, fake_run_agent)
+    assert _owner_dms(bot) == []
+    assert [oid for oid, _ in _owner_dms(owner_bot)] == ["ou_owner"]
