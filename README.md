@@ -276,11 +276,31 @@ python3 main.py
 | 命令 | 说明 |
 |------|------|
 | `/usage` | 查看当前 runner 的上下文/用量信息（Claude 系带 5h/7d 用量和重置时间）|
-| `/accounts` | 查看已保存的 Claude Max 账户及自动切换状态 |
-| `/switch <账户>` | 在 Claude runner 下切换本机全局 Claude Code 账户 |
+| `/accounts` | 查看已保存的 Claude Max 账户及自动切换状态；codex runner 下看 ChatGPT 账号（打码邮箱 / 套餐 / 7 天用量 / 重置时间 / 切换按钮） |
+| `/switch <账户>` | 在 Claude runner 下切换本机全局 Claude Code 账户；codex runner 下切换 ChatGPT 账号（见下） |
 | `/skills` | 列出已安装的 Claude Skills |
 | `/mcp` | 列出 MCP Servers |
 | `/help` | 帮助 |
+
+### codex（ChatGPT）账号切换
+
+本机所有 codex bot（Lark「GPT」、飞书「codex」…）**共用一份** `~/.codex/auth.json`（尊重 `CODEX_HOME`），
+所以切号对它们一起生效；正在跑的那一轮仍用旧 token，下一轮起用新号。快照存在 `~/.codex/accounts/<名字>.json`
+（目录 0700、文件 0600，带 `_meta`：email / plan / saved_at）。切换前会先把当前 auth.json 回收进它自己的快照
+（codex 会自己 refresh token），再原子写入目标、读回校验 account_id + email。卡片和日志里只出现打码邮箱，不带 token。
+
+| 命令 | 说明 |
+|------|------|
+| `/accounts` | 全部已存号：打码邮箱、套餐、7 天用量 %、重置时间、当前标记 ●、切换按钮、「➕ 添加账号」 |
+| `/switch` | 选择卡（不查额度，秒出） |
+| `/switch <名字>` | 切到该号 |
+| `/switch save [名字] [--force]` | 把当前 auth.json 存成快照（默认名取邮箱用户名） |
+| `/switch add [名字]` | 设备码登录加新号：bot 用临时 CODEX_HOME 跑 `codex login --device-auth`，把链接 + 一次性码发进当前话题；手机上登完点「✅ 我登好了」，存成新快照，**不动当前在用的号** |
+| `/switch remove <名字>` | 删快照（不能删正在用的） |
+| `/usage` | 底部多了切号按钮（存了 ≥2 个号时）和「👤 账号」入口 |
+
+切换 / 保存 / 删除 / 加号只放管理员（`<PROFILE>_ADMIN_OPEN_IDS`；没配管理员的 profile 沿用「白名单内都算」的老语义），看列表不限。
+命令行等价物：`python3 codex_account_switcher.py list|save|use|remove|usage`。
 
 ### Skills 透传
 
@@ -403,6 +423,8 @@ python3 main.py
 | `ACCOUNT_SWITCH_ON_LIMIT` | 否 | `1` | 撞 Claude Max 用量墙时一次性紧急切到有余量的 saved 账户并 resume 续跑（不依赖 `ACCOUNT_AUTO_SWITCH`） |
 | `CC_LARK_WAKE_ON_LIMIT` | 否 | `1` | 撞墙且无账户可切时，在本话题排一个到配额重置时刻的自动唤醒（仅话题群） |
 | `CODEX_TRANSPORT` | 否 | `app-server` | Codex 后端怎么调：`app-server` 走 `codex app-server` 的 stdio JSON-RPC（原生 thread resume、`turn/steer` 运行中插话、`turn/interrupt` 停止、额度推送给 codex 额度监控）；`exec` 退回旧的 `codex exec --json`。`<PROFILE>_CODEX_TRANSPORT` 可单独覆盖某个 bot。排障可设 `CODEX_APP_SERVER_TRACE=<文件>` 记下双向帧（含提示词和命令输出，用完关掉） |
+| `CODEX_ACCOUNT_SWITCH_ON_LIMIT` | 否 | `1` | codex 撞 ChatGPT 额度墙时，自动换到 `~/.codex/accounts/` 里额度没满的另一个号并续跑本会话（私聊 owner 一次）；`0` 关闭。只存了一个号时什么都不做 |
+| `CODEX_ACCOUNT_SWITCH_COOLDOWN_SEC` | 否 | `10800` | 撞过墙的 codex 号多久内不再当候选（查得到重置时刻时按重置时刻） |
 | `CODEX_MODEL_FALLBACK` | 否 | `gpt-5.5` | codex 模型被当前账户拒绝（400 "model is not supported…"）时本轮改用的模型；空串关闭 |
 | `CC_LARK_LOG_PATH` / `CC_LARK_LOG_MAX_MB` / `CC_LARK_LOG_KEEP` | 否 | `~/.feishu-claude/cc-lark.log` / `50` / `3` | bot 日志 copytruncate 轮转：超过阈值 MB 就轮转，保留 N 代；`CC_LARK_LOG_MAX_MB=0` 关闭 |
 

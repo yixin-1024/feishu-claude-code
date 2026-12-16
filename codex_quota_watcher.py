@@ -104,14 +104,35 @@ def _detect_reset(
     return dropped or advanced_with_recovery
 
 
+def _current_account_key() -> str:
+    """当前 ~/.codex/auth.json 是哪个号（account_id + email 的短哈希，不落明文）。"""
+    try:
+        import hashlib
+
+        from codex_account_switcher import blob_identity, current_blob
+        acc, mail = blob_identity(current_blob())
+    except Exception:
+        return ""
+    if not acc:
+        return ""
+    return hashlib.sha256(f"{acc}|{mail}".encode()).hexdigest()[:16]
+
+
 def _process_snapshot(rate_limits: dict, send_fn: Callable[[str], None]) -> None:
     """比对一份额度快照和 state：检测到重置就 send_fn。poll 和运行中推送共用。"""
     from commands import _codex_window_label, _fmt_codex_reset_ts
 
     reset_blocks: list[str] = []
+    account = _current_account_key()
     # 只串行化本地 state 的读改写，避免慢请求长期占锁。
     with _state_lock():
         state = _load_state()
+        # 切过 codex 账号（/switch 或撞墙自动切）：新号的水位和旧号没有可比性，
+        # 静默换基线，别把「换了个额度低的号」当成「额度重置」来通报。
+        if account and state.get("account") and state.get("account") != account:
+            state = {}
+        if account:
+            state["account"] = account
 
         for key in ("primary", "secondary"):
             window = rate_limits.get(key) or {}

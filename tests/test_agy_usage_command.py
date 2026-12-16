@@ -224,8 +224,13 @@ async def test_agy_usage_command_without_chat_id_returns_string(monkeypatch, tmp
 
 
 @pytest.mark.asyncio
-async def test_codex_usage_command_with_chat_id_appends_refresh_button(monkeypatch):
-    """codex runner 执行 /usage 时，带 chat_id 应返回带刷新按钮的卡片 dict。"""
+async def test_codex_usage_command_with_chat_id_appends_refresh_button(monkeypatch, tmp_path):
+    """codex runner 执行 /usage 时，带 chat_id 应返回带「账号」+「刷新」按钮的卡片 dict。
+
+    2026-12-16 起 codex 也能切 ChatGPT 号：只存了 ≤1 个号时没有切号按钮，
+    但多一个「👤 账号」入口（去 /accounts 看全景 / 加号）。
+    """
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex"))  # 别读真 ~/.codex
     monkeypatch.setattr(commands, "_get_codex_rate_limits", lambda: {})
     monkeypatch.setattr(commands, "_format_context_line", lambda *a, **k: "上下文：5k/1M")
     store = _DummyStore(runner="codex", model="gpt-5.5")
@@ -233,6 +238,9 @@ async def test_codex_usage_command_with_chat_id_appends_refresh_button(monkeypat
     assert isinstance(reply, dict)
     assert "Codex 用量" in reply["text"]
     assert reply["buttons"] == [{
+        "text": "👤 账号",
+        "value": {"action": "run_cmd", "cmd": "/accounts", "cid": "oc_test_chat"},
+    }, {
         "text": "🔄 刷新",
         "value": {"action": "run_cmd", "cmd": "/usage", "cid": "oc_test_chat"},
     }]

@@ -378,28 +378,43 @@ async def run_agent(
             profile, "codex", append_system_prompt, cwd,
             full=not session_id or codex_transport(codex_env) == "app-server",
         )
-        return await run_codex(
-            message=message,
-            session_id=session_id,
-            model=model,
-            reasoning_effort=effort,
-            cwd=cwd,
-            permission_mode=permission_mode,
-            on_text_chunk=on_text_chunk,
-            on_tool_use=on_tool_use,
-            on_process_start=on_process_start,
-            on_usage=on_usage,
-            on_status=on_status,
-            should_stop=should_stop,
-            append_system_prompt=append_system_prompt,
-            codex_bin=profile.codex_bin,
-            sandbox_mode=profile.codex_sandbox_mode,
-            approval_policy=profile.codex_approval_policy,
-            dangerous_bypass_level=profile.codex_dangerous_bypass,
-            idle_timeout_sec=profile.codex_idle_timeout_sec,
-            extra_env=codex_env,
-            on_input_ready=on_input_ready,
-        )
+        # 记下这轮开跑时 ~/.codex/auth.json 是哪个已存号：撞额度墙时挂在 exc.cc_account 上，
+        # dispatcher 据此知道撞墙的是谁（中途可能已被别的任务 / 手动切走）。
+        try:
+            from codex_account_switcher import current_account_name as _codex_acct
+            spawn_account = _codex_acct() or ""
+        except Exception:  # noqa: BLE001
+            spawn_account = ""
+        try:
+            return await run_codex(
+                message=message,
+                session_id=session_id,
+                model=model,
+                reasoning_effort=effort,
+                cwd=cwd,
+                permission_mode=permission_mode,
+                on_text_chunk=on_text_chunk,
+                on_tool_use=on_tool_use,
+                on_process_start=on_process_start,
+                on_usage=on_usage,
+                on_status=on_status,
+                should_stop=should_stop,
+                append_system_prompt=append_system_prompt,
+                codex_bin=profile.codex_bin,
+                sandbox_mode=profile.codex_sandbox_mode,
+                approval_policy=profile.codex_approval_policy,
+                dangerous_bypass_level=profile.codex_dangerous_bypass,
+                idle_timeout_sec=profile.codex_idle_timeout_sec,
+                extra_env=codex_env,
+                on_input_ready=on_input_ready,
+            )
+        except Exception as exc:
+            if spawn_account and not getattr(exc, "cc_account", None):
+                try:
+                    exc.cc_account = spawn_account
+                except Exception:  # noqa: BLE001
+                    pass
+            raise
 
     claude_env = load_claude_extra_env(profile) or {}
     if wake_context:

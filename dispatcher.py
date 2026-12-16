@@ -1043,6 +1043,35 @@ def _codex_fallback_model() -> str:
     return normalize_model(raw.strip()) or raw.strip()
 
 
+# ── codex：撞 ChatGPT 周额度墙 → 换一个已存的 codex 号续跑（对齐 Claude 那套）──
+# 号存在 ~/.codex/accounts/（codex_account_switcher），本机所有 codex bot 共用一份 auth.json。
+# 只有一个已存号 / 其他号也满了 → 什么都不做，照旧报错。开关 CODEX_ACCOUNT_SWITCH_ON_LIMIT。
+_CODEX_LIMIT_RESUME_NUDGE = (
+    "继续。上一轮因 ChatGPT 额度用完中断，已自动切换 codex 账号接管本会话；"
+    "请基于已经完成的工作继续任务并给出最终回复，"
+    "不要重复执行上一轮已经做过的写操作 / 命令 / 文件改动。"
+)
+_CODEX_LIMIT_RESUME_NUDGE_WRITE = (
+    "继续。上一轮因 ChatGPT 额度用完中断，已自动切换 codex 账号接管本会话。"
+    "本轮涉及写操作 / 外部接口调用：请先核实上一轮最后一步是否已经生效"
+    "（查库 / 查接口返回 / 看已有记录），已经生效的绝对不要重复执行，"
+    "只补做剩下的步骤，然后给出最终回复。"
+)
+
+
+def _is_codex_usage_limit(exc: Optional[BaseException]) -> bool:
+    if exc is None:
+        return False
+    from codex_account_switcher import is_usage_limit_error
+    return is_usage_limit_error(str(exc))
+
+
+def _codex_emergency_switch(run_account: str = "", exclude: tuple = ()) -> dict:
+    """同步、走网络（查各号额度）；调用方丢到 to_thread 里跑。"""
+    from codex_account_switcher import emergency_switch_on_limit
+    return emergency_switch_on_limit(run_account=run_account, exclude=exclude)
+
+
 # ── ACL 拒绝日志去重 ───────────────────────────────────────
 # bot 常驻在几个不在白名单的群里，一周能刷 300 条「群不在白名单」；同一个群一小时只记一次。
 _ACL_LOG_INTERVAL_SEC = 3600
@@ -2757,6 +2786,69 @@ async def _execute_run(
                         log(bot.profile.name, "limit" if is_rate_limit else "auth", "warn",
                             f"{'用量墙' if is_rate_limit else '凭证失效'}但无法切换账户："
                             f"{limit_info.get('reason') or '未知'}")
+
+                    # ── codex：撞 ChatGPT 额度墙 → 换已存的另一个 codex 号续跑 ──
+                    codex_run_acct = str(getattr(e, "cc_account", "") or "")
+                    if (
+                        (session.runner or "").lower() == "codex"
+                        and _is_codex_usage_limit(e)
+                        and limit_attempts < _LIMIT_SWITCH_MAX
+                        and codex_run_acct not in limit_walled
+                    ):
+                        walled_before = tuple(sorted(limit_walled))
+                        limit_attempts += 1
+                        if codex_run_acct:
+                            limit_walled.add(codex_run_acct)
+                        try:
+                            limit_info = await asyncio.to_thread(
+                                _codex_emergency_switch, codex_run_acct, walled_before,
+                            )
+                        except Exception as sw_err:  # noqa: BLE001
+                            limit_info = {"switched": None, "reason": type(sw_err).__name__}
+                        target = limit_info.get("switched")
+                        if target:
+                            src = limit_info.get("from") or codex_run_acct or "?"
+                            if limit_info.get("from"):
+                                limit_walled.add(limit_info["from"])
+                            partial_sid = getattr(e, "cc_session_id", None)
+                            if partial_sid:
+                                # 跑到一半撞的墙：同一 thread 用「继续」提示续上
+                                session.session_id = partial_sid
+                                claude_msg = (_CODEX_LIMIT_RESUME_NUDGE_WRITE if blacklisted
+                                              else _CODEX_LIMIT_RESUME_NUDGE)
+                            else:
+                                # 一开口就被拒、什么都没做：沿用 session 原样重发
+                                claude_msg = _turn_header(notify_msg_id, user_id, thread_id=thread_id) + text
+                            kept = bool(limit_info.get("kept"))
+                            log(bot.profile.name, "limit", "warn",
+                                f"codex 额度墙：账号 {src} → {target}"
+                                f"{'（已经是它，没切）' if kept else ''}"
+                                f"（{limit_info.get('reason')}），续跑 "
+                                f"session={(session.session_id or 'fresh')[:8]} write_op={blacklisted}")
+                            notice = (
+                                f"🔁 codex 账号 `{src}` 额度用完；现在用的已经是 `{target}`，直接续跑本任务。"
+                                if kept else
+                                f"🔁 codex 账号 `{src}` 额度用完，已自动切到 `{target}`"
+                                f"（{limit_info.get('reason')}）并续跑本任务。"
+                                "本机所有 codex bot 共用这份登录，一起切过去了。"
+                            )
+                            accumulated = ""
+                            await push(f"🔄 {notice}")
+                            await _notify_owner_account_switch(
+                                bot, f"codex-limit:{src}->{target}",
+                                notice.replace("本任务", "受影响的任务", 1),
+                            )
+                            if active_run.stop_requested:
+                                return
+                            last_output_ts = time.time()
+                            last_push_time = 0.0
+                            start_ts = time.time()
+                            current_tool = None
+                            pty_warning = None
+                            heartbeat_task = asyncio.create_task(_heartbeat())
+                            continue
+                        log(bot.profile.name, "limit", "warn",
+                            f"codex 额度墙但没法切号：{limit_info.get('reason') or '未知'}")
 
                     # ── codex：模型被当前账户拒绝 → 换 fallback 模型原样重发 ──
                     if (
@@ -4592,9 +4684,13 @@ async def handle_switch_usage(bot: BotInstance, user_id: str, chat_id: str, name
     /usage（切换后的账户置顶 ● + 按钮保留），顶部只加一行切换结果 headline。
 
     切哪套账户由**当前 chat 的 runner** 决定（按钮就是按它渲染出来的）：
-    agy runner 切 Antigravity 的 Google 号，其余走 Claude Code 账户。
+    agy runner 切 Antigravity 的 Google 号，codex runner 切 ChatGPT 号（本机 codex bot 共用），
+    其余走 Claude Code 账户。
     """
-    from commands import _get_usage, _switch_agy_account, _switch_claude_account, handle_command
+    from commands import (
+        _CODEX_ADMIN_ONLY, _codex_is_admin, _get_usage, _switch_agy_account,
+        _switch_claude_account, _switch_codex_account, handle_command,
+    )
 
     cur = await bot.store.get_current_raw(user_id, chat_id)
     runner = str(
@@ -4603,6 +4699,13 @@ async def handle_switch_usage(bot: BotInstance, user_id: str, chat_id: str, name
 
     if runner == "agy":
         switch_result = await asyncio.to_thread(_switch_agy_account, name)
+        usage = await handle_command("usage", "", user_id, chat_id, bot.store, bot)
+    elif runner == "codex":
+        # codex 切的是本机全局 ~/.codex/auth.json（所有 codex bot 共用），只放管理员
+        if _codex_is_admin(bot, user_id):
+            switch_result = await asyncio.to_thread(_switch_codex_account, name)
+        else:
+            switch_result = _CODEX_ADMIN_ONLY
         usage = await handle_command("usage", "", user_id, chat_id, bot.store, bot)
     else:
         switch_result = await asyncio.to_thread(_switch_claude_account, name)

@@ -52,7 +52,8 @@ async def test_switch_without_args_shows_picker_without_switching(monkeypatch):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("runner", ["codex", "opencode", "mimo"])
+# codex 2026-12-16 起有自己的 ChatGPT 账号切换（见 test_codex_account_switcher），不在此列
+@pytest.mark.parametrize("runner", ["opencode", "mimo"])
 async def test_switch_rejected_for_non_claude_runner(monkeypatch, runner):
     monkeypatch.setattr(
         commands,
@@ -107,3 +108,19 @@ def test_switch_helper_preserves_identity_warning(monkeypatch):
 def test_switch_is_registered_and_documented():
     assert "switch" in commands.BOT_COMMANDS
     assert "/switch <账户>" in commands.HELP_TEXT
+
+
+@pytest.mark.asyncio
+async def test_switch_under_codex_runner_routes_to_codex_not_claude(monkeypatch):
+    monkeypatch.setattr(
+        commands,
+        "_switch_claude_account",
+        lambda _name: pytest.fail("codex runner must not switch Claude credentials"),
+    )
+    monkeypatch.setattr(commands, "_switch_codex_account", lambda name: f"codex:{name}")
+
+    reply = await commands.handle_command(
+        "switch", "info", "ou_user", "oc_chat", _Store("codex")
+    )
+
+    assert reply == "codex:info"
