@@ -549,3 +549,61 @@ def test_all_effort_warns_bot_with_own_env_file(monkeypatch, tmp_path):
 
 def test_all_effort_toast():
     assert commands.run_cmd_toast("/all effort xhigh") == "正在把默认推理强度改成 XHigh…"
+
+
+# ── codex runner 的 /all：只剩账号 + 切换（用户 2026-12-17「简单点」）──────────
+
+def _codex_rows():
+    now = int(time.time())
+    return [
+        {"name": "cactrinh383", "active": False, "email": "c@x.com",
+         "usage": {"ok": True, "used": 60.0, "reset_at": now + 3 * 86400 + 3600}},
+        {"name": "gulibowa", "active": True, "email": "g@x.com",
+         "usage": {"ok": True, "used": 5.0, "reset_at": now + 6 * 86400 + 13 * 3600 + 60}},
+    ]
+
+
+def test_all_codex_only_lists_accounts_and_switch_buttons(monkeypatch):
+    import codex_account_switcher as cas
+    monkeypatch.setattr(cas, "list_accounts_summary", lambda with_usage=False: _codex_rows())
+    monkeypatch.setattr(server_stats, "get_report",
+                        lambda compact=False: (_ for _ in ()).throw(AssertionError("不该查服务器")))
+
+    out = asyncio.run(commands.handle_command("all", "", "ou_user", "oc_chat", _Store("codex")))
+
+    lines = out["text"].split("\n")
+    assert lines[0] == "📊 **Codex 账号**"
+    assert lines[2].startswith("`cactrinh383` 剩 **40%** · ") and lines[2].endswith("(3天1小时后)")
+    assert lines[3].startswith("● `gulibowa` 剩 **95%** · ") and lines[3].endswith("(6天13小时后)")
+    assert len(lines) == 4  # 没有上下文 / Runner / 模型 / 说明
+    assert "after" not in out
+    assert out["corner"].endswith(" 刷新")
+    assert [b["text"] for b in out["buttons"]] == ["cactrinh383", "● gulibowa", "🔄 刷新"]
+    assert [b["value"]["cmd"] for b in out["buttons"]] == [
+        "/all switch cactrinh383", "/all switch gulibowa", "/all"]
+
+
+def test_all_codex_switch_then_rerender(monkeypatch):
+    import codex_account_switcher as cas
+    switched = []
+    monkeypatch.setattr(commands, "_switch_codex_account", lambda name: switched.append(name) or "✅ ok")
+    monkeypatch.setattr(cas, "list_accounts_summary", lambda with_usage=False: _codex_rows())
+
+    out = asyncio.run(commands.handle_command("all", "switch cactrinh383", "ou_user", "oc_chat",
+                                              _Store("codex")))
+    assert switched == ["cactrinh383"]
+    assert out["text"].startswith("📊 **Codex 账号**\n\n`cactrinh383`")  # 成功不加行
+
+
+def test_codex_left_line_tighter_window_and_errors():
+    now = int(time.time())
+    row = {"name": "a", "active": False, "usage": {
+        "ok": True, "used": 10.0, "reset_at": now + 3600,
+        "secondary_used": 80.0, "secondary_reset_at": now + 2 * 86400 + 60,
+        "limit_reached": False}}
+    line = commands._codex_left_line(row)
+    assert "剩 **20%**" in line and line.endswith("(2天0小时后)")
+    walled = {"name": "b", "active": True, "usage": {"ok": True, "used": 100.0, "limit_reached": True}}
+    assert commands._codex_left_line(walled) == "● `b` 剩 **0%** · ⛔ 已撞墙"
+    bad = {"name": "c", "active": False, "usage": {"ok": False, "error": "HTTP 500"}}
+    assert commands._codex_left_line(bad) == "`c` ⚠️ 查不到：HTTP 500"

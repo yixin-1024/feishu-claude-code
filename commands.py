@@ -1689,6 +1689,45 @@ def _chat_effort_buttons(bot, chat_id: str) -> list[dict]:
     ]
 
 
+def _codex_left_line(row: dict) -> str:
+    """codex /all 的一个号一行：`● `gulibowa` 剩 **95%** · 12/23 14:04 重置 (6天13小时后)`。
+    有两个窗口时按更紧的那个算剩余和重置时刻。"""
+    head = ("● " if row.get("active") else "") + f"`{row['name']}`"
+    u = row.get("usage") or {}
+    if not u.get("ok"):
+        return f"{head} ⚠️ 查不到：{u.get('error') or '?'}"
+    used, reset = u.get("used"), u.get("reset_at")
+    sec = u.get("secondary_used")
+    if sec is not None and (used is None or sec > used):
+        used, reset = sec, u.get("secondary_reset_at") or reset
+    parts = [f"剩 **{_fmt_left_pct(None if used is None else used / 100)}**"]
+    if u.get("limit_reached"):
+        parts.append("⛔ 已撞墙")
+    if reset:
+        parts.append(_fmt_reset(reset, countdown=True))
+    return f"{head} " + " · ".join(parts)
+
+
+def _codex_all_view(chat_id: str) -> tuple[str, list[dict]]:
+    """codex runner 的 /all（用户 2026-12-17：「只显示俩账户剩多少并且可以点击切换就行，简单点」）：
+    每个保存的号一行剩余，按钮一个号一个（● 是正在用的）+ 刷新。
+    不放上下文 / Runner / 模型 / 服务器状态。"""
+    from codex_account_switcher import list_accounts_summary
+    rows = list_accounts_summary(with_usage=True)
+    lines = ["📊 **Codex 账号**", ""]
+    lines += [_codex_left_line(r) for r in rows]
+    if not rows:
+        lines.append("还没有保存任何 codex 账号：先发 `/switch save` 把当前号存下来")
+    elif not any(r.get("active") for r in rows):
+        lines.append("⚠️ 当前登录的号没保存，切走就回不来了——先发 `/switch save`")
+    buttons = [{
+        "text": ("● " if r.get("active") else "") + r["name"],
+        "value": {"action": "run_cmd", "cmd": ALL_SWITCH_PREFIX + r["name"], "cid": chat_id},
+    } for r in rows] if len(rows) > 1 else []
+    buttons.append({"text": "🔄 刷新", "value": {"action": "run_cmd", "cmd": "/all", "cid": chat_id}})
+    return "\n".join(lines), buttons
+
+
 async def _get_all(args: str, user_id: str, chat_id: str, store: SessionStore, bot=None) -> "str | dict":
     """/all：用量 + 服务器状态一张卡，刷新按钮两块一起刷，右上角是刷新时间。
 
@@ -1730,6 +1769,23 @@ async def _get_all(args: str, user_id: str, chat_id: str, store: SessionStore, b
         else:
             setter = _set_global_default_model if kind == "model" else _set_global_default_effort
             headline = await asyncio.to_thread(setter, bot, value)
+
+    if runner == "codex":
+        try:
+            text, buttons = await asyncio.to_thread(_codex_all_view, chat_id)
+        except Exception as e:  # noqa: BLE001
+            text, buttons = f"📊 **Codex 账号**\n\n❌ 读取账号失败：{type(e).__name__}", [
+                {"text": "🔄 刷新", "value": {"action": "run_cmd", "cmd": "/all", "cid": chat_id}}]
+        if headline:
+            title, _, rest = text.partition("\n")
+            text = f"{title}\n\n{headline}\n{rest}"
+        if not chat_id:
+            return text
+        return {
+            "text": text,
+            "buttons": buttons,
+            "corner": datetime.now(server_stats._TZ).strftime("%m-%d %H:%M:%S 刷新"),
+        }
 
     async def _usage():
         if runner == "claude":
