@@ -566,8 +566,8 @@ def _with_claude_context(
         brief = build_claude_context_brief(
             cwd,
             skills_note=(
-                "~/.claude/skills 里的 skill 已经用 --skill 带进来了（~/.agents/skills 里的 lark-* 那批"
-                "pi 本来就会扫），都在你的 skill 列表里，按名字正常用。"
+                f"{_claude_skills_dir(claude_home)} 里的 skill 已经用 --skill 带进来了（~/.agents/skills "
+                "里的 lark-* 那批 pi 本来就会扫），都在你的 skill 列表里，按名字正常用。"
             ),
             include_project_rules=False,
             claude_home=claude_home,
@@ -580,11 +580,19 @@ def _with_claude_context(
     return f"{base}\n\n{brief}" if base else brief
 
 
-def _skill_args(cwd: Optional[str]) -> list[str]:
+def _claude_skills_dir(claude_home: Optional[str] = None) -> str:
+    """跟着 claude_home 走：设了 <PREFIX>_CLAUDE_CONTEXT_DIR 的 bot（如飞书梁武峰）不该带上
+    ~/.claude/skills 里那批 SPX 的 skill（打款、WhatsApp 发消息……）。"""
+    if claude_home:
+        return os.path.join(os.path.expanduser(claude_home), "skills")
+    return CLAUDE_SKILLS_DIR
+
+
+def _skill_args(cwd: Optional[str], claude_home: Optional[str] = None) -> list[str]:
     if os.getenv("CC_LARK_PI_CLAUDE_CONTEXT", "1") == "0":
         return []
     args: list[str] = []
-    dirs = [CLAUDE_SKILLS_DIR]
+    dirs = [_claude_skills_dir(claude_home)]
     if cwd:
         dirs.append(os.path.join(os.path.expanduser(cwd), ".claude", "skills"))
     for d in dirs:
@@ -742,7 +750,7 @@ async def run_pi(
             cmd += ["--append-system-prompt", prompt_file]
         if os.path.isfile(EXTENSION_PATH):
             cmd += ["-e", EXTENSION_PATH]
-        cmd += _skill_args(cwd)
+        cmd += _skill_args(cwd, claude_home)
 
         proc = await asyncio.create_subprocess_exec(
             *cmd,

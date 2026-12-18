@@ -719,3 +719,20 @@ def test_thinking_line_truncates_and_balances_markdown():
     assert len(line) <= len("💭 ") + THINKING_PREVIEW_CHARS + 2
     assert _thinking_line("a **bold") == "💭 a **bold**"
     assert _thinking_line("2 * 3") == "💭 2  3"
+
+
+def test_skill_args_follow_claude_home(monkeypatch, tmp_path):
+    """设了 CLAUDE_CONTEXT_DIR 的 bot（飞书梁武峰）只带自己那套 skill，不带 ~/.claude/skills（SPX 的）。"""
+    monkeypatch.delenv("CC_LARK_PI_CLAUDE_CONTEXT", raising=False)
+    home = tmp_path / "claude-home"
+    (home / "skills").mkdir(parents=True)
+    spx = tmp_path / "spx-skills"
+    spx.mkdir()
+    monkeypatch.setattr(pi_runner, "CLAUDE_SKILLS_DIR", str(spx))
+    cwd = tmp_path / "cwd"
+    cwd.mkdir()
+
+    assert pi_runner._skill_args(str(cwd), str(home)) == ["--skill", str(home / "skills")]
+    assert pi_runner._skill_args(str(cwd)) == ["--skill", str(spx)]
+    # claude_home 下没有 skills 目录：什么都不带，也不退回 ~/.claude/skills
+    assert pi_runner._skill_args(str(cwd), str(tmp_path / "empty")) == []
