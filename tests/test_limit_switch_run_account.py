@@ -215,7 +215,7 @@ async def test_dispatcher_passes_run_account_and_says_no_switch_needed(monkeypat
     bot, session = _bot(), _session()
     seen, calls = [], []
 
-    def fake_switch(run_account="", exclude=()):
+    def fake_switch(run_account="", exclude=(), tier=""):
         seen.append((run_account, exclude))
         return {"switched": "token6", "kept": True, "from": run_account,
                 "reason": "5h 已用 0% / 7d 已用 0%", "current_reset_epoch": None}
@@ -243,7 +243,7 @@ async def test_dispatcher_second_wall_switches_again_excluding_first(monkeypatch
     bot, session = _bot(), _session()
     seen, calls = [], []
 
-    def fake_switch(run_account="", exclude=()):
+    def fake_switch(run_account="", exclude=(), tier=""):
         seen.append((run_account, exclude))
         if run_account == "token4":
             return {"switched": "token6", "kept": True, "from": "token4", "reason": "x"}
@@ -269,7 +269,7 @@ async def test_dispatcher_stops_when_walled_account_comes_back(monkeypatch):
     bot, session = _bot(), _session()
     seen, calls = [], []
 
-    def fake_switch(run_account="", exclude=()):
+    def fake_switch(run_account="", exclude=(), tier=""):
         seen.append(run_account)
         return {"switched": "token6", "kept": True, "from": run_account, "reason": "x"}
     monkeypatch.setattr(dispatcher, "_emergency_account_switch", fake_switch)
@@ -288,7 +288,7 @@ async def test_dispatcher_unknown_account_switches_only_once(monkeypatch):
     bot, session = _bot(), _session()
     seen, calls = [], []
     monkeypatch.setattr(dispatcher, "_emergency_account_switch",
-                        lambda run_account="", exclude=(): seen.append(run_account)
+                        lambda run_account="", exclude=(), tier="": seen.append(run_account)
                         or {"switched": "b", "from": "a", "reason": "x"})
 
     async def fake_run_agent(**kwargs):
@@ -302,7 +302,7 @@ async def test_dispatcher_unknown_account_switches_only_once(monkeypatch):
 async def test_same_switch_dms_owner_once_across_concurrent_tasks(monkeypatch):
     """一次切号同时卡住好几个任务：第一个真切号，后面的看到池里已是新号（kept）。
     owner 只收到一条私聊，各话题里都不另发消息（12-09 M2→温泉 5 个话题各刷一条）。"""
-    def fake_switch(run_account="", exclude=()):
+    def fake_switch(run_account="", exclude=(), tier=""):
         first = not seen
         seen.append(run_account)
         return {"switched": "温泉", "kept": not first, "from": "M2",
@@ -349,7 +349,7 @@ async def test_switch_dm_uses_configured_notify_profile(monkeypatch):
     monkeypatch.setenv("QUOTA_NOTIFY_PROFILE", "main")
     monkeypatch.setattr(dispatcher, "_bots", {"main": owner_bot})
     monkeypatch.setattr(dispatcher, "_emergency_account_switch",
-                        lambda run_account="", exclude=(): {"switched": "b", "from": "a", "reason": "x"})
+                        lambda run_account="", exclude=(), tier="": {"switched": "b", "from": "a", "reason": "x"})
     calls = []
 
     async def fake_run_agent(**kwargs):

@@ -96,9 +96,9 @@ def test_env_token_usage_compact_matches_template(monkeypatch):
     r1 = int(time.time()) + 7 * 3600
     r2 = int(time.time()) + 3 * 86400 + 5 * 3600
     accounts = {"token1": _acc("token1", 0.56, r1), "token2": _acc("token2", 0.13, r2)}
-    monkeypatch.setattr(account_switcher, "active_env_token_name", lambda: "token1")
+    monkeypatch.setattr(account_switcher, "active_env_token_name", lambda tier="main": "token1")
     monkeypatch.setattr(account_switcher, "probe_env_tokens", lambda: accounts)
-    monkeypatch.setattr(account_switcher, "evaluate", lambda a, active: None)
+    monkeypatch.setattr(account_switcher, "evaluate", lambda a, active, **k: None)
     monkeypatch.setattr(account_switcher, "switch_on_limit_enabled", lambda: True)
     monkeypatch.setattr(commands, "_account_switch_buttons", lambda chat_id, for_usage=False: [
         {"text": "● token1", "value": {"action": "switch_usage", "name": "token1", "cid": chat_id}},

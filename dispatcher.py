@@ -923,15 +923,19 @@ def _minutes_until(epoch: Optional[float], now: Optional[float] = None) -> Optio
 _LIMIT_SWITCH_MAX = 3
 
 
-def _emergency_account_switch(run_account: str = "", exclude: tuple = ()) -> dict:
+def _emergency_account_switch(run_account: str = "", exclude: tuple = (),
+                              tier: str = "") -> dict:
     """同步、走网络（probe 所有账户）；调用方丢到 to_thread 里跑。
     run_account = 撞墙那次 spawn 实际用的号（runner 挂在 exc.cc_account 上），
-    exclude = 本轮之前撞过墙的号。
+    exclude = 本轮之前撞过墙的号，
+    tier = 撞墙那轮的档位（runner 挂在 exc.cc_tier 上）：token 池分了 Fable / Opus 等两档，
+    只切撞墙的那一档。
 
     notify=False：切号通报统一由 dispatcher 私聊 owner 发（_notify_owner_account_switch），
     这里再发会和它重复。"""
-    from account_switcher import emergency_switch_on_limit
-    return emergency_switch_on_limit(notify=False, run_account=run_account, exclude=exclude)
+    from account_switcher import TIER_MAIN, emergency_switch_on_limit
+    return emergency_switch_on_limit(notify=False, run_account=run_account, exclude=exclude,
+                                     tier=tier or TIER_MAIN)
 
 
 # ── 切号通报：私聊 owner 一条，不在每个话题里各发一条（yixin 2026-12-09）──
@@ -2688,6 +2692,7 @@ async def _execute_run(
                     # 撞墙那次 spawn 实际用的号。任务跑了一阵，池里选中的号可能早被别的任务 /
                     # 手动切过了；撞墙的是它，不是池里现在那个（12-04 token6→token4 回切事故）。
                     run_acct = str(getattr(e, "cc_account", "") or "")
+                    run_tier = str(getattr(e, "cc_tier", "") or "")
                     limit_ok = (
                         is_rate_limit
                         and limit_attempts < _LIMIT_SWITCH_MAX
@@ -2720,7 +2725,7 @@ async def _execute_run(
                         try:
                             limit_info = await asyncio.to_thread(
                                 _emergency_account_switch, run_acct,
-                                walled_before if is_rate_limit else (),
+                                walled_before if is_rate_limit else (), run_tier,
                             )
                         except Exception as sw_err:  # noqa: BLE001
                             limit_info = {"switched": None,
@@ -2749,15 +2754,17 @@ async def _execute_run(
                                 f"（{limit_info.get('reason')}），续跑 "
                                 f"session={(resumable or 'fresh')[:8]} write_op={blacklisted}")
                             src = limit_info.get("from") or "?"
+                            # token 池分档时只切了撞墙的那一档，Fable 档的要写明
+                            tier_tag = ("Fable 档" if limit_info.get("tier") == "fable" else "")
                             what = (f"撞到 Claude Max 用量墙（{_limit_detail(e)}）"
                                     if is_rate_limit else "凭证已失效")
                             notice = (
                                 # 池里选中的号早就不是撞墙那个了（别的任务 / 手动切过），没动池子
-                                f"🔁 账户 `{src}` {what}；现在用的已经是 `{target}`"
+                                f"🔁 账户 `{src}` {what}；{tier_tag}现在用的已经是 `{target}`"
                                 f"（{limit_info.get('reason')}），不用再切号，直接续跑本任务。"
                             ) if kept else (
                                 f"🔁 账户 `{src}` 撞到 Claude Max 用量墙"
-                                f"（{_limit_detail(e)}），已自动切到 `{target}`"
+                                f"（{_limit_detail(e)}），{tier_tag}已自动切到 `{target}`"
                                 f"（{limit_info.get('reason')}）并续跑本任务。"
                                 if is_rate_limit else
                                 f"🔁 账户 `{limit_info.get('from') or '?'}` 凭证已失效"
@@ -2772,7 +2779,7 @@ async def _execute_run(
                             cause = "limit" if is_rate_limit else "auth"
                             dm = notice.replace("本任务", "受影响的任务", 1)
                             await _notify_owner_account_switch(
-                                bot, f"{cause}:{src}->{target}", dm,
+                                bot, f"{cause}:{limit_info.get('tier') or ''}:{src}->{target}", dm,
                             )
                             if active_run.stop_requested:
                                 return
@@ -4510,7 +4517,8 @@ def on_card_action(bot: BotInstance, data: P2CardActionTrigger) -> P2CardActionT
         resp = P2CardActionTriggerResponse()
         toast = CallBackToast()
         toast.type = "info"
-        toast.content = f"正在切换到 {name}…"
+        from commands import switch_target_label
+        toast.content = f"正在切换到 {switch_target_label(name)}…"
         resp.toast = toast
         return resp
 

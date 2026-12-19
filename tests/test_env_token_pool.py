@@ -225,9 +225,12 @@ def test_usage_card_shows_every_token_and_switch_buttons(monkeypatch):
     assert weekly.startswith("`b` ✅ 剩 80% · ") and weekly.endswith(" 重置"), b_line
     assert five.startswith("90% · ") and five.endswith(" 重置"), b_line
     switch = [b for b in out["buttons"] if b["value"]["action"] == "switch_usage"]
-    assert [b["text"] for b in switch] == ["● a", "b"]
-    assert switch[1]["value"]["name"] == "b"
+    # 两排：Opus 等用哪个号 / Fable 用哪个号（没分过档 → 两排的 ● 都在 a 上）
+    assert [b["text"] for b in switch] == ["● a", "b", "● a", "b"]
+    assert [b["value"]["name"] for b in switch] == ["a", "b", "fable:a", "fable:b"]
+    assert [b["group"] for b in switch] == ["**Opus 等用哪个号**"] * 2 + ["**Fable 用哪个号**"] * 2
     assert out["buttons"][-1]["value"] == {"action": "run_cmd", "cmd": "/usage", "cid": "oc_chat"}
+    assert "group" not in out["buttons"][-1], "刷新不归哪一档"
 
 
 def test_usage_card_reports_dead_token(monkeypatch):
@@ -292,7 +295,8 @@ def test_switch_command_and_picker_use_tokens(monkeypatch):
     _pool_ab()
     picker = commands._get_account_switch_picker("oc_chat")
     assert "切换 Claude token" in picker["text"] and "当前 token：`a`" in picker["text"]
-    assert [b["value"]["cmd"] for b in picker["buttons"]] == ["/switch a", "/switch b"]
+    assert [b["value"]["cmd"] for b in picker["buttons"]] == [
+        "/switch a", "/switch b", "/switch fable:a", "/switch fable:b"]
 
     msg = commands._switch_claude_account("b")
     assert msg.startswith("✅ 已切换到 token `b`")

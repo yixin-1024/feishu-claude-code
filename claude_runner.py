@@ -648,11 +648,14 @@ async def run_claude(
     # 记下这次 spawn 实际用的号，出错时挂在异常上（exc.cc_account）：撞用量墙时 dispatcher
     # 要知道撞墙的是哪个号，而不是撞墙那一刻池里选中的号（任务跑的这段时间里池子可能被
     # 别的任务 / 手动切过了，见 account_switcher.emergency_switch_on_limit）。
+    # token 池分了档（Fable 一个号、Opus 等一个号）：按这一轮的模型挑 token，塞进子进程
+    # env（route_spawn_credential）；档位也挂到异常上（exc.cc_tier），撞墙只切那一档。
     spawn_account = ""
+    spawn_tier = ""
     try:
-        from account_switcher import spawn_credential_name
-        spawn_account = await asyncio.get_event_loop().run_in_executor(
-            None, spawn_credential_name, extra_env)
+        from account_switcher import route_spawn_credential
+        spawn_account, extra_env, spawn_tier = await asyncio.get_event_loop().run_in_executor(
+            None, route_spawn_credential, model, extra_env)
     except Exception:
         pass
 
@@ -696,6 +699,11 @@ async def run_claude(
         if spawn_account and not getattr(exc, "cc_account", None):
             try:
                 exc.cc_account = spawn_account
+            except Exception:  # noqa: BLE001
+                pass
+        if spawn_tier and not getattr(exc, "cc_tier", None):
+            try:
+                exc.cc_tier = spawn_tier
             except Exception:  # noqa: BLE001
                 pass
         raise

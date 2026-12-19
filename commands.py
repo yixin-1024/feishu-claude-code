@@ -754,7 +754,7 @@ def run_cmd_toast(cmd_text: str) -> str:
     if cmd_text == "/all":
         return "正在刷新…"
     if cmd_text.startswith(ALL_SWITCH_PREFIX):
-        return f"正在切换到 {cmd_text[len(ALL_SWITCH_PREFIX):].strip()}…"
+        return f"正在切换到 {switch_target_label(cmd_text[len(ALL_SWITCH_PREFIX):])}…"
     for prefix, what in ((ALL_MODEL_PREFIX, "模型"), (ALL_EFFORT_PREFIX, "推理强度")):
         if cmd_text.startswith(prefix):
             value = cmd_text[len(prefix):].strip().lower()
@@ -1256,37 +1256,50 @@ def _account_usage_data(acc) -> dict:
 
 def _get_env_token_usage(chat_id: Optional[str] = None, compact: bool = False) -> "str | dict":
     """登记了 env token 池时的 /usage：顶部是正在用的 token，下面每个其他 token 一行，
-    底部一个 token 一个切换按钮。
+    底部切换按钮分两排：Opus 等用哪个号、Fable 用哪个号（token 池分档，见
+    account_switcher.TIER_*）。两档选的是同一个号时顶部和以前一样一块；不是同一个时
+    顶部按档各一块（「Opus 等用 `P1`」「Fable 用 `温泉`」），下面列剩下的号。
 
     compact=True 是 /all 用的精简版（用户 2026-11-04 定的样式）：标题不带 token 名
     （按钮上有 ●），重置时刻后面跟倒计时，不写「其他 token」小标题和自动切换那行。"""
     from account_switcher import (
-        active_env_token_name, evaluate, probe_env_tokens, switch_on_limit_enabled,
+        TIER_FABLE, TIER_MAIN, active_env_token_name, evaluate,
+        probe_env_tokens, switch_on_limit_enabled,
     )
-    active = active_env_token_name()
+    active = active_env_token_name(TIER_MAIN)
+    fable = active_env_token_name(TIER_FABLE)
     accounts = probe_env_tokens()
     for a in accounts.values():
         evaluate(a, active)
-    cur = accounts.get(active)
-    lines: list[str] = []
-    label = None if compact else active
-    if cur is not None and not cur.probe_error and cur.u7d is not None:
-        lines.extend(_usage_single_account_lines(
-            _account_usage_data(cur), account_label=label, countdown=compact))
-    else:
-        err = (cur.probe_error if cur is not None else None) or "未知"
-        lines += [_usage_title(label), "", f"⚠️ 用量获取失败：{err}"]
 
-    others = [a for a in accounts.values() if a.name != active]
+    def _block(name: str, label: Optional[str]) -> list[str]:
+        acc = accounts.get(name)
+        if acc is not None and not acc.probe_error and acc.u7d is not None:
+            return _usage_single_account_lines(
+                _account_usage_data(acc), account_label=label, countdown=compact)
+        err = (acc.probe_error if acc is not None else None) or "未知"
+        return [_usage_title(label), "", f"⚠️ 用量获取失败：{err}"]
+
+    lines: list[str] = []
+    if fable == active:
+        lines.extend(_block(active, None if compact else active))
+    else:
+        lines.append(_usage_title())
+        for tier, name in ((TIER_MAIN, active), (TIER_FABLE, fable)):
+            lines += ["", f"**{TOKEN_TIER_USES[tier]} `{name}`**"]
+            lines.extend(_block(name, None)[2:])  # 去掉每块自己的标题和空行
+
+    others = [a for a in accounts.values() if a.name not in (active, fable)]
     if others:
         lines.append("")
         if not compact:
             lines.append("**其他 token**")
         lines.extend(_usage_other_line(a, countdown=compact) for a in others)
+    if len(accounts) > 1:
         lines.append("")
         if not compact:
             lines.append(
-                "撞墙自动切换：✅ 已开"
+                "撞墙自动切换：✅ 已开（只切撞墙那一档）"
                 if switch_on_limit_enabled()
                 else "撞墙自动切换：⏸ 已关（`.env` 里 `ACCOUNT_SWITCH_ON_LIMIT=0`）"
             )
@@ -1294,9 +1307,12 @@ def _get_env_token_usage(chat_id: Optional[str] = None, compact: bool = False) -
     buttons = _account_switch_buttons(chat_id, for_usage=True) if chat_id else []
     if not buttons:
         return "\n".join(lines).rstrip()
-    if any(b.get("value", {}).get("action") == "switch_usage" for b in buttons):
+    switch = [b for b in buttons if b.get("value", {}).get("action") == "switch_usage"]
+    if switch and not any(b.get("group") for b in switch):
         lines.append("👇 点按钮切 token" if compact else "👇 点按钮切 token（只影响新任务）")
-    reply = {"text": "\n".join(lines), "buttons": buttons}
+    elif switch and not compact:
+        lines.append("👇 点下面的按钮给两档各选一个号（只影响新任务）")
+    reply = {"text": "\n".join(lines).rstrip(), "buttons": buttons}
     if not compact and len(accounts) > 1:
         chart = _usage_chart(accounts.values(), active)
         if chart:
@@ -2409,10 +2425,39 @@ def _claude_switch_rows() -> tuple[list[dict], bool]:
     return list_accounts_summary(), False
 
 
+# token 池分两档（account_switcher.TIER_*）：Fable 档的切换目标写成 `fable:<名>`
+# （token 名不许带冒号，不会撞名）。`/switch fable:温泉`、`/switch fable 温泉`、
+# `/all switch fable:温泉`、/usage 按钮的 name 都用这个写法；不带前缀的是 Opus 等那档。
+FABLE_SWITCH_PREFIX = "fable:"
+TOKEN_TIER_USES = {"main": "Opus 等用", "fable": "Fable 用"}
+TOKEN_TIER_GROUPS = {t: f"**{u}哪个号**" for t, u in TOKEN_TIER_USES.items()}
+
+
+def _parse_switch_target(raw: str) -> tuple[str, str]:
+    """切号目标 → (档位, 名字)：`fable:温泉` / `fable 温泉` → ("fable", "温泉")，
+    其余 → ("main", 原样)。"""
+    text = (raw or "").strip()
+    low = text.lower()
+    if low.startswith(FABLE_SWITCH_PREFIX):
+        return "fable", text[len(FABLE_SWITCH_PREFIX):].strip()
+    head, _, rest = text.partition(" ")
+    if head.lower() == "fable" and rest.strip():
+        return "fable", rest.strip()
+    return "main", text
+
+
+def switch_target_label(raw: str) -> str:
+    """toast 上的人话：`fable:温泉` → `温泉（Fable 用）`。"""
+    tier, name = _parse_switch_target(raw)
+    return f"{name}（Fable 用）" if tier == "fable" else name
+
+
 def _account_switch_buttons(chat_id: str, *, for_usage: bool = False) -> list[dict]:
     """账户切换按钮列表——`/switch` 无参选择卡与 `/usage` 底部复用同一份。
 
     active 账户前缀 `●`。读取失败或没有保存账户时返回空列表（调用方自行降级）。
+    登记了 token 池（>1 个）时按钮分两排（带 `group` 小标题）：「Opus 等用哪个号」
+    「Fable 用哪个号」，Fable 那排的目标名写成 `fable:<名>`（见 _parse_switch_target）。
 
     for_usage=False（`/switch` 选择卡）：点击发 `/switch <名称>`，把当前卡片刷成
     切换结果文本。
@@ -2422,16 +2467,28 @@ def _account_switch_buttons(chat_id: str, *, for_usage: bool = False) -> list[di
     - 只要 for_usage=True 且有 chat_id，末尾必带「🔄 刷新」按钮，点击原地重跑 `/usage`。
     """
     try:
-        rows, _ = _claude_switch_rows()
+        rows, token_mode = _claude_switch_rows()
     except Exception:
-        rows = []
+        rows, token_mode = [], False
+    # (档位前缀, ● 看哪个字段, 小标题)；不是 token 池就只有一排、不带小标题
+    tiers = [("", "active", None)]
+    if token_mode and len(rows) > 1:
+        tiers = [("", "active", TOKEN_TIER_GROUPS["main"]),
+                 (FABLE_SWITCH_PREFIX, "fable_active", TOKEN_TIER_GROUPS["fable"])]
+
+    def _btn(row: dict, prefix: str, flag: str, group: Optional[str], value: dict) -> dict:
+        b = {"text": ("● " if row.get(flag) else "") + row["name"], "value": value}
+        if group:
+            b["group"] = group
+        return b
+
     buttons: list[dict] = []
     if for_usage:
         if len(rows) > 1:
-            for row in rows:
-                text = ("● " if row.get("active") else "") + row["name"]
-                value = {"action": "switch_usage", "name": row["name"], "cid": chat_id}
-                buttons.append({"text": text, "value": value})
+            for prefix, flag, group in tiers:
+                for row in rows:
+                    value = {"action": "switch_usage", "name": prefix + row["name"], "cid": chat_id}
+                    buttons.append(_btn(row, prefix, flag, group, value))
         if chat_id:
             buttons.append({
                 "text": "🔄 刷新",
@@ -2439,10 +2496,10 @@ def _account_switch_buttons(chat_id: str, *, for_usage: bool = False) -> list[di
             })
         return buttons
 
-    for row in rows:
-        text = ("● " if row.get("active") else "") + row["name"]
-        value = {"action": "run_cmd", "cmd": f"/switch {row['name']}", "cid": chat_id}
-        buttons.append({"text": text, "value": value})
+    for prefix, flag, group in tiers:
+        for row in rows:
+            value = {"action": "run_cmd", "cmd": f"/switch {prefix}{row['name']}", "cid": chat_id}
+            buttons.append(_btn(row, prefix, flag, group, value))
     return buttons
 
 
@@ -2457,10 +2514,13 @@ def _get_account_switch_picker(chat_id: str) -> dict | str:
 
     current = next((row["name"] for row in rows if row.get("active")), None)
     if token_mode:
+        fable = next((row["name"] for row in rows if row.get("fable_active")), current)
+        cur_line = (f"当前 token：`{current}`" if fable == current
+                    else f"当前 token：Opus 等用 `{current}`，Fable 用 `{fable}`")
         return {
             "text": (
                 "👤 **切换 Claude token**\n"
-                f"当前 token：`{current}`\n"
+                f"{cur_line}\n"
                 "新启动的任务立即用选中的 token；不改变当前 chat 的 runner / model。"
             ),
             "buttons": _account_switch_buttons(chat_id),
@@ -2477,21 +2537,27 @@ def _get_account_switch_picker(chat_id: str) -> dict | str:
 
 
 def _switch_claude_account(name: str) -> str:
-    """同步执行一次显式 Claude Code 账户切换，供 asyncio.to_thread 调用。"""
+    """同步执行一次显式 Claude Code 账户切换，供 asyncio.to_thread 调用。
+
+    token 池模式下 `fable:<名>` / `fable <名>` 只切 Fable 那档，其余只切 Opus 等那档。"""
+    tier, name = _parse_switch_target(name)
     try:
         from account_switcher import env_token_names, switch_env_token
         if env_token_names():
-            ok, detail = switch_env_token(name)
+            ok, detail = switch_env_token(name, tier)
             if not ok:
                 return f"❌ 切换 token 失败：{detail}"
+            who = TOKEN_TIER_USES[tier]
             if detail == "already":
-                return f"✅ 当前已经是 token `{name}`。"
+                return f"✅ 当前已经是 token `{name}`（{who}它）。"
             return (
-                f"✅ 已切换到 token `{name}`。\n"
+                f"✅ 已切换到 token `{name}`（{who}它）。\n"
                 "新启动的 Claude Code 任务会使用它；正在运行的任务不受影响。"
             )
     except Exception as e:
         return f"❌ 切换 token 失败：{e}"
+    if tier == "fable":
+        return "❌ 只有登记了 token 池（`token-add`）才能给 Fable 单独选号。"
     try:
         from account_switcher import (
             list_account_files,

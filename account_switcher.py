@@ -153,6 +153,36 @@ _DEFAULT_COOLDOWN_SEC = 30 * 60
 _TOKEN_FRESH_GRACE_SEC = 60
 
 
+# ── 两档：Fable 一个号，其他模型（Opus / Sonnet / Haiku…）一个号（yixin 2026-12-19）──
+# Fable 有自己单独的周额度（7d_oi），和总额度分开算：一个号可能总额度还剩 22%、Fable 已经
+# 0%（12-19 截图里的 P1）——这种号只能跑 Opus。所以池里记两个选中项：
+#   active        Opus 等非 Fable 模型用的 token（老字段，语义不变）
+#   fable_active  Fable 用的 token；文件里没有这项 = 跟 active 同一个（老文件 / 没分过档）
+# spawn 时按这一轮的模型挑档（route_spawn_credential），撞墙也只切撞墙那一档。
+TIER_MAIN = "main"
+TIER_FABLE = "fable"
+TIER_LABELS = {TIER_MAIN: "Opus 等", TIER_FABLE: "Fable"}
+
+
+def model_tier(model: Optional[str]) -> str:
+    """模型串 → 档位。fable / fable[1m] / claude-fable-5-2 → Fable 档；
+    `best`（CLI 的「最强」别名）也按 Fable 算：真落到 Fable 上却用了 Fable 额度见底的号会
+    直接撞墙，反过来最多是多花一点 Fable 号的总额度。其余（opus / sonnet / haiku /
+    opusplan / 空）都是非 Fable 档。"""
+    m = (model or "").strip().lower()
+    if "fable" in m or m.split("[", 1)[0] == "best":
+        return TIER_FABLE
+    return TIER_MAIN
+
+
+def _norm_tier(tier: Optional[str]) -> str:
+    return TIER_FABLE if (tier or "").strip().lower() == TIER_FABLE else TIER_MAIN
+
+
+def _tier_key(tier: Optional[str]) -> str:
+    return "fable_active" if _norm_tier(tier) == TIER_FABLE else "active"
+
+
 # ── 数据结构 ──────────────────────────────────────────────────────
 
 
@@ -1053,8 +1083,20 @@ def probe_all(parallel: int = 4) -> dict[str, Account]:
 # ── 打分 / 硬筛 ──────────────────────────────────────────────────
 
 
-def evaluate(acc: Account, current_name: Optional[str], now: Optional[float] = None) -> None:
-    """填充 acc.score / acc.usable / acc.reasons / acc.is_current。"""
+def fable_quota(acc: Account) -> Optional[dict]:
+    """acc 的 Fable 周额度（scoped7d 里名字带 Fable 的那项），探不到返回 None。"""
+    for sc in getattr(acc, "scoped7d", None) or []:
+        if "fable" in str(sc.get("name") or "").lower():
+            return sc
+    return None
+
+
+def evaluate(acc: Account, current_name: Optional[str], now: Optional[float] = None,
+             *, tier: str = TIER_MAIN) -> None:
+    """填充 acc.score / acc.usable / acc.reasons / acc.is_current。
+
+    tier=TIER_FABLE：按「能不能跑 Fable」算——Fable 同时吃总额度和它自己的周额度，
+    Fable 额度见底的号（总额度还剩也没用）不可用，打分按两者里更紧的那个算。"""
     now = now if now is not None else time.time()
     acc.is_current = (acc.name == current_name)
     acc.reasons = []
@@ -1084,6 +1126,12 @@ def evaluate(acc: Account, current_name: Optional[str], now: Optional[float] = N
     if acc.s7d == "blocked":
         acc.usable = False
         acc.reasons.append("7d status=blocked")
+    fq = fable_quota(acc) if _norm_tier(tier) == TIER_FABLE else None
+    if fq is not None:
+        if fq.get("u") is not None and fq["u"] >= _HARD_LIMIT_UTIL:
+            acc.reasons.append(f"Fable {fq['u']*100:.0f}% ≥ {_HARD_LIMIT_UTIL*100:.0f}% hard limit")
+        elif str(fq.get("sev") or "") in ("rejected", "blocked"):
+            acc.reasons.append(f"Fable status={fq.get('sev')}")
 
     if acc.reasons:
         acc.usable = False
@@ -1100,6 +1148,8 @@ def evaluate(acc: Account, current_name: Optional[str], now: Optional[float] = N
         h5 = 1.0
         acc.reasons.append(f"5h resets in {int(secs_to_5h_reset/60)}m (bonus)")
 
+    if fq is not None and fq.get("u") is not None:
+        h7 = min(h7, 1.0 - fq["u"])
     score = _W_7D * h7 + _W_5H * h5
     if acc.is_current:
         score += _W_CURRENT_BONUS
@@ -1585,7 +1635,8 @@ _ENV_TOKEN_KEY = "CLAUDE_CODE_OAUTH_TOKEN"
 
 
 def _load_env_tokens() -> dict:
-    """{"active": 名字, "tokens": {名字: token}}（登记顺序）；文件不存在 / 坏了按空池算。"""
+    """{"active": 名字, "fable_active": 名字, "tokens": {名字: token}}（登记顺序）；
+    文件不存在 / 坏了按空池算。fable_active 没写 / 指向已删的 token → 跟 active 同一个。"""
     try:
         with open(ENV_TOKENS_FILE, "r", encoding="utf-8") as f:
             d = json.load(f)
@@ -1599,17 +1650,24 @@ def _load_env_tokens() -> dict:
     active = str(d.get("active") or "") if isinstance(d, dict) else ""
     if active not in tokens:
         active = next(iter(tokens), "")
-    return {"active": active, "tokens": tokens}
+    fable = str(d.get("fable_active") or "") if isinstance(d, dict) else ""
+    if fable not in tokens:
+        fable = active
+    return {"active": active, "fable_active": fable, "tokens": tokens}
 
 
 def _save_env_tokens(pool: dict) -> None:
+    """两档都落盘：切其中一档时另一档原样写回，所以分过一次档以后两档各管各的。"""
     os.makedirs(os.path.dirname(ENV_TOKENS_FILE), mode=0o700, exist_ok=True)
     tmp = ENV_TOKENS_FILE + ".tmp"
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     os.fchmod(fd, 0o600)
+    active = pool.get("active") or ""
     with os.fdopen(fd, "w", encoding="utf-8") as f:
-        json.dump({"active": pool.get("active") or "", "tokens": pool.get("tokens") or {}},
-                  f, indent=2)
+        json.dump({"active": active,
+                   "fable_active": pool.get("fable_active") or active,
+                   "tokens": pool.get("tokens") or {}},
+                  f, indent=2, ensure_ascii=False)
     os.replace(tmp, ENV_TOKENS_FILE)
 
 
@@ -1618,18 +1676,55 @@ def env_token_names() -> list[str]:
     return list(_load_env_tokens()["tokens"])
 
 
-def active_env_token_name() -> str:
-    return _load_env_tokens()["active"]
+def active_env_token_name(tier: str = TIER_MAIN) -> str:
+    """某一档选中的 token 名（默认 Opus 等那档，也就是写进本进程 env 的那份）。"""
+    return _load_env_tokens()[_tier_key(tier)]
 
 
 def list_env_tokens() -> list[dict]:
-    """[{name, active, fp}]，fp 是 token 的 sha256 前 8 位（核对用，不泄露 token）。"""
+    """[{name, active, fable_active, fp}]，fp 是 token 的 sha256 前 8 位（核对用，不泄露 token）。
+    active = Opus 等那档选中它，fable_active = Fable 档选中它。"""
     pool = _load_env_tokens()
     return [
-        {"name": n, "active": n == pool["active"],
+        {"name": n, "active": n == pool["active"], "fable_active": n == pool["fable_active"],
          "fp": hashlib.sha256(t.encode()).hexdigest()[:8]}
         for n, t in pool["tokens"].items()
     ]
+
+
+def _effective_claude_model(model: Optional[str], extra_env: Optional[dict] = None) -> str:
+    """这次 spawn 的 claude 实际跑什么模型：和 runner 一样 ANTHROPIC_MODEL 压过 --model；
+    都没给就看 CLI 自己的默认（env ANTHROPIC_MODEL → settings.json 的 model）。"""
+    extra = extra_env or {}
+    m = (extra.get("ANTHROPIC_MODEL") or model or os.environ.get("ANTHROPIC_MODEL") or "").strip()
+    if m:
+        return m
+    cfg_dir = (extra.get("CLAUDE_CONFIG_DIR") or os.environ.get("CLAUDE_CONFIG_DIR")
+               or os.path.expanduser("~/.claude"))
+    try:
+        with open(os.path.join(os.path.expanduser(cfg_dir), "settings.json"), encoding="utf-8") as f:
+            return str((json.load(f) or {}).get("model") or "")
+    except (OSError, ValueError, AttributeError):
+        return ""
+
+
+def route_spawn_credential(model: Optional[str], extra_env: Optional[dict] = None
+                           ) -> tuple[str, Optional[dict], str]:
+    """spawn claude 前按模型挑 token → (号名, 给子进程的 extra_env, 档位)。
+
+    登记了 token 池时：Fable 模型用 Fable 档选中的 token，其余用 Opus 等那档的，
+    token 塞进返回的 extra_env（子进程 env 以它为准，不动本进程 os.environ，
+    并发的两轮各用各的）。profile 自带凭证（extra_env 里给了 token）/ 没登记池：
+    extra_env 原样返回，号名照旧按 spawn_credential_name 认。"""
+    tier = model_tier(_effective_claude_model(model, extra_env))
+    extra = extra_env or {}
+    if any((extra.get(k) or "").strip() for k in _POOL_PINNING_ENVS):
+        return "", extra_env, tier
+    pool = _load_env_tokens()
+    name = pool[_tier_key(tier)]
+    if not name:
+        return spawn_credential_name(extra_env), extra_env, tier
+    return name, {**extra, _ENV_TOKEN_KEY: pool["tokens"][name]}, tier
 
 
 def sync_env_token_from_pool() -> str:
@@ -1683,8 +1778,9 @@ def remove_env_token(name: str) -> tuple[bool, str]:
         pool = _load_env_tokens()
         if name not in pool["tokens"]:
             return False, f"没有登记名为 `{name}` 的 token"
-        if name == pool["active"] and len(pool["tokens"]) > 1:
-            return False, f"`{name}` 正在用，先切到别的再删"
+        if name in (pool["active"], pool["fable_active"]) and len(pool["tokens"]) > 1:
+            tier = TIER_MAIN if name == pool["active"] else TIER_FABLE
+            return False, f"`{name}` 正在用（{TIER_LABELS[tier]}），先切到别的再删"
         del pool["tokens"][name]
         _save_env_tokens(pool)
     msg = f"已删除 token `{name}`"
@@ -1709,33 +1805,37 @@ def rename_env_token(old: str, new: str) -> tuple[bool, str]:
         if new in pool["tokens"]:
             return False, f"已经有一个叫 `{new}` 的 token"
         pool["tokens"] = {(new if n == old else n): t for n, t in pool["tokens"].items()}
-        if pool["active"] == old:
-            pool["active"] = new
+        for key in ("active", "fable_active"):
+            if pool[key] == old:
+                pool[key] = new
         _save_env_tokens(pool)
     return True, f"已把 token `{old}` 改名为 `{new}`"
 
 
-def _activate_env_token_locked(name: str) -> tuple[bool, str]:
-    """调用方须持有 _ACCOUNT_SWITCH_LOCK。返回 (ok, "switched"|"already"|错误文案)。"""
+def _activate_env_token_locked(name: str, tier: str = TIER_MAIN) -> tuple[bool, str]:
+    """调用方须持有 _ACCOUNT_SWITCH_LOCK。只改 tier 那一档。
+    返回 (ok, "switched"|"already"|错误文案)。"""
     pool = _load_env_tokens()
     if name not in pool["tokens"]:
         avail = "、".join(f"`{n}`" for n in pool["tokens"]) or "（无）"
         return False, f"没有登记名为 `{name}` 的 token（已登记：{avail}）"
-    if pool["active"] == name:
+    key = _tier_key(tier)
+    if pool[key] == name:
         sync_env_token_from_pool()
         return True, "already"
-    pool["active"] = name
+    pool[key] = name
     _save_env_tokens(pool)
     sync_env_token_from_pool()
     return True, "switched"
 
 
-def switch_env_token(name: str) -> tuple[bool, str]:
-    """手动切到池里的 `name`。返回 (ok, "switched"|"already"|错误文案)。"""
+def switch_env_token(name: str, tier: str = TIER_MAIN) -> tuple[bool, str]:
+    """手动把 tier 那一档（默认 Opus 等）切到池里的 `name`，另一档不动。
+    返回 (ok, "switched"|"already"|错误文案)。"""
     if not _ACCOUNT_SWITCH_LOCK.acquire(timeout=20):
         return False, "另一个账户切换正在进行，稍后再试"
     try:
-        return _activate_env_token_locked(name)
+        return _activate_env_token_locked(name, tier)
     finally:
         _ACCOUNT_SWITCH_LOCK.release()
 
@@ -1817,7 +1917,7 @@ def switch_on_limit_enabled() -> bool:
 
 
 def emergency_switch_on_limit(*, notify: bool = True, run_account: str = "",
-                              exclude: tuple = ()) -> dict:
+                              exclude: tuple = (), tier: str = TIER_MAIN) -> dict:
     """撞用量墙时的一次性紧急切换。
 
     run_account：撞墙的那次 spawn 实际用的号（见 spawn_credential_name）。撞墙的是它，
@@ -1827,6 +1927,8 @@ def emergency_switch_on_limit(*, notify: bool = True, run_account: str = "",
       token4）。所以：撞墙的号 ≠ 当前选中的号 → 当前那个没撞墙，不切，直接在它上面续跑。
       不传 = 认不出来，按撞墙的就是当前选中的号处理（旧行为）。
     exclude：这一轮任务已经撞过墙的号，不再当候选（防同一任务在几个号之间来回切）。
+    tier：撞墙那一轮的档位（Fable / Opus 等，见 model_tier；runner 挂在 exc.cc_tier 上）。
+      token 池分档后只切这一档、只在「能跑这一档」的号里挑（Fable 档要 Fable 额度也有剩）。
 
     返回 dict：
       switched            续跑要用的账户名；None = 没切（reason 说明为什么）
@@ -1849,7 +1951,7 @@ def emergency_switch_on_limit(*, notify: bool = True, run_account: str = "",
         pin_key, _ = pinned_env_credential()
         if pin_key == _ENV_TOKEN_KEY and len(env_token_names()) > 1:
             return _emergency_switch_env_token(out, notify=notify, run_account=run_account,
-                                               exclude=exclude)
+                                               exclude=exclude, tier=tier)
         if pin_key:
             # 凭证被 env 钉死：切账户池不会改变真正发出去的请求，切了反而把活跃
             # slot 改乱。只探它自己的窗口，把准确的恢复时刻交给调用方排唤醒。
@@ -1927,21 +2029,30 @@ def emergency_switch_on_limit(*, notify: bool = True, run_account: str = "",
 
 
 def _emergency_switch_env_token(out: dict, *, notify: bool, run_account: str = "",
-                                exclude: tuple = ()) -> dict:
+                                exclude: tuple = (), tier: str = TIER_MAIN) -> dict:
     """emergency_switch_on_limit 的 token 池分支（调用方已持有 _ACCOUNT_SWITCH_LOCK）：
-    撞墙的 token → 池里选中的已经是别的 token 就直接用它；否则切到最有余量的另一个。"""
+    撞墙的 token → 这一档选中的已经是别的 token 就直接用它；否则把这一档切到最有余量的
+    另一个（另一档不动）。"""
+    tier = _norm_tier(tier)
+    out["tier"] = tier
     accounts = probe_env_tokens()
-    current = active_env_token_name()
+    current = active_env_token_name(tier)
     hit = run_account or current
     out["from"] = hit
     now = time.time()
     for acc in accounts.values():
-        evaluate(acc, current, now=now)
+        evaluate(acc, current, now=now, tier=tier)
     cur = accounts.get(current)
     if cur is not None and cur.r5h:
         out["current_reset_epoch"] = float(cur.r5h)
+    fq = fable_quota(cur) if (cur is not None and tier == TIER_FABLE) else None
+    if fq is not None and fq.get("r") and (
+            (fq.get("u") or 0) >= _HARD_LIMIT_UTIL or str(fq.get("sev")) in ("rejected", "blocked")):
+        # Fable 额度见底才撞的墙：没切成时按 Fable 的重置时刻排唤醒，5 小时窗口恢复了也没用
+        out["current_reset_epoch"] = float(fq["r"])
     skip = _walled_accounts(hit, exclude)
-    if _keep_current_if_moved_on(out, accounts, current, skip, kind="token"):
+    kind = "token" if tier == TIER_MAIN else f"{TIER_LABELS[tier]} 档的 token"
+    if _keep_current_if_moved_on(out, accounts, current, skip, kind=kind):
         sync_env_token_from_pool()
         return out
     candidates = [a for a in accounts.values() if a.usable and a.name not in skip]
@@ -1953,19 +2064,23 @@ def _emergency_switch_env_token(out: dict, *, notify: bool, run_account: str = "
         out["reason"] = f"其他 token 也没余量（{why}）"
         return out
     best = max(candidates, key=lambda a: a.score)
-    ok, msg = _activate_env_token_locked(best.name)
+    ok, msg = _activate_env_token_locked(best.name, tier)
     if not ok:
         out["reason"] = f"切换到 {best.name} 失败：{msg}"
         return out
-    u5 = f"{best.u5h*100:.0f}%" if best.u5h is not None else "无"
-    u7 = f"{best.u7d*100:.0f}%" if best.u7d is not None else "?"
     out["switched"] = best.name
-    out["reason"] = f"5h 已用 {u5} / 7d 已用 {u7}"
-    print(f"[switcher] 用量墙切 env token {current or '?'} → {best.name}（{out['reason']}）", flush=True)
+    out["reason"] = _usage_summary(best)
+    if tier == TIER_FABLE:
+        fq = fable_quota(best)
+        if fq is not None and fq.get("u") is not None:
+            out["reason"] += f" / Fable 已用 {fq['u']*100:.0f}%"
+    print(f"[switcher] 用量墙切 env token（{TIER_LABELS[tier]}）{current or '?'} → {best.name}"
+          f"（{out['reason']}）", flush=True)
     if notify and _DEFAULT_SWITCHER is not None:
         try:
             _DEFAULT_SWITCHER._notify(
-                f"🔁 **撞用量墙，token 已紧急切换**\n从 `{current or '?'}` → `{best.name}`（新 token {out['reason']}）"
+                f"🔁 **撞用量墙，{TIER_LABELS[tier]} 档的 token 已紧急切换**\n"
+                f"从 `{current or '?'}` → `{best.name}`（新 token {out['reason']}）"
             )
         except Exception:  # noqa: BLE001
             pass
@@ -2178,9 +2293,11 @@ def _cli_main(argv: list[str]) -> int:
 
     ta = sub.add_parser("token-add", help="Register a `claude setup-token` token as <name> (token read from stdin)")
     ta.add_argument("name")
-    sub.add_parser("token-list", help="List registered env tokens (* = selected)")
+    sub.add_parser("token-list", help="List registered env tokens (* = Opus etc., [Fable] = Fable)")
     tu = sub.add_parser("token-use", help="Select env token <name> (the bot picks it up on its next spawn)")
     tu.add_argument("name")
+    tu.add_argument("--fable", action="store_true",
+                    help="Select it for Fable models only (default: Opus / Sonnet / Haiku…)")
     tr = sub.add_parser("token-rm", help="Unregister env token <name>")
     tr.add_argument("name")
     tn = sub.add_parser("token-rename", help="Rename env token <old> to <new> (token, order and selection unchanged)")
@@ -2260,11 +2377,13 @@ def _cli_main(argv: list[str]) -> int:
             print(f"(no env tokens — {ENV_TOKENS_FILE} is empty; the bot uses .env's token)")
             return 0
         for r in rows:
-            print(f"{'*' if r['active'] else ' '} {r['name']:<20} sha256:{r['fp']}")
+            print(f"{'*' if r['active'] else ' '} {r['name']:<20} sha256:{r['fp']}"
+                  f"{'  [Fable]' if r.get('fable_active') else ''}")
+        print("(* = used for Opus / Sonnet / Haiku…, [Fable] = used for Fable)")
         return 0
 
     if args.cmd == "token-use":
-        ok, msg = switch_env_token(args.name)
+        ok, msg = switch_env_token(args.name, TIER_FABLE if args.fable else TIER_MAIN)
         print(msg)
         return 0 if ok else 1
 
