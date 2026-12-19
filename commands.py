@@ -1184,11 +1184,13 @@ def _usage_single_account_lines(data: dict, account_label: Optional[str] = None,
 
 def _usage_other_line(a, tail: str = "", countdown: bool = False) -> str:
     """/usage 里其他账户 / token 的一行：能不能切 + 周额度剩余和它的重置时刻。
-    还有 5 小时限额的多一段，后面跟 5 小时窗口自己的重置时刻；分模型周额度只在比
-    周额度还紧时才写。
+    还有 5 小时限额的多一段，后面跟 5 小时窗口自己的重置时刻；分模型周额度（Fable）
+    探到了就写，重置时刻和周额度显示出来一样就不重复写。
 
     每个额度的 ⛔ 和重置时刻都紧跟在它自己后面：2026-12-06 以前整行只有一个重置
-    时刻（周额度的），5 小时撞墙的号看着像要等到周额度重置才解除。"""
+    时刻（周额度的），5 小时撞墙的号看着像要等到周额度重置才解除。
+    Fable 以前只在比周额度还紧时才写，12-19 起 token 池分了 Fable 档、要挑号，
+    yixin 嫌 M1/P1 看不出 Fable 剩多少，改成一直写。"""
     if a.probe_error:
         return f"`{a.name}` ⚠️ {a.probe_error}"
     parts = [f"剩 {_fmt_left_pct(a.u7d)}"]
@@ -1204,9 +1206,16 @@ def _usage_other_line(a, tail: str = "", countdown: bool = False) -> str:
             parts.append(_fmt_reset(a.r5h, countdown))
     elif a.s5h in _QUOTA_BLOCKED_STATUSES and a.s7d not in _QUOTA_BLOCKED_STATUSES:
         parts.append("⛔ 已撞墙")  # 5 小时撞墙但没回用量：没有那一段可挂，照旧标一次
+    r7d_when = _fmt_reset_when(a.r7d) if a.r7d else None
     for sc in getattr(a, "scoped7d", None) or []:
-        if sc.get("u") is not None and a.u7d is not None and sc["u"] > a.u7d:
-            parts.append(f"{sc.get('name') or '?'} 剩 {_fmt_left_pct(sc['u'])}")
+        if sc.get("u") is None:
+            continue
+        parts.append(f"{sc.get('name') or '?'} 剩 {_fmt_left_pct(sc['u'])}")
+        if sc.get("sev") in _QUOTA_BLOCKED_STATUSES:
+            parts.append("⛔ 已撞墙")
+        r = sc.get("r")
+        if r and _fmt_reset_when(r) != r7d_when:
+            parts.append(_fmt_reset(r, countdown))
     mark = "✅" if a.usable else "❌"
     return f"`{a.name}` {mark} " + " · ".join(parts) + tail
 

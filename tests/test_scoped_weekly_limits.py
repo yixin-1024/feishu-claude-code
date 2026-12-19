@@ -172,9 +172,26 @@ def test_usage_card_fable_reset_only_when_different():
     assert later[-1].startswith("Fable 剩余 **0%** · ⛔ 已撞墙 · ") and later[-1].endswith(" 重置")
 
 
-def test_other_token_line_mentions_fable_only_when_tighter():
+def test_other_token_line_always_mentions_fable():
+    """12-19 截图：M1/P1 的 Fable 比总额度宽松，那行就不写 Fable，看不出还剩多少。"""
     acc = accs.Account(name="b", u7d=0.2, s7d="allowed", usable=True,
                        scoped7d=[{"name": "Fable", "u": 0.0, "r": None, "sev": "allowed"}])
-    assert commands._usage_other_line(acc) == "`b` ✅ 剩 80%"
+    assert commands._usage_other_line(acc) == "`b` ✅ 剩 80% · Fable 剩 100%"
     acc.scoped7d[0]["u"] = 0.7
     assert commands._usage_other_line(acc) == "`b` ✅ 剩 80% · Fable 剩 30%"
+
+
+def test_other_token_line_fable_reset_and_block():
+    r = int(time.time()) + 86400
+    when = commands._fmt_reset_when
+    acc = accs.Account(name="b", u7d=0.2, r7d=r, s7d="allowed", usable=True,
+                       scoped7d=[{"name": "Fable", "u": 0.4, "r": r, "sev": "allowed"}])
+    # 和周额度同一刻重置：不重复写
+    assert commands._usage_other_line(acc) == f"`b` ✅ 剩 80% · {when(r)} 重置 · Fable 剩 60%"
+    # Fable 单独撞墙、重置时刻不同：⛔ 和它自己的重置时刻跟在 Fable 后面
+    acc.scoped7d = [{"name": "Fable", "u": 1.0, "r": r + 2 * 86400, "sev": "rejected"}]
+    assert commands._usage_other_line(acc) == (
+        f"`b` ✅ 剩 80% · {when(r)} 重置 · Fable 剩 0% · ⛔ 已撞墙 · {when(r + 2 * 86400)} 重置")
+    # 没探到 Fable：不写
+    acc.scoped7d = [{"name": "Fable", "u": None, "r": None, "sev": "unknown"}]
+    assert commands._usage_other_line(acc) == f"`b` ✅ 剩 80% · {when(r)} 重置"

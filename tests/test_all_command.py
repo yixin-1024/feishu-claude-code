@@ -111,7 +111,7 @@ def test_env_token_usage_compact_matches_template(monkeypatch):
     assert lines[0] == "📊 **Claude 用量**"  # 不带 `token1`
     assert lines[2].startswith("剩余 **44%**") and lines[2].endswith("后)")
     assert lines[3] == "Fable 剩余 **100%**"  # 重置时刻同周额度 → 不重复
-    assert lines[5].startswith("`token2` ✅ 剩 87%") and lines[5].endswith("后)")
+    assert lines[5].startswith("`token2` ✅ 剩 87%") and lines[5].endswith("后) · Fable 剩 100%")
     assert lines[-1] == "👇 点按钮切 token"
     assert "其他 token" not in out["text"]
     assert "自动切换" not in out["text"]
