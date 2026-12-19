@@ -114,6 +114,12 @@ class _Connection:
         self._reader: Optional[asyncio.Task] = None
         self._tasks: set[asyncio.Task] = set()
         self._trace = _open_trace()
+        # ── 热重启接管（托管进程才有）：输出偏移 <= mute_until 的帧是旧进程处理过的，
+        # 只用来恢复状态、不回调上层；旧进程已经回答过的服务端请求不再回答。
+        self.mute_until = 0
+        self.answered_ids: set = set()
+        self.consumed_off = 0   # 主循环已经取走的最后一帧的结束偏移（交接包用）
+        self.at_rest = False    # turn 主循环正停在取通知上（上一帧已处理完）：交接安全点
 
     def _log(self, direction: str, msg: dict) -> None:
         if self._trace is None or msg.get("method") == "item/agentMessage/delta":
@@ -215,6 +221,7 @@ class _Connection:
                     break
                 if self._on_frame is not None:
                     self._on_frame()
+                off = getattr(self.proc.stdout, "offset", 0)
                 line = raw.decode("utf-8", errors="replace").strip()
                 if not line or not line.startswith("{"):
                     continue
@@ -227,10 +234,16 @@ class _Connection:
                 self._log("in", msg)
                 method = msg.get("method")
                 if method and "id" in msg:
+                    if msg.get("id") in self.answered_ids:
+                        continue
                     task = asyncio.create_task(self._answer(msg))
                     self._tasks.add(task)
                     task.add_done_callback(self._tasks.discard)
                 elif method:
+                    if off:
+                        msg["_cc_off"] = off
+                        if self.mute_until and off <= self.mute_until:
+                            msg["_cc_muted"] = True
                     self.notifications.put_nowait(msg)
                 elif "id" in msg:
                     fut = self._pending.get(msg.get("id"))
@@ -367,6 +380,30 @@ class CodexRunInput:
         if self._closed or self._conn.closed.is_set():
             return False
         return getattr(self._conn.proc, "returncode", None) is None
+
+    # 热重启交接 -------------------------------------------------------------
+    def to_state(self) -> dict:
+        return {
+            "thread_id": self.thread_id, "turn_id": self.turn_id, "closed": self._closed,
+            "stopped": self.stopped, "preempting": self.preempting,
+            "steered": dict(self._steered), "queued": [list(x) for x in self._queued],
+            "pending_now": list(self.pending_now) if self.pending_now else None,
+        }
+
+    @classmethod
+    def from_state(cls, conn: "_Connection", st: dict) -> "CodexRunInput":
+        ri = cls(conn, str(st.get("thread_id") or ""))
+        ri.turn_id = st.get("turn_id") or None
+        ri._closed = bool(st.get("closed"))
+        ri.stopped = bool(st.get("stopped"))
+        ri.preempting = bool(st.get("preempting"))
+        ri._steered = {str(k): str(v) for k, v in (st.get("steered") or {}).items()}
+        ri._queued = [(str(a), str(b)) for a, b in (st.get("queued") or [])]
+        pn = st.get("pending_now")
+        ri.pending_now = (str(pn[0]), str(pn[1])) if pn else None
+        if ri.turn_id:
+            ri._turn_ended.clear()
+        return ri
 
     def close(self) -> None:
         if self._closed:
@@ -707,15 +744,25 @@ async def run_app_server_session(
     idle_timeout_sec: int = 3600,
     auto_continue: Optional[dict] = None,
     spawn=spawn_app_server,
+    adopt: Optional[dict] = None,
 ) -> tuple[str, Optional[str], bool]:
     """跑一轮：起 app-server → initialize → start/resume thread → turn/start → 收事件到 turn 结束。
 
     auto_continue: None = 不续跑；否则 {"sentinel", "nudge", "max_passes", "budget"}——
     模型没输出完成标记时，在同一进程同一 thread 上再开一个 turn 催它（不再重拉进程 resume）。
 
+    adopt: 热重启接管（hot_snapshot 打的包）：挂回原来那个托管的 app-server，跳过
+    initialize / thread / turn/start，接着等交接时正在跑的那个 turn。
+
     返回 (最后一个 turn 的最终文本, thread_id, 是否因原会话丢失而新开了会话)。
     """
-    proc = await spawn(cmd, cwd)
+    import run_host
+
+    if adopt:
+        proc = await run_host.attach(adopt["host_dir"], "codex")
+    else:
+        proc = await spawn(cmd, cwd)
+    hosted = isinstance(proc, run_host.HostedProcess)
     await _fire(on_process_start, proc)
     stderr_buf = bytearray()
     stderr_task = asyncio.create_task(_drain_stderr(proc, stderr_buf))
@@ -725,10 +772,14 @@ async def run_app_server_session(
         last_frame[0] = time.monotonic()
 
     conn = _Connection(proc, make_server_request_handler(on_tool_use), on_frame=_touch)
+    if adopt:
+        conn.mute_until = int(adopt.get("offset") or 0)
+        conn._next_id = int(adopt.get("next_id") or 0)
+        conn.answered_ids = _answered_server_request_ids(proc)
     conn.start()
     run_input: Optional[CodexRunInput] = None
-    fresh_fallback = False
-    thread_id: Optional[str] = session_id
+    fresh_fallback = bool((adopt or {}).get("fresh_fallback"))
+    thread_id: Optional[str] = (adopt or {}).get("thread_id") or session_id
 
     def _stderr_text() -> str:
         from codex_runner import _clean_stderr
@@ -747,63 +798,91 @@ async def run_app_server_session(
             return False
 
     try:
-        try:
-            await conn.request("initialize", {
-                "clientInfo": {"name": CLIENT_NAME, "title": "cc-lark", "version": CLIENT_VERSION},
-                "capabilities": {"optOutNotificationMethods": _OPT_OUT_NOTIFICATIONS},
-            }, timeout=60)
-        except AppServerError as e:
-            if "already initialized" not in str(e).lower():
-                raise
-        await conn.notify("initialized", {})
-
-        thread_params: dict[str, Any] = {
-            "sandbox": sandbox,
-            "approvalPolicy": approval_policy,
-        }
-        if cwd:
-            thread_params["cwd"] = cwd
-        if model:
-            thread_params["model"] = model
-        if developer_instructions:
-            thread_params["developerInstructions"] = developer_instructions
-
-        result = None
-        if session_id:
-            resume_params = {"threadId": session_id, "excludeTurns": True, **thread_params}
+        if not adopt:
             try:
-                result = await conn.request("thread/resume", resume_params)
+                await conn.request("initialize", {
+                    "clientInfo": {"name": CLIENT_NAME, "title": "cc-lark", "version": CLIENT_VERSION},
+                    "capabilities": {"optOutNotificationMethods": _OPT_OUT_NOTIFICATIONS},
+                }, timeout=60)
             except AppServerError as e:
-                low = str(e).lower()
-                if any(m in low for m in _RESUME_ARCHIVED_MARKERS):
-                    await conn.request("thread/unarchive", {"threadId": session_id})
-                    result = await conn.request("thread/resume", resume_params)
-                elif any(m in low for m in _RESUME_MISSING_MARKERS) and not conn.closed.is_set():
-                    print(f"[codex_app_server] resume {session_id} 失败（{e}），开新会话", file=sys.stderr, flush=True)
-                    fresh_fallback = True
-                else:
+                if "already initialized" not in str(e).lower():
                     raise
-        if result is None:
-            result = await conn.request("thread/start", thread_params)
-        thread_id = str(((result or {}).get("thread") or {}).get("id") or "") or None
-        if not thread_id:
-            raise AppServerError("app-server 没有返回 thread id")
+            await conn.notify("initialized", {})
 
-        run_input = CodexRunInput(conn, thread_id)
+            thread_params: dict[str, Any] = {
+                "sandbox": sandbox,
+                "approvalPolicy": approval_policy,
+            }
+            if cwd:
+                thread_params["cwd"] = cwd
+            if model:
+                thread_params["model"] = model
+            if developer_instructions:
+                thread_params["developerInstructions"] = developer_instructions
+
+            result = None
+            if session_id:
+                resume_params = {"threadId": session_id, "excludeTurns": True, **thread_params}
+                try:
+                    result = await conn.request("thread/resume", resume_params)
+                except AppServerError as e:
+                    low = str(e).lower()
+                    if any(m in low for m in _RESUME_ARCHIVED_MARKERS):
+                        await conn.request("thread/unarchive", {"threadId": session_id})
+                        result = await conn.request("thread/resume", resume_params)
+                    elif any(m in low for m in _RESUME_MISSING_MARKERS) and not conn.closed.is_set():
+                        print(f"[codex_app_server] resume {session_id} 失败（{e}），开新会话", file=sys.stderr, flush=True)
+                        fresh_fallback = True
+                    else:
+                        raise
+            if result is None:
+                result = await conn.request("thread/start", thread_params)
+            thread_id = str(((result or {}).get("thread") or {}).get("id") or "") or None
+            if not thread_id:
+                raise AppServerError("app-server 没有返回 thread id")
+            run_input = CodexRunInput(conn, thread_id)
+        else:
+            run_input = CodexRunInput.from_state(conn, adopt.get("run_input") or {})
+            run_input.thread_id = thread_id or run_input.thread_id
         if on_input_ready is not None:
             await _fire(on_input_ready, run_input)
 
         sentinel = (auto_continue or {}).get("sentinel") or ""
         max_passes = int((auto_continue or {}).get("max_passes") or 0)
         budget = float((auto_continue or {}).get("budget") or 0)
-        started = time.monotonic()
-        passes = 0
+        started = time.monotonic() - float((adopt or {}).get("elapsed") or 0)
+        passes = int((adopt or {}).get("passes") or 0)
         next_input: Optional[str] = message
-        last_final = ""
+        last_final = str((adopt or {}).get("last_final") or "")
+        # 接管时：第一个 turn 不发 turn/start，直接接着等交接时正在跑的那个
+        adopt_turn: Optional[str] = (adopt.get("run_input") or {}).get("turn_id") if adopt else None
 
         # 同一进程连跑几个 turn（插话 / 打断改道 / 续跑）时，后一个 turn 的正文另起一段，
         # 别和上一个 turn 的最后一句粘在一起
         streamed = {"any": False, "turn_has_text": False}
+        if adopt and isinstance(adopt.get("streamed"), dict):
+            streamed.update(adopt["streamed"])
+
+        def _hot_snapshot() -> Optional[dict]:
+            """热重启交接包（同步调用，调完马上 execve）。不在 turn 里（刚起 / 两个 turn
+            之间）返回 None：这段很短，编排方会稍等再试，等不到就照旧打断续跑。"""
+            if run_input is None or run_input.turn_id is None or run_input._closed:
+                return None
+            # 只在 turn 主循环停在取通知、队列里也没积压时打包：这时读到的每一帧都已经
+            # 处理完，偏移取「读到哪」就是准的。接管后还没重放完（读偏移没过 mute_until）也不行。
+            off = int(getattr(proc.stdout, "offset", 0) or 0)
+            if not conn.at_rest or not conn.notifications.empty() or off < conn.mute_until:
+                return None
+            return {
+                "kind": "codex", "host_dir": proc.dir, "offset": off,
+                "next_id": conn._next_id, "thread_id": thread_id,
+                "fresh_fallback": fresh_fallback, "run_input": run_input.to_state(),
+                "passes": passes, "elapsed": time.monotonic() - started,
+                "last_final": last_final, "streamed": dict(streamed),
+            }
+
+        if hosted:
+            proc.hot_snapshot = _hot_snapshot
 
         async def _turn_text(chunk: str):
             if not streamed["turn_has_text"]:
@@ -816,15 +895,17 @@ async def run_app_server_session(
         while next_input is not None:
             if _stop_requested():
                 break
-            streamed["turn_has_text"] = False
+            if not adopt_turn:
+                streamed["turn_has_text"] = False
             outcome = await _run_turn(
-                conn, run_input, thread_id, next_input,
+                conn, run_input, thread_id, next_input, existing_turn_id=adopt_turn,
                 model=model, effort=effort, cwd=cwd, sentinel=sentinel,
                 on_text_chunk=_turn_text, on_tool_use=on_tool_use, on_usage=on_usage,
                 on_status=on_status, on_rate_limits=on_rate_limits,
                 idle_timeout_sec=idle_timeout_sec, last_frame=last_frame,
                 proc=proc, stderr_text=_stderr_text,
             )
+            adopt_turn = None
             next_input = None
             if outcome.final:
                 last_final = outcome.final
@@ -884,6 +965,8 @@ async def run_app_server_session(
             msg = f"{msg}\n{detail[-2000:]}"
         raise RuntimeError(msg) from e
     finally:
+        if hosted:
+            proc.hot_snapshot = None
         if run_input is not None:
             run_input._closed = True
         await _shutdown(proc, conn)
@@ -891,6 +974,27 @@ async def run_app_server_session(
             await asyncio.wait_for(stderr_task, timeout=2)
         except BaseException:
             stderr_task.cancel()
+        if hosted:
+            proc.cleanup()
+
+
+def _answered_server_request_ids(proc) -> set:
+    """托管进程的 in.jsonl 里，旧进程已经回答过的服务端请求 id（接管时别再答一遍）。"""
+    ids: set = set()
+    path = os.path.join(getattr(proc, "dir", ""), "in.jsonl")
+    try:
+        with open(path, encoding="utf-8") as f:
+            for line in f:
+                try:
+                    rec = json.loads(line)
+                    msg = json.loads(rec.get("data") or "")
+                except (ValueError, TypeError, AttributeError):
+                    continue
+                if isinstance(msg, dict) and "id" in msg and "method" not in msg:
+                    ids.add(msg["id"])
+    except OSError:
+        pass
+    return ids
 
 
 def _join_inputs(texts: list[str]) -> str:
@@ -914,29 +1018,39 @@ async def _run_turn(
     model, effort, cwd, sentinel,
     on_text_chunk, on_tool_use, on_usage, on_status, on_rate_limits,
     idle_timeout_sec: int, last_frame: list, proc, stderr_text,
+    existing_turn_id: Optional[str] = None,
 ) -> TurnOutcome:
-    params: dict[str, Any] = {"threadId": thread_id, "input": [_text_input(text)]}
-    if model:
-        params["model"] = model
-    if effort:
-        params["effort"] = effort
-    if cwd:
-        params["cwd"] = cwd
-    result = await conn.request("turn/start", params)
-    turn_id = str(((result or {}).get("turn") or {}).get("id") or "")
-    if not turn_id:
-        raise AppServerError("turn/start 没有返回 turn id")
+    if existing_turn_id:
+        turn_id = existing_turn_id  # 热重启接管：turn 早就开了
+    else:
+        params: dict[str, Any] = {"threadId": thread_id, "input": [_text_input(text)]}
+        if model:
+            params["model"] = model
+        if effort:
+            params["effort"] = effort
+        if cwd:
+            params["cwd"] = cwd
+        result = await conn.request("turn/start", params)
+        turn_id = str(((result or {}).get("turn") or {}).get("id") or "")
+        if not turn_id:
+            raise AppServerError("turn/start 没有返回 turn id")
     run_input._turn_started(turn_id)
 
     out = TurnOutcome()
     tt = _TurnText(sentinel)
     warned = False
     idle = max(0, int(idle_timeout_sec or 0))
+    # 当前这一帧是旧进程处理过的（热重启接管时的重放）：只更新状态，不回调
+    cur = {"muted": False}
 
     async def _emit_text():
         chunk = tt.next_chunk()
-        if chunk:
+        if chunk and not cur["muted"]:
             await _fire(on_text_chunk, chunk)
+
+    async def _cb(fn, *args):
+        if not cur["muted"]:
+            await _fire(fn, *args)
 
     try:
         while True:
@@ -944,7 +1058,11 @@ async def _run_turn(
             if idle:
                 timeout = max(1.0, idle - (time.monotonic() - last_frame[0]))
             try:
-                msg = await asyncio.wait_for(conn.notifications.get(), timeout=timeout)
+                conn.at_rest = True
+                try:
+                    msg = await asyncio.wait_for(conn.notifications.get(), timeout=timeout)
+                finally:
+                    conn.at_rest = False
             except asyncio.TimeoutError:
                 if idle and time.monotonic() - last_frame[0] >= idle:
                     _signal_group(proc, signal.SIGTERM)
@@ -959,6 +1077,9 @@ async def _run_turn(
                 raise AppServerError(
                     "Codex app-server 意外退出" + (f"：{detail[-1500:]}" if detail else ""),
                 )
+            cur["muted"] = bool(msg.pop("_cc_muted", False))
+            if msg.get("_cc_off"):
+                conn.consumed_off = msg.pop("_cc_off")
             method = msg.get("method")
             p = msg.get("params") or {}
             if p.get("threadId") not in (None, thread_id):
@@ -981,16 +1102,19 @@ async def _run_turn(
                         tt.start(iid, str(item.get("phase") or ""))
                     await _emit_text()
                 elif itype == "userMessage":
-                    await run_input._user_message_seen(item.get("clientId"))
+                    if not cur["muted"]:
+                        await run_input._user_message_seen(item.get("clientId"))
                 else:
                     tool = item_to_tool(item, done)
                     if tool:
-                        await _fire(on_tool_use, tool[0], tool[1])
+                        await _cb(on_tool_use, tool[0], tool[1])
             elif method == "thread/tokenUsage/updated":
                 usage = normalize_token_usage(p.get("tokenUsage") or {})
                 if usage.get("input_tokens") or usage.get("output_tokens"):
-                    await _fire(on_usage, usage)
+                    await _cb(on_usage, usage)
             elif method == "account/rateLimits/updated":
+                if cur["muted"]:
+                    continue
                 if on_rate_limits is not None and isinstance(p.get("rateLimits"), dict):
                     try:
                         await _fire(on_rate_limits, p["rateLimits"])
@@ -999,6 +1123,8 @@ async def _run_turn(
             elif method == "error":
                 err = p.get("error") or {}
                 if p.get("willRetry"):
+                    if cur["muted"]:
+                        continue
                     warned = True
                     label = format_turn_error(err) or "Codex 正在重试"
                     await _fire(on_status, "warn", f"Codex 重试中：{label[:120]}")

@@ -252,11 +252,15 @@ def _restart_card_content(run) -> str:
     )
 
 
-async def _handle_restart_command(originating_bot: BotInstance) -> int:
+async def _handle_restart_command(
+    originating_bot: BotInstance, runs: Optional[list] = None,
+) -> int:
     """
     /restart：跨所有 bot 对每个 active run 调 stop_run（terminate PTY → 等子
     进程退出 → on_stopped 改卡片），保证我们的"♻️ 重启"中断消息不被并发的
     push() 流回覆盖。返回受影响数量。调用方负责回 ack + 触发 detach。
+
+    runs：只中断这些 (bot, run)（热重启时接不了的那部分）；None = 全部。
     """
 
     async def _stop_one(b: BotInstance, prof_name: str, run):
@@ -312,10 +316,13 @@ async def _handle_restart_command(originating_bot: BotInstance) -> int:
 
     tasks = []
     affected = 0
-    for prof_name, b in list(_bots.items()):
-        for run in list(b.active_runs._runs.values()):
-            affected += 1
-            tasks.append(_stop_one(b, prof_name, run))
+    if runs is None:
+        targets = [(b, run) for b in list(_bots.values()) for run in list(b.active_runs._runs.values())]
+    else:
+        targets = list(runs)
+    for b, run in targets:
+        affected += 1
+        tasks.append(_stop_one(b, b.profile.name, run))
 
     if tasks:
         await asyncio.gather(*tasks, return_exceptions=True)
@@ -376,6 +383,256 @@ async def _send_restart_notice(
         return False
 
 
+# ── 热重启（hot_restart.py / run_host.py）────────────────────────────────
+
+# 等「暂时接不了」的任务（刚跑完在收尾 / 正在起进程 / codex 两个 turn 之间）最多多久
+_HOT_SETTLE_SECONDS = 20.0
+
+
+def _hot_classify(b: BotInstance, run) -> str:
+    """一个 active run 现在能不能被热重启接管：hot / wait / cold。"""
+    import run_host
+
+    if run.stop_requested or not run.card_msg_id:
+        return "cold"
+    proc = run.proc
+    if proc is None:
+        # 已经进了 _execute_run（有续跑记录）、马上就要起进程：等一下；还在排队的：中断
+        return "wait" if getattr(run, "resume_key", "") else "cold"
+    if isinstance(proc, run_host.HostedProcess) and callable(proc.hot_snapshot) \
+            and callable(getattr(run, "hot_display", None)):
+        try:
+            return "hot" if proc.hot_snapshot() else "wait"
+        except Exception:  # noqa: BLE001
+            return "cold"
+    if getattr(proc, "returncode", None) is not None:
+        return "wait"  # runner 已结束：在发结果 / 等重试，等它收尾或起下一个进程
+    return "cold"      # 没托管的后端（pi 等）
+
+
+def _hot_record(b: BotInstance, run) -> Optional[dict]:
+    """同步打交接包（调完马上 execve，不能 await）。拿不到返回 None。"""
+    if b.active_runs.get_run(run.user_id, run.chat_id) is not run:
+        return None
+    snap_fn = getattr(run.proc, "hot_snapshot", None)
+    if not callable(snap_fn) or not callable(getattr(run, "hot_display", None)):
+        return None
+    runner = snap_fn()
+    if not runner:
+        return None
+    streaming = None
+    st = (getattr(b.feishu, "_streaming_cards", None) or {}).get(run.card_msg_id)
+    if st:
+        streaming = dict(st)
+    return {
+        "profile": b.profile.name,
+        "user_id": run.user_id,
+        "chat_id": run.chat_id,
+        "is_group": bool(run.is_group),
+        "thread_id": run.thread_id,
+        "anchor": run.anchor_msg_id,
+        "card_msg_id": run.card_msg_id,
+        "prompt": run.prompt,
+        "resume_key": run.resume_key,
+        "runner": runner,
+        "display": run.hot_display(),
+        "streaming": streaming,
+    }
+
+
+def _hot_runs() -> list:
+    return [(b, run) for b in list(_bots.values()) for run in list(b.active_runs._runs.values())]
+
+
+async def _try_hot_restart(
+    bot: BotInstance, user_id: str, is_group: bool, message_id: str, card_msg_id: str,
+) -> bool:
+    """热重启。返回 False = 这次做不了热重启，调用方走冷重启；True = 已处理（只有出错
+    才会返回：成功时 execve 不返回）。闸门（_restart_in_progress）由调用方管。"""
+    global _restart_in_progress, _restart_committed
+    import hot_restart
+
+    tag = bot.profile.name
+    # 1) 等能接的都到可交接的位置
+    deadline = time.monotonic() + _HOT_SETTLE_SECONDS
+    while True:
+        groups: dict[str, list] = {"hot": [], "wait": [], "cold": []}
+        for b, run in _hot_runs():
+            groups[_hot_classify(b, run)].append((b, run))
+        if not groups["wait"] or time.monotonic() >= deadline:
+            break
+        await asyncio.sleep(0.5)
+    hot, cold = groups["hot"], groups["cold"] + groups["wait"]
+
+    parts = []
+    if hot:
+        parts.append(f"{len(hot)} 个任务不中断（卡片停几秒再接着刷）")
+    if cold:
+        parts.append(f"{len(cold)} 个任务照旧中断"
+                     + ("，起来后自动接着跑" if resume_store.enabled() else ""))
+    if not parts:
+        parts.append("当前没有未完成任务")
+    await _send_restart_notice(
+        bot, user_id, is_group, message_id,
+        f"♻️ 收到，正在热重启：{'；'.join(parts)}；约 5-10 秒恢复。",
+        card_msg_id=card_msg_id,
+    )
+
+    # 2) 接不了的照旧中断（落续跑记录）
+    if cold:
+        try:
+            await asyncio.wait_for(_handle_restart_command(bot, runs=cold),
+                                   timeout=_RESTART_DRAIN_TIMEOUT_SECONDS)
+        except Exception as exc:  # noqa: BLE001
+            log(tag, "restart", "warn", f"中断接不了的任务时出错，继续: {exc}")
+
+    # 3) 打包 + execve。打包必须是同步的一段：中间一 await，任务状态就又往前走了。
+    def _snap(cands):
+        recs, retry = [], []
+        for b, run in cands:
+            if b.active_runs.get_run(run.user_id, run.chat_id) is not run:
+                continue  # 刚好跑完了
+            rec = _hot_record(b, run)
+            if rec:
+                recs.append(rec)
+            else:
+                retry.append((b, run))
+        return recs, retry
+
+    records, retry = _snap(hot)
+    for _ in range(5):
+        if not retry:
+            break
+        await asyncio.sleep(0.5)
+        records, retry = _snap(hot)
+    while retry:
+        # 一直到不了可交接的位置（比如 codex 一直在两个 turn 之间）：这几个照旧中断
+        hot = [x for x in hot if x not in retry]
+        try:
+            await asyncio.wait_for(_handle_restart_command(bot, runs=retry),
+                                   timeout=_RESTART_DRAIN_TIMEOUT_SECONDS)
+        except Exception as exc:  # noqa: BLE001
+            log(tag, "restart", "warn", f"中断接不了的任务时出错，继续: {exc}")
+        records, retry = _snap(hot)
+    path = hot_restart.write_handoff(records)
+    _restart_committed = True
+    log(tag, "restart", "info",
+        f"热重启：交接 {len(records)} 个任务 → execve（{', '.join(r['runner'].get('kind', '?') for r in records) or '无'}）")
+    try:
+        hot_restart.exec_self(path)
+    except Exception as exc:  # noqa: BLE001 — execve 失败：任务都还在本进程里，接着跑
+        _restart_committed = False
+        log(tag, "restart", "error", f"execve 失败: {exc}")
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+        await _send_restart_notice(
+            bot, user_id, is_group, message_id,
+            f"❌ 热重启失败（{exc}），服务没换代码，任务照常在跑。可以发 `/restart cold` 冷重启。",
+            card_msg_id=card_msg_id,
+        )
+        return True
+
+
+async def adopt_handoff(path: str) -> set:
+    """新进程启动时（入站通道连上之前）把热重启交过来的任务逐个接回去。
+
+    返回接上了的续跑记录 key（scheduler 别再把它们当「被中断」重投）。没交接文件时只做
+    一次托管目录清扫。接不上的（壳没了 / profile 没了）留给续跑记录兜底。
+    """
+    import hot_restart
+    import run_host
+
+    recs = hot_restart.take_handoff(path) if path else []
+    adopted: set = set()
+    keep_dirs: set = set()
+    for rec in recs:
+        prof = str(rec.get("profile") or "")
+        try:
+            b = _bots.get(prof)
+            runner = rec.get("runner") or {}
+            host_dir = str(runner.get("host_dir") or "")
+            state = run_host.inspect(host_dir) if host_dir else "gone"
+            user_id, chat_id = str(rec.get("user_id") or ""), str(rec.get("chat_id") or "")
+            if b is None or state == "gone" or not (user_id and chat_id):
+                log(prof or "hot", "hot", "warn",
+                    f"接管不了 chat={chat_id[:24]}（profile={'有' if b else '没了'} 进程={state}），交给续跑")
+                continue
+            lock = b._ensure_chat_lock(chat_id)
+            if lock.locked():
+                log(prof, "hot", "warn", f"接管时会话锁已被占 chat={chat_id[:24]}，交给续跑")
+                continue
+            await lock.acquire()
+            try:
+                session = await b.store.get_current(user_id, chat_id)
+                st = rec.get("streaming")
+                cards = getattr(b.feishu, "_streaming_cards", None)
+                if st and isinstance(cards, dict) and rec.get("card_msg_id"):
+                    # 流式卡的 sequence 要接着涨；交接瞬间可能还有在途的更新，多跳一段
+                    cards[rec["card_msg_id"]] = {**st, "seq": int(st.get("seq") or 0) + 20}
+                is_group = bool(rec.get("is_group"))
+                raw_chat_id, _, thread_id = chat_id.partition(":")
+                try:
+                    lark_sys = build_lark_system_prompt(
+                        b.profile, raw_chat_id if is_group else chat_id, thread_id,
+                        str(rec.get("anchor") or ""), is_group,
+                        asker_open_id=user_id, runner=session.runner,
+                        bot_username=getattr(b.feishu, "bot_username", ""),
+                    )
+                except Exception:  # noqa: BLE001 — 只在接管后又要重试时才用得到
+                    lark_sys = ""
+                run = b.active_runs.start_run(user_id, chat_id, str(rec.get("card_msg_id") or ""))
+                run.adopted = True
+            except BaseException:
+                lock.release()
+                raise
+
+            async def _go(b=b, rec=rec, session=session, lock=lock, run=run, lark_sys=lark_sys):
+                try:
+                    await _run_and_display(
+                        b, rec["user_id"], rec["chat_id"], bool(rec.get("is_group")),
+                        str(rec.get("prompt") or ""), str(rec.get("card_msg_id") or ""),
+                        session, str(rec.get("anchor") or ""),
+                        append_system_prompt=lark_sys, adopt=rec, active_run=run,
+                    )
+                except Exception as e:  # noqa: BLE001
+                    log(b.profile.name, "hot", "error", f"接管的任务出错: {type(e).__name__}: {e}")
+                finally:
+                    lock.release()
+
+            task = asyncio.create_task(_go())
+            _ADOPT_TASKS.add(task)
+            task.add_done_callback(_ADOPT_TASKS.discard)
+            keep_dirs.add(host_dir)
+            if rec.get("resume_key"):
+                adopted.add(str(rec["resume_key"]))
+            log(prof, "hot", "info",
+                f"已接管 {runner.get('kind')} 任务 chat={chat_id[:24]}（进程{'已结束' if state == 'exited' else '在跑'}）")
+        except Exception as e:  # noqa: BLE001
+            log(prof or "hot", "hot", "error", f"接管失败: {type(e).__name__}: {e}")
+    try:
+        swept = run_host.sweep(keep=keep_dirs)
+        if swept:
+            log("global", "hot", "info", f"清掉 {len(swept)} 个没人接管的托管目录")
+    except Exception as e:  # noqa: BLE001
+        log("global", "hot", "warn", f"清扫托管目录失败: {e}")
+    resume_store.mark_adopted(adopted)
+    return adopted
+
+
+_ADOPT_TASKS: set = set()
+
+
+def _restart_mode_arg(args) -> str:
+    """/restart 后面的参数：只认 cold / force，其它（如 "now"）当没写，照默认热重启。"""
+    words = str(args or "").strip().lower().split()
+    for mode in ("force", "cold"):
+        if mode in words:
+            return mode
+    return ""
+
+
 async def _handle_restart_request(
     bot: BotInstance,
     user_id: str,
@@ -383,8 +640,13 @@ async def _handle_restart_request(
     message_id: str,
     *,
     card_msg_id: str = "",
+    mode: str = "",
 ) -> bool:
-    """统一编排 /restart：先通知，再立即中断任务，最后触发 supervisor 重拉。"""
+    """统一编排 /restart：先通知，再立即中断任务，最后触发 supervisor 重拉。
+
+    mode：缺省先试热重启（任务不停，见 _try_hot_restart），做不了再冷重启；
+    "cold" 直接冷重启；"force" 冷重启且跳过新代码预检。
+    """
     global _restart_in_progress, _restart_committed
     from commands import _trigger_restart, restart_strategy
 
@@ -418,6 +680,29 @@ async def _handle_restart_request(
             _restart_committed = False
             log(bot.profile.name, "restart", "warn", "重启编排被取消，已重置全局闸门")
             raise
+
+    mode = (mode or "").strip().lower()
+    import hot_restart
+    if mode != "force":
+        # 新代码起不来就不重启（不管冷热）：否则 systemd 会每 5 秒拉一次、一直起不来
+        ok, err = await _restart_step(asyncio.to_thread(hot_restart.preflight))
+        if not ok:
+            _restart_in_progress = False
+            _restart_committed = False
+            log(bot.profile.name, "restart", "error", f"新代码预检没过，取消重启: {err[:300]}")
+            await _restart_step(_send_restart_notice(
+                bot, user_id, is_group, message_id,
+                "❌ 新代码起不来，这次没有重启（正在跑的任务都没动）：\n"
+                f"```\n{err}\n```\n修好再发 /restart；确定要硬重启发 `/restart force`。",
+                card_msg_id=card_msg_id,
+            ))
+            return False
+    if mode not in ("cold", "force") and hot_restart.enabled():
+        if await _restart_step(_try_hot_restart(bot, user_id, is_group, message_id, card_msg_id)):
+            _restart_in_progress = False
+            _restart_committed = False
+            return False
+        log(bot.profile.name, "restart", "warn", "热重启没做成，改走冷重启")
 
     affected = _active_run_count()
     if affected:
@@ -1478,7 +1763,9 @@ async def handle_message_async(bot: BotInstance, event: P2ImMessageReceiveV1):
         if _parsed_lock_free and _parsed_lock_free[0] == "restart":
             if is_group and not await _is_current_bot_mentioned(bot, msg):
                 return
-            await _handle_restart_request(bot, user_id, is_group, msg.message_id)
+            _rmode = _restart_mode_arg(_parsed_lock_free[1])
+            await _handle_restart_request(bot, user_id, is_group, msg.message_id,
+                                          **({"mode": _rmode} if _rmode else {}))
             return
 
         # /acl 要读消息里 @ 到的人（_text 里的 @ 占位已被剥掉），所以在这里直接处理；
@@ -2012,6 +2299,8 @@ async def _run_and_display(
     text: str, card_msg_id: str, session, notify_msg_id: str,
     preview_text: str = "",
     append_system_prompt: str = "",
+    adopt: Optional[dict] = None,
+    active_run: Optional[ActiveRun] = None,
 ):
     """入口层：重启闸门 → 注册 active run → **全局并发闸门** → 交给 _execute_run。
 
@@ -2034,7 +2323,8 @@ async def _run_and_display(
             pass
         return
 
-    active_run = bot.active_runs.start_run(user_id, chat_id, card_msg_id)
+    if active_run is None:
+        active_run = bot.active_runs.start_run(user_id, chat_id, card_msg_id)
     # 重启续跑要的原始上下文挂在 run 上：/restart 广播时只拿得到 ActiveRun。
     active_run.prompt = text
     active_run.anchor_msg_id = notify_msg_id or ""
@@ -2068,6 +2358,7 @@ async def _run_and_display(
             preview_text=preview_text,
             append_system_prompt=append_system_prompt,
             active_run=active_run,
+            adopt=adopt,
         )
     finally:
         RUN_GATE.release()
@@ -2080,10 +2371,14 @@ async def _execute_run(
     *, active_run: ActiveRun,
     preview_text: str = "",
     append_system_prompt: str = "",
+    adopt: Optional[dict] = None,
 ):
     """调用 Claude 并流式展示结果。消息处理和按钮回复共用此函数。
 
     调用方（_run_and_display）已经拿到并发额度、注册好 active_run。
+
+    adopt：热重启接管（见 adopt_handoff）。卡片展示状态按交接包原样恢复，第一次调
+    runner 时挂回原来那个托管进程，不起新进程；之后的重试 / 续跑照常。
     """
 
     def _stopping() -> bool:
@@ -2094,7 +2389,11 @@ async def _execute_run(
 
     # 开跑即落一条续跑记录：跑完在 finally 删掉，所以磁盘上残留的记录 == 上个
     # 进程没跑完就没了（/restart、崩溃、机器重启），下次启动照着它自动续跑。
-    _record_resume(bot, active_run)
+    # 热重启接管的任务沿用旧进程那条记录（同一个 key），别重写成「刚开跑」。
+    if adopt and adopt.get("resume_key"):
+        active_run.resume_key = adopt["resume_key"]
+    else:
+        _record_resume(bot, active_run)
 
     # cc-lark MCP 的会话上下文。透传给 run_agent → claude 的 extra_env，MCP
     # server 用这些默认值把 send_text / schedule_wakeup 定向到当前 Lark 话题。
@@ -2170,6 +2469,23 @@ async def _execute_run(
     # (工具名, 主参数短文本, 起始时间)——footer 显示「正在跑什么」
     current_tool: tuple[str, str, float] | None = None
     pty_warning: tuple[str, float] | None = None  # (label, since_ts) — PTY 抓到的 API 限流/过载提示
+    _adopt_display = (adopt or {}).get("display") or {}
+    if adopt:
+        # 热重启接管：卡片上已经展示的东西原样接回来（正文、工具步骤、计时），
+        # runner 那边只重放状态、不再回调，所以这里不恢复就会从空卡重新画。
+        accumulated = str(_adopt_display.get("accumulated") or "")
+        tool_history = [str(x) for x in (_adopt_display.get("tool_history") or [])]
+        tool_full = [str(x) for x in (_adopt_display.get("tool_full") or [])]
+        tool_idents = [tuple(x) for x in (_adopt_display.get("tool_idents") or [])]
+        ask_options = [tuple(x) for x in (_adopt_display.get("ask_options") or [])]
+        plan_exited = bool(_adopt_display.get("plan_exited"))
+        final_usage = dict(_adopt_display.get("final_usage") or {})
+        run_t0 = float(_adopt_display.get("run_t0") or run_t0)
+        start_ts = float(_adopt_display.get("start_ts") or start_ts)
+        _ct = _adopt_display.get("current_tool")
+        if isinstance(_ct, (list, tuple)) and len(_ct) == 3:
+            current_tool = (str(_ct[0]), str(_ct[1]), float(_ct[2]))
+        active_run.adopted = True
 
     def _fmt_duration(seconds: float) -> str:
         s = int(seconds)
@@ -2406,7 +2722,27 @@ async def _execute_run(
     # 一个进程可能跑好几轮（插话没赶上工具间隙 / 被 ! 打断改道），每轮的最终文本都收着，
     # 收尾时一起展示，别让前一轮的完整回答被挤进「过程」区截掉。
     turn_results: list[str] = []
+    if adopt:
+        turn_results.extend(str(x) for x in (_adopt_display.get("turn_results") or []))
     cur_input = None  # 这次 run_agent 拿到的 RunInput（进程意外退出时从它取没送达的插话）
+
+    def _display_snapshot() -> dict:
+        """热重启交接：卡片当前的展示状态（同步、可 JSON 化）。"""
+        return {
+            "accumulated": accumulated,
+            "tool_history": list(tool_history),
+            "tool_full": list(tool_full),
+            "tool_idents": [list(x) for x in tool_idents],
+            "ask_options": [list(x) for x in ask_options],
+            "plan_exited": plan_exited,
+            "final_usage": dict(final_usage),
+            "turn_results": list(turn_results),
+            "run_t0": run_t0,
+            "start_ts": start_ts,
+            "current_tool": list(current_tool) if current_tool else None,
+        }
+
+    active_run.hot_display = _display_snapshot
 
     async def _on_turn_result(final: str):
         final = (final or "").strip()
@@ -2539,6 +2875,8 @@ async def _execute_run(
         full_text = ""
         new_session_id = ""
         used_fresh_session_fallback = False
+        # 热重启接管：只有第一次调 runner 挂回旧进程，之后的重试 / 续跑都是新进程
+        adopt_runner: Optional[dict] = (adopt or {}).get("runner") or None
 
         try:
             while True:
@@ -2562,6 +2900,11 @@ async def _execute_run(
                         log(bot.profile.name, "agent", "info",
                             f"重试调用 ({retry_count}/{_AUTO_RETRY_MAX}) "
                             f"runner={session.runner} model={session.model}")
+                    _adopt_now, adopt_runner = adopt_runner, None
+                    if _adopt_now:
+                        log(bot.profile.name, "hot", "info",
+                            f"接管热重启前的 {_adopt_now.get('kind')} 进程 "
+                            f"chat={chat_id[:24]} dir={os.path.basename(str(_adopt_now.get('host_dir')))}")
                     full_text, new_session_id, used_fresh_session_fallback = await run_agent(
                         profile=bot.profile,
                         runner=session.runner,
@@ -2581,6 +2924,7 @@ async def _execute_run(
                         wake_context=wake_context,
                         on_input_ready=_attach_input,
                         **({"on_ask_user": on_ask_user} if ask_enabled else {}),
+                        **({"adopt": _adopt_now} if _adopt_now else {}),
                     )
                     # /stop 或 /restart 已接管最终卡片；runner 被 TERM 后即使带着
                     # partial output“成功”返回，也不能再把中断提示覆盖成结果 + ✅。
@@ -3370,7 +3714,9 @@ async def _process_message(
         # 富文本或带参数的 /restart 不会命中 handle_message_async 的精确文本快路径，
         # 仍必须走同一套“先提醒、再中断、后重拉”编排，不能落到 commands 旧路径。
         if cmd == "restart":
-            await _handle_restart_request(bot, user_id, is_group, msg.message_id)
+            _rmode = _restart_mode_arg(args)
+            await _handle_restart_request(bot, user_id, is_group, msg.message_id,
+                                          **({"mode": _rmode} if _rmode else {}))
             return
         if cmd == "verify":
             log(tag, "cmd", "info", f"执行 /verify args={args!r}")

@@ -652,6 +652,7 @@ async def run_codex(
     extra_env: Optional[dict] = None,
     reasoning_effort: Optional[str] = None,
     on_input_ready: Optional[Callable[[Any], None]] = None,
+    adopt: Optional[dict] = None,
 ) -> tuple[str, Optional[str], bool]:
     """codex 后端入口。传输见 codex_transport()；app-server 走 _run_codex_app_server。
 
@@ -700,7 +701,8 @@ async def run_codex(
     if _stop_requested():
         return "", session_id, False
 
-    if codex_transport(extra_env) == "app-server":
+    if adopt or codex_transport(extra_env) == "app-server":
+        # adopt：热重启接管托管中的 app-server（只有 app-server 传输会被托管）
         return await _run_codex_app_server(
             message, session_id=session_id, model=model, cwd=cwd,
             on_text_chunk=on_text_chunk, on_tool_use=on_tool_use,
@@ -710,7 +712,7 @@ async def run_codex(
             sandbox_mode=sandbox_mode, approval_policy=approval_policy,
             dangerous_bypass_level=dangerous_bypass_level,
             idle_timeout_sec=idle_timeout_sec, extra_env=extra_env,
-            reasoning_effort=reasoning_effort,
+            reasoning_effort=reasoning_effort, adopt=adopt,
         )
 
     if not _auto_continue_enabled(extra_env):
@@ -793,6 +795,7 @@ async def _run_codex_app_server(
     idle_timeout_sec: int,
     extra_env: Optional[dict],
     reasoning_effort: Optional[str],
+    adopt: Optional[dict] = None,
 ) -> tuple[str, Optional[str], bool]:
     """app-server 传输：一个进程跑完这一轮（含插话 / 打断改道 / 完成标记续跑的后续 turn）。
 
@@ -844,4 +847,21 @@ async def _run_codex_app_server(
         should_stop=should_stop,
         idle_timeout_sec=idle_timeout_sec,
         auto_continue=auto,
+        spawn=_spawn_app_server,
+        adopt=adopt,
     )
+
+
+async def _spawn_app_server(cmd: list[str], cwd: Optional[str]):
+    """起 codex app-server：默认经托管壳（热重启时不停，见 run_host.py），壳起不来就直接起。"""
+    import codex_app_server
+    import run_host
+
+    if run_host.enabled("codex"):
+        try:
+            return await run_host.spawn(
+                cmd, cwd=cwd or os.path.expanduser("~"), env=os.environ.copy(), kind="codex")
+        except Exception as e:  # noqa: BLE001 — 托管是增强，失败退回老路
+            print(f"[codex_runner] 托管壳没起来，直接起进程: {type(e).__name__}: {e}",
+                  file=sys.stderr, flush=True)
+    return await codex_app_server.spawn_app_server(cmd, cwd)

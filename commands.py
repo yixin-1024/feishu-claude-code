@@ -445,7 +445,7 @@ HELP_TEXT = """\
 `/verify [关注点]` — 在话题群里开新 session，审上方整段对话（既审 bot 的回答也审代码改动）
 
 **服务管理：**
-`/restart` — 立即提醒、打断未完成任务并重启服务（群聊需 @ 当前 bot）
+`/restart` — 热重启：换上新代码，正在跑的 Claude / Codex / agy 任务不中断（群聊需 @ 当前 bot）；新代码起不来就不重启。`/restart cold` 冷重启（打断任务、起来后自动续跑），`/restart force` 冷重启且跳过预检
 `/group add <chat_id> [cwd]` — 把群加白名单并设默认 cwd（实时生效 + 持久化到 .env）
 `/acl` — 操作者名单：`/acl add @某人`、`/acl remove @某人`、`/acl clear`、`/acl dm on|off`（只有管理员能用）
 

@@ -384,6 +384,40 @@ class RunInput:
         self.on_started: Optional[Callable[[str], Any]] = None
         self.on_turn_result: Optional[Callable[[str], Any]] = None
 
+    # ── 热重启交接（见 hot_restart.py）：旧进程打包，新进程原样恢复 ──
+    def to_state(self) -> dict:
+        return {
+            "closed": self._closed,
+            "first_uid": self._first_uid,
+            "outstanding": dict(self._outstanding),
+            "started": sorted(self._started),
+            "idle": self._idle,
+            "queued": self._queued,
+            "preempting": self.preempting,
+            "stopped": self.stopped,
+        }
+
+    @classmethod
+    def from_state(cls, proc, state: Optional[dict]) -> "RunInput":
+        ri = cls(proc)
+        st = state or {}
+        ri._closed = bool(st.get("closed"))
+        ri._first_uid = str(st.get("first_uid") or "")
+        ri._outstanding = {str(k): str(v) for k, v in (st.get("outstanding") or {}).items()}
+        ri._started = {str(x) for x in (st.get("started") or [])}
+        ri._idle = bool(st.get("idle"))
+        try:
+            ri._queued = int(st.get("queued") or 0)
+        except (TypeError, ValueError):
+            ri._queued = 0
+        ri.preempting = bool(st.get("preempting"))
+        ri.stopped = bool(st.get("stopped"))
+        if ri._closed:
+            mark = getattr(getattr(proc, "stdin", None), "mark_closed", None)
+            if callable(mark):
+                mark()
+        return ri
+
     @property
     def open(self) -> bool:
         if self._closed or getattr(self._proc, "returncode", None) is not None:
@@ -597,6 +631,31 @@ class RunInput:
         self._maybe_close()
 
 
+async def _spawn_claude_proc(cmd: list, cwd: Optional[str], env: dict):
+    """起 claude 子进程：默认经托管壳（热重启时不停，见 run_host.py），壳起不来就直接起。"""
+    import run_host
+
+    work_dir = cwd or os.path.expanduser("~")
+    if run_host.enabled("claude"):
+        try:
+            return await run_host.spawn(cmd, cwd=work_dir, env=env, kind="claude")
+        except Exception as e:  # noqa: BLE001 — 托管是增强，失败退回老路
+            print(f"[run_claude] 托管壳没起来，直接起进程: {type(e).__name__}: {e}", flush=True)
+    return await asyncio.create_subprocess_exec(
+        *cmd,
+        stdin=asyncio.subprocess.PIPE,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+        cwd=work_dir,
+        env=env,
+        limit=10 * 1024 * 1024,
+        # stop_run() 会按进程组终止 runner 及其 MCP/tool 子进程。
+        # print 后端也必须像 PTY/Codex/OpenCode/MiMo 一样成为独立组长；
+        # 否则 killpg 会把同组的 main.py / .app wrapper 一起杀掉。
+        start_new_session=True,
+    )
+
+
 def _is_preempted_result(data: dict) -> bool:
     """被 now / interrupt 打断的那一轮：terminal_reason=aborted_streaming / aborted_tools。"""
     return str(data.get("terminal_reason") or "").startswith("aborted")
@@ -618,9 +677,13 @@ async def run_claude(
     effort: Optional[str] = None,
     on_input_ready: Optional[Callable[["RunInput"], None]] = None,
     on_ask_user: Optional[Callable[[dict], Any]] = None,
+    adopt: Optional[dict] = None,
 ) -> tuple[str, Optional[str], bool]:
     """
     调用 Claude Code CLI 并流式解析输出。
+
+    adopt: 热重启后接管上一个进程留下的托管任务（hot_snapshot 打的包，见 hot_restart.py）。
+    这时不切号、不 spawn，直接挂回原来那个 claude 进程接着读。
 
     extra_env: 注入 spawn 子进程的额外环境变量（覆盖 os.environ）。用于把某个
     profile/bot 路由到不同模型供应商（如 DeepSeek 的 Anthropic 兼容端点）。
@@ -637,6 +700,25 @@ async def run_claude(
     Returns:
         (full_response_text, new_session_id, used_fresh_session_fallback)
     """
+    if adopt:
+        # 进程早就起好了（凭证也早选好了）：不切号、不挑 token，直接挂回去。
+        return await _run_claude_print(
+            message=message,
+            session_id=session_id,
+            model=model,
+            effort=effort,
+            cwd=cwd,
+            permission_mode=permission_mode,
+            on_text_chunk=on_text_chunk,
+            on_tool_use=on_tool_use,
+            on_process_start=on_process_start,
+            on_usage=on_usage,
+            append_system_prompt=append_system_prompt,
+            extra_env=extra_env,
+            on_input_ready=on_input_ready,
+            on_ask_user=on_ask_user,
+            adopt=adopt,
+        )
     # spawn 前按需切账户：当前账户烧穿时在这一拍就切到好账户，不必等 quota_watcher
     # 10min 轮询。内部带探测节流（默认 45s 一次）+ 冷却防抖，健康路径几乎零开销；
     # probe 走网络，丢到 executor 跑别堵事件循环。失败/未启用时静默 no-op。
@@ -734,10 +816,14 @@ async def _run_claude_print(
     effort: Optional[str] = None,
     on_input_ready: Optional[Callable[[RunInput], None]] = None,
     on_ask_user: Optional[Callable[[dict], Any]] = None,
+    adopt: Optional[dict] = None,
 ) -> tuple[str, Optional[str], bool]:
     """`claude --print --output-format stream-json` 模式（兼容/兜底后端）。"""
 
     stream_input = stream_input_enabled(extra_env)
+    if adopt and "stream_input" in adopt:
+        # 接管时按原进程实际的输入模式来（中途改了开关也别影响已经在跑的进程）
+        stream_input = bool(adopt.get("stream_input"))
     # 模型调 AskUserQuestion 时不再干等：CLI 发 control_request 过来，bot 发提问卡收答案
     ask_enabled = on_ask_user is not None and ask_user_supported(permission_mode, extra_env)
     stopped_by_user = False  # 本次进程是被 RunInput.stop() 软停的
@@ -745,7 +831,9 @@ async def _run_claude_print(
     # extra_env 里的 ANTHROPIC_MODEL 覆盖命令行 --model（供应商路由用）
     effective_model = (extra_env or {}).get("ANTHROPIC_MODEL") or model
 
-    async def _run_once(active_session_id: Optional[str]) -> tuple[str, Optional[str], int, str]:
+    async def _run_once(
+        active_session_id: Optional[str], adopt_st: Optional[dict] = None,
+    ) -> tuple[str, Optional[str], int, str]:
         cmd = [
             CLAUDE_CLI,
             "--print",
@@ -760,7 +848,10 @@ async def _run_claude_print(
             cmd += ["--permission-prompt-tool", "stdio"]
         # /rewind、/fork 记下的「下次启动要带的参数」（见 session_branch），等第一个 system
         # 事件证明 CLI 接受了才删
-        branch_opt = session_branch.get_option(active_session_id) if active_session_id else None
+        branch_opt = (
+            session_branch.get_option(active_session_id)
+            if active_session_id and not adopt_st else None
+        )
         cmd += session_branch.cli_args(active_session_id or "", branch_opt)
         if effective_model:
             cmd += ["--model", effective_model]
@@ -794,24 +885,27 @@ async def _run_claude_print(
             env["CLAUDE_EFFORT"] = _cc_effort
             env["CLAUDE_CODE_EFFORT_LEVEL"] = _cc_effort
 
-        proc = await asyncio.create_subprocess_exec(
-            *cmd,
-            stdin=asyncio.subprocess.PIPE,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-            cwd=cwd or os.path.expanduser("~"),
-            env=env,
-            limit=10 * 1024 * 1024,
-            # stop_run() 会按进程组终止 runner 及其 MCP/tool 子进程。
-            # print 后端也必须像 PTY/Codex/OpenCode/MiMo 一样成为独立组长；
-            # 否则 killpg 会把同组的 main.py / .app wrapper 一起杀掉。
-            start_new_session=True,
-        )
+        import run_host
+
+        if adopt_st:
+            # 热重启接管：挂回原来那个托管进程。输出从头读，旧进程已经处理过的那一段
+            # （偏移 <= mute_until）只用来恢复本函数里的状态，不再回调上层——卡片内容
+            # 由 dispatcher 按交接包原样恢复，这里再回调一遍就重复了。
+            proc = await run_host.attach(adopt_st["host_dir"], "claude")
+            mute_until = int(adopt_st.get("offset") or 0)
+        else:
+            proc = await _spawn_claude_proc(cmd, cwd, env)
+            mute_until = 0
+        hosted = isinstance(proc, run_host.HostedProcess)
 
         await _fire_callback(on_process_start, proc)
 
         run_input: Optional[RunInput] = None
-        if stream_input:
+        if adopt_st:
+            if stream_input:
+                run_input = RunInput.from_state(proc, adopt_st.get("run_input"))
+                await _fire_callback(on_input_ready, run_input)
+        elif stream_input:
             run_input = RunInput(proc)
             await run_input.send_first(message)
             await _fire_callback(on_input_ready, run_input)
@@ -825,6 +919,7 @@ async def _run_claude_print(
         branch_started = False
         pending_tool_name = ""
         pending_tool_input_json = ""
+        muted = False
 
         idle_seconds = 0
         loop = asyncio.get_event_loop()
@@ -833,12 +928,70 @@ async def _run_claude_print(
         # 插话会让一个进程跑好几轮：每条插话开跑时把上限顺延一个 limit，但整个进程
         # 最多 2 个 limit，防止一直插话让进程永远不结束。
         wall_deadline = start_time + wall_clock_limit
+        if adopt_st:
+            # 计时接着旧进程算，别因为热重启把 wall-clock 上限重置了
+            start_time = loop.time() - float(adopt_st.get("elapsed") or 0)
+            wall_deadline = loop.time() + float(adopt_st.get("deadline_in") or wall_clock_limit)
         # 在等用户回答提问卡的 control_request（AskUserQuestion）。等的时候 CLI 一声不吭，
         # 不能被空闲超时当成卡死杀掉，wall-clock 也顺延。
         ask_tasks: set[asyncio.Task] = set()
+        # 还没回答的 control_request（request_id → 原事件）：热重启时交给新进程重新发提问卡
+        pending_ctrl: dict[str, dict] = {}
+        adopt_live_pending = bool(adopt_st)
+        loop_done = False
+
+        def _spawn_ask(data: dict) -> None:
+            rid = str(data.get("request_id") or "")
+            pending_ctrl[rid] = data
+            t = asyncio.create_task(
+                _answer_control_request(run_input, data, on_ask_user if ask_enabled else None))
+            ask_tasks.add(t)
+
+            def _done(task, rid=rid):
+                ask_tasks.discard(task)
+                if not task.cancelled():
+                    pending_ctrl.pop(rid, None)
+            t.add_done_callback(_done)
+
+        async def _emit(cb, *args):
+            if not muted:
+                await _fire_callback(cb, *args)
+
+        # 读流循环正停在 readline 上等下一行（上一行的回调都已经做完）。只有这时打交接包
+        # 才不会丢东西：偏移已经越过某一行、它的回调却还卡在某个 await 里，接管时那一行
+        # 会被当成「已处理」静音掉。
+        at_rest = [False]
+
+        def _hot_snapshot() -> Optional[dict]:
+            """热重启交接包：同步调用，不能 await（调完马上 execve）。不在安全点返回 None。"""
+            if not at_rest[0] or adopt_live_pending:
+                return None  # 接管后还在重放旧输出（几毫秒）也算不安全
+            return {
+                "kind": "claude",
+                "host_dir": proc.dir,
+                "offset": proc.stdout.offset,
+                "session_id": new_session_id or active_session_id or "",
+                "stream_input": bool(stream_input),
+                "run_input": run_input.to_state() if run_input is not None else None,
+                "pending_ctrl": list(pending_ctrl.values()),
+                "elapsed": loop.time() - start_time,
+                "deadline_in": wall_deadline - loop.time(),
+            }
+
+        if hosted:
+            proc.hot_snapshot = _hot_snapshot
 
         try:
             while True:
+                if adopt_live_pending and proc.stdout.offset >= mute_until:
+                    # 旧进程处理过的输出已经重放完，从这里起是新输出：把旧进程没答完的
+                    # 提问重新发卡；上一轮可能刚好在交接时收尾，补一次关 stdin 的判断。
+                    adopt_live_pending = False
+                    for data in (adopt_st or {}).get("pending_ctrl") or []:
+                        if run_input is not None and isinstance(data, dict):
+                            _spawn_ask(data)
+                    if run_input is not None:
+                        run_input._maybe_close()
                 # wall-clock 最终保险，防 runaway loop（默认 60 分钟；limit<=0 = 关掉）
                 if wall_clock_limit > 0 and loop.time() >= wall_deadline:
                     proc.kill()
@@ -848,9 +1001,13 @@ async def _run_claude_print(
                     )
 
                 try:
-                    raw_line = await asyncio.wait_for(
-                        proc.stdout.readline(), timeout=_CHECK_INTERVAL
-                    )
+                    at_rest[0] = True
+                    try:
+                        raw_line = await asyncio.wait_for(
+                            proc.stdout.readline(), timeout=_CHECK_INTERVAL
+                        )
+                    finally:
+                        at_rest[0] = False
                     idle_seconds = 0  # 收到输出，重置计时
                 except asyncio.TimeoutError:
                     if ask_tasks:
@@ -894,6 +1051,11 @@ async def _run_claude_print(
                     continue
 
                 event_type = data.get("type")
+                # 热重启接管：旧进程已经处理过的输出只恢复状态，不回调、不碰 RunInput
+                muted = bool(mute_until) and getattr(proc.stdout, "offset", 0) <= mute_until
+
+                if muted and event_type in ("command_lifecycle", "control_response", "control_request"):
+                    continue
 
                 if event_type == "command_lifecycle":
                     if run_input is not None:
@@ -916,10 +1078,7 @@ async def _run_claude_print(
                     # CLI 反过来问我们（--permission-prompt-tool stdio）：AskUserQuestion 等
                     # 用户在卡片上回答。另起任务等，读流循环不能停（停了 CLI 的其它输出会堵）。
                     if run_input is not None:
-                        t = asyncio.create_task(
-                            _answer_control_request(run_input, data, on_ask_user if ask_enabled else None))
-                        ask_tasks.add(t)
-                        t.add_done_callback(ask_tasks.discard)
+                        _spawn_ask(data)
 
                 elif event_type == "system":
                     sid = data.get("session_id")
@@ -941,7 +1100,7 @@ async def _run_claude_print(
                             chunk = delta.get("text", "")
                             if chunk:
                                 full_text += chunk
-                                await _fire_callback(on_text_chunk, chunk)
+                                await _emit(on_text_chunk, chunk)
 
                         elif delta_type == "input_json_delta":
                             pending_tool_input_json += delta.get("partial_json", "")
@@ -951,7 +1110,7 @@ async def _run_claude_print(
                         if block.get("type") == "tool_use":
                             pending_tool_name = block.get("name", "")
                             pending_tool_input_json = ""
-                            await _fire_callback(on_tool_use, pending_tool_name, {})
+                            await _emit(on_tool_use, pending_tool_name, {})
 
                     elif evt_type == "content_block_stop":
                         if pending_tool_name and pending_tool_input_json:
@@ -959,7 +1118,7 @@ async def _run_claude_print(
                                 inp = json.loads(pending_tool_input_json)
                             except json.JSONDecodeError:
                                 inp = {}
-                            await _fire_callback(on_tool_use, pending_tool_name, inp)
+                            await _emit(on_tool_use, pending_tool_name, inp)
                         pending_tool_name = ""
                         pending_tool_input_json = ""
 
@@ -968,6 +1127,11 @@ async def _run_claude_print(
                     if sid:
                         new_session_id = sid
                     final_text = _extract_text_content(data.get("result", ""))
+                    if muted:
+                        # 旧进程处理过的一轮：只恢复正文，RunInput 状态已经按交接包恢复好了
+                        if final_text and not data.get("is_error") and not _is_preempted_result(data):
+                            full_text = final_text
+                        continue
                     if (
                         run_input is not None
                         and run_input.preempting
@@ -1026,6 +1190,7 @@ async def _run_claude_print(
                         run_input.preempting = False
                         # 这一轮结束：没有排队 / 待处理的插话就关 stdin，进程随后退出（EOF）
                         await run_input._on_result(data, final_text)
+            loop_done = True
 
         finally:
             # 进程收尾了还没答上的提问：取消掉，提问卡标成失效（on_ask_user 里处理）
@@ -1037,10 +1202,17 @@ async def _run_claude_print(
                 run_input.close()
             if branch_opt is not None and not branch_started:
                 session_branch.note_failed_start(active_session_id)
+            if hosted:
+                # 离开读流循环就不能再被热重启接管了（收尾 / 报错由本进程处理完）
+                proc.hot_snapshot = None
+                if not loop_done:
+                    run_host.cleanup_later(proc)
 
         stderr_output = await proc.stderr.read()
         await proc.wait()
         stderr_text = stderr_output.decode("utf-8", errors="replace").strip()
+        if hosted:
+            proc.cleanup()
         if run_input is not None and run_input.stopped:
             nonlocal stopped_by_user
             stopped_by_user = True
@@ -1049,7 +1221,10 @@ async def _run_claude_print(
     used_fresh_session_fallback = False
 
     try:
-        final_text, new_session_id, returncode, stderr_text = await _run_once(session_id)
+        final_text, new_session_id, returncode, stderr_text = await _run_once(
+            (adopt or {}).get("session_id") or session_id if adopt else session_id,
+            adopt_st=adopt,
+        )
         if stopped_by_user:
             # 软停后 CLI 以退出码 1 退出、可能没有输出——正好撞上下面「resume 哑失败
             # 换新 session 重跑」的签名。用户要的是停，绝不能再拉一个新进程。

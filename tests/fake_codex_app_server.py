@@ -22,6 +22,7 @@ tests/fixtures/codex_app_server/），$THREAD / $TURN 占位符运行时替换�
     {"__wait__": "steer"}       阻塞到收到 turn/steer（回显 userMessage 后继续往下放）
     {"__server_request__": {"method": ..., "params": ...}}  发服务端请求并等回复
     {"__exit__": 3}             直接退出（模拟进程崩溃）
+    {"__sleep__": 0.1}          停一会儿再往下放（模拟输出慢，热重启测试用）
 """
 
 import json
@@ -154,6 +155,9 @@ def run_turn(turn: dict) -> None:
                 if msg.get("id") == rid and "method" not in msg:
                     break
                 handle_turn_request(msg)
+            continue
+        if "__sleep__" in frame:
+            time.sleep(float(frame["__sleep__"]))
             continue
         if "__exit__" in frame:
             sys.stdout.flush()

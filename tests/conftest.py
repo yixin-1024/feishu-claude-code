@@ -58,6 +58,14 @@ def _isolate_sessions(tmp_path, monkeypatch):
     monkeypatch.setenv("CC_LARK_TASK_RESULTS_DIR", str(tmp_path / "task_results"))
     # 会话移交简报同理：测试里的假移交不该在仓库 data/handovers/ 里堆文件。
     monkeypatch.setenv("CC_LARK_HANDOVER_DIR", str(tmp_path / "handovers"))
+    # 托管壳（热重启用）：测试里默认关掉，很多用例打桩 create_subprocess_exec 直接返回假进程；
+    # 要测托管 / 热重启的用例自己打开。目录和交接文件也隔离到临时目录。
+    monkeypatch.setenv("CC_LARK_RUN_HOST", "0")
+    monkeypatch.setenv("CC_LARK_RUN_HOST_DIR", str(tmp_path / "run_hosts"))
+    monkeypatch.setenv("CC_LARK_HOT_HANDOFF_PATH", str(tmp_path / "hot_handoff.json"))
+    # 既有的 /restart 测试按冷重启写的；热重启 / 预检有专门的测试显式打开
+    monkeypatch.setenv("CC_LARK_HOT_RESTART", "0")
+    monkeypatch.setenv("CC_LARK_RESTART_PREFLIGHT", "0")
     # Dots 跟随器的已转发水位线同理：测试别往仓库 data/dots_state.json 写假记录
     monkeypatch.setenv("CC_LARK_DOTS_STATE", str(tmp_path / "dots_state.json"))
     # qoder 每轮会往 ~/.qoder/skills 建软链、读 ~/.claude 的规则和记忆；测试里一律关掉，

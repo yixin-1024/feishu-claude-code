@@ -113,6 +113,11 @@ class ActiveRun:
     # 模型调了 AskUserQuestion、正在等用户在提问卡上回答时 = 那个提问的 ask_id
     # （ask_user.py）。这期间用户在话题里打的字直接当作回答。
     pending_ask: str = ""
+    # ── 热重启（hot_restart.py）──────────────────────────────
+    # hot_display()：_execute_run 挂的，返回卡片要原样带到新进程的展示状态（正文、工具步骤、计时…）。
+    hot_display: Callable[[], dict] | None = field(default=None, repr=False)
+    # 这是热重启后接管回来的任务（日志 / 排障用）
+    adopted: bool = False
 
 
 def _key(user_id: str, chat_id: str) -> str:

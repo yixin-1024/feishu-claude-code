@@ -119,8 +119,12 @@ async def run_agent(
     wake_context: Optional[dict] = None,
     on_input_ready: Optional[Callable[[object], None]] = None,
     on_ask_user: Optional[Callable[[dict], Awaitable[Optional[dict]]]] = None,
+    adopt: Optional[dict] = None,
 ) -> tuple[str, Optional[str], bool]:
     """wake_context: 本轮 Lark 会话上下文（CC_LARK_* 形态）。
+
+    adopt: 热重启接管（hot_restart.py）：claude / codex / agy 三家各自的交接包，
+    runner 不再起新进程，挂回原来那个托管进程接着跑。其他后端不会收到它。
 
     on_ask_user: claude print 后端里模型调 AskUserQuestion 时回调（见 ask_user.py），
     拿 AskUserQuestion 的 input、返回 {问题: 答案}，返回 None = 没答上来。其他后端忽略。
@@ -289,6 +293,7 @@ async def run_agent(
             idle_timeout_sec=profile.agy_idle_timeout_sec,
             home=getattr(profile, "agy_home", "") or None,
             extra_env=agy_env,
+            **({"adopt": adopt} if adopt else {}),
         )
 
     if backend == "qoder":
@@ -407,6 +412,7 @@ async def run_agent(
                 idle_timeout_sec=profile.codex_idle_timeout_sec,
                 extra_env=codex_env,
                 on_input_ready=on_input_ready,
+                adopt=adopt,
             )
         except Exception as exc:
             if spawn_account and not getattr(exc, "cc_account", None):
@@ -425,6 +431,8 @@ async def run_agent(
     input_kwargs = {"on_input_ready": on_input_ready} if on_input_ready is not None else {}
     if on_ask_user is not None:
         input_kwargs["on_ask_user"] = on_ask_user
+    if adopt:
+        input_kwargs["adopt"] = adopt
     return await run_claude(
         message=message,
         session_id=session_id,

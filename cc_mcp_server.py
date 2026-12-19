@@ -199,6 +199,32 @@ def _decode_body(where: str, raw: str, status: int = 0) -> dict:
     return {**data, "ok": False, "error": f"{reason} [HTTP {status} {where}]"}
 
 
+# bot 热重启（execve 换代码）时本机控制端口会断几秒：连接被拒 = 请求根本没送到，
+# 重发是安全的（不会重复派单）；其它错误（超时、读一半断了）可能已经执行，不重发。
+_RESTART_RETRY_SEC = float(os.getenv("CC_LARK_MCP_RESTART_RETRY_SEC", "45") or 0)
+
+
+def _urlopen_retry_refused(req, timeout: int):
+    import errno
+    import time as _time
+
+    deadline = _time.monotonic() + max(0.0, _RESTART_RETRY_SEC)
+    delay = 0.5
+    while True:
+        try:
+            return urllib.request.urlopen(req, timeout=timeout)
+        except urllib.error.HTTPError:
+            raise
+        except (urllib.error.URLError, ConnectionRefusedError) as e:
+            reason = getattr(e, "reason", e)
+            refused = isinstance(reason, ConnectionRefusedError) or (
+                isinstance(reason, OSError) and reason.errno == errno.ECONNREFUSED)
+            if not refused or _time.monotonic() >= deadline:
+                raise
+            _time.sleep(delay)
+            delay = min(delay * 2, 4.0)
+
+
 def _post_json(path: str, payload: dict, timeout: int = 35) -> dict:
     """POST 一个 JSON 给常驻 bot 的本机端点，返回解析后的 dict。
 
@@ -213,7 +239,7 @@ def _post_json(path: str, payload: dict, timeout: int = 35) -> dict:
         method="POST",
     )
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with _urlopen_retry_refused(req, timeout) as resp:
             return _decode_body(path, _read_body(resp))
     except urllib.error.HTTPError as e:
         return _decode_body(path, _read_body(e), e.code)
@@ -225,7 +251,7 @@ def _get_json(path: str, timeout: int = 35) -> dict:
         f"{_control_base()}{path}", headers=_control_headers(), method="GET"
     )
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with _urlopen_retry_refused(req, timeout) as resp:
             return _decode_body(path, _read_body(resp))
     except urllib.error.HTTPError as e:
         return _decode_body(path, _read_body(e), e.code)

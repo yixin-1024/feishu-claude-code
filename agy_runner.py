@@ -950,8 +950,14 @@ async def _run_agy_once(
     idle_timeout_sec: int = IDLE_TIMEOUT,
     sentinel: str = "",
     home: Optional[str] = None,
+    adopt: Optional[dict] = None,
+    hot_extra: Optional[Callable[[], dict]] = None,
 ) -> tuple[str, Optional[str], bool]:
     """跑一次 agy pass。返回 (full_text, conversation_id, saw_sentinel)。
+
+    adopt：热重启接管（hot_restart.py）——挂回交接时那个托管中的 agy 进程，输出从头
+    重放：旧进程处理过的那一段只恢复本函数的状态、不回调（卡片由 dispatcher 按交接包恢复）。
+    hot_extra：run_agy 补进交接包的字段（第几轮自动续跑等）。
 
     saw_sentinel：最终回答是否以独占一行的 `sentinel` 结尾。
     没开自动续跑（sentinel 为空）时恒为 False —— 这一位在老调用方那里的含义是
@@ -1076,17 +1082,17 @@ async def _run_agy_once(
     if extra_env:
         env.update(extra_env)
 
-    proc = await asyncio.create_subprocess_exec(
-        *cmd,
-        stdin=asyncio.subprocess.DEVNULL,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE,
-        cwd=work_dir,
-        env=env,
-        limit=10 * 1024 * 1024,
-        # 与其它后端一致：独立进程组，/stop 时 killpg 不会误伤 main.py
-        start_new_session=True,
-    )
+    import run_host
+
+    if adopt:
+        proc = await run_host.attach(adopt["host_dir"], "agy")
+        mute_until = int(adopt.get("offset") or 0)
+        start_wall_time = float(adopt.get("start_wall_time") or start_wall_time)
+        run_log_file = adopt.get("run_log_file") or run_log_file
+    else:
+        proc = await _spawn_agy_proc(cmd, work_dir, env)
+        mute_until = 0
+    hosted = isinstance(proc, run_host.HostedProcess)
     await _fire_callback(on_process_start, proc)
 
     full_text = ""
@@ -1112,192 +1118,232 @@ async def _run_agy_once(
     idle_seconds = 0
     loop = asyncio.get_event_loop()
     start_time = loop.time()
+    if adopt:
+        start_time -= float(adopt.get("elapsed") or 0)
     wall_clock_limit = resolve_claude_wall_clock_limit(extra_env)
+    muted = False
 
-    while True:
-        if wall_clock_limit > 0 and loop.time() - start_time >= wall_clock_limit:
-            proc.kill()
-            await proc.wait()
-            raise RuntimeError(
-                f"agy 单轮执行超过 wall-clock 最终上限（{int(wall_clock_limit)}秒），已终止进程。"
-            )
+    async def _emit(cb, *args):
+        if not muted:
+            await _fire_callback(cb, *args)
 
-        try:
-            raw_line = await asyncio.wait_for(proc.stdout.readline(), timeout=_CHECK_INTERVAL)
-            idle_seconds = 0
-        except asyncio.TimeoutError:
-            idle_seconds += _CHECK_INTERVAL
-            has_kids = _has_children(proc.pid)
-            threshold = STUCK_CHILD_TIMEOUT if has_kids else idle_limit
-            if idle_seconds >= threshold:
-                proc.kill()
-                await proc.wait()
-                if has_kids:
-                    raise RuntimeError(
-                        f"agy 执行超时（{threshold}秒有子进程但 agy 端无任何新输出），已终止进程。"
-                        f"常见原因：tail -f / watch / npm run dev 等永不退出的阻塞命令。"
-                    )
-                raise RuntimeError(
-                    f"agy 执行超时（{threshold}秒无输出且无活跃子进程），已终止进程"
-                )
-            continue
+    # 读流循环停在 readline 上（上一行的回调都做完了）才是交接安全点，见 claude_runner
+    at_rest = [False]
 
-        if not raw_line:  # EOF
-            break
+    def _hot_snapshot() -> Optional[dict]:
+        if not at_rest[0] or proc.stdout.offset < mute_until:
+            return None  # 正在处理某一行 / 接管后还在重放旧输出
+        snap = {
+            "kind": "agy", "host_dir": proc.dir, "offset": proc.stdout.offset,
+            "start_wall_time": start_wall_time, "run_log_file": run_log_file,
+            "session_id": new_session_id or session_id or "",
+            "elapsed": loop.time() - start_time,
+        }
+        if hot_extra is not None:
+            snap.update(hot_extra() or {})
+        return snap
 
-        line = raw_line.decode("utf-8", errors="replace").strip()
-        if not line:
-            continue
-        try:
-            data = json.loads(line)
-        except json.JSONDecodeError:
-            continue
+    if hosted:
+        proc.hot_snapshot = _hot_snapshot
 
-        event = data.get("event")
+    try:
+      while True:
+          if wall_clock_limit > 0 and loop.time() - start_time >= wall_clock_limit:
+              proc.kill()
+              await proc.wait()
+              raise RuntimeError(
+                  f"agy 单轮执行超过 wall-clock 最终上限（{int(wall_clock_limit)}秒），已终止进程。"
+              )
 
-        if event == "init":
-            sid = data.get("conversation_id")
-            if sid:
-                new_session_id = sid
+          try:
+              at_rest[0] = True
+              try:
+                  raw_line = await asyncio.wait_for(proc.stdout.readline(), timeout=_CHECK_INTERVAL)
+              finally:
+                  at_rest[0] = False
+              idle_seconds = 0
+          except asyncio.TimeoutError:
+              idle_seconds += _CHECK_INTERVAL
+              has_kids = _has_children(proc.pid)
+              threshold = STUCK_CHILD_TIMEOUT if has_kids else idle_limit
+              if idle_seconds >= threshold:
+                  proc.kill()
+                  await proc.wait()
+                  if has_kids:
+                      raise RuntimeError(
+                          f"agy 执行超时（{threshold}秒有子进程但 agy 端无任何新输出），已终止进程。"
+                          f"常见原因：tail -f / watch / npm run dev 等永不退出的阻塞命令。"
+                      )
+                  raise RuntimeError(
+                      f"agy 执行超时（{threshold}秒无输出且无活跃子进程），已终止进程"
+                  )
+              continue
 
-        elif event == "step_update":
-            step = data.get("step_update") or {}
-            sid = step.get("conversation_id")
-            if sid:
-                new_session_id = sid
-            step_type = step.get("step_type")
-            state = str(step.get("state") or "").upper()
-            idx = step.get("step_index")
+          if not raw_line:  # EOF
+              break
 
-            # step 边界重置抑制状态。除了 step_index 变化，DONE/ERROR 收尾也重置：
-            # 万一某次事件流没带 step_index（idx 恒为 None），仅靠前者会让抑制
-            # 标记一旦置位就再也不复位，后续真回答的流式推送会被永久吞掉。
-            if idx != current_step_index:
-                current_step_index = idx
-                current_step_text = ""
-                current_step_is_leaked = False
-                # 上一步攒着的疑似标记前缀到此为止不可能再拼成完整标记了，放行
-                if sentinel_tail:
-                    await _fire_callback(on_text_chunk, sentinel_tail)
-                    sentinel_tail = ""
-            elif (
-                step_type == "agent_response"
-                and state in ("DONE", "ERROR")
-                and not step.get("text_delta")
-            ):
-                # 仅在收尾事件不再携带正文时复位，免得把 DONE 帧自带的泄漏尾巴放出去
-                current_step_text = ""
-                current_step_is_leaked = False
+          line = raw_line.decode("utf-8", errors="replace").strip()
+          if not line:
+              continue
+          try:
+              data = json.loads(line)
+          except json.JSONDecodeError:
+              continue
+          # 热重启接管：旧进程处理过的输出只恢复状态，不回调
+          muted = bool(mute_until) and getattr(proc.stdout, "offset", 0) <= mute_until
 
-            if state == "ERROR" and step_type != "tool":
-                current_turn_has_error_step = True
+          event = data.get("event")
 
-            if step_type == "agent_response":
-                if state == "DONE":
-                    last_agent_response_done = True
-                # 每个 agent_response 步都带自己那次请求的 usage —— 最后一步的
-                # 就是本轮真实的上下文占用（result.usage 是全部步骤的累加，见
-                # _usage_from_result 的说明）。
-                step_usage = step.get("usage")
-                if isinstance(step_usage, dict) and step_usage:
-                    last_step_usage = step_usage
-                chunk = step.get("text_delta") or ""
-                if chunk:
-                    full_text += chunk
-                    current_step_text += chunk
-                    last_response_text = current_step_text
-                    if not current_step_is_leaked:
-                        stripped_step = current_step_text.strip()
-                        if any(
-                            stripped_step.startswith(prefix)
-                            for prefix in (
-                                "收到来自系统的新消息",
-                                "Command execution finished:",
-                                "Task id \"",
-                                "[Message] timestamp=",
-                            )
-                        ):
-                            current_step_is_leaked = True
-                    if not current_step_is_leaked:
-                        # 完成标记会被拆成多个 token 吐出来，不能对单个 delta 直接
-                        # replace —— 尾巴像标记前缀就先攒着（见 split_sentinel）。
-                        emit, sentinel_tail, _ = split_sentinel(
-                            sentinel_tail + chunk, sentinel,
-                        )
-                        if emit:
-                            await _fire_callback(on_text_chunk, emit)
+          if event == "init":
+              sid = data.get("conversation_id")
+              if sid:
+                  new_session_id = sid
 
-            elif step_type == "tool":
-                info = step.get("tool_info") or {}
-                name = step.get("tool_name") or info.get("name") or ""
-                idx = step.get("step_index")
-                state = str(step.get("state") or "").upper()
-                # 每个工具上报两次：ACTIVE（开始，带真实入参）+ DONE/ERROR（收尾，
-                # 多带一个 _agy_state 让卡片把 🔧 换成 ✅/❌）。同一 step_index 的
-                # 同一状态只报一次——agy 会重复推同状态的 step_update。
-                if name and state in ("ACTIVE", "DONE", "ERROR") and reported_tools.get(idx) != state:
-                    reported_tools[idx] = state
-                    raw = info.get("parameters")
-                    params = dict(raw) if isinstance(raw, dict) else {}
-                    if state != "ACTIVE":
-                        params["_agy_state"] = state
-                    await _fire_callback(on_tool_use, name, params)
+          elif event == "step_update":
+              step = data.get("step_update") or {}
+              sid = step.get("conversation_id")
+              if sid:
+                  new_session_id = sid
+              step_type = step.get("step_type")
+              state = str(step.get("state") or "").upper()
+              idx = step.get("step_index")
 
-        elif event == "result":
-            result_seen = True
-            result = data.get("result") or {}
-            sid = result.get("conversation_id")
-            if sid:
-                new_session_id = sid
-            status = str(result.get("status") or "").upper()
-            resp_str = str(result.get("response") or "")
-            err_str = str(result.get("error") or "")
-            # 只有在非 SUCCESS、或 error 字段显式报错、或 response 纯粹是一句简短的错误模版时，才视为中断/崩溃。
-            # 避免用户询问该报错时，模型的正常技术分析回答（status=SUCCESS 且长文本）因正文中提及该报错短语而被误伤。
-            resp_clean = resp_str.strip().lower()
-            is_stream_interrupted = (
-                "stream was interrupted" in err_str.lower()
-                or (
-                    "stream was interrupted" in resp_clean
-                    and (status != "SUCCESS" or len(resp_clean) < 150)
-                )
-            )
-            is_exec_terminated = (
-                "execution terminated due to error" in err_str.lower()
-                or (
-                    "execution terminated due to error" in resp_clean
-                    and (status != "SUCCESS" or len(resp_clean) < 150)
-                )
-            )
+              # step 边界重置抑制状态。除了 step_index 变化，DONE/ERROR 收尾也重置：
+              # 万一某次事件流没带 step_index（idx 恒为 None），仅靠前者会让抑制
+              # 标记一旦置位就再也不复位，后续真回答的流式推送会被永久吞掉。
+              if idx != current_step_index:
+                  current_step_index = idx
+                  current_step_text = ""
+                  current_step_is_leaked = False
+                  # 上一步攒着的疑似标记前缀到此为止不可能再拼成完整标记了，放行
+                  if sentinel_tail:
+                      await _emit(on_text_chunk, sentinel_tail)
+                      sentinel_tail = ""
+              elif (
+                  step_type == "agent_response"
+                  and state in ("DONE", "ERROR")
+                  and not step.get("text_delta")
+              ):
+                  # 仅在收尾事件不再携带正文时复位，免得把 DONE 帧自带的泄漏尾巴放出去
+                  current_step_text = ""
+                  current_step_is_leaked = False
 
-            # 判定是否为 agy CLI LastRunErrorDetails 扫描整个历史 steps 造成的旧错误污染 (stale error contamination)
-            is_stale_template = any(
-                tpl in (err_str or resp_str).lower()
-                for tpl in (
-                    "stream was interrupted",
-                    "execution terminated due to error",
-                    "user location is not supported",
-                )
-            )
-            # 「本轮干干净净地跑完了」：没有任何非工具 step 报错，且回答已完整生成。
-            # 这是后面两条净化通道（已知污染模版 / 日志查无此错）共同的前置条件。
-            turn_completed_clean = (
-                not current_turn_has_error_step
-                and (last_agent_response_done or bool(resp_str.strip()) or bool(full_text.strip()))
-            )
-            is_stale_history_error = is_stale_template and turn_completed_clean
+              if state == "ERROR" and step_type != "tool":
+                  current_turn_has_error_step = True
 
-            if (status and status != "SUCCESS") or is_stream_interrupted or is_exec_terminated:
-                error_detail = (
-                    result.get("error") or result.get("response") or status
-                )
-            final_text = result.get("response") or ""
-            if final_text:
-                full_text = final_text
-            full_text = clean_leaked_system_output(full_text)
-            usage = _usage_from_result(result, last_step_usage, resolved_model)
-            if usage:
-                await _fire_callback(on_usage, usage)
+              if step_type == "agent_response":
+                  if state == "DONE":
+                      last_agent_response_done = True
+                  # 每个 agent_response 步都带自己那次请求的 usage —— 最后一步的
+                  # 就是本轮真实的上下文占用（result.usage 是全部步骤的累加，见
+                  # _usage_from_result 的说明）。
+                  step_usage = step.get("usage")
+                  if isinstance(step_usage, dict) and step_usage:
+                      last_step_usage = step_usage
+                  chunk = step.get("text_delta") or ""
+                  if chunk:
+                      full_text += chunk
+                      current_step_text += chunk
+                      last_response_text = current_step_text
+                      if not current_step_is_leaked:
+                          stripped_step = current_step_text.strip()
+                          if any(
+                              stripped_step.startswith(prefix)
+                              for prefix in (
+                                  "收到来自系统的新消息",
+                                  "Command execution finished:",
+                                  "Task id \"",
+                                  "[Message] timestamp=",
+                              )
+                          ):
+                              current_step_is_leaked = True
+                      if not current_step_is_leaked:
+                          # 完成标记会被拆成多个 token 吐出来，不能对单个 delta 直接
+                          # replace —— 尾巴像标记前缀就先攒着（见 split_sentinel）。
+                          emit, sentinel_tail, _ = split_sentinel(
+                              sentinel_tail + chunk, sentinel,
+                          )
+                          if emit:
+                              await _emit(on_text_chunk, emit)
+
+              elif step_type == "tool":
+                  info = step.get("tool_info") or {}
+                  name = step.get("tool_name") or info.get("name") or ""
+                  idx = step.get("step_index")
+                  state = str(step.get("state") or "").upper()
+                  # 每个工具上报两次：ACTIVE（开始，带真实入参）+ DONE/ERROR（收尾，
+                  # 多带一个 _agy_state 让卡片把 🔧 换成 ✅/❌）。同一 step_index 的
+                  # 同一状态只报一次——agy 会重复推同状态的 step_update。
+                  if name and state in ("ACTIVE", "DONE", "ERROR") and reported_tools.get(idx) != state:
+                      reported_tools[idx] = state
+                      raw = info.get("parameters")
+                      params = dict(raw) if isinstance(raw, dict) else {}
+                      if state != "ACTIVE":
+                          params["_agy_state"] = state
+                      await _emit(on_tool_use, name, params)
+
+          elif event == "result":
+              result_seen = True
+              result = data.get("result") or {}
+              sid = result.get("conversation_id")
+              if sid:
+                  new_session_id = sid
+              status = str(result.get("status") or "").upper()
+              resp_str = str(result.get("response") or "")
+              err_str = str(result.get("error") or "")
+              # 只有在非 SUCCESS、或 error 字段显式报错、或 response 纯粹是一句简短的错误模版时，才视为中断/崩溃。
+              # 避免用户询问该报错时，模型的正常技术分析回答（status=SUCCESS 且长文本）因正文中提及该报错短语而被误伤。
+              resp_clean = resp_str.strip().lower()
+              is_stream_interrupted = (
+                  "stream was interrupted" in err_str.lower()
+                  or (
+                      "stream was interrupted" in resp_clean
+                      and (status != "SUCCESS" or len(resp_clean) < 150)
+                  )
+              )
+              is_exec_terminated = (
+                  "execution terminated due to error" in err_str.lower()
+                  or (
+                      "execution terminated due to error" in resp_clean
+                      and (status != "SUCCESS" or len(resp_clean) < 150)
+                  )
+              )
+
+              # 判定是否为 agy CLI LastRunErrorDetails 扫描整个历史 steps 造成的旧错误污染 (stale error contamination)
+              is_stale_template = any(
+                  tpl in (err_str or resp_str).lower()
+                  for tpl in (
+                      "stream was interrupted",
+                      "execution terminated due to error",
+                      "user location is not supported",
+                  )
+              )
+              # 「本轮干干净净地跑完了」：没有任何非工具 step 报错，且回答已完整生成。
+              # 这是后面两条净化通道（已知污染模版 / 日志查无此错）共同的前置条件。
+              turn_completed_clean = (
+                  not current_turn_has_error_step
+                  and (last_agent_response_done or bool(resp_str.strip()) or bool(full_text.strip()))
+              )
+              is_stale_history_error = is_stale_template and turn_completed_clean
+
+              if (status and status != "SUCCESS") or is_stream_interrupted or is_exec_terminated:
+                  error_detail = (
+                      result.get("error") or result.get("response") or status
+                  )
+              final_text = result.get("response") or ""
+              if final_text:
+                  full_text = final_text
+              full_text = clean_leaked_system_output(full_text)
+              usage = _usage_from_result(result, last_step_usage, resolved_model)
+              if usage:
+                  await _emit(on_usage, usage)
+    except BaseException:
+        if hosted:
+            proc.hot_snapshot = None
+            run_host.cleanup_later(proc)
+        raise
+    if hosted:
+        proc.hot_snapshot = None
 
     # 流结束了，攒着的尾巴不可能再拼成完整标记，放行
     if sentinel_tail:
@@ -1318,6 +1364,8 @@ async def _run_agy_once(
     stderr_output = await proc.stderr.read()
     await proc.wait()
     stderr_text = stderr_output.decode("utf-8", errors="replace").strip()
+    if hosted:
+        proc.cleanup()
 
     # 尝试从专属运行日志或 stderr 中提取底层的真实报错
     raw_error = _extract_agy_log_error(
@@ -1420,6 +1468,28 @@ def is_flaky_upstream_error(text: str) -> bool:
     return any(m in low for m in _AGY_FLAKY_MARKERS)
 
 
+async def _spawn_agy_proc(cmd: list, work_dir: str, env: dict):
+    """起 agy：默认经托管壳（热重启时不停，见 run_host.py），壳起不来就直接起。"""
+    import run_host
+
+    if run_host.enabled("agy"):
+        try:
+            return await run_host.spawn(cmd, cwd=work_dir, env=env, kind="agy", stdin=False)
+        except Exception as e:  # noqa: BLE001 — 托管是增强，失败退回老路
+            print(f"[run_agy] 托管壳没起来，直接起进程: {type(e).__name__}: {e}", flush=True)
+    return await asyncio.create_subprocess_exec(
+        *cmd,
+        stdin=asyncio.subprocess.DEVNULL,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+        cwd=work_dir,
+        env=env,
+        limit=10 * 1024 * 1024,
+        # 与其它后端一致：独立进程组，/stop 时 killpg 不会误伤 main.py
+        start_new_session=True,
+    )
+
+
 async def _run_agy_pass(**kwargs):
     """_run_agy_once + 针对上游随机抽风的就地快速重试。
 
@@ -1435,6 +1505,7 @@ async def _run_agy_pass(**kwargs):
             if attempt >= max_retry or not is_flaky_upstream_error(str(exc)):
                 raise
             attempt += 1
+            kwargs.pop("adopt", None)  # 接管的那个进程已经跑完了，重试要起新进程
             # 上一次可能已经建好 conversation 并写入了用户消息，续用同一个会话
             # 重试，避免丢掉本轮之前的上下文（新开会话等于把历史扔了）。
             resumed = getattr(exc, "cc_session_id", None)
@@ -1504,6 +1575,8 @@ async def run_agy(**kwargs):
     """
     should_stop = kwargs.pop("should_stop", None)
     extra_env = kwargs.get("extra_env")
+    # 热重启接管：交接包里带着交接时跑到第几轮自动续跑
+    adopt = kwargs.pop("adopt", None)
 
     # 记住每一轮的进程句柄：某轮被 /stop、/restart 杀掉时 returncode 会变负，
     # 必须立刻停循环，否则用户已经叫停了还会再 spawn 一个 agy。
@@ -1533,6 +1606,8 @@ async def run_agy(**kwargs):
 
     if not _auto_continue_enabled(extra_env):
         # 不注入续跑提示，但仍剥掉标记（老会话会惯性吐 ⟦CC_TASK_DONE⟧）。
+        if adopt:
+            kwargs["adopt"] = adopt
         text, sid, _ = await _run_agy_pass(sentinel=DONE_SENTINEL, **kwargs)
         return text, sid, False
 
@@ -1550,13 +1625,21 @@ async def run_agy(**kwargs):
     max_passes = _max_continue_passes()
     final_text = ""
     session_out: Optional[str] = None
+    first_idx = 0
+    if adopt:
+        first_idx = max(0, int(adopt.get("pass_idx") or 0))
+        sess = adopt.get("sess") or adopt.get("session_id") or sess
+        session_out = sess or None
+        started -= float(adopt.get("pass_elapsed") or 0)
 
-    for pass_idx in range(max_passes + 1):
+    for pass_idx in range(first_idx, max_passes + 1):
         # /stop 可能正落在两个 pass 之间，此时上一进程已经 rc=0，
         # 光看负 returncode 推断不出取消，必须先读显式状态。
         if _stop_requested():
             break
-        if pass_idx == 0:
+        if adopt is not None:
+            prompt, sysp = message, None  # 接管：进程早就起了，这两个用不上
+        elif pass_idx == 0:
             prompt, sysp = message, first_sys
         else:
             prompt, sysp = CONTINUE_NUDGE.format(sentinel=sentinel), None
@@ -1570,9 +1653,16 @@ async def run_agy(**kwargs):
             if _stop_requested():
                 break
 
+        pass_kwargs = dict(kwargs)
+        if adopt is not None:
+            pass_kwargs["adopt"] = adopt
+            adopt = None
         final_text, sid, done = await _run_agy_pass(
             message=prompt, session_id=sess, append_system_prompt=sysp,
-            sentinel=sentinel, **kwargs,
+            sentinel=sentinel,
+            hot_extra=lambda: {"pass_idx": pass_idx, "sess": sess or "",
+                               "pass_elapsed": time.monotonic() - started},
+            **pass_kwargs,
         )
         if sid:
             session_out = sess = sid  # CLI may replace an expired conversation.

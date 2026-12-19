@@ -41,6 +41,7 @@ import bot_config as config
 import dispatcher
 import external_api
 import group_allowlist
+import hot_restart
 import http_server
 import inbox_watcher
 import runtime
@@ -103,6 +104,12 @@ def _make_reload_all(ext_cfg_path: str):
 
 
 def main():
+    # 热重启（execve）过来的：上一个镜像留下的子进程现在归我们收尸，最先登记，
+    # 免得它们退出后变僵尸（见 hot_restart.reap_inherited_children）。
+    hot_handoff = os.environ.pop(hot_restart.ENV_HANDOFF, "")
+    if hot_handoff:
+        n = hot_restart.reap_inherited_children()
+        print(f"♻️ 热重启：新代码已接手（PID 不变），收养 {n} 个旧子进程")
     print("🚀 飞书/Lark Agent Bot 启动中...")
     print(f"   已加载 {len(config.PROFILES)} 个 profile")
     for p in config.PROFILES:
@@ -258,6 +265,16 @@ def main():
             (b for b in _bots.values() if not b.profile.is_telegram), None)
         if asr_bot is not None and not asr_bot.profile.is_telegram:
             bot.feishu.asr_client = asr_bot.feishu
+
+    # 6.9) 热重启接管：在入站通道连上之前把上一个镜像交过来的任务接回去（先占住会话锁
+    # 和并发额度，新消息进来时才会正确地排队 / 插话）；顺带清扫没人要的托管目录。
+    try:
+        adopted = asyncio.run_coroutine_threadsafe(
+            dispatcher.adopt_handoff(hot_handoff), bot_loop).result(timeout=60)
+        if hot_handoff:
+            print(f"♻️ 热重启：接回 {len(adopted)} 个任务")
+    except Exception as e:  # noqa: BLE001 — 接不上的交给续跑记录兜底
+        print(f"⚠️ 热重启接管失败（交给自动续跑）: {type(e).__name__}: {e}")
 
     # 7) 每个 profile 起入站通道（Lark=WS 长连接 / Telegram=getUpdates 长轮询）
     print("✅ 连接入站通道（自动重连）...")

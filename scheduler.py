@@ -599,6 +599,9 @@ def restore_pending_resumes() -> tuple[int, int]:
     for rec in recs:
         bot = bots.get(rec.get("profile") or "")
         key = rec.get("key") or ""
+        if resume_store.is_adopted(key):
+            # 热重启接管回来、正在接着跑的任务：记录留着，不重投
+            continue
         if bot is None or not key:
             resume_store.drop(key)
             skipped += 1

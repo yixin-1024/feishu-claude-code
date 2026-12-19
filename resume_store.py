@@ -184,6 +184,19 @@ def mark_interrupted(key: str, *, reason: str, progress: str = "") -> None:
     _write(_mutate)
 
 
+# 热重启接管回来的任务（key）：记录要留着（接管后再被打断还能续跑），但启动时别当成
+# 「被中断」再重投一遍——那就成了同一件事两个进程一起干。由 dispatcher.adopt_handoff 登记。
+_ADOPTED: set[str] = set()
+
+
+def mark_adopted(keys) -> None:
+    _ADOPTED.update(k for k in (keys or ()) if k)
+
+
+def is_adopted(key: str) -> bool:
+    return bool(key) and key in _ADOPTED
+
+
 def drop(key: str) -> None:
     """run 正常结束（成功 / 失败 / 被用户 /stop）→ 删记录 + 清 attempt 计数。"""
     if not key:
