@@ -89,6 +89,7 @@ from bot_config import (
     resolve_claude_wall_clock_limit,
 )
 from claude_context import CLAUDE_SKILLS_DIR, build_claude_context_brief
+from workspace_isolation import isolated_root
 from claude_runner import (
     _fire_callback,
     _has_children,
@@ -562,6 +563,9 @@ def _with_claude_context(
     base = append_system_prompt or ""
     if os.getenv("CC_LARK_PI_CLAUDE_CONTEXT", "1") == "0":
         return base
+    if isolated_root(cwd):
+        # 独立空间：别的工作区的规则 / 记忆不接（规范全文 agent_runner 已经贴进来了）
+        return base
     try:
         brief = build_claude_context_brief(
             cwd,
@@ -590,6 +594,9 @@ def _claude_skills_dir(claude_home: Optional[str] = None) -> str:
 
 def _skill_args(cwd: Optional[str], claude_home: Optional[str] = None) -> list[str]:
     if os.getenv("CC_LARK_PI_CLAUDE_CONTEXT", "1") == "0":
+        return []
+    if isolated_root(cwd):
+        # 独立空间：只留 pi 自己会扫的 ~/.agents/skills（lark-cli 用法），别的工作区的 skill 不带
         return []
     args: list[str] = []
     dirs = [_claude_skills_dir(claude_home)]

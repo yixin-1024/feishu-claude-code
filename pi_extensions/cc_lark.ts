@@ -14,6 +14,12 @@
 //    并发话题的 CC_LARK_* 各不相同，写进去会串。pi_runner 把本轮配置（Claude `--mcp-config`
 //    同款 JSON：{"mcpServers": {...}}）放进 CC_LARK_PI_MCP_CONFIG，这里逐个 registerMcpServer。
 //    exposure 用 direct：cc-lark 只有十几个工具，直接声明给模型，不用先 tool_search。
+//
+// 3) 独立空间（隔离工作区，见 workspace_isolation.py）：CC_LARK_ISOLATED_ROOT 非空时，每次工具调用前
+//    同步跑 isolation_guard.py（Claude 钩子同款输入，tool_name 加 "pi:" 前缀），退出码非 0 就拦下，
+//    stderr 当原因回给模型。脚本缺失 / 跑不起来一律拦（fail closed）。
+import { spawnSync } from "node:child_process";
+
 function readJson(name: string): any {
   const raw = process.env[name];
   if (!raw) return undefined;
@@ -60,6 +66,29 @@ export default function (pi: any) {
         };
       });
     }
+  }
+
+  const isoRoot = (process.env.CC_LARK_ISOLATED_ROOT || "").trim();
+  if (isoRoot) {
+    const guardScript = (process.env.CC_LARK_ISOLATION_GUARD || "").trim();
+    pi.on("tool_call", async (event: any, ctx: any) => {
+      if (!guardScript) {
+        return { block: true, reason: "独立空间的拦截钩子没配上，工具调用一律暂停，请告诉用户。" };
+      }
+      const payload = JSON.stringify({
+        tool_name: `pi:${event && event.toolName}`,
+        tool_input: (event && event.input) || {},
+        cwd: (ctx && ctx.cwd) || process.cwd(),
+      });
+      const r = spawnSync("/usr/bin/python3", ["-I", guardScript, "--root", isoRoot], {
+        input: payload,
+        encoding: "utf8",
+        timeout: 15000,
+      });
+      if (r.status === 0) return undefined;
+      const reason = String(r.stderr || "").trim() || `独立空间拦截钩子异常（exit ${r.status}）`;
+      return { block: true, reason };
+    });
   }
 
   const mcp = readJson("CC_LARK_PI_MCP_CONFIG");

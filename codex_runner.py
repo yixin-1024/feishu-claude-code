@@ -13,6 +13,7 @@ Claude/Codex 间分发：
 from __future__ import annotations
 
 import asyncio
+import functools
 import json
 import os
 import shutil
@@ -22,6 +23,7 @@ import time
 from typing import Any, Callable, Optional
 
 from auto_continue import CONTINUE_NUDGE, CONTINUE_SYSTEM_HINT, DONE_SENTINEL
+from workspace_isolation import codex_hook_flags, codex_process_env
 
 IDLE_TIMEOUT = 3600
 
@@ -522,7 +524,11 @@ async def _run_codex_once(
     if dangerous_bypass_level >= 2:
         exec_flags.append("--dangerously-bypass-approvals-and-sandbox")
 
-    cmd = [resolve_codex_bin(codex_bin), *global_flags, "exec"]
+    # 独立空间：挂 isolation_guard.py 拦截钩子（见 workspace_isolation.codex_hook_flags）
+    iso_top, iso_cfg = codex_hook_flags(extra_env)
+    config_flags.extend(iso_cfg)
+
+    cmd = [resolve_codex_bin(codex_bin), *global_flags, *iso_top, "exec"]
     if session_id:
         cmd.append("resume")
     cmd.extend(config_flags)
@@ -539,6 +545,7 @@ async def _run_codex_once(
         cwd=cwd or os.path.expanduser("~"),
         start_new_session=True,
         limit=10 * 1024 * 1024,
+        env=codex_process_env(extra_env),  # 独立空间：给系统级拦截钩子带上 profile / 群号；否则 None=继承
     )
     await _fire_callback(on_process_start, proc)
 
@@ -808,7 +815,8 @@ async def _run_codex_app_server(
 
     effort = _reasoning_effort(extra_env, reasoning_effort)
     sandbox, approval = _sandbox_and_approval(sandbox_mode, approval_policy, dangerous_bypass_level)
-    cmd = [resolve_codex_bin(codex_bin), "app-server", *_cc_lark_mcp_config_flags(extra_env)]
+    iso_top, iso_cfg = codex_hook_flags(extra_env)  # 独立空间的拦截钩子
+    cmd = [resolve_codex_bin(codex_bin), *iso_top, "app-server", *_cc_lark_mcp_config_flags(extra_env), *iso_cfg]
 
     developer = (append_system_prompt or "").strip()
     # 不续跑时也带上标记但 max_passes=0：只从输出里剥掉、不注入提示也不催。老会话历史里有
@@ -847,21 +855,23 @@ async def _run_codex_app_server(
         should_stop=should_stop,
         idle_timeout_sec=idle_timeout_sec,
         auto_continue=auto,
-        spawn=_spawn_app_server,
+        spawn=functools.partial(_spawn_app_server, env=codex_process_env(extra_env)),
         adopt=adopt,
     )
 
 
-async def _spawn_app_server(cmd: list[str], cwd: Optional[str]):
-    """起 codex app-server：默认经托管壳（热重启时不停，见 run_host.py），壳起不来就直接起。"""
+async def _spawn_app_server(cmd: list[str], cwd: Optional[str], env: Optional[dict] = None):
+    """起 codex app-server：默认经托管壳（热重启时不停，见 run_host.py），壳起不来就直接起。
+
+    env：None = 继承本进程 env（独立空间会传带隔离变量的一份，见 codex_process_env）。"""
     import codex_app_server
     import run_host
 
     if run_host.enabled("codex"):
         try:
             return await run_host.spawn(
-                cmd, cwd=cwd or os.path.expanduser("~"), env=os.environ.copy(), kind="codex")
+                cmd, cwd=cwd or os.path.expanduser("~"), env=env or os.environ.copy(), kind="codex")
         except Exception as e:  # noqa: BLE001 — 托管是增强，失败退回老路
             print(f"[codex_runner] 托管壳没起来，直接起进程: {type(e).__name__}: {e}",
                   file=sys.stderr, flush=True)
-    return await codex_app_server.spawn_app_server(cmd, cwd)
+    return await codex_app_server.spawn_app_server(cmd, cwd, env)

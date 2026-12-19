@@ -18,6 +18,13 @@ from qoder_runner import run_qoder
 from kiro_runner import run_kiro
 from pi_runner import run_pi
 from dots_runner import run_dots
+from workspace_isolation import (
+    ensure_agy_hooks,
+    ensure_claude_home,
+    isolated_root,
+    isolation_brief,
+    isolation_env,
+)
 
 
 # ── 把 Claude Code 的规则 / 记忆接给 codex、agy ─────────────────────────
@@ -64,7 +71,11 @@ def _with_claude_context(
     *,
     full: bool,
 ) -> Optional[str]:
-    """把 Claude Code 的规则 / 记忆简报拼到系统提示后面。出错只记日志，不拖垮这一轮。"""
+    """把 Claude Code 的规则 / 记忆简报拼到系统提示后面。出错只记日志，不拖垮这一轮。
+
+    独立空间（隔离工作区，见 workspace_isolation.py）不接：那些规则 / 记忆属于别的工作区。"""
+    if isolated_root(cwd):
+        return append_system_prompt
     rules = _claude_context_rules(profile)
     if not rules:
         return append_system_prompt
@@ -134,6 +145,13 @@ async def run_agent(
     传输会回调，拿到的 RunInput 可往运行中的进程补消息 / 打断；其他后端忽略。
     """
     backend = (runner or profile.runner or "claude").strip().lower()
+    # 独立空间（工作目录根下有 .cc-lark-isolated）：只许在本目录里干活，见 workspace_isolation.py。
+    # 规范全文贴进系统提示，CC_LARK_ISOLATED_ROOT 进子进程 env（拦截钩子 / pi 扩展靠它认工作区根）。
+    iso_root = isolated_root(cwd)
+    if iso_root:
+        wake_context = {**(wake_context or {}), **isolation_env(iso_root)}
+        brief = isolation_brief(iso_root, backend)
+        append_system_prompt = f"{append_system_prompt}\n\n{brief}" if append_system_prompt else brief
     if backend == "dots":
         # Dots 是网页里的 OpenAI Dot，不是本地 CLI：模型/工具/系统提示词都是它自己的，
         # 只递用户说的话；wake_context 用来把晚到的回复绑回本话题（见 dots_runner 跟随器）。
@@ -260,6 +278,12 @@ async def run_agent(
         agy_env = dict(wake_context or {})
         agy_env["CC_LARK_PROFILE"] = profile.name
         agy_env.update(resolve_cc_lark_gates(profile.name))
+        if iso_root:
+            try:
+                from agy_runner import AGY_BOT_HOME
+                ensure_agy_hooks(getattr(profile, "agy_home", "") or AGY_BOT_HOME or os.path.expanduser("~"))
+            except Exception as exc:  # noqa: BLE001 — 钩子没装上也要让规范生效，记日志
+                print(f"[run_agent] agy 隔离钩子没装上: {type(exc).__name__}: {exc}", flush=True)
         # agy 每轮把系统提示拼进用户消息：记忆索引只在新会话第一轮贴全文，后面只给路径。
         append_system_prompt = _with_claude_context(
             profile, "agy", append_system_prompt, cwd, full=not session_id,
@@ -425,6 +449,10 @@ async def run_agent(
     claude_env = load_claude_extra_env(profile) or {}
     if wake_context:
         claude_env = {**claude_env, **wake_context}
+    if iso_root:
+        # 隔离专用配置目录：不加载这个 profile 原来那套全局 CLAUDE.md / 记忆 / MCP / 会话记录，
+        # settings.json 里挂着 isolation_guard.py。账号照旧走 runner 注入的 token。
+        claude_env = {**claude_env, "CLAUDE_CONFIG_DIR": ensure_claude_home()}
     if profile.claude_runner:
         # profile 级子后端选择优先于 claude env 文件，便于单独切换某个 bot。
         claude_env = {**claude_env, "CLAUDE_RUNNER": profile.claude_runner}
