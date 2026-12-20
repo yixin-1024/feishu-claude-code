@@ -12,6 +12,7 @@ dist/
 build/
 .DS_Store
 *.log
+*.log.[0-9]
 
 # Playwright MCP 缓存（自动生成的浏览器 session 日志 / snapshot）
 .playwright-mcp/
