@@ -132,6 +132,50 @@ async def test_run_metrics_line_written(tmp_path, monkeypatch):
     assert len(log_path.read_text().strip().splitlines()) == 1
 
 
+async def test_run_metrics_records_wake_session_and_default_effort(tmp_path, monkeypatch):
+    """2026-12-20：当天 58 次自动唤醒在 runs.jsonl 里全是 wake=false——进到 _execute_run 的
+    text 前面拼了话题上下文，标记排在 200 字之后；话题第一轮的 session、没钉过的 effort
+    也都记成了空串。"""
+    import json
+    log_path = tmp_path / "runs.jsonl"
+    monkeypatch.setenv("CC_LARK_RUNS_LOG", str(log_path))
+    bot = _bot()
+
+    async def fake_run_agent(**kwargs):
+        await kwargs["on_text_chunk"]("hi")
+        return "最终答案", "sess_new_1", False
+
+    wake_msg = "[⏰ 自动唤醒] 你在大约 30 分钟前给自己排了这次唤醒。\n你当时留下的待办：看 CI"
+    with mock.patch.object(dispatcher, "run_agent", fake_run_agent), \
+            mock.patch.object(dispatcher, "_card_effort", return_value="xhigh"):
+        await dispatcher._run_and_display(
+            bot, user_id="u1", chat_id="oc_c:omt_t", is_group=True,
+            text="【话题里之前的消息】\n" + "x" * 3000 + "\n\n" + wake_msg,
+            card_msg_id="card_1", session=_session(), notify_msg_id="msg_1",
+            preview_text=wake_msg,
+        )
+        # 普通一轮：话题历史里带着上一次的唤醒消息，不能算成唤醒
+        await dispatcher._run_and_display(
+            bot, user_id="u1", chat_id="oc_c:omt_t", is_group=True,
+            text=wake_msg + "\n\n【用户说】\n结果怎么样",
+            card_msg_id="card_1", session=_session(), notify_msg_id="msg_1",
+            preview_text="结果怎么样",
+        )
+    wake_rec, user_rec = [json.loads(x) for x in log_path.read_text().strip().splitlines()]
+    assert wake_rec["wake"] is True
+    assert wake_rec["session"] == "sess_new_1"  # session 对象上还是 None，记跑完拿到的
+    assert wake_rec["effort"] == "xhigh"        # 话题没钉 effort，记实际跑的默认档
+    assert user_rec["wake"] is False
+
+
+def test_is_wake_turn():
+    mark = "[⏰ 自动唤醒] 你在大约 5 分钟前给自己排了这次唤醒。"
+    assert dispatcher._is_wake_turn("上下文" * 500 + mark, mark[:40])   # 进程内唤醒只给前 40 字
+    assert dispatcher._is_wake_turn(mark)                               # 没有 preview 时看 text 开头
+    assert not dispatcher._is_wake_turn(mark + "\n【用户说】继续", "继续")
+    assert not dispatcher._is_wake_turn("", "")
+
+
 async def test_codex_tool_completed_stops_timer_out_of_order():
     """codex 分开报开始 / 结束：结束事件不能重新开表；两个工具倒序结束也要都停表。"""
     bot = _bot()

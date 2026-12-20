@@ -2385,9 +2385,27 @@ def _runs_log_path() -> str:
     return os.path.expanduser(raw.strip()) if raw.strip() else ""
 
 
+_WAKE_PROMPT_MARK = "[⏰ 自动唤醒]"  # scheduler._build_wake_prompt 的开头
+
+
+def _is_wake_turn(text: str, preview_text: str = "") -> bool:
+    """这一轮是不是 wake_me_in 到点的自动唤醒。
+
+    text 进到 _execute_run 时前面已经拼好了话题上下文 / 别的 bot 的工作过程，唤醒标记
+    常排在几千字之后——只看 text 开头会漏（2026-12-20 当天 58 次唤醒全记成了 False）。
+    preview_text 是这条消息的原文，有它就只看它；全文搜不行，话题历史里上一次的唤醒
+    消息会把普通轮次也算进去。
+    """
+    return _WAKE_PROMPT_MARK in (preview_text or text or "")[:200]
+
+
 def _record_run_metrics(bot, *, chat_id: str, session, run_t0: float, first_output_ts: float,
                         success: bool, usage: Optional[dict], retries: int, error,
-                        stopped: bool, adopted: bool, wake: bool) -> None:
+                        stopped: bool, adopted: bool, wake: bool,
+                        session_id: str = "", effort: str = "") -> None:
+    """session_id / effort：这一轮实际用的。session 对象上的 session_id 要到收尾之后才
+    写回（话题第一轮还是空的），effort 没在话题里钉过时也是空的（跟默认走），所以由
+    调用方把跑完拿到的 id 和卡片上显示的那个档位传进来。"""
     path = _runs_log_path()
     if not path:
         return
@@ -2401,8 +2419,8 @@ def _record_run_metrics(bot, *, chat_id: str, session, run_t0: float, first_outp
             "chat": raw_chat, "thread": thread,
             "runner": getattr(session, "runner", "") or "",
             "model": getattr(session, "model", "") or "",
-            "effort": getattr(session, "effort", "") or "",
-            "session": (getattr(session, "session_id", "") or "")[:36],
+            "effort": effort or getattr(session, "effort", "") or "",
+            "session": str(session_id or getattr(session, "session_id", "") or "")[:36],
             "elapsed_s": round(now - run_t0, 1),
             "first_output_s": round(first_output_ts - run_t0, 1) if first_output_ts else None,
             "ok": bool(success) and not stopped,
@@ -3437,7 +3455,9 @@ async def _execute_run(
                 bot, chat_id=chat_id, session=session, run_t0=run_t0,
                 first_output_ts=first_output_ts, success=success, usage=final_usage,
                 retries=retry_count + stall_count, error=None if success else last_exc,
-                stopped=_stopping(), adopted=bool(adopt), wake="[⏰ 自动唤醒]" in (text or "")[:200],
+                stopped=_stopping(), adopted=bool(adopt), wake=_is_wake_turn(text, preview_text),
+                session_id=new_session_id or getattr(last_exc, "cc_session_id", None) or "",
+                effort=card_effort,
             )
 
         if not success:
