@@ -117,8 +117,8 @@ async def test_button_switches_model(codex_store, write_catalog):
 
 
 def test_old_aliases_point_at_current_models():
-    assert resolve_model_alias("codex", "codex") == "gpt-6.2-astra"
-    assert resolve_model_alias("codex-max", "codex") == "gpt-6.2-astra"
+    assert resolve_model_alias("codex", "codex") == "gpt-6.3-astra"
+    assert resolve_model_alias("codex-max", "codex") == "gpt-6.3-astra"
     assert not any(v.startswith("gpt-5.1") for v in commands.MODEL_ALIASES.values())
 
 

@@ -73,8 +73,8 @@ MODEL_ALIASES = {
     "sonnet4.6": "claude-sonnet-4-6",
     # Codex：/model 卡片的按钮直接用模型 id（照 codex 的模型目录生成，见 _codex_model_buttons），
     # 这两个是老习惯/老派活参数里的叫法，指向当前最强的 Astra
-    "codex": "gpt-6.2-astra",
-    "codex-max": "gpt-6.2-astra",
+    "codex": "gpt-6.3-astra",
+    "codex-max": "gpt-6.3-astra",
     "gemini": "google/gemini-3.8-flash",
     "gemini38": "google/gemini-3.8-flash",
     "gemini-3.8-flash": "google/gemini-3.8-flash",
@@ -292,7 +292,7 @@ CODEX_MODELS_CACHE = "~/.codex/models_cache.json"
 
 # 目录还没有（这台机器上 codex 一次都没跑过）时 /model 卡片的兜底按钮
 _CODEX_FALLBACK_MODEL_BUTTONS: Tuple[Tuple[str, str], ...] = (
-    ("gpt-6.2-astra", "GPT-6.2-Astra"),
+    ("gpt-6.3-astra", "GPT-6.3-Astra"),
     ("gpt-6.2-sol", "GPT-6.2-Sol"),
     ("gpt-6.1-terra", "GPT-6.1 Terra"),
 )
