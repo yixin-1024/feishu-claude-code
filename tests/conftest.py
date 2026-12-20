@@ -56,6 +56,10 @@ def _isolate_sessions(tmp_path, monkeypatch):
             monkeypatch.delenv(_k, raising=False)
     monkeypatch.setenv("CC_LARK_TASK_ROUTES", str(tmp_path / "task_routes.json"))
     monkeypatch.setenv("CC_LARK_TASK_RESULTS_DIR", str(tmp_path / "task_results"))
+    # 每轮运行记录别写进真的 ~/.feishu-claude/runs.jsonl
+    monkeypatch.setenv("CC_LARK_RUNS_LOG", str(tmp_path / "runs.jsonl"))
+    # 话题归档：用例自己造的 sessions 文件里 started_at 都很老，别被启动归档挪走
+    monkeypatch.setattr("session_store.THREAD_ARCHIVE_DAYS", 0, raising=False)
     # 会话移交简报同理：测试里的假移交不该在仓库 data/handovers/ 里堆文件。
     monkeypatch.setenv("CC_LARK_HANDOVER_DIR", str(tmp_path / "handovers"))
     # 托管壳（热重启用）：测试里默认关掉，很多用例打桩 create_subprocess_exec 直接返回假进程；

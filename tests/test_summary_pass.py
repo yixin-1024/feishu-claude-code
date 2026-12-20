@@ -90,6 +90,10 @@ def test_get_api_token_reads_keychain_via_account_switcher(monkeypatch):
     import account_switcher
 
     monkeypatch.setattr(session_store.os.path, "isfile", lambda p: False)  # 没有 credentials 文件
+    monkeypatch.setattr(account_switcher, "_load_env_tokens",
+                        lambda: {"active": "", "fable_active": "", "tokens": {}})
+    monkeypatch.delenv("CLAUDE_CODE_OAUTH_TOKEN", raising=False)
+    monkeypatch.setattr(session_store.sys, "platform", "darwin")
     far = int(session_store.datetime.now().timestamp() * 1000) + 3_600_000
     blob = json.dumps({"claudeAiOauth": {"accessToken": "sk-live", "expiresAt": far}})
     monkeypatch.setattr(account_switcher, "_read_keychain_blob", lambda: blob)
@@ -98,6 +102,41 @@ def test_get_api_token_reads_keychain_via_account_switcher(monkeypatch):
 
     monkeypatch.setattr(account_switcher, "_read_keychain_blob", lambda: None)
     assert session_store._get_api_token() is None
+
+
+def test_get_api_token_falls_back_to_env_token_pool(monkeypatch):
+    """服务器：凭证文件过期、没有 keychain → 用 env token 池里当前选中的号（12-20 前摘要 0 成功）。"""
+    import account_switcher
+
+    monkeypatch.setattr(session_store.os.path, "isfile", lambda p: False)
+    monkeypatch.setattr(account_switcher, "_load_env_tokens",
+                        lambda: {"active": "M1", "fable_active": "M1",
+                                 "tokens": {"M1": "sk-ant-oat01-pool", "P1": "sk-other"}})
+    assert session_store._get_api_token() == "sk-ant-oat01-pool"
+
+    # 池子空 → 退到进程 env；再没有，非 Mac 不去碰 keychain
+    monkeypatch.setattr(account_switcher, "_load_env_tokens",
+                        lambda: {"active": "", "fable_active": "", "tokens": {}})
+    monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "sk-env")
+    assert session_store._get_api_token() == "sk-env"
+    monkeypatch.delenv("CLAUDE_CODE_OAUTH_TOKEN")
+    monkeypatch.setattr(session_store.sys, "platform", "linux")
+    monkeypatch.setattr(account_switcher, "_read_keychain_blob",
+                        lambda: (_ for _ in ()).throw(AssertionError("Linux 不该读 keychain")))
+    assert session_store._get_api_token() is None
+
+
+def test_stdout_log_file_follows_systemd_append(tmp_path, monkeypatch):
+    """轮转默认盯 stdout 实际写的文件（服务器是仓库里的 cc-lark.log，不是 ~/.feishu-claude/）。"""
+    f = tmp_path / "cc-lark.log"
+    f.write_text("x")
+    import os as _os
+    monkeypatch.setattr(_os, "readlink", lambda p: str(f))
+    monkeypatch.delenv("CC_LARK_LOG_PATH", raising=False)
+    assert runtime._stdout_log_file() == str(f)
+    assert runtime._log_rotation_settings()[0] == str(f)
+    monkeypatch.setattr(_os, "readlink", lambda p: "pipe:[123]")
+    assert runtime._stdout_log_file() == ""
 
 
 def test_rotate_log_copytruncate(tmp_path):
@@ -112,3 +151,18 @@ def test_rotate_log_copytruncate(tmp_path):
     assert (tmp_path / "bot.log.2").read_bytes() == b"x" * 2048
     # 未超阈值不动
     assert runtime.rotate_log_if_needed(str(p), max_bytes=1024, keep=2) is False
+
+
+def test_disk_alerts_once_per_day_and_rearm(monkeypatch):
+    from collections import namedtuple
+    U = namedtuple("U", "total used free")
+    monkeypatch.setattr(runtime, "_disk_paths", lambda: ["/"])
+    runtime._disk_alerted_at.clear()
+    full = lambda p: U(100 * 1024**3, 95 * 1024**3, 5 * 1024**3)
+    ok = lambda p: U(100 * 1024**3, 50 * 1024**3, 50 * 1024**3)
+    msgs = runtime.disk_alerts(90, now=1000, usage_fn=full)
+    assert len(msgs) == 1 and "95%" in msgs[0] and "5.0G" in msgs[0]
+    assert runtime.disk_alerts(90, now=2000, usage_fn=full) == []        # 同一天不重复
+    assert len(runtime.disk_alerts(90, now=1000 + 86401, usage_fn=full)) == 1
+    assert runtime.disk_alerts(90, now=200000, usage_fn=ok) == []        # 回落 → 重新武装
+    assert len(runtime.disk_alerts(90, now=200100, usage_fn=full)) == 1

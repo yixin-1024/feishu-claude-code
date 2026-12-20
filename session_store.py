@@ -3,10 +3,11 @@ import copy
 import json
 import os
 import subprocess
+import sys
 import ssl
 import urllib.request
 import urllib.error
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Callable, Optional
 
 from bot_config import (
@@ -230,7 +231,7 @@ def _token_if_valid(creds: dict) -> Optional[str]:
 
 
 def _get_api_token() -> Optional[str]:
-    """获取 Claude API token：优先用未过期的，文件过期则回落到 keychain（CLI 维护的新鲜副本）"""
+    """获取 Claude API token：未过期的凭证文件 → env token 池 / CLAUDE_CODE_OAUTH_TOKEN → Mac keychain"""
     # 1) credentials 文件（可能是过期的陈旧残留，需校验 expiresAt）
     try:
         creds_path = os.path.expanduser("~/.claude/.credentials.json")
@@ -241,7 +242,23 @@ def _get_api_token() -> Optional[str]:
                 return token
     except Exception:
         pass
-    # 2) keychain（文件缺失或 token 过期时回落）
+    # 2) env token 池（服务器：CLI 走 CLAUDE_CODE_OAUTH_TOKEN，凭证文件早过期、也没有
+    #    keychain——12-13~12-20 后台摘要因此 0 成功、积压 1744 个）。setup-token 只有
+    #    user:inference，调 /v1/messages 生成摘要够用。
+    try:
+        from account_switcher import _load_env_tokens
+        pool = _load_env_tokens()
+        token = pool["tokens"].get(pool["active"])
+        if token:
+            return token
+    except Exception:
+        pass
+    env_token = (os.environ.get("CLAUDE_CODE_OAUTH_TOKEN") or "").strip()
+    if env_token:
+        return env_token
+    if sys.platform != "darwin":
+        return None
+    # 3) keychain（Mac：文件缺失或 token 过期时回落）
     # ⚠️ 必须走 account_switcher._read_keychain_blob：它按 `-a <用户名>` 精确取条目。
     # 新版 CLI 把凭证写在 acct=<macOS 用户名> 上，不带 -a 的 `security` 会随机命中
     # 同 service 名的历史死条目 → 拿到过期 token → 这里返回 None → 后台摘要 7 天 0 成功
@@ -347,6 +364,103 @@ def _sessions_file_for(profile: str) -> str:
     return os.path.join(SESSIONS_DIR, f"sessions-{profile}.json")
 
 
+# ── 话题归档：久不活跃的话题移出主文件 ─────────────────────────────
+# 12-20 实测 sessions-main.json 11MB、__thread__ 下 9771 个话题，6661 个 30 天没动；
+# 每次保存整份 indent=2 重写 350ms，且在所有 bot 共用的事件循环里同步做，每轮至少
+# 存 3 次 ≈ 卡住全部 bot 1 秒。启动时把久不活跃的话题挪进 *.archive.json；
+# 有人回到老话题时按需从归档取回，对调用方透明。
+THREAD_ARCHIVE_DAYS = int(os.getenv("CC_LARK_THREAD_ARCHIVE_DAYS", "30") or "30")
+
+
+def _archive_file_for(sessions_file: str) -> str:
+    base, ext = os.path.splitext(sessions_file)
+    return f"{base}.archive{ext or '.json'}"
+
+
+def _write_atomic(path: str, payload: str) -> None:
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(payload)
+    os.replace(tmp, path)  # 原子操作，崩溃时不会截断原文件
+
+
+def _dump_compact(data) -> str:
+    return json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+
+
+class _ArchivedThreadBucket(dict):
+    """SHARED_THREAD_UID 桶：本身只装活跃话题，查不到的话题 key 去归档文件里找，
+    找到就搬回来（之后随主文件一起保存）。归档文件第一次用到才读，读一次常驻。
+
+    只拦截按 key 的访问（in / [] / get / setdefault）；遍历只看得到活跃话题——
+    归档的都是一个月没人碰的，/resume 列表、扫描类功能看不到它们可以接受。
+    """
+
+    def __init__(self, *args, archive_path: str = "", **kwargs):
+        super().__init__(*args, **kwargs)
+        self._archive_path = archive_path
+        self._archive: Optional[dict] = None
+
+    def _archived(self) -> dict:
+        if self._archive is None:
+            self._archive = {}
+            if self._archive_path and os.path.exists(self._archive_path):
+                try:
+                    with open(self._archive_path, encoding="utf-8") as f:
+                        loaded = json.load(f)
+                    if isinstance(loaded, dict):
+                        self._archive = loaded
+                except Exception:
+                    pass
+        return self._archive
+
+    def _restore(self, key) -> bool:
+        if not isinstance(key, str) or ":" not in key or dict.__contains__(self, key):
+            return False
+        entry = self._archived().get(key)
+        if not isinstance(entry, dict):
+            return False
+        dict.__setitem__(self, key, entry)
+        return True
+
+    def __contains__(self, key):
+        return dict.__contains__(self, key) or self._restore(key)
+
+    def __getitem__(self, key):
+        if not dict.__contains__(self, key):
+            self._restore(key)
+        return dict.__getitem__(self, key)
+
+    def get(self, key, default=None):
+        if not dict.__contains__(self, key):
+            self._restore(key)
+        return dict.get(self, key, default)
+
+    def setdefault(self, key, default=None):
+        if not dict.__contains__(self, key):
+            self._restore(key)
+        return dict.setdefault(self, key, default)
+
+    def __deepcopy__(self, memo):
+        clone = _ArchivedThreadBucket(copy.deepcopy(dict(self), memo),
+                                      archive_path=self._archive_path)
+        clone._archive = self._archive
+        return clone
+
+
+def _thread_last_active(entry: dict) -> str:
+    """话题最后活跃时间（ISO 字符串，可直接比大小）。老数据没有 last_active_at，
+    退回当前 / 历史会话的 started_at 里最新的那个。"""
+    ts = str(entry.get("last_active_at") or "")
+    cur = entry.get("current")
+    if isinstance(cur, dict):
+        ts = max(ts, str(cur.get("started_at") or ""))
+    for h in entry.get("history") or []:
+        if isinstance(h, dict):
+            ts = max(ts, str(h.get("started_at") or ""))
+    return ts
+
+
 class Session:
     def __init__(
         self,
@@ -415,9 +529,17 @@ class SessionStore:
         self._chat_default_effort = chat_default_effort if chat_default_effort is not None else {}
         self._env_refresh = env_refresh
         self._sessions_file = _sessions_file_for(profile)
+        self._archive_file = _archive_file_for(self._sessions_file)
         self._save_lock = asyncio.Lock()  # 保护 _save() 的全局锁
         self._data: dict = self._load()
+        if SHARED_THREAD_UID in self._data:
+            self._data[SHARED_THREAD_UID] = self._wrap_thread_bucket(
+                self._data[SHARED_THREAD_UID])
         self._dedup_all_histories()
+        try:
+            self.archive_stale_threads()
+        except Exception as e:  # noqa: BLE001 — 归档失败不能挡启动
+            print(f"[session] {profile} 话题归档失败（不影响运行）: {e}", flush=True)
 
     def _load(self) -> dict:
         # 优先读 profile 专属文件
@@ -436,19 +558,52 @@ class SessionStore:
                 pass
         return {}
 
+    def _wrap_thread_bucket(self, bucket) -> "_ArchivedThreadBucket":
+        if isinstance(bucket, _ArchivedThreadBucket):
+            return bucket
+        return _ArchivedThreadBucket(bucket if isinstance(bucket, dict) else {},
+                                     archive_path=self._archive_file)
+
+    def archive_stale_threads(self, days: Optional[int] = None,
+                              now: Optional[datetime] = None) -> int:
+        """把超过 days 天没活跃的话题挪进归档文件，返回挪了几个。先写归档再删主文件
+        里的，中途崩了最多两边都有（主文件优先），不会丢。"""
+        days = THREAD_ARCHIVE_DAYS if days is None else days
+        bucket = self._data.get(SHARED_THREAD_UID)
+        if days <= 0 or not isinstance(bucket, dict):
+            return 0
+        cutoff = ((now or datetime.now()) - timedelta(days=days)).isoformat()
+        stale = [k for k, v in dict.items(bucket)
+                 if isinstance(k, str) and ":" in k and isinstance(v, dict)
+                 and _thread_last_active(v) < cutoff]
+        if not stale:
+            return 0
+        bucket = self._wrap_thread_bucket(bucket)
+        self._data[SHARED_THREAD_UID] = bucket
+        archive = bucket._archived()
+        for k in stale:
+            archive[k] = dict.__getitem__(bucket, k)
+        _write_atomic(self._archive_file, _dump_compact(archive))
+        for k in stale:
+            dict.pop(bucket, k, None)
+        self._save()
+        print(f"[session] {self.profile} 归档 {len(stale)} 个超过 {days} 天没动的话题 → "
+              f"{os.path.basename(self._archive_file)}（剩 {len(bucket)} 个）", flush=True)
+        return len(stale)
+
+    def _touch_thread(self, chat_data: dict) -> None:
+        chat_data["last_active_at"] = datetime.now().isoformat(timespec="seconds")
+
     def _save(self):
-        tmp = self._sessions_file + ".tmp"
-        with open(tmp, "w") as f:
-            json.dump(self._data, f, indent=2, ensure_ascii=False)
-        os.replace(tmp, self._sessions_file)  # 原子操作，崩溃时不会截断原文件
+        # 紧凑格式：11MB 的文件 indent=2 序列化 350ms，紧凑 100ms
+        _write_atomic(self._sessions_file, _dump_compact(self._data))
 
     async def _save_async(self):
-        """异步保存，使用锁保护并发写入（原子写入）"""
+        """异步保存：序列化在事件循环里做（数据同时在被改，不能拿到线程里遍历），
+        写盘放到线程里，不让慢盘卡住所有 bot。"""
         async with self._save_lock:
-            tmp = self._sessions_file + ".tmp"
-            with open(tmp, "w") as f:
-                json.dump(self._data, f, indent=2, ensure_ascii=False)
-            os.replace(tmp, self._sessions_file)
+            payload = _dump_compact(self._data)
+            await asyncio.to_thread(_write_atomic, self._sessions_file, payload)
 
     async def _bg_generate_summary(self, user_id: str, session_id: str):
         """后台生成会话摘要，不阻塞消息流"""
@@ -485,6 +640,8 @@ class SessionStore:
             self._save()
 
     def _user(self, user_id: str) -> dict:
+        if user_id == SHARED_THREAD_UID and user_id not in self._data:
+            self._data[user_id] = self._wrap_thread_bucket({})
         return self._data.setdefault(user_id, {})
 
     def _effective_uid(self, user_id: str, chat_id: Optional[str]) -> str:
@@ -521,7 +678,7 @@ class SessionStore:
             sids.update(h.get("session_id") for h in adopted.get("history", []))
             picked = {s: src_summaries[s] for s in sids if s and s in src_summaries}
             if picked:
-                self._data.setdefault(SHARED_THREAD_UID, {}).setdefault(
+                self._user(SHARED_THREAD_UID).setdefault(
                     "summaries", {}
                 ).update(picked)
         return adopted
@@ -879,6 +1036,7 @@ class SessionStore:
         """Claude 回复后用返回的 session_id 更新状态"""
         user_id = self._effective_uid(user_id, chat_id)
         chat_data = await self._ensure_chat_data(user_id, chat_id)
+        self._touch_thread(chat_data)
         cur = chat_data["current"]
         old_id = cur.get("session_id")
 
@@ -1273,6 +1431,7 @@ class SessionStore:
         """更新话题群最后处理过的 message_id"""
         chat_data = await self._ensure_chat_data(user_id, chat_id)
         chat_data["current"]["last_seen_message_id"] = message_id
+        self._touch_thread(chat_data)
         await self._save_async()
 
     async def get_current_raw(self, user_id: str, chat_id: str = None) -> dict:
