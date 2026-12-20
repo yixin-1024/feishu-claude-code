@@ -91,6 +91,11 @@ class Route:
     model: str = ""
     effort: str = ""
     topic_title: str = ""
+    # 话题顶楼正文（同 prompt_template 的占位符）。顶楼只贴这一行、不贴提示词全文；
+    # 不配就用 _default_topic_body（把 vars 排成一行）。
+    topic_body: str = ""
+    # false = 不把请求里的 title（如后端传的 "KYC <case_id> r1"）拼进话题标题
+    use_request_title: bool = True
     instruction: str = ""
     prompt_template: str = ""
     allow_free_prompt: bool = True
@@ -140,6 +145,8 @@ class Route:
             model=str(raw.get("model") or "").strip(),
             effort=str(raw.get("effort") or "").strip().lower(),
             topic_title=str(raw.get("topic_title") or name).strip(),
+            topic_body=str(raw.get("topic_body") or "").strip(),
+            use_request_title=_as_bool(raw.get("use_request_title"), True),
             instruction=instruction,
             prompt_template=tmpl,
             allow_free_prompt=_as_bool(raw.get("allow_free_prompt"), True),
@@ -157,7 +164,7 @@ class Route:
                 raise ValueError(f"route {name!r}: 变量名 {var!r} 非法")
         # 模板占位符必须在加载时就全部可解析：拼错的名字 / 忘了声明的参数不能等到
         # 线上第一次调用才报 400。vars.X 必须出现在 required_vars 或 optional_vars。
-        for ref in _PLACEHOLDER_RE.findall(tmpl):
+        for ref in _PLACEHOLDER_RE.findall(tmpl) + _PLACEHOLDER_RE.findall(route.topic_body):
             if ref in _BUILTIN_PLACEHOLDERS:
                 continue
             if ref.startswith("vars."):
@@ -684,6 +691,45 @@ def render_prompt(route: Route, *, prompt: str, variables: dict[str, str],
     return header + body.strip(), ""
 
 
+_TOPIC_VAR_MAX = 60
+
+
+def _default_topic_body(variables: dict[str, str]) -> str:
+    """没配 topic_body 的 route：把 vars 排成一行（每个值压成单行、截到 60 字）。"""
+    parts = []
+    for k, v in variables.items():
+        v = " ".join(str(v).split())
+        if not v:
+            continue
+        if len(v) > _TOPIC_VAR_MAX:
+            v = v[:_TOPIC_VAR_MAX] + "…"
+        parts.append(f"{k}: {v}")
+    return " · ".join(parts)
+
+
+def render_topic_body(route: Route, *, variables: dict[str, str], source: str,
+                      task_id: str, client_id: str) -> str:
+    """话题顶楼（和续跑回帖）的正文：只放人看得懂的关键字段，不放提示词全文。"""
+    if not route.topic_body:
+        return _default_topic_body(variables)
+    builtins = {
+        "source": source or "-",
+        "route": route.name,
+        "task_id": task_id,
+        "client": client_id,
+        "now": time.strftime("%Y-%m-%d %H:%M:%S %z"),
+        "prompt": "",
+    }
+
+    def _sub(m: re.Match) -> str:
+        ref = m.group(1)
+        if ref.startswith("vars."):
+            return " ".join(str(variables.get(ref[5:], "")).split())
+        return builtins.get(ref, "")
+
+    return _PLACEHOLDER_RE.sub(_sub, route.topic_body).strip()
+
+
 # ── 请求处理 ──────────────────────────────────────────────────
 
 def handle(method: str, path: str, headers, body: bytes, peer_ip: str) -> tuple[int, dict]:
@@ -854,12 +900,14 @@ def _create_task(client: Client, headers, body: bytes) -> tuple[int, dict]:
         return 400, {"ok": False, "error": perr}
 
     title = f"{route.topic_title}"
-    if title_extra:
+    if title_extra and route.use_request_title:
         title = f"{title} · {title_extra}"
-    body_header = (
-        f"（外部事件触发的{'续跑' if thread_rec else '任务'}，正在独立处理…）\n"
-        f"route={route.name} · client={client.client_id} · source={source or '-'} · task_id={task_id}"
-    )
+    # 顶楼只贴一行关键字段（Charlie 2026-12-08：「你上来写这么长…缩短到只有有用信息」）。
+    # 提示词全文照样交给 agent，只是不贴进群；route/client/task_id 在日志里有。
+    body_header = render_topic_body(
+        route, variables=variables, source=source,
+        task_id=task_id, client_id=client.client_id,
+    ) or ("续跑" if thread_rec else "处理中…")
 
     action = "续跑" if thread_rec else "派发"
     try:
@@ -875,6 +923,7 @@ def _create_task(client: Client, headers, body: bytes) -> tuple[int, dict]:
                 cwd=route.cwd,
                 workspace=route.workspace_label,
                 body_header=body_header,
+                show_prompt=False,
             )
         else:
             coro = _deps.dispatch(
@@ -888,6 +937,7 @@ def _create_task(client: Client, headers, body: bytes) -> tuple[int, dict]:
                 cwd=route.cwd,
                 workspace=route.workspace_label,
                 body_header=body_header,
+                show_prompt=False,
                 agent=route.agent,
             )
         result = _deps.run_coro(coro, _DISPATCH_TIMEOUT_SEC)

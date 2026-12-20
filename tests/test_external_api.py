@@ -605,3 +605,51 @@ def test_public_callback_still_works_with_api_prefix_added(servers):
                           payload={"type": "url_verification", "challenge": "abc"},
                           headers={"Content-Type": "application/json"})
     assert code == 200 and payload["challenge"] == "abc"
+
+
+def test_topic_post_is_short_line_not_full_prompt(api):
+    """顶楼只贴一行 vars，不贴提示词全文（Charlie 2026-12-08 嫌顶楼太长）。"""
+    code, payload = _post({"route": "doc-extract", "prompt": "外部文本",
+                           "vars": {"case_id": "C1", "kind": "SUBMISSION"}})
+    assert code == 202, payload
+    _bot, kwargs = api.deps.calls[-1]
+    assert kwargs["show_prompt"] is False
+    assert kwargs["body_header"] == "case_id: C1 · kind: SUBMISSION"
+    assert "按 runbook 抽字段" not in kwargs["body_header"]
+    assert "按 runbook 抽字段" in kwargs["prompt"]   # agent 照样拿到完整提示词
+
+
+def test_topic_body_template_and_validation(api, tmp_path, monkeypatch):
+    monkeypatch.setenv("TEST_API_SECRET", SECRET)
+    path = _basic_cfg(tmp_path, api.workdir,
+                      required_vars="[case_id, kind, round]",
+                      topic_body='"{{vars.kind}} · 第 {{vars.round}} 轮"')
+    api.setup(path)
+    code, payload = _post({"route": "doc-extract",
+                           "vars": {"case_id": "C1", "kind": "RESUBMISSION", "round": "2"}})
+    assert code == 202, payload
+    _bot, kwargs = api.deps.calls[-1]
+    assert kwargs["body_header"] == "RESUBMISSION · 第 2 轮"
+
+    bad = _basic_cfg(tmp_path, api.workdir, topic_body='"{{vars.nope}}"')
+    with pytest.raises(ValueError):
+        external_api.Route.from_dict("x", {"profile": "spx", "chat_id": "oc_group",
+                                           "cwd": api.workdir, "instruction": "x",
+                                           "topic_body": "{{vars.nope}}"})
+    assert "doc-extract" not in external_api.load_config(bad).routes   # 坏 route 加载期就剔掉
+
+
+def test_format_dispatch_body_hides_prompt():
+    import dispatcher
+    assert dispatcher._format_dispatch_body("长提示词", "一行", show_prompt=False) == "一行"
+    full = dispatcher._format_dispatch_body("长提示词", "一行")
+    assert "【完整任务提示词】" in full and "长提示词" in full
+
+
+def test_use_request_title_false_drops_backend_title(api, tmp_path, monkeypatch):
+    monkeypatch.setenv("TEST_API_SECRET", SECRET)
+    api.setup(_basic_cfg(tmp_path, api.workdir, use_request_title="false"))
+    code, payload = _post({"route": "doc-extract", "title": "KYC 2130201370653171714 r1"})
+    assert code == 202, payload
+    _bot, kwargs = api.deps.calls[-1]
+    assert kwargs["title"] == "外部事件 · 抽取"

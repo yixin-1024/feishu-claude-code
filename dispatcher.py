@@ -5729,12 +5729,17 @@ def _dispatch_child_complete(
 _BOT_OPEN_ID_CACHE: dict[str, str] = {}   # app_id -> bot 自身 open_id（@自己触发用）
 
 
-def _format_dispatch_body(prompt: str, header: str = "") -> str:
+def _format_dispatch_body(prompt: str, header: str = "", show_prompt: bool = True) -> str:
     """新建子任务 thread 顶楼展示：状态 + 完整 worker prompt。
 
     header 可换掉默认那行状态说明（外部触发 API 用它标出 route / client / 来源），
     让群里一眼看出这条话题是谁派的。
+
+    show_prompt=False：顶楼只贴 header，不贴提示词全文（外部触发 API 用——提示词是
+    route 里写死的固定流程，贴进业务群只会刷屏。agent 照样拿到完整提示词，只是不展示）。
     """
+    if not show_prompt:
+        return header.strip() or "（正在处理…）"
     return (
         f"{header.strip() or '（cc-lark 子任务已派发，正在独立处理…）'}\n\n"
         "【完整任务提示词】\n"
@@ -6070,7 +6075,7 @@ async def dispatch_task(
     target_bot: "BotInstance | None" = None,
     model: str = "", effort: str = "",
     cwd: str = "", workspace: str = "", body_header: str = "",
-    runner: str = "",
+    runner: str = "", show_prompt: bool = True,
 ) -> dict:
     """在 group_chat_id 新开一条 thread 派一个独立 cc-lark 子会话跑 prompt。
 
@@ -6172,7 +6177,7 @@ async def dispatch_task(
         anchor = await child_bot.feishu.send_post_to_chat(
             chat_id=group_chat_id,
             title=f"🤖 {topic_title}",
-            body_text=_format_dispatch_body(prompt, body_header),
+            body_text=_format_dispatch_body(prompt, body_header, show_prompt),
             mention_open_id=child_user,
         )
     except Exception as e:
@@ -6304,6 +6309,7 @@ async def continue_task(
     title: str, prompt: str,
     model: str = "", effort: str = "",
     cwd: str = "", workspace: str = "", body_header: str = "",
+    show_prompt: bool = True,
 ) -> dict:
     """在一条**已有**派单话题里续一轮：完整 prompt 以回帖贴进话题，再 resume 该话题的
     session 跑一轮（外部触发 API 的 thread_id 用——同一 case 的补件/复审留在同一话题）。
@@ -6355,7 +6361,7 @@ async def continue_task(
     try:
         reply_mid = await target.feishu.reply_post(
             anchor, title=f"🔁 {topic_title}",
-            body_text=_format_dispatch_body(prompt, body_header),
+            body_text=_format_dispatch_body(prompt, body_header, show_prompt),
         )
     except Exception as e:
         return {"ok": False, "error": f"往话题贴续跑指令失败: {type(e).__name__}: {e}"}
