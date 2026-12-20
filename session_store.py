@@ -1281,3 +1281,45 @@ class SessionStore:
             chat_id = user_id
 
         return (await self._ensure_chat_data(user_id, chat_id))["current"]
+
+    def peek_thread_sessions(self, chat_id: str) -> list[dict]:
+        """只读：这个 bot 在某话题（"oc_xxx:omt_yyy"）里跑过的会话，当前那个在最前。
+
+        给别的 bot 用（peer_transcripts）：同一话题里另一个 bot 接手时，要知道这里之前
+        谁干过活、会话 id 是多少。**绝不建数据**（不走 _ensure_chat_data），没跑过就是 []。
+        返回副本；current 条目带 is_current=True，history 只有 session_id/runner/started_at/preview。
+        """
+        if not chat_id or ":" not in chat_id:
+            return []
+        out: list[dict] = []
+        seen: set = set()
+        # 共享话题桶优先；关了共享（THREAD_SHARED_SESSION=0）时话题数据在各发送人桶里
+        buckets = [self._data.get(SHARED_THREAD_UID)] + [
+            v for k, v in self._data.items() if k != SHARED_THREAD_UID
+        ]
+        for bucket in buckets:
+            chat = bucket.get(chat_id) if isinstance(bucket, dict) else None
+            if not isinstance(chat, dict):
+                continue
+            entries = [(chat.get("current"), True)] + [
+                (h, False) for h in reversed(chat.get("history") or [])
+            ]
+            for entry, is_current in entries:
+                sid = entry.get("session_id") if isinstance(entry, dict) else None
+                if not sid or sid in seen:
+                    continue
+                seen.add(sid)
+                out.append({**entry, "is_current": is_current})
+        return out
+
+    async def get_peer_seen(self, user_id: str, chat_id: str) -> dict:
+        """本会话已经转交过的「别的 bot 的过程记录」：{peer_key: 当时的源文件 mtime}。"""
+        cur = await self.get_current_raw(user_id, chat_id)
+        seen = cur.get("peer_seen")
+        return dict(seen) if isinstance(seen, dict) else {}
+
+    async def set_peer_seen(self, user_id: str, chat_id: str, seen: dict) -> None:
+        """记在 current 里：/new 换会话时 current 整个换掉，新会话会重新拿到全部记录。"""
+        chat_data = await self._ensure_chat_data(user_id, chat_id)
+        chat_data["current"]["peer_seen"] = dict(seen)
+        await self._save_async()

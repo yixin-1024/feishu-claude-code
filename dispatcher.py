@@ -3923,6 +3923,36 @@ async def _extract_message_text(
     return text, preview_text
 
 
+async def _peer_work_block(bot: BotInstance, user_id: str, chat_id: str) -> str:
+    """同一话题里本机别的 bot 干过的活 → 给本 bot 的提示词块（见 peer_transcripts）。
+
+    本会话第一次开工给全部，之后只给对方有新进展的；出任何错都只记日志、返回空串。
+    """
+    tag = bot.profile.name
+    try:
+        import peer_transcripts
+
+        cur = await bot.store.get_current_raw(user_id, chat_id)
+        fresh = not cur.get("session_id")
+        seen = await bot.store.get_peer_seen(user_id, chat_id)
+        snaps = peer_transcripts.snapshot(chat_id, tag, list(_bots.values()))
+        if not snaps:
+            return ""
+        block, new_seen = await asyncio.to_thread(
+            peer_transcripts.collect, chat_id, snaps,
+            self_cwd=cur.get("cwd") or "", seen=seen, fresh=fresh,
+        )
+        if new_seen != seen:
+            await bot.store.set_peer_seen(user_id, chat_id, new_seen)
+        if block:
+            log(tag, "thread", "info",
+                f"转交其他 bot 的工作过程（{'新会话' if fresh else '有更新'}）")
+        return block
+    except Exception as e:  # noqa: BLE001
+        log(tag, "thread", "warn", f"整理其他 bot 的工作过程失败（不影响本轮）: {e}")
+        return ""
+
+
 async def _attach_thread_context(
     bot: BotInstance, user_id: str, chat_id: str, thread_id: str, msg, text: str,
 ) -> Optional[str]:
@@ -3955,6 +3985,9 @@ async def _attach_thread_context(
                     pass
                 return None
         else:
+            peer_block = await _peer_work_block(bot, user_id, chat_id)
+            if peer_block:
+                context_block = f"{context_block}\n\n{peer_block}" if context_block else peer_block
             if context_block:
                 log(tag, "thread", "info",
                     f"注入上下文 last_seen={last_seen[:12] if last_seen else '-'}, "
