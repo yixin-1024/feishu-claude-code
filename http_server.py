@@ -1220,6 +1220,13 @@ def start_ngrok(port: int) -> Optional[str]:
     except Exception:
         pass
 
+    # 卡片回调早就走 WS 长连接了，ngrok 只是老的 HTTP 回调兜底。机器上根本没装时
+    # 别每次启动都 Popen 一把再报 warn（服务器上每次重启一条，纯噪音）。
+    import shutil
+    if not shutil.which("ngrok"):
+        log("global", "ngrok", "info", "未安装 ngrok，跳过（卡片回调走 WS 长连接）")
+        return None
+
     try:
         ngrok_domain = os.environ.get("NGROK_DOMAIN", "")
         ngrok_cmd = (

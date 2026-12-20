@@ -104,6 +104,9 @@ def _make_reload_all(ext_cfg_path: str):
 
 
 def main():
+    # 没走 log() 的 print 行（[scheduler/wake] [thread] [retry] …）补上时间戳
+    import log_util
+    log_util.install_stdout_timestamps()
     # 热重启（execve）过来的：上一个镜像留下的子进程现在归我们收尸，最先登记，
     # 免得它们退出后变僵尸（见 hot_restart.reap_inherited_children）。
     hot_handoff = os.environ.pop(hot_restart.ENV_HANDOFF, "")
@@ -347,6 +350,12 @@ def main():
             print(f"⚠️ quota_watcher 启动失败: {e}")
     else:
         print("   Claude 额度监控: 跳过（没有 claude 后端的 profile）")
+
+    # 9.0) 磁盘水位告警（12-16 根盘写满过一次，没人知道）
+    try:
+        runtime.start_disk_watcher(notify_profile, notify_open_id)
+    except Exception as e:
+        print(f"⚠️ 磁盘告警启动失败: {e}")
 
     # 9.1) Codex 额度监控：每 30 min 查一次，窗口重置时私信 owner（仅当有 codex profile）
     if any(getattr(p, "runner", "") == "codex" for p in config.PROFILES):

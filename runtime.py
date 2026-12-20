@@ -123,7 +123,7 @@ def profile_idle_seconds() -> dict[str, float]:
 # 用这个占位摘要把它们标记掉，避免每 10 分钟对同一批死条目空转（线上曾积压 1883 个、
 # 7 天 0 成功——循环永远只取前 5 个，而这 5 个的文件早不存在了）。
 SUMMARY_MISSING_MARK = "（会话文件已被 CLI 清理，无法生成摘要）"
-_SUMMARY_API_BATCH = 5        # 每个 profile 每轮最多真调 API 生成几条
+_SUMMARY_API_BATCH = 20       # 每个 profile 每轮最多真调 API 生成几条（haiku 很便宜；积压时 10 分钟消化 20 条）
 _SUMMARY_MISSING_BATCH = 300  # 每个 profile 每轮最多标记几条“文件已不存在”
 _SUMMARY_INTERVAL_SEC = 600
 _summary_last_pending: dict[str, int] = {}
@@ -263,10 +263,29 @@ def rotate_log_if_needed(path: str, max_bytes: int, keep: int = 3) -> bool:
     return True
 
 
+def _stdout_log_file() -> str:
+    """stdout 实际追加写的那个普通文件（systemd `StandardOutput=append:` / shell `>>`）。
+
+    服务器上 systemd 把 stdout 接到仓库里的 cc-lark.log，而默认路径是 Mac 启动器的
+    ~/.feishu-claude/cc-lark.log——轮转线程盯着一个不存在的文件，真日志从 9 月涨到
+    58MB 没人管。拿不到（不是 Linux / stdout 是终端或管道）就返回空串。
+    """
+    import os
+    import stat
+    try:
+        target = os.readlink("/proc/self/fd/1")
+        if os.path.isabs(target) and stat.S_ISREG(os.stat(target).st_mode):
+            return target
+    except OSError:
+        pass
+    return ""
+
+
 def _log_rotation_settings() -> tuple[str, int, int]:
     import os
     path = os.path.expanduser(
-        (os.getenv("CC_LARK_LOG_PATH") or "~/.feishu-claude/cc-lark.log").strip()
+        (os.getenv("CC_LARK_LOG_PATH") or _stdout_log_file()
+         or "~/.feishu-claude/cc-lark.log").strip()
     )
     try:
         max_mb = float(os.getenv("CC_LARK_LOG_MAX_MB", "50") or "50")
@@ -301,6 +320,84 @@ def start_log_rotation_thread() -> None:
     ).start()
     log("global", "log", "info",
         f"日志轮转已启动：{path} > {max_bytes // (1024 * 1024)}MB 时轮转，保留 {keep} 代")
+
+
+# ── 磁盘水位告警 ────────────────────────────────────────────
+# 12-16 根盘写满：消息处理抛 OSError、pending_resumes.json 写失败，没有任何提醒。
+# 每 10 分钟看一次 bot 用到的几个盘，超过阈值私聊 owner；同一个盘一天最多提醒一次，
+# 回落到阈值以下再涨上去算新事件（全局事件只私聊一条，别在话题里刷）。
+#   CC_LARK_DISK_ALERT_PCT  默认 90；0 = 关闭
+
+_disk_alerted_at: dict[str, float] = {}
+
+
+def _disk_paths() -> list[str]:
+    import os
+    paths = [os.path.dirname(os.path.abspath(__file__)), os.path.expanduser("~/.feishu-claude")]
+    extra = os.getenv("CC_LARK_DISK_ALERT_PATHS", "/mnt/data")
+    paths += [p.strip() for p in extra.split(",") if p.strip()]
+    seen, out = set(), []
+    for p in paths:
+        try:
+            dev = os.stat(p).st_dev
+        except OSError:
+            continue
+        if dev not in seen:
+            seen.add(dev)
+            out.append(p)
+    return out
+
+
+def disk_alerts(threshold_pct: float, *, now: Optional[float] = None,
+                usage_fn=None) -> list[str]:
+    """返回这一轮该发的告警文本（已按盘一天一次去重）。usage_fn 便于测试。"""
+    import shutil
+    now = time.time() if now is None else now
+    usage_fn = usage_fn or shutil.disk_usage
+    msgs = []
+    for path in _disk_paths():
+        try:
+            u = usage_fn(path)
+        except OSError:
+            continue
+        pct = u.used / u.total * 100 if u.total else 0
+        if pct < threshold_pct:
+            _disk_alerted_at.pop(path, None)
+            continue
+        last = _disk_alerted_at.get(path)
+        if last is not None and now - last < 86400:
+            continue
+        _disk_alerted_at[path] = now
+        msgs.append(
+            f"💾 磁盘快满了：{path} 已用 {pct:.0f}%（剩 {u.free / 1024**3:.1f}G）。"
+            f"写满时 bot 收不了消息、续跑记录也存不下（12-16 出过一次）。"
+        )
+    return msgs
+
+
+def start_disk_watcher(notify_profile: str, notify_open_id: str) -> None:
+    import os
+    try:
+        threshold = float(os.getenv("CC_LARK_DISK_ALERT_PCT", "90") or "90")
+    except ValueError:
+        threshold = 90.0
+    bot = _bots.get(notify_profile)
+    if threshold <= 0 or bot is None or not notify_open_id or _bot_loop is None:
+        return
+
+    def _loop():
+        while True:
+            try:
+                for text in disk_alerts(threshold):
+                    log("global", "disk", "warn", text)
+                    asyncio.run_coroutine_threadsafe(
+                        bot.feishu.send_text_to_user(notify_open_id, text), _bot_loop)
+            except Exception as e:  # noqa: BLE001
+                log("global", "disk", "warn", f"磁盘检查失败: {e}")
+            time.sleep(600)
+
+    threading.Thread(target=_loop, daemon=True, name="disk-watch").start()
+    log("global", "disk", "info", f"磁盘告警已启动：超过 {threshold:.0f}% 私聊提醒")
 
 
 # ── Claude Max 用量监控（5h/7d 跨阈值 + 重置通报）─────────────
@@ -564,6 +661,10 @@ def start_profile_ws(bot: BotInstance) -> None:
             # （36 小时 342 条，占日志 ERROR 七成，真错误被淹没）。注册 no-op 吞掉。
             .register_p2_im_message_reaction_created_v1(lambda _e: None)
             .register_p2_im_message_reaction_deleted_v1(lambda _e: None)
+            # 开发者后台还订阅着 v1.0 旧版「接收消息」（p1 `message`），v2 那份已经处理了。
+            # 不注册的话 SDK 每条消息每个 bot 都刷一行 ERROR "processor not found,
+            # type: message"——12-13~12-20 一周 5015 条，占日志 ERROR 的 99%。
+            .register_p1_customized_event("message", lambda _e: None)
             .build()
         )
         return lark.ws.Client(
