@@ -19,7 +19,8 @@ Content-Length 写回会让 client 的 initialize 等不到响应、30s 握手�
 
 当前工具：
   wake_me_in(minutes, note) —— 安排 N 分钟后在「当前这条 Lark 话题」里自动开一个
-  新 turn，把 note 作为 prompt 续上。本轮调用后应当 END THE TURN、不要在原地干等。
+  新 turn，把 note 作为 prompt 续上（续接本话题原会话，不是新会话）。本轮调用后应当
+  END THE TURN、不要在原地干等。
 
 会话上下文（chat / thread / 归属人 / profile / 回复锚点 / 回调端口）由 bot 在
 spawn claude 时通过 --mcp-config 的 env 块注入到本进程环境里（CC_LARK_*），模型
@@ -275,8 +276,14 @@ WAKE_TOOL = {
         "you need to wait for something (CI/deploy/rate-limit reset/just a delay) and "
         "want to check back later WITHOUT blocking the current turn. After calling it, "
         "you should END THE TURN — do NOT sleep or busy-wait (the runtime kills idle "
-        "turns). The woken turn starts a FRESH session in the same thread, so write "
-        "`note` self-contained: what you were doing + exactly what to check/do on wake. "
+        "turns). The woken turn RESUMES this thread's existing session (your earlier "
+        "context is still there), but still write `note` self-contained — what you were "
+        "doing + exactly what to check/do on wake — so the work survives if that session "
+        "is ever lost. Prompt cache: Claude's cache expires after 1 hour, so prefer "
+        "minutes <= 55 when you have the choice; 60 sits right on the edge and anything "
+        "longer re-reads the whole context uncached (codex is reliable within ~30 min). "
+        "If you genuinely need to wait longer, just schedule the real wait — don't add "
+        "empty wakes only to keep the cache warm. "
         "Thread/recipient/profile context is supplied automatically — you do NOT pass it. "
         "A visible notice stating the exact wake time is AUTO-POSTED to this thread, so "
         "the user can see a wake is already queued (and won't manually re-wake you) — you "
