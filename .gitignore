@@ -57,3 +57,10 @@ prompts/*
 !prompts/telegram.md
 # 但 .bak.<TS> 仍然忽略（应急快速回滚快照，不该污染历史）
 prompts/*.bak.*
+
+# 手工改代码 / 配置前留的快照（dispatcher.py.bak-<日期>、external_triggers.yaml.bak1205arb …）。
+# 12-20 根目录堆了 35 个，已挪到 ~/.feishu-claude/backups/repo-bak/。以后改动靠 git，
+# 真要留快照也请放那个目录。
+*.bak
+*.bak-*
+*.bak[0-9]*
