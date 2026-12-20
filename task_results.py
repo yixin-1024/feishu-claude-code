@@ -48,14 +48,21 @@ def begin(*, thread_id: str, profile: str, user_id: str, title: str,
                 updated_at=time.time()))
 
 
+_RESULT_MAX_CHARS = 40_000
+
+
 def finish(thread_id: str, *, ok: bool, text: str, cancelled: bool = False) -> None:
     path = _path(thread_id)
     record = json.loads(path.read_text())
     # A duplicate callback must not rewrite a terminal result.
     if record["status"] != "running":
         return
+    text = str(text)
+    # 存 40k：12k 时一周里最长的子任务结果 7.4k，留足余量；超了明确标出来，
+    # 别让调用方以为拿到的是全文（get_task_result 原样返回这两个字段）。
     record.update(status="cancelled" if cancelled else ("completed" if ok else "failed"),
-                  result=str(text)[:12000], updated_at=time.time())
+                  result=text[:_RESULT_MAX_CHARS], result_chars=len(text),
+                  truncated=len(text) > _RESULT_MAX_CHARS, updated_at=time.time())
     _write(record)
 
 

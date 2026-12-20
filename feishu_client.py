@@ -82,6 +82,22 @@ def _load_non_retryable_codes() -> frozenset:
 
 NON_RETRYABLE_CODES = _load_non_retryable_codes()
 
+# 目标消息已经没了（被撤回 / 话题被删）：重试、换个方式再发都没有意义。
+# 不受 LARK_NO_RETRY_CODES 覆盖影响，永远短路。12-18 18 点一个话题被删，
+# 一小时里对着它 patch/回退了 76 次。
+MESSAGE_GONE_CODES = frozenset({230011})
+
+
+def is_message_gone(err: BaseException) -> bool:
+    """飞书报「消息已撤回」：这条卡片 / 消息不在了，后续推送应该直接停。"""
+    code = getattr(err, "code", None)
+    if code is None:
+        return "was withdrawn" in str(err)
+    try:
+        return int(code) in MESSAGE_GONE_CODES
+    except (TypeError, ValueError):
+        return False
+
 
 def _card_mode() -> str:
     """统一卡片渲染模式：v1 / v2 / cardkit（缺省 v2）。
@@ -546,6 +562,9 @@ class FeishuClient:
                 last_error = e
                 # 额度耗尽等不可重试码：重试纯属白烧额度，立即放弃
                 code = getattr(e, "code", None)
+                if code is not None and code in MESSAGE_GONE_CODES:
+                    print(f"[retry] 错误码 {code}：消息已撤回/不存在，不再重试", flush=True)
+                    raise
                 if code is not None and code in NON_RETRYABLE_CODES:
                     print(f"[retry] 错误码 {code} 不可重试（如额度耗尽），立即放弃: {e}", flush=True)
                     raise

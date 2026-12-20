@@ -48,7 +48,7 @@ from card_security import (
 from agent_runner import run_agent
 from auto_continue import IncompleteTaskError
 from claude_runner import is_safeguards_error_text
-from feishu_client import _err_desc
+from feishu_client import _err_desc, is_message_gone
 from display_pages import publish_full_display
 from commands import (
     MODEL_SHORTCUTS, ModelShortcutUnavailable, apply_model_shortcut,
@@ -2364,6 +2364,63 @@ async def _run_and_display(
         RUN_GATE.release()
 
 
+# ── 每轮运行记录（runs.jsonl）────────────────────────────────────
+# 以前跑完只记一行「完成 runner=claude session=…」：没有耗时、首响、token、成败，
+# 「哪个群最费额度 / 最近是不是变慢了」答不上来。每轮收尾追加一行 JSON：
+#   ~/.feishu-claude/runs.jsonl（CC_LARK_RUNS_LOG 改路径；设成空串关掉）
+# 超过 50MB 滚一代（.1），不用另配 logrotate。
+
+def _runs_log_path() -> str:
+    raw = os.getenv("CC_LARK_RUNS_LOG")
+    if raw is None:
+        raw = "~/.feishu-claude/runs.jsonl"
+    return os.path.expanduser(raw.strip()) if raw.strip() else ""
+
+
+def _record_run_metrics(bot, *, chat_id: str, session, run_t0: float, first_output_ts: float,
+                        success: bool, usage: Optional[dict], retries: int, error,
+                        stopped: bool, adopted: bool, wake: bool) -> None:
+    path = _runs_log_path()
+    if not path:
+        return
+    try:
+        now = time.time()
+        u = usage or {}
+        raw_chat, _, thread = (chat_id or "").partition(":")
+        rec = {
+            "ts": time.strftime("%Y-%m-%dT%H:%M:%S"),
+            "profile": bot.profile.name,
+            "chat": raw_chat, "thread": thread,
+            "runner": getattr(session, "runner", "") or "",
+            "model": getattr(session, "model", "") or "",
+            "effort": getattr(session, "effort", "") or "",
+            "session": (getattr(session, "session_id", "") or "")[:36],
+            "elapsed_s": round(now - run_t0, 1),
+            "first_output_s": round(first_output_ts - run_t0, 1) if first_output_ts else None,
+            "ok": bool(success) and not stopped,
+            "stopped": bool(stopped),
+            "retries": int(retries or 0),
+            "error": f"{type(error).__name__}: {str(error)[:160]}" if error else "",
+            "input_tokens": u.get("input_tokens"),
+            "output_tokens": u.get("output_tokens"),
+            "cache_read_tokens": u.get("cache_read_input_tokens", u.get("_cached_input_tokens")),
+            "cache_write_tokens": u.get("cache_creation_input_tokens"),
+            "context_tokens": u.get("_context_tokens"),
+            "cost_usd": u.get("total_cost_usd") or u.get("cost_usd"),
+            "adopted": adopted, "wake": wake,
+        }
+        line = json.dumps(rec, ensure_ascii=False) + "\n"
+        try:
+            if os.path.getsize(path) > 50 * 1024 * 1024:
+                os.replace(path, path + ".1")
+        except OSError:
+            pass
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(line)
+    except Exception as e:  # noqa: BLE001 — 记账失败绝不影响任务
+        log(bot.profile.name, "metrics", "warn", f"runs.jsonl 写入失败: {type(e).__name__}: {e}")
+
+
 async def _execute_run(
     bot: BotInstance,
     user_id: str, chat_id: str, is_group: bool,
@@ -2453,6 +2510,8 @@ async def _execute_run(
     last_push_time = 0.0
     push_failures = 0
     push_muted_until = 0.0
+    # 卡片被撤回 / 话题被删（230011）：之后的帧、终态卡、回退都不再往这条消息上推
+    card_gone = False
     _PUSH_INTERVAL = 0.4
     _MAX_STREAM_DISPLAY = 2500
     full_process = (session.runner or "").strip().lower() == "agy"
@@ -2462,12 +2521,15 @@ async def _execute_run(
     start_ts = time.time()
     run_t0 = start_ts  # 整轮起点（start_ts 在重试 / 切模型时会被重置，标题栏的总耗时看这个）
     last_output_ts = start_ts
+    first_output_ts = 0.0  # 第一次有输出（工具调用或正文）——runs.jsonl 的首响时间
     # 2026-08-27 实测：一次 maka 轮次里 runner 已返回、"完成"已落日志，卡片却被心跳
     # 一路刷到 12 分钟且始终停在流式帧（无终态、无 ✅），/stop 才解开。cancel 路径看不
     # 出问题，所以这里加一道与取消无关的闸门：收尾一开始就置位，心跳自己退出。
     run_finished = False
     # (工具名, 主参数短文本, 起始时间)——footer 显示「正在跑什么」
     current_tool: tuple[str, str, float] | None = None
+    # 工具都跑完了、模型还没出正文：从这一刻起算「等待模型回复」（codex 会分开报开始 / 结束）
+    tools_done_at = 0.0
     pty_warning: tuple[str, float] | None = None  # (label, since_ts) — PTY 抓到的 API 限流/过载提示
     _adopt_display = (adopt or {}).get("display") or {}
     if adopt:
@@ -2506,8 +2568,8 @@ async def _execute_run(
         3. 连续失败只"静音"一段时间，不永久关掉 —— 网络抖 10 秒不该让接下来
            40 分钟的卡片全哑掉（老逻辑 push_failures>=3 后此 run 再不推送）。
         """
-        nonlocal push_failures, push_muted_until
-        if _stopping():
+        nonlocal push_failures, push_muted_until, card_gone
+        if _stopping() or card_gone:
             return
         if push_failures >= _PUSH_FAILURE_LIMIT and time.time() < push_muted_until:
             return
@@ -2528,6 +2590,11 @@ async def _execute_run(
                 bot.feishu.update_card(card_msg_id, content, card=card), timeout=_PUSH_TIMEOUT)
             push_failures = 0
         except Exception as push_err:
+            if is_message_gone(push_err):
+                card_gone = True
+                log(bot.profile.name, "stream", "info",
+                    "卡片已被撤回 / 话题已删除，本轮不再刷新这张卡（任务照常跑完，结果落 outbox）")
+                return
             push_failures += 1
             if push_failures >= _PUSH_FAILURE_LIMIT:
                 push_muted_until = time.time() + _PUSH_MUTE_SECONDS
@@ -2569,6 +2636,8 @@ async def _execute_run(
         _ask_id = getattr(active_run, "pending_ask", "")
         if isinstance(_ask_id, str) and _ask_id:
             footer.append(f"❓ 等你回答 {_fmt_duration(idle)}")
+        elif not current_tool and tools_done_at and now - tools_done_at >= 3:
+            footer.append(f"💭 工具已跑完，等待模型回复 {_fmt_duration(now - tools_done_at)}")
         elif idle >= 30:
             _r = (session.runner or "").strip().lower()
             if _r in _NON_STREAMING_RUNNERS:
@@ -2598,8 +2667,11 @@ async def _execute_run(
 
     async def on_tool_use(name: str, inp: dict):
         nonlocal accumulated, last_push_time, plan_exited, current_tool, last_output_ts
+        nonlocal first_output_ts, tools_done_at
         if _stopping():
             return
+        if not first_output_ts:
+            first_output_ts = time.time()
         if name.lower() == "exitplanmode":
             plan_exited = True
             return
@@ -2656,15 +2728,29 @@ async def _execute_run(
             tool_history.append(tool_line)
             tool_full.append(tool_line_full)
             tool_idents.append(((name or "").lower(), ident))
-        current_tool = (name, _short_arg(_tool_primary_arg(inp), 36), time.time())
+        short = _short_arg(_tool_primary_arg(inp), 36)
+        status = str(inp.get("status") or "") if isinstance(inp, dict) else ""
+        if status in ("completed", "failed"):
+            # 结束事件只停表，不重新开表（以前 codex 的 completed 也把计时清零重算，
+            # 卡片上一个早跑完的命令还在「🔧 bash … 35s」地涨）。别的工具还在跑就留着它。
+            if current_tool is None or (current_tool[0], current_tool[1]) == (name, short):
+                current_tool = None
+                tools_done_at = time.time()
+        else:
+            current_tool = (name, short, time.time())
+            tools_done_at = 0.0
         last_output_ts = time.time()
         await push_live()
         last_push_time = time.time()
 
     async def on_text_chunk(chunk: str):
         nonlocal accumulated, last_push_time, current_tool, last_output_ts
+        nonlocal first_output_ts, tools_done_at
         if _stopping():
             return
+        tools_done_at = 0.0
+        if not first_output_ts:
+            first_output_ts = time.time()
         if current_tool:
             current_tool = None
         accumulated += chunk
@@ -3339,6 +3425,12 @@ async def _execute_run(
                 pass
             log(bot.profile.name, "card", "info",
                 f"心跳已停，开始收尾 success={success} 耗时={time.time() - start_ts:.0f}s")
+            _record_run_metrics(
+                bot, chat_id=chat_id, session=session, run_t0=run_t0,
+                first_output_ts=first_output_ts, success=success, usage=final_usage,
+                retries=retry_count + stall_count, error=None if success else last_exc,
+                stopped=_stopping(), adopted=bool(adopt), wake="[⏰ 自动唤醒]" in (text or "")[:200],
+            )
 
         if not success:
             # claude_pty 撞用量上限 / API 错误时，会把崩溃前的 session id 挂在异常上
@@ -3554,15 +3646,32 @@ async def _execute_run(
             except Exception as e:
                 if _stopping():
                     return
-                log(bot.profile.name, "card", "error", f"卡片更新失败，回退发文本: {e}")
-                # 卡片更新失败时流式卡可能仍开着，先收尾
-                await bot.feishu.finalize_streaming_card(card_msg_id)
+                if card_gone or is_message_gone(e):
+                    # 卡片 / 话题被人撤回删除了：用户不想在那儿看到它，别换个地方再发一遍。
+                    # 结果照样落 outbox，绝不丢。
+                    log(bot.profile.name, "card", "warn",
+                        "卡片已被撤回 / 话题已删除，不回退发送，结果落 outbox")
+                    saved = bot.feishu.save_outbox(
+                        final, kind="result", error=str(e),
+                        meta={"chat_id": chat_id, "user": user_id,
+                              "card_msg_id": card_msg_id, "session": new_session_id or ""},
+                    )
+                    if saved:
+                        log(bot.profile.name, "outbox", "info", f"结果已落 outbox: {saved}")
+                    fallback_to_text = False
+                else:
+                    fallback_to_text = True
+                    log(bot.profile.name, "card", "error", f"卡片更新失败，回退发文本: {e}")
+                    # 卡片更新失败时流式卡可能仍开着，先收尾
+                    await bot.feishu.finalize_streaming_card(card_msg_id)
                 if _stopping():
                     return
                 try:
-                    if is_group and notify_msg_id:
-                        await bot.feishu.reply_card(notify_msg_id, content=final, loading=False)
-                    else:
+                    # 回退发真正的纯文本：卡片多半是渲染 / 体积 / WAF 出的问题，再发一张卡
+                    # 大概率同样失败（以前这里是 reply_card，名为「回退发文本」实际又是卡片）
+                    if fallback_to_text and is_group and notify_msg_id:
+                        await bot.feishu.reply_text(notify_msg_id, final)
+                    elif fallback_to_text:
                         await bot.feishu.send_text_to_user(user_id, final)
                 except Exception as fallback_err:
                     if _stopping():
@@ -5670,6 +5779,32 @@ async def _dispatch_safe_reply(bot: BotInstance, anchor: str, text: str) -> None
         log(bot.profile.name, "dispatch", "warn", f"回父 thread 失败: {type(e).__name__}: {e}")
 
 
+# 批次收口时内联子任务结果的预算。以前每条只留前 1500 字：12-13~19 回报父话题的
+# 121 个完成结果里 63 个（52%）超长，结论常在结尾（「检查通过，但还没上线」），
+# 父 agent 只看开头就可能报错状态。现在按批次总预算分，超长的保留首尾、标明截断。
+_WAVE_INLINE_TOTAL = 48_000
+_WAVE_INLINE_MAX = 8_000
+_WAVE_INLINE_MIN = 2_500
+
+
+def _wave_inline_budget(n: int) -> int:
+    if n <= 0:
+        return _WAVE_INLINE_MAX
+    return max(_WAVE_INLINE_MIN, min(_WAVE_INLINE_MAX, _WAVE_INLINE_TOTAL // n))
+
+
+def _clip_head_tail(text: str, budget: int, thread: str) -> tuple[str, int]:
+    """超过 budget 就留开头 60% + 结尾 40%，中间换成说明。返回 (文本, 原长度或 0)。"""
+    if len(text) <= budget:
+        return text, 0
+    head_n = int(budget * 0.6)
+    tail_n = budget - head_n
+    omitted = len(text) - head_n - tail_n
+    marker = (f"\n\n…（中间省略 {omitted} 字。完整结果：get_task_result(thread_id=\"{thread}\")；"
+              f"讨论过程：read_thread(thread_id=\"{thread}\")）…\n\n")
+    return text[:head_n] + marker + text[-tail_n:], len(text)
+
+
 async def _dispatch_wake_parent(grp: dict) -> None:
     """父的子任务批次全部完成 → 唤醒父 agent 一次去收口（监工闭环）。
 
@@ -5680,12 +5815,13 @@ async def _dispatch_wake_parent(grp: dict) -> None:
     bot = grp["bot"]
     results = grp.get("results", [])
     blocks = []
+    per_result = _wave_inline_budget(len(results))
     for title, thread, text, ok in results:
         head = f"━━ {title} {'✅' if ok else '⚠️ 未完成'}（thread {thread}）"
-        body = (text or "").strip() or "（子会话无文本输出）"
-        if len(body) > 1500:
-            body = body[:1500] + f'\n…（截断，完整用 read_thread(thread_id="{thread}")）'
-        blocks.append(f"{head}\n{body}")
+        body, cut = _clip_head_tail((text or "").strip(), per_result, thread)
+        if cut:
+            head += f" ⚠️ 结果共 {cut} 字，只内联了首尾"
+        blocks.append(f"{head}\n{body or '（子会话无文本输出）'}")
     joined = "\n\n".join(blocks) or "（无结果）"
     # 父话题里先贴一张汇总表（任务 / 状态 / 耗时 / 摘要），再贴公告唤醒父 agent
     if grp.get("anchor") and results:

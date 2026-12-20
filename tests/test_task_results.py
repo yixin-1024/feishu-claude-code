@@ -68,3 +68,33 @@ def test_mcp_result_is_structured_and_owner_checked(monkeypatch):
     assert out["structuredContent"]["status"] == "running"
     monkeypatch.setenv("CC_LARK_USER_ID", "ou_b")
     assert cc_mcp_server._tool_get_task_result({"thread_id": "omt_private"})["isError"]
+
+
+def test_finish_keeps_long_results_and_flags_truncation(tmp_path, monkeypatch):
+    import task_results as tr
+    monkeypatch.setattr(tr, "_path", lambda tid: tmp_path / f"{tid}.json")
+    tr.begin(thread_id="t1", profile="p", user_id="u", title="x", chat_id="c")
+    tr.finish("t1", ok=True, text="a" * 9000 + "结论：还没上线")
+    rec = tr.get("t1", profile="p", user_id="u")
+    assert rec["result"].endswith("结论：还没上线") and not rec["truncated"]
+    assert rec["result_chars"] == 9000 + len("结论：还没上线")
+
+    tr.begin(thread_id="t2", profile="p", user_id="u", title="x", chat_id="c")
+    tr.finish("t2", ok=True, text="b" * (tr._RESULT_MAX_CHARS + 5))
+    rec = tr.get("t2", profile="p", user_id="u")
+    assert rec["truncated"] and len(rec["result"]) == tr._RESULT_MAX_CHARS
+
+
+def test_wave_inline_keeps_tail_conclusion():
+    import dispatcher
+    text = "过程" * 6000 + "检查通过，但还没上线"
+    body, cut = dispatcher._clip_head_tail(text, dispatcher._wave_inline_budget(3), "omt_x")
+    assert cut == len(text)
+    assert body.endswith("检查通过，但还没上线")
+    assert 'get_task_result(thread_id="omt_x")' in body
+    short, cut2 = dispatcher._clip_head_tail("短结果", 2500, "omt_y")
+    assert short == "短结果" and cut2 == 0
+    # 批次越大每条越短，但不低于下限
+    assert dispatcher._wave_inline_budget(1) == dispatcher._WAVE_INLINE_MAX
+    assert dispatcher._wave_inline_budget(15) == dispatcher._WAVE_INLINE_TOTAL // 15
+    assert dispatcher._wave_inline_budget(100) == dispatcher._WAVE_INLINE_MIN
