@@ -162,6 +162,56 @@ async def test_fetch_card_texts_degrades_quietly_when_lark_cli_fails(monkeypatch
     assert await _fetch_card_texts_as_user(["om_a"], "") == {}
 
 
+@pytest.mark.asyncio
+async def test_fetch_card_texts_backs_off_when_profile_has_no_user_auth(monkeypatch, capsys):
+    """没做过 user 授权的 profile（larkgpt 等）：以前每轮都起一次 lark-cli、往日志倒 9 行
+    JSON、一条也捞不到。现在第一次认出来就歇十分钟，日志只留一行。"""
+    import thread_context
+
+    monkeypatch.setattr(thread_context, "_no_user_auth_until", {})
+    calls = []
+    no_auth = json.dumps({
+        "ok": False, "identity": "user",
+        "error": {"type": "authentication", "subtype": "token_missing",
+                  "message": "need_user_authorization (user: )"},
+    }, indent=2).encode()
+
+    class _Proc:
+        returncode = 3
+
+        def __init__(self, stderr):
+            self._stderr = stderr
+
+        async def communicate(self):
+            return b"", self._stderr
+
+    stderr_for = {"larkgpt": no_auth, "spx": b'{\n  "ok": false,\n  "error": "rate limited"\n}'}
+
+    async def fake_exec(*cmd, **kw):
+        calls.append(cmd)
+        return _Proc(stderr_for[cmd[2]])
+
+    monkeypatch.setattr("asyncio.create_subprocess_exec", fake_exec)
+
+    assert await _fetch_card_texts_as_user(["om_a"], "larkgpt") == {}
+    assert await _fetch_card_texts_as_user(["om_b"], "larkgpt") == {}
+    assert len(calls) == 1
+    out = capsys.readouterr().out
+    assert out.count("\n") == 1 and "larkgpt" in out and "auth login" in out
+
+    # 别的 profile、别的报错不受影响：照常每次都试，报错压成一行
+    assert await _fetch_card_texts_as_user(["om_c"], "spx") == {}
+    assert await _fetch_card_texts_as_user(["om_c"], "spx") == {}
+    assert len(calls) == 3
+    out = capsys.readouterr().out
+    assert out.count("\n") == 2 and "rate limited" in out
+
+    # 过了有效期再试（期间补了授权就能恢复）
+    thread_context._no_user_auth_until["larkgpt"] = 0.0
+    await _fetch_card_texts_as_user(["om_d"], "larkgpt")
+    assert len(calls) == 4
+
+
 def test_normal_bot_card_still_parses_markdown():
     """转发形态的判别不能误伤 bot 自己发的卡片（elements 是 list[dict]）。"""
     msg = _thread_msg("interactive", {

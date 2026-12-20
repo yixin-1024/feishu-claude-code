@@ -62,6 +62,17 @@ _CARD_FETCH_MAX = 20
 _CARD_FETCH_CHARS = 4000
 _CARD_FETCH_TIMEOUT = 20
 
+# 这个 lark-cli profile 压根没做过 user 授权 → 记一笔，这段时间内不再为它起 lark-cli。
+# 2026-12-20 盘点：main 以外的 bot（larkgpt / compliance / research / wufeng…）都没授权，
+# 每轮照样起一次进程、往日志倒 9 行 JSON，一次也没捞到过。授权得人去做，十分钟复查一次
+# 就够（期间补了授权，最多晚十分钟生效）。
+_NO_USER_AUTH_TTL = 600
+_no_user_auth_until: dict[str, float] = {}
+
+
+def _user_auth_missing(stderr_text: str) -> bool:
+    return "need_user_authorization" in stderr_text or "token_missing" in stderr_text
+
 
 def _unwrap_card(content: str) -> str:
     """lark-cli 把卡片正文渲染成 `<card>…</card>`，剥掉外壳。"""
@@ -87,6 +98,8 @@ async def _fetch_card_texts_as_user(
     部分，caller 对没捞到的退回占位提示。
     """
     if not message_ids or not cli_profile:
+        return {}
+    if time.monotonic() < _no_user_auth_until.get(cli_profile, 0.0):
         return {}
 
     out: dict[str, str] = {}
@@ -115,7 +128,17 @@ async def _fetch_card_texts_as_user(
                 print(f"[thread] user 身份补捞卡片正文超时（{len(batch)} 条）", flush=True)
                 continue
             if proc.returncode != 0:
-                err = stderr.decode("utf-8", errors="replace")[:200]
+                raw_err = stderr.decode("utf-8", errors="replace")
+                if _user_auth_missing(raw_err):
+                    _no_user_auth_until[cli_profile] = time.monotonic() + _NO_USER_AUTH_TTL
+                    print(
+                        f"[thread] lark-cli profile {cli_profile} 没有 user 授权，别人卡片的正文"
+                        f"读不到；{_NO_USER_AUTH_TTL // 60} 分钟内不再试"
+                        f"（补授权：lark-cli --profile {cli_profile} auth login）",
+                        flush=True,
+                    )
+                    break
+                err = " ".join(raw_err.split())[:200]  # 压成一行，别把整段 JSON 倒进日志
                 print(f"[thread] 补捞卡片正文失败 rc={proc.returncode}: {err}", flush=True)
                 continue
             payload = json.loads(stdout.decode("utf-8", errors="replace"))
