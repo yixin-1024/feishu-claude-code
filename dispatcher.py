@@ -545,6 +545,11 @@ async def adopt_handoff(path: str) -> set:
     import run_host
 
     recs = hot_restart.take_handoff(path) if path else []
+    # 父批次先读回来：接管的子任务可能很快就跑完，得先知道它属于哪一批
+    try:
+        restore_dispatch_parents()
+    except Exception as e:  # noqa: BLE001
+        log("global", "dispatch", "warn", f"恢复父批次失败: {type(e).__name__}: {e}")
     adopted: set = set()
     keep_dirs: set = set()
     for rec in recs:
@@ -2352,7 +2357,7 @@ async def _run_and_display(
         return None
 
     try:
-        return await _execute_run(
+        res = await _execute_run(
             bot,
             user_id, chat_id, is_group, text, card_msg_id, session, notify_msg_id,
             preview_text=preview_text,
@@ -2362,6 +2367,9 @@ async def _run_and_display(
         )
     finally:
         RUN_GATE.release()
+    if _RESTORED_CHILDREN:
+        _finish_restored_child(chat_id, res)
+    return res
 
 
 # ── 每轮运行记录（runs.jsonl）────────────────────────────────────
@@ -5535,6 +5543,188 @@ def _dispatch_active(chat_id: str) -> int:
 # 只在 dispatch_task 带了父上下文（parent_thread/parent_anchor）时启用；缺则退化成纯 fire-and-forget。
 _DISPATCH_PARENTS: dict[str, dict] = {}
 
+# ── 父批次落盘：重启之后照样向父话题交差 ─────────────────────────────
+# 以前 _DISPATCH_PARENTS 只在内存里：热重启 execve 后子任务进程被接管、照常跑完，
+# 但「它属于哪一批、还差几个、跑完叫醒谁」全丢了——父 agent 永远等不到汇总
+# （12-20 复盘：一条子任务结果记录停在 running 15 小时）。冷重启时子任务被停掉，
+# 旧进程还会把它们当「⚠️ 未完成」报给父话题，可续跑起来以后又没人管。
+# 现在每次变动都落盘；新进程启动时读回来，子话题里的任务（接管的 / 续跑的）
+# 跑完时由 _run_and_display 接着交差。
+_PARENT_KEYS = ("thread", "anchor", "chat", "user", "pending", "results",
+                "durations", "t0", "children", "created_at")
+_RESTORED_CHILDREN: dict[str, dict] = {}   # 子会话 chat_key（oc:omt）-> {ptid, title, thread}
+_RESTORED_CHILD_GRACE_SEC = int(os.getenv("CC_LARK_RESTORED_CHILD_GRACE_SEC", str(6 * 3600)))
+_PARENT_STATE_MAX_AGE_SEC = 48 * 3600
+
+
+def _dispatch_parents_path() -> str:
+    raw = os.getenv("CC_LARK_DISPATCH_PARENTS")
+    if raw:
+        return os.path.expanduser(raw)
+    return os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "dispatch_parents.json")
+
+
+def _persist_dispatch_parents() -> None:
+    snap = {}
+    for ptid, g in _DISPATCH_PARENTS.items():
+        rec = {k: g[k] for k in _PARENT_KEYS if k in g}
+        rec["profile"] = getattr(getattr(g.get("bot"), "profile", None), "name", "")
+        snap[ptid] = rec
+    path = _dispatch_parents_path()
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(snap, f, ensure_ascii=False)
+        os.replace(tmp, path)
+    except Exception as e:  # noqa: BLE001 — 落盘失败只影响重启后的交差
+        log("global", "dispatch", "warn", f"父批次落盘失败: {type(e).__name__}: {e}")
+
+
+def _task_result_status(thread: str) -> tuple[str, str]:
+    """直接读子任务结果文件（不校验调用方身份，只给重启恢复用）→ (status, result)。"""
+    import task_results
+    try:
+        rec = json.loads(task_results._path(thread).read_text())
+        return str(rec.get("status") or ""), str(rec.get("result") or "")
+    except Exception:  # noqa: BLE001
+        return "", ""
+
+
+def restore_dispatch_parents(now: Optional[float] = None) -> int:
+    """新进程启动时读回父批次。已经有结果的子任务直接记上；还在跑的登记到
+    _RESTORED_CHILDREN，等它所在话题的下一次运行结束时交差。返回恢复了几批。"""
+    path = _dispatch_parents_path()
+    try:
+        with open(path, encoding="utf-8") as f:
+            snap = json.load(f)
+    except FileNotFoundError:
+        return 0
+    except Exception as e:  # noqa: BLE001
+        log("global", "dispatch", "warn", f"父批次读取失败: {type(e).__name__}: {e}")
+        return 0
+    now = time.time() if now is None else now
+    restored = 0
+    for ptid, rec in (snap or {}).items():
+        if ptid in _DISPATCH_PARENTS or not isinstance(rec, dict):
+            continue
+        b = _bots.get(str(rec.get("profile") or ""))
+        if b is None or now - float(rec.get("created_at") or now) > _PARENT_STATE_MAX_AGE_SEC:
+            continue
+        grp = {k: rec[k] for k in _PARENT_KEYS if k in rec}
+        grp["bot"] = b
+        grp["results"] = [tuple(r) for r in grp.get("results") or []]
+        grp.setdefault("children", {})
+        _DISPATCH_PARENTS[ptid] = grp
+        restored += 1
+        for child_thread, info in list(grp["children"].items()):
+            status, result = _task_result_status(child_thread)
+            title = str(info.get("title") or child_thread)
+            if status in ("completed", "failed", "cancelled"):
+                _dispatch_child_complete(
+                    ptid, title=title, thread=child_thread, ok=status == "completed",
+                    result_text=result if status == "completed" else "",
+                    fail_reason=result or status, record_result=False, notify=False)
+                continue
+            key = f"{info.get('chat') or ''}:{child_thread}"
+            _RESTORED_CHILDREN[key] = {"ptid": ptid, "title": title, "thread": child_thread}
+        if grp.get("pending", 0) <= 0 and ptid in _DISPATCH_PARENTS:
+            _schedule_wave_wake(ptid)
+    if restored:
+        log("global", "dispatch", "info",
+            f"重启后接回 {restored} 批子任务，{len(_RESTORED_CHILDREN)} 个还在跑")
+        if _RESTORED_CHILDREN:
+            t = asyncio.get_event_loop().create_task(_expire_restored_children())
+            _DISPATCH_TASKS.add(t)
+            t.add_done_callback(_DISPATCH_TASKS.discard)
+    _persist_dispatch_parents()
+    return restored
+
+
+async def _expire_restored_children() -> None:
+    """重启后迟迟没跑完的子任务（冷重启没续跑、续跑被跳过…）：到点按未完成交差，
+    别让父 agent 永远等。"""
+    await asyncio.sleep(_RESTORED_CHILD_GRACE_SEC)
+    for key, info in list(_RESTORED_CHILDREN.items()):
+        _RESTORED_CHILDREN.pop(key, None)
+        _dispatch_child_complete(
+            info["ptid"], title=info["title"], thread=info["thread"], ok=False,
+            result_text="", fail_reason="重启后一直没跑完（超时按未完成交差）")
+
+
+def _finish_restored_child(chat_id: str, res) -> None:
+    """_run_and_display 跑完一轮：这个话题若是重启前派出的子任务，就替它交差。"""
+    info = _RESTORED_CHILDREN.get(chat_id)
+    if info is None or _restart_committed:
+        return  # 又在重启：留给下一个进程
+    _RESTORED_CHILDREN.pop(chat_id, None)
+    ok = bool(res)
+    _dispatch_child_complete(
+        info["ptid"], title=info["title"], thread=info["thread"], ok=ok,
+        result_text=str(res) if ok else "",
+        fail_reason="" if ok else "agent 运行失败或被停止（重启后接上的）")
+
+
+def _schedule_wave_wake(ptid: str) -> None:
+    grp = _DISPATCH_PARENTS.get(ptid)
+    if grp is None:
+        return
+    # 不立即收口：挂一个 debounce，给父把整波剩下的 dispatch 落库的时间。
+    # 窗口内来了新 dispatch 会 cancel 掉它（并进同一波），否则到点才唤醒父。
+    _old = grp.pop("wake_timer", None)
+    if _old is not None and not _old.done():
+        _old.cancel()
+    wt = asyncio.get_event_loop().create_task(_dispatch_wake_parent_debounced(ptid))
+    grp["wake_timer"] = wt
+    _DISPATCH_TASKS.add(wt)
+    wt.add_done_callback(_DISPATCH_TASKS.discard)
+
+
+def _dispatch_child_complete(
+    ptid: str, *, title: str, thread: str, ok: bool, result_text: str, fail_reason: str,
+    cancelled: bool = False, record_result: bool = True, notify: bool = True,
+    bot: "BotInstance | None" = None, parent_anchor: str = "",
+) -> None:
+    """一个子任务结束：记结果 → 回报父话题一行 → 记进批次，整批齐了就（防抖后）唤醒父。
+    正常派活的 done-callback 和重启后接上的子任务共用这一段。"""
+    import task_results
+    grp = _DISPATCH_PARENTS.get(ptid) if ptid else None
+    bot = bot or (grp or {}).get("bot")
+    parent_anchor = parent_anchor or (grp or {}).get("anchor", "")
+    tag = getattr(getattr(bot, "profile", None), "name", "global")
+    if record_result:
+        try:
+            task_results.finish(thread, ok=ok, text=result_text if ok else fail_reason,
+                                cancelled=cancelled)
+        except Exception as e:
+            log(tag, "dispatch", "warn", f"completion result write failed: {type(e).__name__}")
+    # 1) 每个子会话结束 → 回报父 thread（含结果摘要；工程化保证，子崩了也报）
+    if notify and parent_anchor and bot is not None:
+        status = "✅ 完成" if ok else f"⚠️ 未完成（{fail_reason[:120]}）"
+        line = f"🔔 子任务「{title}」{status}　thread={thread}"
+        snippet = (result_text or "").strip().replace("\n", " ")
+        if snippet:
+            line += f"\n{snippet[:200]}"
+        rt = asyncio.get_event_loop().create_task(_dispatch_safe_reply(bot, parent_anchor, line))
+        _DISPATCH_TASKS.add(rt)
+        rt.add_done_callback(_DISPATCH_TASKS.discard)
+    # 2) 批次全完 → 唤醒父 agent 一次收口（内联所有子结果；失败的内联原因）
+    if grp is None:
+        return
+    children = grp.setdefault("children", {})
+    if thread not in children:
+        return  # 已经交过差了（重复回调）/ 不是这一批的
+    children.pop(thread, None)
+    grp["pending"] = grp.get("pending", 0) - 1
+    _t0 = (grp.get("t0") or {}).get(thread)
+    if _t0:
+        grp.setdefault("durations", {})[thread] = time.time() - _t0
+    grp.setdefault("results", []).append(
+        (title, thread, result_text if ok else f"（未完成）{fail_reason}", ok))
+    if grp["pending"] <= 0:
+        _schedule_wave_wake(ptid)
+    _persist_dispatch_parents()
+
 
 _BOT_OPEN_ID_CACHE: dict[str, str] = {}   # app_id -> bot 自身 open_id（@自己触发用）
 
@@ -5869,6 +6059,7 @@ async def _dispatch_wake_parent_debounced(ptid: str) -> None:
     if grp is None or grp.get("pending", 0) > 0:
         return  # 已被收口 / 又有在跑的了：交给后续 child 完成时再触发
     _DISPATCH_PARENTS.pop(ptid, None)
+    _persist_dispatch_parents()
     await _dispatch_wake_parent(grp)
 
 
@@ -6013,9 +6204,12 @@ async def dispatch_task(
             "bot": bot, "thread": parent_thread, "anchor": parent_anchor,
             # 父在哪个群：跨群派发时**不是** group_chat_id（那是子会话的群）
             "chat": parent_chat or group_chat_id, "user": user, "pending": 0, "results": [],
+            "created_at": time.time(),
         })
         grp["pending"] += 1
         grp.setdefault("t0", {})[thread_id] = time.time()
+        grp.setdefault("children", {})[thread_id] = {"title": topic_title, "chat": group_chat_id}
+        _persist_dispatch_parents()
         # 新 dispatch 进来 → 作废上一次"疑似收口"的 debounce（把这一波并进来），
         # 修 wave-split：不让先跑完的子会话提前用半波结果唤醒父 agent。
         _timer = grp.pop("wake_timer", None)
@@ -6079,40 +6273,15 @@ async def dispatch_task(
                     fail_reason = "子会话未返回结果"
         if cancelled:
             fail_reason = "子任务已取消"
-        try:
-            task_results.finish(_thread, ok=ok, text=result_text if ok else fail_reason,
-                                cancelled=cancelled)
-        except Exception as e:
-            log(bot.profile.name, "dispatch", "warn", f"completion result write failed: {type(e).__name__}")
-        # 1) 每个子会话结束 → 回报父 thread（含结果摘要；工程化保证，子崩了也报）
-        if parent_anchor:
-            status = "✅ 完成" if ok else f"⚠️ 未完成（{fail_reason[:120]}）"
-            line = f"🔔 子任务「{_title}」{status}　thread={_thread}"
-            snippet = (result_text or "").strip().replace("\n", " ")
-            if snippet:
-                line += f"\n{snippet[:200]}"
-            rt = asyncio.create_task(_dispatch_safe_reply(bot, parent_anchor, line))
-            _DISPATCH_TASKS.add(rt)
-            rt.add_done_callback(_DISPATCH_TASKS.discard)
-        # 2) 批次全完 → 唤醒父 agent 一次收口（内联所有子结果；失败的内联原因）
-        grp2 = _DISPATCH_PARENTS.get(_ptid) if _ptid else None
-        if grp2 is not None:
-            grp2["pending"] -= 1
-            _t0 = (grp2.get("t0") or {}).get(_thread)
-            if _t0:
-                grp2.setdefault("durations", {})[_thread] = time.time() - _t0
-            grp2.setdefault("results", []).append(
-                (_title, _thread, result_text if ok else f"（未完成）{fail_reason}", ok))
-            if grp2["pending"] <= 0:
-                # 不立即收口：挂一个 debounce，给父把整波剩下的 dispatch 落库的时间。
-                # 窗口内来了新 dispatch 会 cancel 掉它（并进同一波），否则到点才唤醒父。
-                _old = grp2.pop("wake_timer", None)
-                if _old is not None and not _old.done():
-                    _old.cancel()
-                wt = asyncio.create_task(_dispatch_wake_parent_debounced(_ptid))
-                grp2["wake_timer"] = wt
-                _DISPATCH_TASKS.add(wt)
-                wt.add_done_callback(_DISPATCH_TASKS.discard)
+        if _restart_committed and not ok:
+            # 是重启把它停掉的：新进程会接管 / 续跑它，到时再交差（父批次已落盘）。
+            # 这里别报「⚠️ 未完成」，也别把结果记成 failed。
+            log(bot.profile.name, "dispatch", "info",
+                f"子任务 {_thread[:14]} 因重启中断，留给重启后的进程交差")
+            return
+        _dispatch_child_complete(
+            _ptid, title=_title, thread=_thread, ok=ok, result_text=result_text,
+            fail_reason=fail_reason, cancelled=cancelled, bot=bot, parent_anchor=parent_anchor)
 
     t.add_done_callback(_on_child_done)
 

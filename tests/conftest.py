@@ -56,6 +56,7 @@ def _isolate_sessions(tmp_path, monkeypatch):
             monkeypatch.delenv(_k, raising=False)
     monkeypatch.setenv("CC_LARK_TASK_ROUTES", str(tmp_path / "task_routes.json"))
     monkeypatch.setenv("CC_LARK_TASK_RESULTS_DIR", str(tmp_path / "task_results"))
+    monkeypatch.setenv("CC_LARK_DISPATCH_PARENTS", str(tmp_path / "dispatch_parents.json"))
     # 每轮运行记录别写进真的 ~/.feishu-claude/runs.jsonl
     monkeypatch.setenv("CC_LARK_RUNS_LOG", str(tmp_path / "runs.jsonl"))
     # 话题归档：用例自己造的 sessions 文件里 started_at 都很老，别被启动归档挪走
