@@ -2570,6 +2570,9 @@ async def _execute_run(
         final_usage = dict(_adopt_display.get("final_usage") or {})
         run_t0 = float(_adopt_display.get("run_t0") or run_t0)
         start_ts = float(_adopt_display.get("start_ts") or start_ts)
+        # 首响时间也接回来：run_t0 是旧进程的起点，这里不恢复的话，接管后的第一段输出会被
+        # 当成「首响」，runs.jsonl 记成几千秒（12-20 三个接管轮次记了 668 / 4268 / 4514 秒）。
+        first_output_ts = float(_adopt_display.get("first_output_ts") or 0.0)
         _ct = _adopt_display.get("current_tool")
         if isinstance(_ct, (list, tuple)) and len(_ct) == 3:
             current_tool = (str(_ct[0]), str(_ct[1]), float(_ct[2]))
@@ -2851,6 +2854,7 @@ async def _execute_run(
             "turn_results": list(turn_results),
             "run_t0": run_t0,
             "start_ts": start_ts,
+            "first_output_ts": first_output_ts,
             "current_tool": list(current_tool) if current_tool else None,
         }
 

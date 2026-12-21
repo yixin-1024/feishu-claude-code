@@ -761,6 +761,64 @@ async def test_adopted_run_continues_the_same_card(monkeypatch):
     assert finals, bot.feishu.mock_calls
 
 
+async def test_adopted_run_keeps_the_first_output_time(tmp_path, monkeypatch):
+    """runs.jsonl 的首响：旧进程已经出过字的，接管后沿用那个时刻；还没出字的，照常记
+    接管后的第一段。12-20 三个接管轮次因为没带过来，首响记成了 668 / 4268 / 4514 秒。"""
+    import json
+    from unittest import mock
+
+    import dispatcher
+    from bot_config import Profile
+    from bot_instance import BotInstance
+    from run_control import ActiveRunRegistry
+
+    log_path = tmp_path / "runs-adopt.jsonl"
+    monkeypatch.setenv("CC_LARK_RUNS_LOG", str(log_path))
+    monkeypatch.setattr(dispatcher, "_record_resume", lambda *a, **k: None)
+
+    async def adopt_once(display):
+        bot = BotInstance.__new__(BotInstance)
+        bot.profile = Profile(name="test", app_id="cli_x", app_secret="s", platform="lark",
+                              domain="open.larksuite.com", default_cwd="/tmp")
+        bot.feishu = mock.AsyncMock()
+        bot.active_runs = ActiveRunRegistry()
+        bot.chat_locks = {}
+        bot.store = mock.AsyncMock()
+        run = bot.active_runs.start_run("u1", "c1", "card_1")
+        seen = {}
+
+        async def fake_run_agent(**kwargs):
+            seen["before"] = run.hot_display()["first_output_ts"]
+            await kwargs["on_text_chunk"]("接管后的第一段")
+            seen["after"] = run.hot_display()["first_output_ts"]
+            return "完整回答", "sid_1", False
+
+        session = mock.Mock(session_id="sid_1", model=None, effort=None, cwd="/tmp",
+                            permission_mode="bypassPermissions", runner="claude")
+        rec = {"runner": {"kind": "claude", "host_dir": "/x", "offset": 1},
+               "resume_key": "rk_hot", "display": display}
+        with mock.patch.object(dispatcher, "run_agent", fake_run_agent):
+            await dispatcher._run_and_display(
+                bot, user_id="u1", chat_id="c1", is_group=False, text="干活",
+                card_msg_id="card_1", session=session, notify_msg_id="m1",
+                adopt=rec, active_run=run,
+            )
+        return seen, json.loads(log_path.read_text().strip().splitlines()[-1])
+
+    t0 = time.time() - 1000
+    # 旧进程 6 秒就出字了：交接包带着这个时刻，接管后原样写回下一个交接包，记账也用它
+    seen, row = await adopt_once({"accumulated": "旧进程写的", "run_t0": t0, "start_ts": t0,
+                                  "first_output_ts": t0 + 6})
+    assert seen == {"before": t0 + 6, "after": t0 + 6}
+    assert row["adopted"] is True and row["first_output_s"] == 6.0
+    assert row["elapsed_s"] >= 1000
+
+    # 旧进程一个字还没出：接管后的第一段才是首响（用户确实等了这么久）
+    seen, row = await adopt_once({"run_t0": t0, "start_ts": t0, "first_output_ts": 0.0})
+    assert seen["before"] == 0.0 and seen["after"] >= t0 + 1000
+    assert row["first_output_s"] >= 1000
+
+
 def test_mcp_waits_out_the_restart_gap(monkeypatch):
     """热重启那几秒控制端口没人听（连接被拒 = 请求根本没送到）：等它起来再发，别报错。
     其它网络错误（超时等，可能已经送到）不重试，免得重复派活。"""
