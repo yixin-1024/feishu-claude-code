@@ -88,6 +88,11 @@ NON_RETRYABLE_CODES = _load_non_retryable_codes()
 MESSAGE_GONE_CODES = frozenset({230011})
 
 
+def _is_table_limit_error(err: BaseException) -> bool:
+    import card_ui
+    return card_ui.is_table_limit_error(err)
+
+
 def is_message_gone(err: BaseException) -> bool:
     """飞书报「消息已撤回」：这条卡片 / 消息不在了，后续推送应该直接停。"""
     code = getattr(err, "code", None)
@@ -405,6 +410,9 @@ class FeishuClient:
         # 会 fallback 到这个 cache。仅内存，重启就丢；只对"刚发完卡片就要审"场景有效。
         self._card_text_cache: dict[str, str] = {}
         self._CARD_CACHE_MAX = 500  # 简单上限防止无界增长
+        # 被 Lark 以「表格数超限」拒收过的卡片（见 _patch_capping_tables）
+        self._table_capped: dict[str, None] = {}
+        self._TABLE_CAPPED_MAX = 256
         # open_id → 真实姓名 缓存（contact.v3.user.batch 解析结果）。
         # 命中缺失（外部用户 / 离职 / 缺权限）也写入空串，避免同一 id 反复打接口。
         # 仅内存，重启即丢；名字变更极低频，够用。thread_context 渲染话题历史时
@@ -568,6 +576,10 @@ class FeishuClient:
                 if code is not None and code in NON_RETRYABLE_CODES:
                     print(f"[retry] 错误码 {code} 不可重试（如额度耗尽），立即放弃: {e}", flush=True)
                     raise
+                if _is_table_limit_error(e):
+                    # 内容本身超限，原样重发必然再被拒：交给调用方减表格（_patch_capping_tables）
+                    print(f"[retry] {op} 表格数超限，原样重发没用，不再重试", flush=True)
+                    raise
                 if attempt < max_retries:
                     print(f"[retry] {op} 第 {attempt + 1} 次失败，{delay:.1f}s 后重试: {_err_desc(e)}", flush=True)
                     await asyncio.sleep(delay)
@@ -576,6 +588,29 @@ class FeishuClient:
                     print(f"[retry] {op} 已达最大重试次数 {max_retries + 1}，放弃: {_err_desc(e)}", flush=True)
 
         raise last_error
+
+    async def _patch_capping_tables(self, message_id: str, update, recap) -> None:
+        """跑一次带重试的卡片 PATCH；Lark 嫌表格太多拒收时，让 recap() 把内容换成
+        减过表格的版本（多出的降成代码块，见 card_ui.cap_tables）再发一次。
+
+        不兜这一下的话收尾卡会停在「运行中」的最后一帧，结论另发一条没渲染的纯文本
+        （12-21 GPT 一张 8 个表格的收尾卡就是这样）。被拒过的卡记下来，同一张卡之后的
+        更新（心跳、收尾确认写）直接发减过的，不再每次先撞一回。"""
+        capped = message_id in self._table_capped
+        if capped:
+            recap()
+        try:
+            await self._retry_with_backoff(update, max_retries=3)
+        except Exception as e:
+            if capped or not _is_table_limit_error(e):
+                raise
+            print("[card] 表格数超限，多出的表格降成代码块后重发", flush=True)
+            if len(self._table_capped) >= self._TABLE_CAPPED_MAX:
+                for k in list(self._table_capped)[: self._TABLE_CAPPED_MAX // 4]:
+                    self._table_capped.pop(k, None)
+            self._table_capped[message_id] = None
+            recap()
+            await self._retry_with_backoff(update, max_retries=3)
 
     # ── 发送消息 ──────────────────────────────────────────────
 
@@ -740,7 +775,12 @@ class FeishuClient:
             if not resp.success():
                 raise FeishuApiError("patch 卡片失败", resp.code, resp.msg)
 
-        await self._retry_with_backoff(_update, max_retries=3)
+        def _recap():
+            nonlocal content
+            import card_ui
+            content = self._render_rich(message_id, card_ui.cap_tables(card))
+
+        await self._patch_capping_tables(message_id, _update, _recap)
         self._remember_card_text(message_id, text)
 
     async def reply_rich_card(self, message_id: str, card: dict, text: str) -> str:
@@ -1397,11 +1437,18 @@ class FeishuClient:
             base["header"] = head
         if summary:
             base["config"] = {"update_multi": True, "summary": {"content": summary[:100]}}
-        if body is not None or lead or select or trail:
+        rich = bool(body is not None or lead or select or trail)
+
+        def _render(card: dict) -> str:
             # 自定义元素里可能还有别的回调（下拉框等），统一签名 + 归一 markdown
-            card_content = self._render_rich(message_id, base)
-        else:
-            card_content = _serialize_card(base)
+            return self._render_rich(message_id, card) if rich else _serialize_card(card)
+
+        card_content = _render(base)
+
+        def _recap():
+            nonlocal card_content
+            import card_ui
+            card_content = _render(card_ui.cap_tables(base))
 
         async def _update():
             req = (
@@ -1418,7 +1465,7 @@ class FeishuClient:
             if not resp.success():
                 raise FeishuApiError("patch 卡片失败", resp.code, resp.msg)
 
-        await self._retry_with_backoff(_update, max_retries=3)
+        await self._patch_capping_tables(message_id, _update, _recap)
         self._remember_card_text(message_id, full_text)
         # 收尾确认写：这也是一条终态 patch（内容 + 按钮），同样可能被飞书排到最后
         # 一条流式 patch 之前 / 合并丢掉，导致卡片停在流式快照、按钮不出现。补一次。

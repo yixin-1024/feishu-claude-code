@@ -608,3 +608,107 @@ def test_v1_downgrade_keeps_plain_line_content(monkeypatch):
     assert v1["elements"][0] == {"tag": "div", "text": {"tag": "plain_text",
                                                         "content": "🔧 执行命令： ls", "lines": 2}}
     assert v1["elements"][1] == {"tag": "hr"}
+
+
+# ── 表格数超限（Lark 230099 / 11310 "card table number over limit"）────────────
+
+_TBL = "| a | b |\n|---|---:|\n| 1 | 2 |"
+
+
+def _n_tables(md: str) -> int:
+    return card_ui.TABLE_LIMIT * 10 - card_ui.limit_md_tables(md, card_ui.TABLE_LIMIT * 10)[1]
+
+
+def test_limit_md_tables_fences_the_extra_ones():
+    md = f"前言\n\n{_TBL}\n\n中间\n\n{_TBL}\n尾巴\n\nh1 | h2\n---|---\nv1 | v2"
+    out, left = card_ui.limit_md_tables(md, 1)
+    assert left == 0
+    assert out.startswith(f"前言\n\n{_TBL}\n\n中间\n\n```\n{_TBL}\n```\n尾巴")
+    assert out.endswith("```\nh1 | h2\n---|---\nv1 | v2\n```")
+    # 额度够：原样不动，用掉 3 个
+    assert card_ui.limit_md_tables(md, 5) == (md, 2)
+
+
+def test_limit_md_tables_ignores_code_blocks_and_rules():
+    md = f"```\n{_TBL}\n```\n\na | b\n\n---\n\n{_TBL}"
+    assert card_ui.limit_md_tables(md, 1) == (md, 0)  # 代码块里的、分隔线都不算表格
+
+
+def test_cap_tables_demotes_the_process_panel_first():
+    body_md = "\n\n".join([_TBL] * 4)
+    card = card_ui.card(
+        [card_ui.panel("🔍 过程", card_ui.md("\n\n".join([_TBL] * 4)))] + card_ui.md(body_md),
+        head=card_ui.header("done"))
+    capped = card_ui.cap_tables(card)
+    panel, body = capped["body"]["elements"]
+    assert body["content"] == body_md  # 结论里的 4 个全留
+    assert _n_tables(panel["elements"][0]["content"]) == 0
+    assert panel["elements"][0]["content"].count("```") == 8
+    assert _n_tables(card["body"]["elements"][0]["elements"][0]["content"]) == 4  # 原卡没被改
+
+
+def test_cap_tables_counts_table_components():
+    card = card_ui.card([card_ui.table([card_ui.col("k", "项目")], [{"k": "x"}])]
+                        + card_ui.md("\n\n".join([_TBL] * 5)))
+    md_el = card_ui.cap_tables(card)["body"]["elements"][1]
+    assert _n_tables(md_el["content"]) == card_ui.TABLE_LIMIT - 1
+
+
+def _table_limit_then_ok():
+    calls = []
+
+    async def apatch(req):
+        calls.append(json.loads(req.request_body.content))
+        n = sum(_n_tables(e["content"]) for e in card_ui.iter_elements(calls[-1]["body"]["elements"])
+                if e.get("tag") == "markdown")
+        if n > card_ui.TABLE_LIMIT:
+            return mock.Mock(success=lambda: False, code=230099,
+                             msg="Failed to create card content, ext=ErrCode: 11310; "
+                                 "ErrMsg: card table number over limit; ErrorValue: table; ")
+        return mock.Mock(success=lambda: True)
+    return calls, apatch
+
+
+async def test_patch_card_retries_once_with_fewer_tables(capsys):
+    c = _client()
+    calls, c.client.im.v1.message.apatch = _table_limit_then_ok()
+    card = card_ui.card(
+        [card_ui.panel("🔍 过程", card_ui.md("\n\n".join([_TBL] * 4)))]
+        + card_ui.md("\n\n".join([_TBL] * 4))
+        + [card_ui.button("停", {"action": "stop_run", "_cc_uid": "ou_1"})],
+        head=card_ui.header("done"))
+    c._FINAL_CONFIRM_DELAY = 0.01
+    await c.update_card_final("om_1", "text", card=card)
+    # 被拒那次不原样重试；减完表格一次就过。收尾确认写直接发减过的，不再先撞一回
+    assert len(calls) == 3
+    assert _n_tables(calls[1]["body"]["elements"][1]["content"]) == 4
+    assert _n_tables(calls[1]["body"]["elements"][0]["elements"][0]["content"]) == 0
+    assert _n_tables(calls[2]["body"]["elements"][0]["elements"][0]["content"]) == 0
+    btn = calls[1]["body"]["elements"][2]
+    assert verify_action_value(btn["value"], "secret", user_id="ou_1", message_id="om_1")[0]
+    assert "原样重发没用" in capsys.readouterr().out
+    # 别的卡不受影响：表格没超限的照常原样发
+    await c.patch_card("om_2", card_ui.card(card_ui.md("\n\n".join([_TBL] * 4))), "t")
+    assert len(calls) == 4 and _n_tables(calls[3]["body"]["elements"][0]["content"]) == 4
+
+
+async def test_buttons_card_also_falls_back_on_table_limit():
+    c = _client()
+    c._FINAL_CONFIRM_DELAY = 0
+    calls, c.client.im.v1.message.apatch = _table_limit_then_ok()
+    await c.update_card_with_buttons(
+        "om_1", "text", [{"text": "好", "value": {"reply": "好", "_cc_uid": "ou_1"}}],
+        lead=[card_ui.panel("🔍 过程", card_ui.md("\n\n".join([_TBL] * 3)))],
+        body=card_ui.md("\n\n".join([_TBL] * 3)))
+    assert len(calls) == 2
+    panel, body = calls[1]["body"]["elements"][:2]
+    assert _n_tables(body["content"]) == 3 and _n_tables(panel["elements"][0]["content"]) == 1
+
+
+async def test_other_card_errors_still_propagate():
+    c = _client()
+    c.client.im.v1.message.apatch = mock.AsyncMock(return_value=mock.Mock(
+        success=lambda: False, code=99991403, msg="quota"))
+    with pytest.raises(feishu_client.FeishuApiError):
+        await c.patch_card("om_1", card_ui.card(card_ui.md("hi")), "hi")
+    assert c.client.im.v1.message.apatch.await_count == 1

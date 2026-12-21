@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import copy
 import os
 import re
 from typing import Any, Iterable, Optional
@@ -272,6 +273,83 @@ def col(name: str, display: str, data_type: str = "text", **extra) -> dict:
 def tag_cell(text: str, color: str) -> list[dict]:
     """options 类型单元格：一个彩色标签。"""
     return [{"text": text, "color": color}]
+
+
+# Lark 一张卡里的表格有数量上限，超了整张卡被拒（230099 / ErrCode 11310 "card table
+# number over limit"）。官方文档只写了「单个富文本组件最多四个表格」；12-21 实测一张卡
+# 4 个 markdown 表格能过、8 个被拒。所以被拒之后只留 4 个，其余降成代码块。
+TABLE_LIMIT = 4
+_TABLE_SEP_RE = re.compile(r"^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$")
+_FENCE_RE = re.compile(r"^\s*(?:```|~~~)")
+
+
+def is_table_limit_error(err: BaseException) -> bool:
+    """Lark 因为表格太多拒收这张卡：重发同样内容没用，要先减表格。"""
+    return "table number over limit" in str(err)
+
+
+def limit_md_tables(content: str, budget: int) -> tuple[str, int]:
+    """一段 markdown 里的表格最多留 budget 个，其余包进代码块（等宽、原样可读）。
+
+    返回 (新内容, 剩余额度)。代码块里本来就不渲染成表格的不算。"""
+    lines = content.split("\n")
+    out: list[str] = []
+    in_fence = False
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        if _FENCE_RE.match(line):
+            in_fence = not in_fence
+        elif (not in_fence and "|" in line and i + 1 < len(lines)
+              and "|" in lines[i + 1] and _TABLE_SEP_RE.match(lines[i + 1])):
+            j = i + 2
+            while j < len(lines) and lines[j].strip() and "|" in lines[j]:
+                j += 1
+            if budget > 0:
+                budget -= 1
+                out.extend(lines[i:j])
+            else:
+                out.extend(["```", *lines[i:j], "```"])
+            i = j
+            continue
+        out.append(line)
+        i += 1
+    return "\n".join(out), budget
+
+
+def cap_tables(card: dict, keep: int = TABLE_LIMIT) -> dict:
+    """整张卡的表格只留 keep 个（返回新卡，不动原卡）。
+
+    明面上的正文先占额度，折叠面板（「过程」）里的后算：被降成代码块的优先是过程区。
+    table 组件（/all 的服务器状态）降不了，直接从额度里扣。"""
+    card = copy.deepcopy(card)
+    outer: list[dict] = []
+    inner: list[dict] = []
+    components = 0
+
+    def walk(node: Any, in_panel: bool) -> None:
+        nonlocal components
+        if isinstance(node, list):
+            for item in node:
+                walk(item, in_panel)
+            return
+        if not isinstance(node, dict):
+            return
+        tag = node.get("tag")
+        if tag == "table":
+            components += 1
+            return
+        if tag == "markdown" and isinstance(node.get("content"), str):
+            (inner if in_panel else outer).append(node)
+        for key, child in node.items():
+            if key not in ("value", "behaviors", "options", "chart_spec"):
+                walk(child, in_panel or tag == "collapsible_panel")
+
+    walk((card.get("body") or {}).get("elements") or [], False)
+    budget = max(0, keep - components)
+    for el in outer + inner:
+        el["content"], budget = limit_md_tables(el["content"], budget)
+    return card
 
 
 def chart(spec: dict, *, aspect_ratio: str = "16:9") -> dict:
