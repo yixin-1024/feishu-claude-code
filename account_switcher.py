@@ -1835,9 +1835,14 @@ def switch_env_token(name: str, tier: str = TIER_MAIN) -> tuple[bool, str]:
     if not _ACCOUNT_SWITCH_LOCK.acquire(timeout=20):
         return False, "另一个账户切换正在进行，稍后再试"
     try:
-        return _activate_env_token_locked(name, tier)
+        ok, detail = _activate_env_token_locked(name, tier)
     finally:
         _ACCOUNT_SWITCH_LOCK.release()
+    if ok and detail == "switched":
+        # 用量墙自动切有自己的日志；这条让「池子是被人手动改的」在日志里也查得到
+        # （12-21 14:41 M2 → M1 只留下一行没头没尾的 "env token → M1"）
+        print(f"[switcher] 手动切 env token（{TIER_LABELS[tier]}）→ {name}", flush=True)
+    return ok, detail
 
 
 def _probe_env_token(acc: Account) -> Account:

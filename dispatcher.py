@@ -5261,6 +5261,9 @@ async def handle_switch_usage(bot: BotInstance, user_id: str, chat_id: str, name
         switch_result = await asyncio.to_thread(_switch_claude_account, name)
         usage = await asyncio.to_thread(_get_usage, chat_id)
     headline = (switch_result or "").split("\n", 1)[0].strip()
+    # 卡片按钮不走 [cmd] 日志，这里留一行：谁、在哪、切到了什么
+    log(bot.profile.name, "switcher", "info",
+        f"卡片按钮切账户 user={user_id[:8]}... runner={runner} → {name}: {headline[:60]}")
 
     if isinstance(usage, dict):
         usage_text, buttons = usage["text"], usage.get("buttons", [])

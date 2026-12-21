@@ -83,13 +83,16 @@ def test_add_rejects_bad_input_and_duplicates():
     assert not ok and "`a`" in msg
 
 
-def test_switch_updates_file_and_env(monkeypatch):
+def test_switch_updates_file_and_env(monkeypatch, capsys):
     monkeypatch.delenv(KEY, raising=False)
     _pool_ab()
     assert accs.switch_env_token("b") == (True, "switched")
     assert os.environ[KEY] == TOK_B
     assert accs.active_env_token_name() == "b"
+    # 手动切留一行日志，和用量墙自动切的区分开；没真切就不记
+    assert "手动切 env token（Opus 等）→ b" in capsys.readouterr().out
     assert accs.switch_env_token("b") == (True, "already")
+    assert "手动切" not in capsys.readouterr().out
     ok, msg = accs.switch_env_token("zzz")
     assert not ok and "`a`" in msg and "`b`" in msg
 
