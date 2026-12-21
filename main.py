@@ -240,6 +240,7 @@ def main():
     # 6) 后台基础设施
     runtime.start_summary_thread()
     runtime.start_log_rotation_thread()
+    runtime.start_attachment_sweeper()
 
     # 6.5) Telegram profile 先握手拿 bot 身份：@username 决定"怎样算 @ 到我"，
     # 所以必须在开始收消息之前拿到，不能等第一条消息来了再补。

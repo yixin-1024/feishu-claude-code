@@ -166,3 +166,67 @@ def test_disk_alerts_once_per_day_and_rearm(monkeypatch):
     assert len(runtime.disk_alerts(90, now=1000 + 86401, usage_fn=full)) == 1
     assert runtime.disk_alerts(90, now=200000, usage_fn=ok) == []        # 回落 → 重新武装
     assert len(runtime.disk_alerts(90, now=200100, usage_fn=full)) == 1
+
+
+def test_sweep_attachments_only_removes_own_expired_downloads(tmp_path, monkeypatch):
+    """bot 下到临时目录的附件超过保留期就删；别人的文件、没过期的、目录都不动。"""
+    now = 1_800_000_000
+    day = 86400
+
+    def make(name, age_days, size=10, is_dir=False):
+        p = tmp_path / name
+        if is_dir:
+            p.mkdir()
+            (p / "inner.txt").write_bytes(b"x")
+        else:
+            p.write_bytes(b"x" * size)
+        os.utime(p, (now - age_days * day, now - age_days * day))
+        return p
+
+    old_named = make("feishu-fcfa7e-disclaimer-v2.pdf", 9, size=100)   # 带原文件名
+    old_image = make("feishu-image-e63f6c0c.png", 8, size=50)          # 图片：类型 + 8 位 hex
+    old_tg = make("tg-photo-0a1b2c3d.jpg", 30, size=7)
+    fresh = make("feishu-ab1666-报告.docx", 2)
+    foreign = make("payorder-omt_184d-42.json", 40)                    # 别的 agent 的草稿
+    lookalike = make("feishu-notes.txt", 40)                           # 前缀像，但不是下载命名
+    lookalike_tg = make("tg-cli-debug.log", 40)
+    a_dir = make("feishu-aaaaaa-unzipped", 40, is_dir=True)
+
+    assert runtime.sweep_attachments(7, tmp_dir=str(tmp_path), now=now) == (3, 157)
+    assert not old_named.exists() and not old_image.exists() and not old_tg.exists()
+    for kept in (fresh, foreign, lookalike, lookalike_tg, a_dir):
+        assert kept.exists(), kept.name
+    # 再扫一遍没东西可删；0 = 关闭；目录不存在也不抛
+    assert runtime.sweep_attachments(7, tmp_dir=str(tmp_path), now=now) == (0, 0)
+    assert runtime.sweep_attachments(0, tmp_dir=str(tmp_path), now=now + 99 * day) == (0, 0)
+    assert fresh.exists()
+    assert runtime.sweep_attachments(7, tmp_dir=str(tmp_path / "nope"), now=now) == (0, 0)
+
+    monkeypatch.setenv("CC_LARK_ATTACHMENT_TTL_DAYS", "3")
+    assert runtime._attachment_ttl_days() == 3
+    monkeypatch.setenv("CC_LARK_ATTACHMENT_TTL_DAYS", "abc")
+    assert runtime._attachment_ttl_days() == 7
+    monkeypatch.delenv("CC_LARK_ATTACHMENT_TTL_DAYS")
+    assert runtime._attachment_ttl_days() == 7
+
+
+def test_attachment_names_match_what_the_clients_write():
+    """清理只认下载时的命名；两个客户端改了命名规则，这里要跟着改。"""
+    import inspect
+
+    import feishu_client
+    import telegram_client
+
+    src = inspect.getsource(feishu_client) + inspect.getsource(telegram_client)
+    for template in ('f"feishu-{uuid.uuid4().hex[:6]}-{safe_name}"',
+                     'f"feishu-{msg_type}-{uuid.uuid4().hex[:8]}{default_ext}"',
+                     'f"tg-{uuid.uuid4().hex[:6]}-{safe}"',
+                     'f"tg-{msg_type}-{uuid.uuid4().hex[:8]}{ext}"'):
+        assert template in src, template
+    for name in ("feishu-44ec4a-26小教2班教育见习材料收集.zip", "feishu-image-2e2a8874.jpg",
+                 "feishu-file-0011aabb.bin", "feishu-sticker-0011aabb.webp",
+                 "tg-9f775c-backtest.zip", "tg-image-5a5f465d.png"):
+        assert runtime._ATTACHMENT_NAME_RE.match(name), name
+    for name in ("feishu-claude-code", "feishu-notes.txt", "tg-allowed-main.json",
+                 "payorder-omt_1.json", "xfeishu-image-2e2a8874.jpg"):
+        assert not runtime._ATTACHMENT_NAME_RE.match(name), name

@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 import sys
 import threading
 import time
@@ -320,6 +321,82 @@ def start_log_rotation_thread() -> None:
     ).start()
     log("global", "log", "info",
         f"日志轮转已启动：{path} > {max_bytes // (1024 * 1024)}MB 时轮转，保留 {keep} 代")
+
+
+# ── 附件临时文件清理 ─────────────────────────────────────────
+# bot 把消息附件下到系统临时目录（feishu_client 的 feishu-*、telegram_client 的 tg-*），
+# 自己从不删，只靠 systemd-tmpfiles 的 30 天。12-21 盘点：6 天攒了 793 个 / 696MB，而
+# 系统盘只有 48G、已经 91%。这里只清自己下的：临时目录顶层、文件名符合下载时那两种
+# 命名的普通文件，超过保留期没动过就删。原件都还在 Lark / Telegram 里，要用可以重新下。
+#   CC_LARK_ATTACHMENT_TTL_DAYS  默认 7；0 = 不清
+
+_ATTACHMENT_NAME_RE = re.compile(
+    r"^(?:feishu|tg)-(?:[0-9a-f]{6}-.+|[a-z_]+-[0-9a-f]{8}\.[A-Za-z0-9]+)$")
+
+
+def _attachment_ttl_days() -> float:
+    import os
+    try:
+        return float(os.getenv("CC_LARK_ATTACHMENT_TTL_DAYS", "7") or "7")
+    except ValueError:
+        return 7.0
+
+
+def sweep_attachments(ttl_days: float, *, tmp_dir: Optional[str] = None,
+                      now: Optional[float] = None) -> tuple[int, int]:
+    """删掉临时目录里超过 ttl_days 天没动过的附件，返回（删了几个，共多少字节）。"""
+    import os
+    import tempfile
+    if ttl_days <= 0:
+        return 0, 0
+    tmp_dir = tmp_dir or tempfile.gettempdir()
+    cutoff = (time.time() if now is None else now) - ttl_days * 86400
+    removed = freed = 0
+    try:
+        entries = list(os.scandir(tmp_dir))
+    except OSError:
+        return 0, 0
+    for entry in entries:
+        if not _ATTACHMENT_NAME_RE.match(entry.name):
+            continue
+        try:
+            if not entry.is_file(follow_symlinks=False):
+                continue
+            st = entry.stat(follow_symlinks=False)
+            if st.st_mtime >= cutoff:
+                continue
+            os.unlink(entry.path)
+        except OSError:
+            continue
+        removed += 1
+        freed += st.st_size
+    return removed, freed
+
+
+def _attachment_sweep_loop(ttl_days: float) -> None:
+    time.sleep(300)  # 启动先让路；短命进程（测试、预检）走不到这里
+    while True:
+        try:
+            removed, freed = sweep_attachments(ttl_days)
+            if removed:
+                log("global", "tmp", "info",
+                    f"清掉 {removed} 个超过 {ttl_days:g} 天的附件临时文件，"
+                    f"腾出 {freed / 1024 / 1024:.0f}MB")
+        except Exception as e:  # noqa: BLE001
+            log("global", "tmp", "warn", f"附件临时文件清理失败: {e}")
+        time.sleep(6 * 3600)
+
+
+def start_attachment_sweeper() -> None:
+    ttl_days = _attachment_ttl_days()
+    if ttl_days <= 0:
+        log("global", "tmp", "info", "附件临时文件清理已关闭（CC_LARK_ATTACHMENT_TTL_DAYS=0）")
+        return
+    threading.Thread(
+        target=_attachment_sweep_loop, args=(ttl_days,),
+        daemon=True, name="attachment-sweep",
+    ).start()
+    log("global", "tmp", "info", f"附件临时文件清理已启动：超过 {ttl_days:g} 天的删掉")
 
 
 # ── 磁盘水位告警 ────────────────────────────────────────────
