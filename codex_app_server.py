@@ -625,11 +625,20 @@ class _TurnText:
         return self._strip("\n\n".join(parts))
 
     def final(self) -> str:
-        """turn 的最终产出：有 final_answer 阶段的消息就只取它们（commentary 留在过程区）。"""
-        finals = [self.text[i].strip() for i in self.order
-                  if self.phase.get(i) == "final_answer" and self.text[i].strip()]
-        if finals:
-            return self._strip("\n\n".join(finals)).strip()
+        """turn 的最终产出：最后那一串连着的 final_answer 消息（commentary 留在过程区）。
+
+        codex 中途用 send_message_to_user_async 报进度，那条消息也标 final_answer。它和
+        最后的答案之间还隔着 commentary 时不能算进结论：两条在流式累积的文字里不相邻，
+        dispatcher 从过程区抠不掉这个结论，整段答案就会在过程区、结论区各出现一遍
+        （12-21：表格跟着翻倍，收尾卡被 Lark 以表格数超限拒收）。中途那条照旧留在过程区。"""
+        ids = [i for i in self.order if self.text[i].strip()]
+        while ids and self.phase.get(ids[-1]) != "final_answer":
+            ids.pop()
+        run: list[str] = []
+        while ids and self.phase.get(ids[-1]) == "final_answer":
+            run.append(self.text[ids.pop()].strip())
+        if run:
+            return self._strip("\n\n".join(reversed(run))).strip()
         return self.composed().strip()
 
     def next_chunk(self) -> str:

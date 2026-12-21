@@ -457,3 +457,31 @@ def test_trace_records_frames_when_enabled(fake, tmp_path, monkeypatch):
     methods = [(r["dir"], r["msg"].get("method")) for r in rows]
     assert ("out", "thread/resume") in methods and ("in", "turn/completed") in methods
     assert ("in", "item/agentMessage/delta") not in methods  # 正文增量不记
+
+
+def test_final_drops_a_mid_turn_progress_message():
+    """send_message_to_user_async 的进度消息也标 final_answer：隔着 commentary 就不算结论。"""
+    from codex_app_server import _TurnText
+    tt = _TurnText()
+    tt.complete("c1", "先查权限", "commentary")
+    tt.complete("p1", "⚠️ 已读到仓位", "final_answer")
+    tt.complete("c2", "再复算一遍", "commentary")
+    tt.complete("f1", "结论\n\n| a | b |\n|---|---|\n| 1 | 2 |", "final_answer")
+    assert tt.final() == "结论\n\n| a | b |\n|---|---|\n| 1 | 2 |"
+    # 结论是流式累积文字的结尾，dispatcher 才能把它从过程区抠掉
+    assert tt.composed().endswith(tt.final())
+
+
+def test_final_keeps_adjacent_final_answer_messages():
+    from codex_app_server import _TurnText
+    tt = _TurnText()
+    tt.complete("c1", "先查权限", "commentary")
+    tt.complete("p1", "⚠️ 已读到仓位", "final_answer")
+    tt.complete("f1", "结论", "final_answer")
+    assert tt.final() == "⚠️ 已读到仓位\n\n结论"
+    tt.complete("c2", "（收尾的碎话）", "commentary")
+    assert tt.final() == "⚠️ 已读到仓位\n\n结论"  # 结论后面跟了 commentary：照旧取那一串
+    assert _TurnText().final() == ""
+    plain = _TurnText()
+    plain.complete("m", "没有阶段标记")
+    assert plain.final() == "没有阶段标记"
