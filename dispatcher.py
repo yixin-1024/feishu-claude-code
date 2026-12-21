@@ -1029,6 +1029,26 @@ _SAFEGUARDS_RESUME_NUDGE_WRITE = (
 )
 
 
+# ── 上游内容安全拦截（Codex / OpenAI）─────────────────────────
+# "This content was flagged for possible cybersecurity risk. If this seems wrong, try
+# rephrasing your request…"：被拦的内容留在会话里，接着同一个会话问别的照样被拦，所以
+# 不能照常提示「发『继续』即可」。线上依据（套利群 larkgpt）：12-20 21:27 被拦的会话，
+# 23:04 用户在同一话题问了句别的，resume 这个会话 70 秒后又被拦；12-21 01:17 被拦后
+# 用户发 /new，新会话在同一话题连跑 4 轮都正常。
+# （Claude 的 safeguards 拦截是另一条路：自动换模型续跑，见上。）
+_UPSTREAM_CONTENT_FLAG_MARKERS = ("content was flagged", "flagged for possible")
+_UPSTREAM_CONTENT_FLAG_HINT = (
+    "🚧 这是上游模型的内容安全拦截，不是 bot 故障。被拦的内容还留在这个会话里，"
+    "直接发『继续』或接着问多半还会被拦：发 `/new` 开新会话再问，或换个说法，"
+    "或交给别的 bot 接手。"
+)
+
+
+def _is_upstream_content_flag(exc: Optional[BaseException]) -> bool:
+    text = str(exc or "").lower()
+    return any(marker in text for marker in _UPSTREAM_CONTENT_FLAG_MARKERS)
+
+
 # ── 每轮用户消息开头的【本轮】行 ─────────────────────────────
 # 本轮消息 id / 提问者不再写进 system prompt（会打断 prompt cache，见
 # lark_prompts._build_lark_commands），改为放在用户消息最前面一行 + CC_LARK_* env。
@@ -3491,7 +3511,9 @@ async def _execute_run(
             incomplete = isinstance(last_exc, IncompleteTaskError)
             if incomplete:
                 err_brief = f"⚠️ 任务未完成：{clean}"
-            if resumable_sid:
+            if _is_upstream_content_flag(last_exc):
+                err_brief += "\n\n" + _UPSTREAM_CONTENT_FLAG_HINT
+            elif resumable_sid:
                 err_brief += (
                     "\n\n💾 上下文已保留，发『继续』即可接着上次进度跑。"
                     if incomplete else

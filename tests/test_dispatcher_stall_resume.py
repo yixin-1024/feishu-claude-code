@@ -122,6 +122,62 @@ async def test_incomplete_task_never_reports_success_or_restarts_budget():
     )
     assert all(call.args[1] != "✅" for call in bot.feishu.reply_text.await_args_list)
     assert "任务未完成" in bot.feishu.reply_text.await_args.args[1]
+    assert "发『继续』即可接着上次进度跑" in body
+
+
+_CODEX_FLAGGED = (
+    "Codex 中途报错：This content was flagged for possible cybersecurity risk. "
+    "If this seems wrong, try rephrasing your request."
+)
+
+
+async def test_upstream_content_flag_points_to_new_session_not_continue():
+    """2026-12-20 套利群：codex 被上游内容安全拦截，卡片照常写「发『继续』即可接着跑」；
+    用户在同一话题接着问，resume 的还是那个会话，70 秒后又被拦。被拦的内容留在会话里，
+    该提示开新会话 / 换说法 / 换 bot。"""
+    bot = _bot()
+    session = _session()
+    session.runner = "codex"
+
+    async def fake_run_agent(**kwargs):
+        await kwargs["on_text_chunk"]("先看一下合约…")
+        raise dispatcher.IncompleteTaskError(_CODEX_FLAGGED, "sid-flagged")
+
+    await _run(bot, session, fake_run_agent)
+    body = bot.feishu.update_card_final.await_args.args[1]
+    assert "任务未完成" in body and "flagged for possible cybersecurity risk" in body
+    assert "内容安全拦截" in body and "/new" in body
+    assert "即可接着上次进度跑" not in body
+    # 会话照旧存着（用户想硬试「继续」也行），只是不再这么提示
+    bot.store.on_agent_response.assert_awaited_once_with(
+        "u1", "c1", "sid-flagged", "帮我查一下余额",
+    )
+
+
+async def test_upstream_content_flag_without_partial_output_gets_the_same_hint():
+    """一个字没出就被拦：codex 抛的是普通 RuntimeError（没有可续的会话），提示一样要给。"""
+    bot = _bot()
+    session = _session()
+    session.runner = "codex"
+
+    async def fake_run_agent(**kwargs):
+        raise RuntimeError(_CODEX_FLAGGED.removeprefix("Codex 中途报错："))
+
+    await _run(bot, session, fake_run_agent)
+    body = bot.feishu.update_card_final.await_args.args[1]
+    assert "Agent 执行出错" in body and "内容安全拦截" in body and "/new" in body
+
+
+def test_upstream_content_flag_detection_is_narrow():
+    flag = dispatcher._is_upstream_content_flag
+    assert flag(RuntimeError(_CODEX_FLAGGED))
+    assert flag(RuntimeError("This content was flagged for possible biosecurity risk."))
+    assert not flag(None)
+    assert not flag(RuntimeError("Codex 这一轮被中断了，没有跑完。回复「继续」可接着做。"))
+    # Claude 的 safeguards 拦截走自动换模型那条路，不归这里
+    assert not flag(RuntimeError(
+        "API Error: Fable 5's safeguards flagged this message. Try rephrasing the request"))
+    assert not flag(RuntimeError("用量已达上限，3 小时后重置"))
 
 
 async def test_stall_retries_up_to_budget_then_reports():
