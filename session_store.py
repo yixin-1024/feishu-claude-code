@@ -805,6 +805,38 @@ class SessionStore:
             pass
         return True
 
+    def _migrate_moved_cwd(self, user_id: str, chat_key: str, chat_data: dict) -> bool:
+        """群的工作目录搬了家：老话题存的目录跟着换过去，会话 id 不动（上下文接着用）。
+
+        触发条件：CC_LARK_CWD_MOVES 里登记了「旧=>新」，这个群现在配的 CHAT_CWD 就是新目录，
+        而话题存的还是那个旧目录。/ws 手动换到别处的话题不动；按人钉了 USER_CWD 的走
+        _migrate_to_user_cwd。Claude 的会话记录由 claude_runner 在下一轮开跑前同步到新目录
+        （见 cwd_moves.py，那里也写了为什么不在这一刻搬）。
+        """
+        cur = chat_data.get("current")
+        if not isinstance(cur, dict) or not chat_key:
+            return False
+        if user_id and self._user_default_cwd.get(user_id):
+            return False
+        target = self._chat_default_cwd.get(chat_key)
+        if target is None:
+            target = self._chat_default_cwd.get(chat_key.split(":", 1)[0])
+        old = cur.get("cwd")
+        if not target or not old or old == target:
+            return False
+        import cwd_moves
+        if not cwd_moves.is_move(old, target):
+            return False
+        cur["cwd"] = target
+        try:
+            from log_util import log
+            log(self.profile, "session", "info",
+                f"工作目录搬家 chat={chat_key[:40]} session={str(cur.get('session_id'))[:13]} "
+                f"cwd {old} -> {target}")
+        except Exception:
+            pass
+        return True
+
     async def _ensure_chat_data(self, user_id: str, chat_id: str) -> dict:
         user_id = self._effective_uid(user_id, chat_id)
         user = self._user(user_id)
@@ -840,6 +872,8 @@ class SessionStore:
         ):
             changed = True
         if self._migrate_to_user_cwd(user_id, chat_key, chat_data):
+            changed = True
+        if self._migrate_moved_cwd(user_id, chat_key, chat_data):
             changed = True
         if "history" not in chat_data:
             chat_data["history"] = []

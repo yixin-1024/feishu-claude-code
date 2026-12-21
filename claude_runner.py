@@ -719,6 +719,22 @@ async def run_claude(
             on_ask_user=on_ask_user,
             adopt=adopt,
         )
+    # 群的工作目录搬过家（CC_LARK_CWD_MOVES）：这条会话的记录可能还在旧项目目录里，
+    # 在新目录下 --resume 会报「No conversation found」。开跑前同步过来；这一拍同一话题
+    # 的上一轮一定已经跑完，拿到的是写完的记录。没登记搬家时只是读一次环境变量。
+    if session_id and cwd:
+        try:
+            import cwd_moves
+            if cwd_moves.old_cwds_for(cwd):
+                claude_home = (extra_env or {}).get("CLAUDE_CONFIG_DIR") or os.getenv("CLAUDE_CONFIG_DIR")
+                moved_from = await asyncio.get_event_loop().run_in_executor(
+                    None, cwd_moves.sync_claude_session, session_id, cwd, claude_home)
+                if moved_from:
+                    print(f"[run_claude] 会话记录随工作目录搬家 sid={session_id[:13]} "
+                          f"{moved_from} -> {cwd}", flush=True)
+        except Exception as exc:  # noqa: BLE001 — 同步失败就照原样跑，最坏是开新会话
+            print(f"[run_claude] 会话记录搬家失败 sid={session_id[:13]}: "
+                  f"{type(exc).__name__}: {exc}", flush=True)
     # spawn 前按需切账户：当前账户烧穿时在这一拍就切到好账户，不必等 quota_watcher
     # 10min 轮询。内部带探测节流（默认 45s 一次）+ 冷却防抖，健康路径几乎零开销；
     # probe 走网络，丢到 executor 跑别堵事件循环。失败/未启用时静默 no-op。
