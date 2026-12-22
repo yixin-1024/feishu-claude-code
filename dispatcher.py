@@ -48,7 +48,7 @@ from card_security import (
 from agent_runner import run_agent
 from auto_continue import IncompleteTaskError
 from claude_runner import is_safeguards_error_text
-from feishu_client import _err_desc, is_message_gone, literal_at_text
+from feishu_client import _err_desc, defuse_at_text, is_message_gone, literal_at_text
 from display_pages import publish_full_display
 from commands import (
     MODEL_SHORTCUTS, ModelShortcutUnavailable, apply_model_shortcut,
@@ -4806,6 +4806,12 @@ def _split_usage_footer(text: str) -> tuple[str, str]:
 
 
 def _format_tool(name: str, inp: dict) -> str:
+    """过程区的一行步骤。命令 / 入参是原文照贴给人看的，里面的 <at> 不能让卡片当成真 @：
+    id 无效整张卡被拒（12-22 定格在「运行中」），id 有效就真把人叫了。"""
+    return defuse_at_text(_format_tool_raw(name, inp))
+
+
+def _format_tool_raw(name: str, inp: dict) -> str:
     n = (name or "").lower()
     inp = inp if isinstance(inp, dict) else {}
     # 完成态两个来源：agy_runner 塞的 _agy_state（DONE/ERROR），

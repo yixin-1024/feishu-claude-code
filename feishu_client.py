@@ -60,30 +60,75 @@ class FeishuApiError(RuntimeError):
 # 要真 @ 人走 mention_open_id（单独的 at 元素），不靠正文。
 _AT_PAIR_RE = re.compile(r"<at\b([^<>]*)>([^<]*)</at>")
 _AT_OPEN_RE = re.compile(r"<at\b([^<>]*)>")
-_AT_ID_RE = re.compile(r"""\b(?:user_id|open_id|union_id|id|email)\s*=\s*["']?([^"'\s>]+)""")
+_AT_ID_RE = re.compile(r"""\b(?:user_id|open_id|union_id|ids?|email)\s*=\s*["']?([^"'\s>]+)""")
 _AT_LEFTOVER_RE = re.compile(r"<(?=/?at(?:[\s>/]|$))")
 
 
-def _at_plain(m: "re.Match") -> str:
-    """一个 <at> 标签 → 「@名字」；没写名字用 id；两样都没有（不像是在 @ 人）就只把 `<` 换成全角。"""
-    name = (m.group(2) if m.re is _AT_PAIR_RE else "").strip()
-    if not name:
-        got = _AT_ID_RE.search(m.group(1) or "")
-        name = got.group(1) if got else ""
-    return f"@{name}" if name else m.group(0).replace("<", "＜")
+def _at_ids(attrs: str) -> list[str]:
+    got = _AT_ID_RE.search(attrs or "")
+    return [i for i in got.group(1).split(",") if i] if got else []
 
 
-def literal_at_text(text: str) -> str:
+def literal_at_text(text: str, only_ids: Optional[set] = None) -> str:
     """把文本里的 <at> 标签换成纯文字「@名字」，发出去不会 @ 到任何人。
 
     成对的标签取里面的名字，没写名字就用 id；落单的开标签同样处理；落单的 `</at>`、
     被截断的半个标签把 `<` 换成全角，Lark 认不出来。没有 <at 的文本原样返回。
+
+    only_ids：只动 @ 这几个 id 的标签，其余的 @ 原样留着（卡片里个别 id 无效时用）。
     """
     if not text or "<" not in text or "at" not in text:
         return text
-    out = _AT_PAIR_RE.sub(_at_plain, text)
-    out = _AT_OPEN_RE.sub(_at_plain, out)
-    return _AT_LEFTOVER_RE.sub("＜", out)
+
+    def plain(m: "re.Match") -> str:
+        ids = _at_ids(m.group(1))
+        if only_ids is not None and not only_ids.intersection(ids):
+            return m.group(0)
+        name = (m.group(2) if m.re is _AT_PAIR_RE else "").strip() or ",".join(ids)
+        # 名字和 id 都没有（不像是在 @ 人）：内容留着，只把 `<` 换成全角
+        return f"@{name}" if name else m.group(0).replace("<", "＜")
+
+    out = _AT_PAIR_RE.sub(plain, text)
+    out = _AT_OPEN_RE.sub(plain, out)
+    return out if only_ids is not None else _AT_LEFTOVER_RE.sub("＜", out)
+
+
+def defuse_at_text(text: str) -> str:
+    """原文一个字不改，只把 <at> 标签的 `<` 换成全角：照样看得出写的是什么，但 Lark 认不出来。
+
+    给「只是展示给人看」的原文用（卡片过程区里的命令、工具入参）：那里从来不该 @ 到人。
+    12-22 一条命令里带了示例 `<at user_id="ou_…">`，整张卡从那一步起每次更新都被拒，
+    定格在「运行中」。
+    """
+    if not text or "<" not in text or "at" not in text:
+        return text
+    return _AT_LEFTOVER_RE.sub("＜", text)
+
+
+# 卡片里 @ 了一个 Lark 不认的 id（示例里的占位 id、别的应用下的 open_id、离职的人…），
+# 整张卡被拒：230099 / ErrCode 100290 "there is an invalid user resource (at/person) in
+# your card; ErrorValue: <那个 id>"。原样重发必然再被拒，要先把那个 @ 降成纯文字。
+_INVALID_AT_VALUE_RE = re.compile(r"ErrorValue:\s*([^;]*);")
+
+
+def _is_invalid_at_error(err: BaseException) -> bool:
+    s = str(err)
+    return "ErrCode: 100290" in s or "invalid user resource" in s
+
+
+def _invalid_at_value(err: BaseException) -> str:
+    m = _INVALID_AT_VALUE_RE.search(str(err))
+    return m.group(1).strip() if m else ""
+
+
+def defuse_card_ats(card: dict, only_ids: Optional[set] = None) -> dict:
+    """整张卡 markdown 里的 @ 降成纯文字（返回新卡，不动原卡）。only_ids 同 literal_at_text。"""
+    import card_ui
+    card = copy.deepcopy(card)
+    for el in card_ui.iter_elements((card.get("body") or {}).get("elements") or []):
+        if el.get("tag") == "markdown" and isinstance(el.get("content"), str):
+            el["content"] = literal_at_text(el["content"], only_ids)
+    return card
 
 
 def _err_desc(e: BaseException) -> str:
@@ -449,6 +494,8 @@ class FeishuClient:
         # 被 Lark 以「表格数超限」拒收过的卡片（见 _patch_capping_tables）
         self._table_capped: dict[str, None] = {}
         self._TABLE_CAPPED_MAX = 256
+        # 被 Lark 以「卡片里有无效的 @」拒收过的卡片：message_id → 要降成纯文字的 id（None = 全部）
+        self._at_defused: dict[str, Optional[set]] = {}
         # open_id → 真实姓名 缓存（contact.v3.user.batch 解析结果）。
         # 命中缺失（外部用户 / 离职 / 缺权限）也写入空串，避免同一 id 反复打接口。
         # 仅内存，重启即丢；名字变更极低频，够用。thread_context 渲染话题历史时
@@ -616,6 +663,11 @@ class FeishuClient:
                     # 内容本身超限，原样重发必然再被拒：交给调用方减表格（_patch_capping_tables）
                     print(f"[retry] {op} 表格数超限，原样重发没用，不再重试", flush=True)
                     raise
+                if _is_invalid_at_error(e):
+                    # 同上：卡片里 @ 了 Lark 不认的 id，要先把它降成纯文字（_patch_capping_tables）
+                    print(f"[retry] {op} 卡片里有无效的 @（{_invalid_at_value(e) or '?'}），"
+                          "原样重发没用，不再重试", flush=True)
+                    raise
                 if attempt < max_retries:
                     print(f"[retry] {op} 第 {attempt + 1} 次失败，{delay:.1f}s 后重试: {_err_desc(e)}", flush=True)
                     await asyncio.sleep(delay)
@@ -631,22 +683,62 @@ class FeishuClient:
 
         不兜这一下的话收尾卡会停在「运行中」的最后一帧，结论另发一条没渲染的纯文本
         （12-21 GPT 一张 8 个表格的收尾卡就是这样）。被拒过的卡记下来，同一张卡之后的
-        更新（心跳、收尾确认写）直接发减过的，不再每次先撞一回。"""
-        capped = message_id in self._table_capped
-        if capped:
+        更新（心跳、收尾确认写）直接发减过的，不再每次先撞一回。
+
+        卡片里 @ 了 Lark 不认的 id 被拒时同理（12-22 一张卡因此定格 4 分钟）：先把报出来的
+        那个 id 的 @ 降成纯文字再发，还不行就把整张卡的 @ 全降掉。
+
+        recap() = 按这张卡目前记下的毛病（_fix_card）重新渲染一遍。"""
+        if message_id in self._table_capped or message_id in self._at_defused:
             recap()
-        try:
-            await self._retry_with_backoff(update, max_retries=3)
-        except Exception as e:
-            if capped or not _is_table_limit_error(e):
-                raise
+        while True:
+            try:
+                await self._retry_with_backoff(update, max_retries=3)
+                return
+            except Exception as e:
+                # 每记一次毛病都往前走一步（表格只记一回；@ 最多 3 个 id，再不行全降），所以会停
+                if not self._note_card_reject(message_id, e):
+                    raise
+                recap()
+
+    def _note_card_reject(self, message_id: str, err: BaseException) -> bool:
+        """卡片被拒：是能靠改内容救回来的毛病就记下来，返回 True（调用方重新渲染再发）。"""
+        if _is_table_limit_error(err):
+            if message_id in self._table_capped:
+                return False
             print("[card] 表格数超限，多出的表格降成代码块后重发", flush=True)
-            if len(self._table_capped) >= self._TABLE_CAPPED_MAX:
-                for k in list(self._table_capped)[: self._TABLE_CAPPED_MAX // 4]:
-                    self._table_capped.pop(k, None)
-            self._table_capped[message_id] = None
-            recap()
-            await self._retry_with_backoff(update, max_retries=3)
+            self._remember_bounded(self._table_capped, message_id, None)
+            return True
+        if _is_invalid_at_error(err):
+            bad = _invalid_at_value(err)
+            if message_id not in self._at_defused:
+                ids = {bad} if bad else None
+            else:
+                ids = self._at_defused[message_id]
+                if ids is None:
+                    return False  # 整张卡的 @ 都降了还被拒：不是 @ 的问题，救不了
+                ids = ids | {bad} if (bad and bad not in ids and len(ids) < 3) else None
+            print(f"[card] 卡片里有无效的 @（{bad or '?'}），"
+                  f"{'这个 id' if ids else '整张卡'}的 @ 降成纯文字后重发", flush=True)
+            self._at_defused.pop(message_id, None)
+            self._remember_bounded(self._at_defused, message_id, ids)
+            return True
+        return False
+
+    def _remember_bounded(self, book: dict, key: str, value) -> None:
+        if len(book) >= self._TABLE_CAPPED_MAX:
+            for k in list(book)[: self._TABLE_CAPPED_MAX // 4]:
+                book.pop(k, None)
+        book[key] = value
+
+    def _fix_card(self, message_id: str, card: dict) -> dict:
+        """按这张卡被拒时记下的毛病改内容：表格太多的减表格，@ 无效的降成纯文字。"""
+        if message_id in self._table_capped:
+            import card_ui
+            card = card_ui.cap_tables(card)
+        if message_id in self._at_defused:
+            card = defuse_card_ats(card, self._at_defused[message_id])
+        return card
 
     # ── 发送消息 ──────────────────────────────────────────────
 
@@ -746,7 +838,15 @@ class FeishuClient:
             if not resp.success():
                 raise FeishuApiError("patch 卡片失败", resp.code, resp.msg)
 
-        await self._retry_with_backoff(_update, max_retries=3)
+        try:
+            await self._retry_with_backoff(_update, max_retries=3)
+        except Exception as e:
+            if not _is_invalid_at_error(e):
+                raise
+            print(f"[card] 卡片里有无效的 @（{_invalid_at_value(e) or '?'}），"
+                  "@ 降成纯文字后重发", flush=True)
+            content = literal_at_text(content)
+            await self._retry_with_backoff(_update, max_retries=3)
         self._remember_card_text(message_id, content)
 
     async def update_card_final(self, message_id: str, content: str, *, card: Optional[dict] = None):
@@ -813,8 +913,7 @@ class FeishuClient:
 
         def _recap():
             nonlocal content
-            import card_ui
-            content = self._render_rich(message_id, card_ui.cap_tables(card))
+            content = self._render_rich(message_id, self._fix_card(message_id, card))
 
         await self._patch_capping_tables(message_id, _update, _recap)
         self._remember_card_text(message_id, text)
@@ -1483,8 +1582,7 @@ class FeishuClient:
 
         def _recap():
             nonlocal card_content
-            import card_ui
-            card_content = _render(card_ui.cap_tables(base))
+            card_content = _render(self._fix_card(message_id, base))
 
         async def _update():
             req = (
