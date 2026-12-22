@@ -48,7 +48,7 @@ from card_security import (
 from agent_runner import run_agent
 from auto_continue import IncompleteTaskError
 from claude_runner import is_safeguards_error_text
-from feishu_client import _err_desc, is_message_gone
+from feishu_client import _err_desc, is_message_gone, literal_at_text
 from display_pages import publish_full_display
 from commands import (
     MODEL_SHORTCUTS, ModelShortcutUnavailable, apply_model_shortcut,
@@ -6797,7 +6797,9 @@ async def steer_or_append_thread(
                     await run.on_inject(_short_arg(instruction.strip(), 60), stop_first)
                 except Exception:
                     pass
-            body_text = f"{head}\n执行者：{bot.profile.name}\n\n【完整指令】\n{instruction.strip()}"
+            # 指令原文里的 <at> 按字面贴（退回纯文本那条路也一样），不把里面提到的人叫起来
+            body_text = literal_at_text(
+                f"{head}\n执行者：{bot.profile.name}\n\n【完整指令】\n{instruction.strip()}")
             try:
                 await bot.feishu.reply_post(anchor, title=title, body_text=body_text)
             except Exception:
@@ -6821,7 +6823,9 @@ async def steer_or_append_thread(
         head, title = "▶️ 该话题当前空闲，直接按新指令续跑", "➕ 追加指令"
     # 把「完整指令」发进 thread —— MCP 路径的指令来自编排 agent，人在群里看不到，
     # 必须像 dispatch_task 展示 worker prompt 那样把全文贴出来，否则只剩一句状态。
-    body_text = f"{head}\n执行者：{bot.profile.name}\n\n【完整指令】\n{instruction.strip()}"
+    # 指令原文里的 <at> 按字面贴（退回纯文本那条路也一样），不把里面提到的人叫起来
+    body_text = literal_at_text(
+        f"{head}\n执行者：{bot.profile.name}\n\n【完整指令】\n{instruction.strip()}")
     try:
         await bot.feishu.reply_post(anchor, title=title, body_text=body_text)
     except Exception:

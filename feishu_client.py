@@ -16,6 +16,7 @@ import asyncio
 import copy
 import json
 import os
+import re
 import tempfile
 import time
 from typing import Optional
@@ -48,6 +49,41 @@ class FeishuApiError(RuntimeError):
         self.code = code
         self.msg = msg
         super().__init__(f"{action}: {code} {msg}")
+
+
+# ── 帖子正文里的 <at> 按字面显示，不让它变成真 @ ─────────────────
+# Lark 会把 post 的 text 元素里的 `<at …>…</at>` 解析成真 @。2026-12-22 实测：
+# user_id= / open_id= / id=、带不带引号、属性前后有空格都认；缺 `</at>` 的开标签会一路
+# 吞到后面第一个 `</at>`；大写 <AT> 不认。
+# 帖子正文贴的是 agent 写的提示词 / 指令原文，里面的 <at> 只是在教子 agent 怎么 @ 人，
+# 贴出来却会把那个人（或别的 bot）真叫起来：12-22 派活顶楼就这样提前唤醒了审稿 bot。
+# 要真 @ 人走 mention_open_id（单独的 at 元素），不靠正文。
+_AT_PAIR_RE = re.compile(r"<at\b([^<>]*)>([^<]*)</at>")
+_AT_OPEN_RE = re.compile(r"<at\b([^<>]*)>")
+_AT_ID_RE = re.compile(r"""\b(?:user_id|open_id|union_id|id|email)\s*=\s*["']?([^"'\s>]+)""")
+_AT_LEFTOVER_RE = re.compile(r"<(?=/?at(?:[\s>/]|$))")
+
+
+def _at_plain(m: "re.Match") -> str:
+    """一个 <at> 标签 → 「@名字」；没写名字用 id；两样都没有（不像是在 @ 人）就只把 `<` 换成全角。"""
+    name = (m.group(2) if m.re is _AT_PAIR_RE else "").strip()
+    if not name:
+        got = _AT_ID_RE.search(m.group(1) or "")
+        name = got.group(1) if got else ""
+    return f"@{name}" if name else m.group(0).replace("<", "＜")
+
+
+def literal_at_text(text: str) -> str:
+    """把文本里的 <at> 标签换成纯文字「@名字」，发出去不会 @ 到任何人。
+
+    成对的标签取里面的名字，没写名字就用 id；落单的开标签同样处理；落单的 `</at>`、
+    被截断的半个标签把 `<` 换成全角，Lark 认不出来。没有 <at 的文本原样返回。
+    """
+    if not text or "<" not in text or "at" not in text:
+        return text
+    out = _AT_PAIR_RE.sub(_at_plain, text)
+    out = _AT_OPEN_RE.sub(_at_plain, out)
+    return _AT_LEFTOVER_RE.sub("＜", out)
 
 
 def _err_desc(e: BaseException) -> str:
@@ -1551,11 +1587,13 @@ class FeishuClient:
         用于 inbox case session：同一 case 后续派单都 reply 到首条顶楼下，
         话题群会自动把它聚到同一 thread，dispatcher 拿到的 thread_id 就一致，
         Claude session 自然延续。
+
+        正文和标题里的 <at> 按字面显示（见 literal_at_text），不会 @ 到人。
         """
-        line: list[dict] = [{"tag": "text", "text": body_text}]
+        line: list[dict] = [{"tag": "text", "text": literal_at_text(body_text)}]
         content_payload = {
             "zh_cn": {
-                "title": title,
+                "title": literal_at_text(title),
                 "content": [line],
             }
         }
@@ -1586,16 +1624,19 @@ class FeishuClient:
 
         话题群（dispatch group）里把它当 anchor 用：返回的 message_id 是 om_xxx，
         /spawn 服务端会自动 mget 转成 omt_xxx 作 thread_id。
+
+        要 @ 人只能走 mention_open_id：正文和标题里的 <at> 按字面显示（见 literal_at_text），
+        贴进来的提示词原文不会把里面提到的人叫起来。
         """
         line: list[dict] = []
         if mention_open_id:
             line.append({"tag": "at", "user_id": mention_open_id})
             line.append({"tag": "text", "text": " "})
-        line.append({"tag": "text", "text": body_text})
+        line.append({"tag": "text", "text": literal_at_text(body_text)})
 
         content_payload = {
             "zh_cn": {
-                "title": title,
+                "title": literal_at_text(title),
                 "content": [line],
             }
         }
