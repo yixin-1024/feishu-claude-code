@@ -42,6 +42,57 @@ def _api_timeout() -> float:
         return 15.0
 
 
+def _api_connect_timeout() -> float:
+    """建连阶段（DNS + TCP + TLS 握手）单独的上限（秒），`CC_LARK_API_CONNECT_TIMEOUT` 可调。
+
+    正常建连 40ms 左右；默认 4s 够 SYN 重传两次（1s、3s）再加握手，超过就不是慢、是这条
+    连接卡死了，换一条新的几乎立刻就通。
+    """
+    try:
+        return max(0.5, float(str(os.environ.get("CC_LARK_API_CONNECT_TIMEOUT", "")).strip()))
+    except (TypeError, ValueError):
+        return 4.0
+
+
+def _install_connect_timeout() -> None:
+    """让 Lark SDK 的异步请求在建连阶段更早放弃（幂等，进程里装一次）。
+
+    lark_oapi 每个异步请求都新开一条连接（Transport.aexecute 里 `async with
+    httpx.AsyncClient()`），超时只有 conf.timeout 一个数，建连和等响应都按它算。
+    2026-12-20~22 三个晚上（20~24 点）卡片更新的 ConnectTimeout 是 13 / 22 / 51 次：每次
+    都是干等满 15s，重试换一条新连接立刻成功——卡片因此顿 15s，收尾也晚 15s；连着两次
+    还会撞上 dispatcher 的 20s 单帧上限（push 失败: TimeoutError）。机外探针实测卡在 TLS
+    握手：TCP 连上了，握手 20s 等不到回包；同一时段一条已经建好的长连接照常收发。
+
+    做法：只在异步这条路上，把传给 httpx 的超时换成「建连 4s、其余照旧」。SDK 取 token
+    走的是同步的 requests（它不认 httpx.Timeout），所以不改 Config 本身，只在
+    Transport.aexecute 入口给这一次请求用一份改过超时的浅拷贝。
+    """
+    import copy
+
+    import httpx
+    from lark_oapi.core.http import Transport
+
+    orig = Transport.aexecute
+    if getattr(orig, "_cc_lark_connect_timeout", False):
+        return
+
+    async def aexecute(conf, req, option=None):
+        total = getattr(conf, "timeout", None)
+        connect = _api_connect_timeout()
+        if isinstance(total, (int, float)) and not isinstance(total, bool) and total > connect:
+            conf = copy.copy(conf)
+            conf.timeout = httpx.Timeout(total, connect=connect)
+        return await orig(conf, req, option)
+
+    aexecute._cc_lark_connect_timeout = True
+    aexecute._cc_lark_orig = orig
+    Transport.aexecute = staticmethod(aexecute)
+
+
+_install_connect_timeout()
+
+
 class BotInstance:
     _MAX_CHAT_LOCKS = 200
 
