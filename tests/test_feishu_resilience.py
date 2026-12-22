@@ -120,6 +120,22 @@ async def test_retry_returns_on_success():
     assert calls["n"] == 2
 
 
+async def test_retry_log_names_the_bot_and_how_long_the_attempt_took(capsys):
+    """2026-12-22 晚 51 次「update 第 1 次失败: ConnectTimeout」：日志里既没有是哪个 bot
+    （Lark / 飞书两个域名分不开），也没有这一次卡了多久。"""
+    client = _make_client()  # label="spx"
+
+    async def _always():
+        raise FeishuApiError("patch 卡片失败", 230099, "transient")
+
+    with pytest.raises(FeishuApiError):
+        await client._retry_with_backoff(_always, max_retries=1, initial_delay=0)
+    lines = [ln for ln in capsys.readouterr().out.splitlines() if ln.startswith("[retry]")]
+    assert len(lines) == 2, lines
+    assert lines[0].startswith("[retry] [spx] always 第 1 次失败（0.0s），0.0s 后重试: "), lines[0]
+    assert lines[1].startswith("[retry] [spx] always 已达最大重试次数 2，放弃（0.0s）: "), lines[1]
+
+
 # ── #3 CardKit 流式路由 ───────────────────────────────────────
 
 def test_streaming_disabled_by_default(monkeypatch):

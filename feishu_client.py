@@ -647,6 +647,7 @@ class FeishuClient:
         op = getattr(coro_func, "__name__", "?").strip("_") or "?"
 
         for attempt in range(max_retries + 1):
+            t_attempt = time.monotonic()
             try:
                 return await coro_func()
             except Exception as e:
@@ -668,12 +669,16 @@ class FeishuClient:
                     print(f"[retry] {op} 卡片里有无效的 @（{_invalid_at_value(e) or '?'}），"
                           "原样重发没用，不再重试", flush=True)
                     raise
+                # 带上是哪个 bot、这一次等了多久：13 个 bot 分属 Lark / 飞书两个域名，日志里只有
+                # 「update 第 1 次失败: ConnectTimeout」的话，分不清是哪边的网络、卡了几秒。
+                who = f"[{self.label}] " if getattr(self, "label", "") else ""
+                took = f"（{time.monotonic() - t_attempt:.1f}s）"
                 if attempt < max_retries:
-                    print(f"[retry] {op} 第 {attempt + 1} 次失败，{delay:.1f}s 后重试: {_err_desc(e)}", flush=True)
+                    print(f"[retry] {who}{op} 第 {attempt + 1} 次失败{took}，{delay:.1f}s 后重试: {_err_desc(e)}", flush=True)
                     await asyncio.sleep(delay)
                     delay *= 2  # 指数退避
                 else:
-                    print(f"[retry] {op} 已达最大重试次数 {max_retries + 1}，放弃: {_err_desc(e)}", flush=True)
+                    print(f"[retry] {who}{op} 已达最大重试次数 {max_retries + 1}，放弃{took}: {_err_desc(e)}", flush=True)
 
         raise last_error
 
