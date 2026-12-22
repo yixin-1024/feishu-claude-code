@@ -121,6 +121,35 @@ async def test_rate_limit_switches_account_and_resumes_same_session(monkeypatch)
     assert "余额 100 USD" in body and "❌" not in body
 
 
+async def test_runs_log_counts_usage_wall_hits(monkeypatch):
+    """撞墙后切号续跑不算进 retries：2026-12-22 晚 14 个会话同时撞墙、全部自动续上，
+    runs.jsonl 里每行都是 retries=0，看不出来。单记一列 limit_hits。"""
+    import json
+    bot = _bot()
+    monkeypatch.setattr(dispatcher, "_emergency_account_switch",
+                        lambda *_a, **_k: {"switched": "reg", "from": "mar", "reason": "ok",
+                                           "current_reset_epoch": None})
+    calls = []
+
+    async def walled_once(**kwargs):
+        calls.append(1)
+        if len(calls) == 1:
+            raise _limit_exc("sid_rl")
+        return "余额 100 USD", "sid_rl", False
+
+    await _run(bot, _session(), walled_once)
+
+    async def plain(**kwargs):
+        return "余额 100 USD", "sid_2", False
+
+    await _run(bot, _session(), plain)
+
+    with open(os.environ["CC_LARK_RUNS_LOG"], encoding="utf-8") as f:
+        walled, clean = [json.loads(x) for x in f.read().strip().splitlines()]
+    assert walled["limit_hits"] == 1 and walled["ok"] is True and walled["retries"] == 0
+    assert clean["limit_hits"] == 0
+
+
 async def test_rate_limit_without_spare_account_schedules_wake_at_reset(monkeypatch):
     bot = _bot()
     session = _session()

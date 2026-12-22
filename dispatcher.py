@@ -2422,10 +2422,13 @@ def _is_wake_turn(text: str, preview_text: str = "") -> bool:
 def _record_run_metrics(bot, *, chat_id: str, session, run_t0: float, first_output_ts: float,
                         success: bool, usage: Optional[dict], retries: int, error,
                         stopped: bool, adopted: bool, wake: bool,
-                        session_id: str = "", effort: str = "") -> None:
+                        session_id: str = "", effort: str = "", limit_hits: int = 0) -> None:
     """session_id / effort：这一轮实际用的。session 对象上的 session_id 要到收尾之后才
     写回（话题第一轮还是空的），effort 没在话题里钉过时也是空的（跟默认走），所以由
-    调用方把跑完拿到的 id 和卡片上显示的那个档位传进来。"""
+    调用方把跑完拿到的 id 和卡片上显示的那个档位传进来。
+
+    limit_hits：这一轮撞了几次用量墙（撞墙后切号续跑不算进 retries；2026-12-22 晚 14 个
+    会话同时撞墙、全部自动续上，runs.jsonl 里却一点痕迹没有，只能去翻 cc-lark.log）。"""
     path = _runs_log_path()
     if not path:
         return
@@ -2446,6 +2449,7 @@ def _record_run_metrics(bot, *, chat_id: str, session, run_t0: float, first_outp
             "ok": bool(success) and not stopped,
             "stopped": bool(stopped),
             "retries": int(retries or 0),
+            "limit_hits": int(limit_hits or 0),
             "error": f"{type(error).__name__}: {str(error)[:160]}" if error else "",
             "input_tokens": u.get("input_tokens"),
             "output_tokens": u.get("output_tokens"),
@@ -3481,7 +3485,7 @@ async def _execute_run(
                 retries=retry_count + stall_count, error=None if success else last_exc,
                 stopped=_stopping(), adopted=bool(adopt), wake=_is_wake_turn(text, preview_text),
                 session_id=new_session_id or getattr(last_exc, "cc_session_id", None) or "",
-                effort=card_effort,
+                effort=card_effort, limit_hits=limit_attempts,
             )
 
         if not success:
