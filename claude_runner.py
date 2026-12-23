@@ -716,6 +716,7 @@ async def run_claude(
             on_tool_use=on_tool_use,
             on_process_start=on_process_start,
             on_usage=on_usage,
+            on_status=on_status,
             append_system_prompt=append_system_prompt,
             extra_env=extra_env,
             on_input_ready=on_input_ready,
@@ -1023,6 +1024,10 @@ async def _run_claude_print(
                             _spawn_ask(data)
                     if run_input is not None:
                         run_input._maybe_close()
+                    if compacting:
+                        # 热重启正好落在压缩中途：重放时只恢复了状态、没回调，这里补报一次，
+                        # 不然剩下那一两分钟卡片又只有「⚠️ 无输出」（计时从接管这一刻算）。
+                        await _fire_callback(on_status, "compact", COMPACTING_LABEL)
                 # wall-clock 最终保险，防 runaway loop（默认 60 分钟；limit<=0 = 关掉）
                 if wall_clock_limit > 0 and loop.time() >= wall_deadline:
                     proc.kill()
@@ -1118,9 +1123,10 @@ async def _run_claude_print(
                     if branch_opt is not None and not branch_started:
                         branch_started = True
                         session_branch.consume(active_session_id)
-                    # 压缩开始：{"type":"system","subtype":"status","status":"compacting"}；
-                    # 压完：一条 compact_boundary，和一条带 compact_result 的 status（字段见
-                    # claude-agent-sdk 的 SDKStatusMessage / SDKCompactBoundaryMessage）。
+                    # 压缩开始：{"type":"system","subtype":"status","status":"compacting"}，
+                    # 之后每 30 秒再来一条（带 compact_output_chars，已写出的摘要字数）；
+                    # 压完：一条带 compact_result 的 status（status 为 null），紧跟一条
+                    # compact_boundary。12-23 拿线上 88 次压缩对过会话记录，起止都对得上。
                     # status="requesting" 不算结束：压缩本身也要发请求，拿它当结束的话提示
                     # 可能刚亮就灭；真漏了结束事件，后面出字 / 调工具 / result 也会收掉。
                     sub = data.get("subtype")

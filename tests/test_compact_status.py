@@ -192,6 +192,93 @@ def test_runner_without_status_callback_still_runs(monkeypatch):
     assert (text, sid) == ("好了", "sid_1")
 
 
+# ── 热重启接管的任务 ───────────────────────────────────────────────
+# 12-23 20:23 热重启后接管的 13 个任务里有 8 次压缩（会话记录里的 compact_boundary），
+# 日志里一条「开始压缩」都没有：run_claude 的接管分支没把 on_status 传下去。接管的又都是
+# 跑了一两个小时的长任务，正是压缩最勤的那批。
+
+# 真实流里压缩期间每 30 秒再来一条 compacting，带已经写出的摘要字数
+_COMPACTING_30S = {"type": "system", "subtype": "status", "status": "compacting",
+                   "compact_output_chars": 4161, "session_id": "sid_1"}
+
+
+class _SpoolStdout:
+    """托管进程的输出：和 run_host 的读取器一样，每交出一行就推进 offset。"""
+
+    def __init__(self, lines):
+        self._lines = list(lines)
+        self.offset = 0
+
+    async def readline(self):
+        if not self._lines:
+            return b""
+        line = self._lines.pop(0)
+        self.offset += len(line)
+        return line
+
+
+def _adopt_events(monkeypatch, before, after):
+    """旧进程已经读过 before，热重启后新进程接管、从头重放。返回接管后收到的回调。"""
+    import run_host
+
+    monkeypatch.setenv("CLAUDE_RUNNER", "print")
+    lines = [(json.dumps(e) + "\n").encode() for e in list(before) + list(after)]
+    offset = sum(len(x) for x in lines[:len(before)])
+    proc = _Proc([])
+    proc.stdout = _SpoolStdout(lines)
+
+    async def fake_attach(run_dir, kind):
+        return proc
+
+    monkeypatch.setattr(run_host, "attach", fake_attach)
+    seen = []
+
+    async def on_status(level, label):
+        seen.append(("status", level, label))
+
+    async def on_text(chunk):
+        seen.append(("text", chunk))
+
+    adopt = {"kind": "claude", "host_dir": "/nonexistent/claude-x", "offset": offset,
+             "session_id": "sid_1", "stream_input": False, "elapsed": 3600.0,
+             "deadline_in": 600.0}
+    asyncio.run(run_claude("hi", on_status=on_status, on_text_chunk=on_text, adopt=adopt))
+    return seen
+
+
+def test_adopted_run_reports_a_compaction_that_starts_after_the_restart(monkeypatch):
+    seen = _adopt_events(
+        monkeypatch,
+        before=[_INIT, _text("旧进程已经显示过的")],
+        after=[_COMPACTING, _COMPACTING_30S, _COMPACT_OK, _BOUNDARY, _text("好了"), _RESULT])
+    assert seen == [
+        ("status", "compact", COMPACTING_LABEL),
+        ("status", "clear", ""),
+        ("text", "好了"),
+    ]
+
+
+def test_restart_in_the_middle_of_a_compaction_keeps_the_notice(monkeypatch):
+    """热重启正好落在压缩中途：重放不回调，接管完要补报一次，压完照常收掉。"""
+    seen = _adopt_events(
+        monkeypatch,
+        before=[_INIT, _text("旧进程已经显示过的"), _COMPACTING],
+        after=[_COMPACTING_30S, _COMPACT_OK, _BOUNDARY, _text("好了"), _RESULT])
+    assert seen == [
+        ("status", "compact", COMPACTING_LABEL),
+        ("status", "clear", ""),
+        ("text", "好了"),
+    ]
+
+
+def test_compaction_finished_before_the_restart_is_not_reported_again(monkeypatch):
+    seen = _adopt_events(
+        monkeypatch,
+        before=[_INIT, _COMPACTING, _COMPACTING_30S, _COMPACT_OK, _BOUNDARY, _text("旧的")],
+        after=[_text("好了"), _RESULT])
+    assert seen == [("text", "好了")]
+
+
 # ── dispatcher：卡片 footer + runs.jsonl ────────────────────────────
 
 def _bot() -> BotInstance:
