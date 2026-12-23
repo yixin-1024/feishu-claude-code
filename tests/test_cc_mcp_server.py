@@ -19,6 +19,7 @@ def test_tools_list_exposes_all_runtime_tools():
     assert [t["name"] for t in tools] == [
         "wake_me_in", "cancel_wake",
         "dispatch_task", "handover", "read_thread", "append_to_task", "steer_task", "get_task_result",
+        "set_model_effort",
         "schedule_cron", "list_crons",
         "cancel_cron", "pause_cron", "resume_cron", "update_cron",
     ]

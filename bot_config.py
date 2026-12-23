@@ -1388,7 +1388,8 @@ def load_claude_extra_env(profile: "Profile") -> dict[str, str]:
 # 这样"从不编排的 bot（regtank/seesaw 等）默认关掉 dispatch/cron，省掉每 turn
 # 白背的工具描述 context"就能单独配，而不必全局一刀切。
 
-_CC_LARK_GATE_FLAGS = ("CC_LARK_ALLOW_DISPATCH", "CC_LARK_ALLOW_WAKE", "CC_LARK_ALLOW_CRON")
+_CC_LARK_GATE_FLAGS = ("CC_LARK_ALLOW_DISPATCH", "CC_LARK_ALLOW_WAKE", "CC_LARK_ALLOW_CRON",
+                       "CC_LARK_ALLOW_SELF_TUNE")
 
 
 def _profile_env_prefix(profile_name: str) -> str:

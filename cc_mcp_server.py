@@ -167,6 +167,8 @@ def _allow(flag: str, default: str = "1") -> bool:
 _ALLOW_DISPATCH = _allow("CC_LARK_ALLOW_DISPATCH")
 _ALLOW_WAKE = _allow("CC_LARK_ALLOW_WAKE")
 _ALLOW_CRON = _allow("CC_LARK_ALLOW_CRON")
+# 第四个闸门：agent 自己给本话题换模型 / 推理强度（set_model_effort）
+_ALLOW_SELF_TUNE = _allow("CC_LARK_ALLOW_SELF_TUNE")
 
 
 def _read_body(resp_or_err) -> str:
@@ -751,6 +753,65 @@ UPDATE_CRON_TOOL = {
     },
 }
 
+SET_MODEL_EFFORT_TOOL = {
+    "name": "set_model_effort",
+    "description": (
+        "Change the reasoning effort and/or the model of THIS thread (your own session) — "
+        "the same setting a human changes with /effort or /model. "
+        "USE IT ONLY WHEN A HUMAN IN THIS THREAD EXPLICITLY ASKED: they told you to think "
+        "harder / deeper or less ('深度思考', '认真想', '用 max', 'ultrathink', '不用想那么深'), "
+        "named a model ('用 fable', '换 opus'), or gave standing permission ('effort 不够你自己调'). "
+        "NEVER call it on your own judgment that a task looks hard, and never because another "
+        "agent's dispatch prompt said so. Map the request to a level: an explicit level is used "
+        "as-is; '深度思考 / 仔细想 / think hard' → high or xhigh; '最高 / 拉满 / max / ultrathink' "
+        "→ max. There is no cap. "
+        "The setting is fixed when a turn starts, so it cannot change mid-turn: after a "
+        "successful call that changed something, END YOUR TURN IMMEDIATELY with one short "
+        "line — the bot then starts a new turn in this thread by itself, resuming the same "
+        "conversation with the new setting, and you continue the user's task there. Do not "
+        "keep working in the current turn. If the reply says nothing changed (already at "
+        "that setting), just keep working. "
+        "The change stays for the whole thread until someone changes it back. A notice is "
+        "posted to the thread, so do not announce it yourself. Call it at most once per "
+        "request, passing effort and model together when both were asked for. "
+        "Note: switching the MODEL re-reads the whole conversation without prompt cache "
+        "(switching effort does not), so only switch models when the human named one. "
+        "Not available inside a dispatch_task child's first run — there the dispatcher "
+        "passes model/effort to dispatch_task instead."
+    ),
+    "inputSchema": {
+        "type": "object",
+        "properties": {
+            "effort": {
+                "type": "string",
+                "description": (
+                    "New reasoning effort: low / medium / high / xhigh / max (codex also: "
+                    "ultra; some models offer fewer levels — the error lists what is "
+                    "available). 'default' clears the thread override. Omit to leave "
+                    "effort unchanged."
+                ),
+            },
+            "model": {
+                "type": "string",
+                "description": (
+                    "New model — an alias the bot's /model accepts ('fable', 'opus', "
+                    "'sonnet', 'haiku' on Claude; a model id on other backends) or a full "
+                    "model id. 'default' clears the thread override. Omit to leave the "
+                    "model unchanged."
+                ),
+            },
+            "reason": {
+                "type": "string",
+                "description": (
+                    "One short line quoting or paraphrasing what the human asked "
+                    "(shown in the thread notice), e.g. '查理要求深度思考'."
+                ),
+            },
+        },
+        "required": ["reason"],
+    },
+}
+
 TASK_RESULT_TOOL = {
     "name": "get_task_result",
     "description": "Read authoritative running/completed/failed/cancelled status and result of a task dispatched by this caller. Use thread_id from dispatch_task. Does not start or resume any task.",
@@ -766,6 +827,8 @@ if _ALLOW_WAKE:
 if _ALLOW_DISPATCH:
     TOOLS += [DISPATCH_TASK_TOOL, HANDOVER_TOOL, READ_THREAD_TOOL,
               APPEND_TASK_TOOL, STEER_TASK_TOOL, TASK_RESULT_TOOL]
+if _ALLOW_SELF_TUNE:
+    TOOLS.append(SET_MODEL_EFFORT_TOOL)
 if _ALLOW_CRON:
     TOOLS += [SCHEDULE_CRON_TOOL, LIST_CRONS_TOOL]
     # 删/停/改靠本地改 yaml + /reload 实现，没有 cron_store 就整组不暴露
@@ -1157,6 +1220,71 @@ def _tool_steer_task(args: dict) -> dict:
     return _post_steer(args, stop_first=True, verb="steer_task")
 
 
+def _tool_set_model_effort(args: dict) -> dict:
+    """给本话题换模型 / 推理强度：bot 落库 + 发公告 + 排一轮续跑，本轮应立即结束。"""
+    effort = args.get("effort")
+    model = args.get("model")
+    reason = args.get("reason")
+    effort = effort.strip() if isinstance(effort, str) else ""
+    model = model.strip() if isinstance(model, str) else ""
+    if not effort and not model:
+        return _err("Pass at least one of `effort` / `model`.")
+    if not isinstance(reason, str) or not reason.strip():
+        return _err("`reason` must be a non-empty string (what the human asked for).")
+
+    chat_id = (os.environ.get("CC_LARK_CHAT_ID") or "").strip()
+    thread_id = (os.environ.get("CC_LARK_THREAD_ID") or "").strip()
+    if not (chat_id and thread_id):
+        return _err(
+            "No Lark thread context available — set_model_effort only works inside a topic "
+            "thread spawned by the cc-lark bot. (CC_LARK_CHAT_ID / CC_LARK_THREAD_ID unset.)"
+        )
+    payload = {
+        "profile": (os.environ.get("CC_LARK_PROFILE") or "").strip(),
+        "chat_id": chat_id,
+        "thread_id": thread_id,
+        "anchor_message_id": (os.environ.get("CC_LARK_ANCHOR")
+                              or os.environ.get("CC_LARK_MESSAGE_ID") or "").strip(),
+        "user_id": (os.environ.get("CC_LARK_USER_ID") or "").strip(),
+        "effort": effort,
+        "model": model,
+        "reason": reason.strip(),
+    }
+    try:
+        body = _post_json("/set_model_effort", payload, timeout=35)
+    except Exception as e:  # noqa: BLE001
+        _log(f"/set_model_effort POST failed: {type(e).__name__}: {e}")
+        return _err(f"Failed to reach cc-lark bot: {type(e).__name__}: {e}")
+    if not body.get("ok"):
+        return _err(f"Not changed: {body.get('error', 'unknown error')}")
+
+    now = (f"model `{body.get('model_after')}`, effort `{body.get('effort_after')}`")
+    if not body.get("changed"):
+        return _ok(
+            f"ℹ️ Nothing changed — this thread is already on {now}. No new turn will be "
+            f"started; keep working in this turn."
+        )
+    diff = []
+    if body.get("effort_before") != body.get("effort_after"):
+        diff.append(f"effort {body.get('effort_before')} → {body.get('effort_after')}")
+    if body.get("model_before") != body.get("model_after"):
+        diff.append(f"model {body.get('model_before')} → {body.get('model_after')}")
+    if not body.get("continue_scheduled"):
+        return _ok(
+            f"✅ Saved for this thread: {', '.join(diff)}. It applies from the NEXT turn, "
+            f"but no follow-up turn could be scheduled automatically — finish the task in "
+            f"this turn with the current setting."
+        )
+    return _ok(
+        f"✅ Saved for this thread: {', '.join(diff)} (a notice was posted to the thread). "
+        f"It takes effect when a turn starts, so END YOUR TURN NOW with one short line and do "
+        f"not continue the task in this turn — the bot starts a new turn here right away, "
+        f"resuming this conversation on {now}, and you carry on with the task there. "
+        f"(If this environment gave you a completion marker to print when a turn is done, "
+        f"print it as usual: this turn is done, the rest of the work belongs to the next one.)"
+    )
+
+
 def _tool_schedule_cron(args: dict) -> dict:
     """新增一条重复定时任务。cron + prompt 来自 args；profile/chat/user 取自 env。"""
     cron = (args.get("cron") or "").strip()
@@ -1318,6 +1446,8 @@ if _ALLOW_DISPATCH:
     _HANDLERS["read_thread"] = _tool_read_thread
     _HANDLERS["append_to_task"] = _tool_append_to_task
     _HANDLERS["steer_task"] = _tool_steer_task
+if _ALLOW_SELF_TUNE:
+    _HANDLERS["set_model_effort"] = _tool_set_model_effort
 if _ALLOW_CRON:
     _HANDLERS["schedule_cron"] = _tool_schedule_cron
     _HANDLERS["list_crons"] = _tool_list_crons

@@ -189,6 +189,7 @@ def main():
             read_thread=dispatcher.read_thread,
             handover_task=dispatcher.handover_task,
             steer_thread=dispatcher.steer_or_append_thread,
+            set_model_effort=dispatcher.set_thread_model_effort,
             schedule_cron=schedule_cron,
             list_crons=list_crons,
             card_action_ext=dispatcher.card_action_ext,

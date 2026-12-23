@@ -20,7 +20,7 @@ import traceback
 import uuid
 import weakref
 from collections import OrderedDict
-from typing import Optional
+from typing import Callable, Optional
 
 import lark_oapi as lark
 from lark_oapi.api.im.v1.model import P2ImMessageReceiveV1
@@ -53,6 +53,7 @@ from display_pages import publish_full_display
 from commands import (
     MODEL_SHORTCUTS, ModelShortcutUnavailable, apply_model_shortcut,
     EFFORT_SHORTCUTS, EffortShortcutUnavailable, apply_effort_shortcut,
+    apply_model_effort,
     is_lock_free_command, parse_command, handle_command,
 )
 from feishu_post import parse_post_content, extract_post_image_keys, strip_lark_mentions
@@ -5624,6 +5625,12 @@ _DISPATCH_CHILDREN: dict[str, set] = {}
 
 def _dispatch_active(chat_id: str) -> int:
     return len(_DISPATCH_CHILDREN.get(chat_id, ()))
+
+
+# 首轮还在跑的派发子会话话题（thread_id）。这一轮结束 = 任务完成、结果回报给派发方，
+# 所以子会话不能在首轮里用 set_model_effort「结束本轮、换档续跑」（见 set_thread_model_effort）。
+# 只放内存：重启后父子回报关系本来就丢了，不用恢复。
+_DISPATCH_CHILD_THREADS: set = set()
 # 父→子批次跟踪：parent_thread -> {bot, thread, anchor, chat, user, pending:int, children:[(title,thread)]}
 # 子会话**结束后一定回报父 agent**靠这层工程化（不靠子 agent 自觉 @）：
 #   · 每个子会话结束 → 往父 thread 贴一行完成/异常通知（bot 知道 turn 生命周期，子崩了也能报）
@@ -6326,9 +6333,11 @@ async def dispatch_task(
         model=model, effort=effort, cwd=cwd, workspace=workspace, runner=runner,
     ))
     _DISPATCH_CHILDREN.setdefault(group_chat_id, set()).add(t)
+    _DISPATCH_CHILD_THREADS.add(thread_id)
 
     def _on_child_done(fut, _title=topic_title, _thread=thread_id, _ptid=parent_thread,
                        _chat=group_chat_id):
+        _DISPATCH_CHILD_THREADS.discard(_thread)
         _bucket = _DISPATCH_CHILDREN.get(_chat)
         if _bucket is not None:
             _bucket.discard(fut)
@@ -6734,12 +6743,14 @@ async def _deliver_followup(
     anchor_message_id: str, instruction: str, stop_first: bool,
     is_group: bool = True,
     expected_run: Optional[ActiveRun] = None,
+    on_start: Optional[Callable[[], None]] = None,
 ):
     """(可选)停当前 run → 抢 per-chat lock → resume 现有 session 跑 instruction。
 
     以后台 task 方式 fire-and-forget 调用。stop_first=True：先 stop_run（保留进度卡），
     等旧 run 释放 lock 再续跑；stop_first=False：直接抢 lock，天然排在当前 run 之后。
-    始终 resume 现有 session（option B），不新开会话。"""
+    始终 resume 现有 session（option B），不新开会话。
+    on_start：拿到锁（= 前一轮已经结束、这一轮即将开跑）时回调一次；返回 False 就不跑了。"""
     tag = bot.profile.name
     interrupted = False
     if stop_first and bot.active_runs.get_run(user_id, chat_id) is expected_run and expected_run is not None:
@@ -6758,6 +6769,12 @@ async def _deliver_followup(
 
     lock = bot._ensure_chat_lock(chat_id)
     async with lock:
+        if on_start is not None:
+            try:
+                if on_start() is False:
+                    return
+            except Exception:  # noqa: BLE001 — 回调只是记账，不能拦住续跑
+                pass
         try:
             session = await bot.store.get_current(user_id, chat_id)
             card_msg_id = await bot.feishu.reply_card(anchor_message_id, loading=True)
@@ -6887,3 +6904,118 @@ async def steer_or_append_thread(
         "mode": "steer" if stop_first else "append",
         "stopped": do_stop, "queued": bool(busy and not stop_first),
     }
+
+
+# ── agent 自己给本话题换模型 / 推理强度（MCP set_model_effort）────────────────
+# 模型和强度是起进程时定的，跑到一半改不了。所以做法是：把新值写进话题设置（和人发
+# /effort、/opus 存的是同一处）→ agent 结束当前这一轮 → 这里排的续跑拿到话题锁、
+# 用新设置 resume 同一个会话接着干。上下文不丢；换强度不丢 prompt cache，换模型会
+# 重写一遍（缓存按模型分）。
+#
+# 排着还没开跑的续跑，按 (profile, chat_id) 记：同一轮里连调两次（先 effort 再 model）
+# 只续一轮。只放内存——工具调用到本轮结束只有几秒，这几秒里 bot 重启的话续跑会丢，
+# 用户回一句「继续」即可（新设置已经落库）。
+_RETUNE_PENDING: dict[tuple[str, str], asyncio.Task] = {}
+
+_RETUNE_PROMPT = (
+    "[🧠 换档续跑] 你上一轮调用 set_model_effort 调整了本话题的模型 / 推理强度，"
+    "新设置从这一轮起已经生效（具体换成了什么，见你上一轮那次工具调用的返回）。\n"
+    "请接着做用户交代的事：上一轮没做完的现在继续，已经做完的不要重复；"
+    "不要再为同一个要求调用 set_model_effort，也不用再向用户确认换档这件事。"
+)
+
+
+def _retune_announce(res: dict, reason: str) -> str:
+    """话题里可见的那一行：谁换了什么、为什么、怎么改回去。"""
+    parts = []
+    if res.get("effort_before") != res.get("effort_after"):
+        parts.append(f"推理强度 {res.get('effort_before')} → {res.get('effort_after')}")
+    if res.get("model_before") != res.get("model_after"):
+        parts.append(f"模型 {res.get('model_before')} → {res.get('model_after')}")
+    why = " ".join((reason or "").split())
+    if len(why) > 120:
+        why = why[:120] + "…"
+    tail = f"（{why}）" if why else ""
+    return (
+        f"🧠 已按要求换档：{'，'.join(parts)}{tail}。"
+        f"这一轮收尾后自动用新设置接着干；之后本话题一直用它，"
+        f"发 /effort 或 /model 可以改回去。"
+    )
+
+
+async def set_thread_model_effort(
+    bot: BotInstance, *, user_id: str, group_chat_id: str, thread_id: str,
+    anchor_message_id: str = "", model: str = "", effort: str = "", reason: str = "",
+) -> dict:
+    """MCP set_model_effort 的 bot 侧实现：改本话题的模型 / 推理强度，并排一轮续跑。
+
+    返回 commands.apply_model_effort 的结果，外加 continue_scheduled（是否排了续跑）。
+    changed=False（已经是这个设置）时什么都不排，agent 原地接着干即可。
+    """
+    if not (group_chat_id and thread_id):
+        return {"ok": False, "error": "缺少 chat_id / thread_id（只能在话题里用）"}
+    if not user_id:
+        return {"ok": False, "error": "缺少 user_id"}
+    if thread_id in _DISPATCH_CHILD_THREADS:
+        return {"ok": False, "error": (
+            "这条话题是 dispatch_task 派出来的子任务，首轮还没结束：换档要先结束本轮，"
+            "会被当成任务完成回报给派发方。子任务的模型 / 强度请由派发方在 "
+            "dispatch_task(model=, effort=) 里指定；本轮按现有设置把活做完。")}
+    chat_id = f"{group_chat_id}:{thread_id}"
+    tag = bot.profile.name
+    try:
+        res = await apply_model_effort(user_id, chat_id, bot.store, bot, model=model, effort=effort)
+    except Exception as e:  # noqa: BLE001
+        return {"ok": False, "error": f"换档失败: {type(e).__name__}: {e}"}
+    if not res.get("ok") or not res.get("changed"):
+        return {**res, "continue_scheduled": False}
+
+    log(tag, "retune", "info",
+        f"agent 换档 thread={thread_id[:12]}... model {res['model_before']}→{res['model_after']} "
+        f"effort {res['effort_before']}→{res['effort_after']} reason={' '.join((reason or '').split())[:80]}")
+
+    run = bot.active_runs.get_run(user_id, chat_id)
+    anchor = anchor_message_id or (run.card_msg_id if run else "") or ""
+    followup_anchor = anchor
+    if anchor:
+        try:
+            mid = await bot.feishu.reply_text(anchor, _retune_announce(res, reason))
+            if mid:
+                followup_anchor = mid   # 续跑那轮的卡片挂在这行公告底下
+        except Exception as e:  # noqa: BLE001 — 公告 best-effort，不拦换档
+            log(tag, "retune", "warn", f"换档公告发送失败: {type(e).__name__}: {e}")
+
+    key = (tag, chat_id)
+    pending = _RETUNE_PENDING.get(key)
+    if pending is not None and not pending.done():
+        # 本轮已经排过续跑（连调两次）：新值已落库，那一轮开跑时读到的就是最新的
+        return {**res, "continue_scheduled": True}
+    if not followup_anchor:
+        # 没有可回复的锚点就发不出续跑卡片：设置已生效，让 agent 自己把本轮做完
+        return {**res, "continue_scheduled": False}
+
+    def _on_start():
+        # 拿到锁 = 调工具的那一轮结束了：摘掉「排队中」，之后再调工具会另排一轮
+        _RETUNE_PENDING.pop(key, None)
+        if run is not None and run.stop_requested:
+            # 那一轮是被用户点「停止」结束的：人要它停，就别自己又跑起来（新设置照旧留着）
+            log(tag, "retune", "info", f"上一轮被停止，不续跑 thread={thread_id[:12]}...")
+            return False
+        return True
+
+    t = asyncio.create_task(_deliver_followup(
+        bot, user_id=user_id, chat_id=chat_id, thread_id=thread_id,
+        anchor_message_id=followup_anchor,
+        instruction=_RETUNE_PROMPT,
+        stop_first=False, is_group=True, on_start=_on_start,
+    ))
+    _RETUNE_PENDING[key] = t
+    _DISPATCH_TASKS.add(t)
+
+    def _done(fut, _key=key):
+        _DISPATCH_TASKS.discard(fut)
+        if _RETUNE_PENDING.get(_key) is fut:
+            _RETUNE_PENDING.pop(_key, None)
+
+    t.add_done_callback(_done)
+    return {**res, "continue_scheduled": True}

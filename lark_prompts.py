@@ -168,7 +168,7 @@ _AGY_MCP_ADAPTER = (
     "下文按 Claude 的命名写作 `mcp__cc-lark__<tool>`；在 agy 里它们**不是**独立工具，"
     "而是统一用内置的 `call_mcp_tool` 转发：server 名 `cc-lark`，tool 名就是去掉 "
     "`mcp__cc-lark__` 前缀那部分（`wake_me_in` / `cancel_wake` / `dispatch_task` / `handover` / "
-    "`read_thread` / "
+    "`read_thread` / `set_model_effort` / "
     "`schedule_cron` / `list_crons` / `cancel_cron` / `pause_cron` / `resume_cron` / "
     "`update_cron`），参数原样传。**它们是真能用的**，别因为工具列表里看不到那个长名字"
     "就当成不存在。\n\n"

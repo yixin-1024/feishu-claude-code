@@ -76,6 +76,8 @@ class HttpHandlers:
     schedule_cron: Callable[..., dict]
     list_crons: Callable[..., dict]
     cancel_wake: Optional[Callable[..., dict]] = None
+    # async：agent 自己给本话题换模型 / 推理强度并续跑（cc_mcp_server 的 set_model_effort 后端）
+    set_model_effort: Optional[Callable[..., Awaitable[dict]]] = None
     # 同步：停止按钮 / 下拉框 / 提问卡 / 定时任务按钮（dispatcher.card_action_ext）。
     # 返回 (toast 类型, 文案)，不认识的动作返回 None。
     card_action_ext: Optional[Callable[..., Optional[tuple]]] = None
@@ -431,6 +433,10 @@ class _CardCallbackHandler(BaseHTTPRequestHandler):
 
         if parsed.path == "/steer":
             self._handle_steer(body)
+            return
+
+        if parsed.path == "/set_model_effort":
+            self._handle_set_model_effort(body)
             return
 
         if parsed.path == "/schedule_cron":
@@ -933,6 +939,49 @@ class _CardCallbackHandler(BaseHTTPRequestHandler):
             self._mcp_error("steer", _prof, e)
             return
         self._mcp_respond("steer", _prof, result)
+
+    def _handle_set_model_effort(self, body: bytes):
+        """cc_mcp_server 的 set_model_effort → 改本话题的模型 / 推理强度，并排一轮续跑。
+
+        bot 侧只落库 + 发一行公告 + 排后台 task 就返回，30s timeout 足够。"""
+        if not _is_localhost(self.client_address):
+            self._respond(403, {"ok": False, "error": "set_model_effort is localhost only"})
+            return
+        try:
+            p = json.loads(body) if body else {}
+            if not isinstance(p, dict):
+                raise ValueError("body must be a JSON object")
+        except Exception as e:
+            self._respond(400, {"ok": False, "error": f"bad json: {e}"})
+            return
+        _prof = (p.get("profile") or "").strip()
+        bot = self._resolve_bot_by_profile(_prof)
+        if bot is None:
+            self._mcp_respond("set_model_effort", _prof,
+                              {"ok": False, "error": "profile 未加载（多 bot 必须指定 profile）"})
+            return
+        if not _handlers or not _handlers.set_model_effort:
+            self._mcp_respond("set_model_effort", _prof,
+                              {"ok": False, "error": "set_model_effort handler is not configured"})
+            return
+        try:
+            result = self._run_on_loop(
+                _handlers.set_model_effort(
+                    bot,
+                    user_id=(p.get("user_id") or "").strip(),
+                    group_chat_id=(p.get("chat_id") or "").strip(),
+                    thread_id=(p.get("thread_id") or "").strip(),
+                    anchor_message_id=(p.get("anchor_message_id") or "").strip(),
+                    model=str(p.get("model") or ""),
+                    effort=str(p.get("effort") or ""),
+                    reason=str(p.get("reason") or ""),
+                ),
+                timeout=30,
+            )
+        except Exception as e:
+            self._mcp_error("set_model_effort", _prof, e)
+            return
+        self._mcp_respond("set_model_effort", _prof, result)
 
     def _handle_schedule_cron(self, body: bytes):
         """cc_mcp_server 的 schedule_cron → 新增一条重复定时任务（写 yaml + reload）。同步。"""

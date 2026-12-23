@@ -3566,6 +3566,94 @@ async def apply_effort_shortcut(
     return key
 
 
+# agent 自己调档（MCP set_model_effort）时「回到默认」的写法，同 `/model default`、`/effort default`
+_SELF_TUNE_DEFAULT_WORDS = frozenset({"default", "reset", "clear", "默认", "跟随默认"})
+# 同一个会话里换模型接着聊（不开新 session）确认可行的后端：Claude CLI `--resume`、
+# codex `thread/resume`、agy `--conversation` 都能在续轮时带新的模型。其它后端没验过，
+# 让用户自己发 `/model`（那条会开新会话）。
+_IN_SESSION_MODEL_RUNNERS = frozenset({"claude", "codex", "agy"})
+
+
+async def apply_model_effort(
+    user_id: str, chat_id: str, store: SessionStore, bot=None,
+    *, model: str = "", effort: str = "",
+) -> dict:
+    """agent 自己给本话题换模型 / 推理强度的落库部分（MCP set_model_effort 的后端）。
+
+    效果等于人发 `/effort X` 加「不开新会话的 `/model X`」：只写 model_override /
+    effort_override，session 不动，下一轮起生效，一直留到有人改回去。两个参数各自可选，
+    传 default 表示清掉覆盖、回到群 / profile 默认。先全部校验再落库，一个不合法就
+    什么都不改。
+
+    返回 {"ok": True, "changed": bool, "runner", "model_before", "model_after",
+    "effort_before", "effort_after"}；不合法返回 {"ok": False, "error": 可直接给 agent 看的说明}。
+    """
+    model_req = (model or "").strip()
+    effort_req = (effort or "").strip().lower()
+    if not model_req and not effort_req:
+        return {"ok": False, "error": "model 和 effort 至少传一个"}
+
+    cur = await store.get_current(user_id, chat_id)
+    raw = await store.get_current_raw(user_id, chat_id)
+    runner = (cur.runner or "claude").lower()
+    model_before = cur.model
+    effort_before = _effective_effort_label(store, bot, runner, raw.get("effort_override"), chat_id)
+
+    # ── 模型 ──
+    new_model: Optional[str] = None   # None=不动；""=清掉覆盖
+    target_model = model_before
+    if model_req:
+        if model_req.lower() in _SELF_TUNE_DEFAULT_WORDS:
+            new_model = ""
+            target_model = _session_model(store, {}, chat_id, runner)
+        else:
+            if runner not in _IN_SESSION_MODEL_RUNNERS:
+                return {"ok": False, "error": (
+                    f"runner `{runner}` 不支持在同一个会话里换模型；"
+                    f"请让用户自己发 `/model {model_req}`（会开新会话）。")}
+            resolved = resolve_model_alias(model_req, runner)
+            from bot_config import is_model_compatible_with_runner
+            if not is_model_compatible_with_runner(resolved, runner):
+                return {"ok": False, "error": (
+                    f"模型 `{model_req}` 不是当前 runner `{runner}` 能跑的模型"
+                    f"（当前模型 `{model_before}`）。")}
+            new_model = resolved
+            target_model = resolved
+
+    # ── 推理强度（按换完之后的模型判断档位）──
+    new_effort: Optional[str] = None  # None=不动；""=清掉覆盖
+    if effort_req:
+        if effort_req in _SELF_TUNE_DEFAULT_WORDS:
+            new_effort = ""
+        else:
+            levels, unsupported = _effort_levels_for(runner, target_model)
+            if levels is None:
+                return {"ok": False, "error": unsupported.lstrip("❌ℹ️ ")}
+            if effort_req not in levels:
+                options = "、".join(f"`{level}`" for level in levels)
+                return {"ok": False, "error": (
+                    f"`{runner}`（模型 `{target_model}`）没有 `{effort_req}` 这一档，"
+                    f"可选：{options}、`default`。")}
+            new_effort = effort_req
+
+    if new_model is not None:
+        await store.set_model_override(user_id, chat_id, new_model)
+    if new_effort is not None:
+        await store.set_effort(user_id, chat_id, new_effort)
+
+    cur = await store.get_current(user_id, chat_id)
+    raw = await store.get_current_raw(user_id, chat_id)
+    model_after = cur.model
+    effort_after = _effective_effort_label(store, bot, runner, raw.get("effort_override"), chat_id)
+    return {
+        "ok": True,
+        "changed": (model_after != model_before) or (effort_after != effort_before),
+        "runner": runner,
+        "model_before": model_before, "model_after": model_after,
+        "effort_before": effort_before, "effort_after": effort_after,
+    }
+
+
 async def handle_command(
     cmd: str,
     args: str,
