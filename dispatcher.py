@@ -63,6 +63,7 @@ from session_store import _find_session_file
 from log_util import log
 import all_autorefresh
 import handover_store
+import pending_start
 import resume_store
 import session_branch
 import task_routes
@@ -441,6 +442,86 @@ def _hot_record(b: BotInstance, run) -> Optional[dict]:
     }
 
 
+# 建话题 / 发占位卡片这类短动作，重启最多等它们多久
+_START_SETTLE_SECONDS = 5.0
+# 重启期间到的任务在闸门前最多等多久（正常几秒；重启卡死了也别永远不给回音）
+_RESTART_HOLD_SECONDS = 120.0
+
+
+async def _wait_starts_settled() -> None:
+    """等正在建话题 / 发占位卡片的收个尾：断在中间就不知道卡片发没发出去，重启后没法接。"""
+    deadline = time.monotonic() + _START_SETTLE_SECONDS
+    while pending_start.is_busy() and time.monotonic() < deadline:
+        await asyncio.sleep(0.05)
+
+
+def _save_pending_starts() -> list[str]:
+    """重启提交前的最后一步（同步，后面不能再 await）：收到了但还没开跑的任务写进续跑记录。
+    返回写进去的 key，重启没做成时用 _forget_pending_starts 撤掉（任务还在本进程里等着跑）。"""
+    recs = []
+    for rec in pending_start.snapshot():
+        out = {k: rec[k] for k in pending_start.FIELDS if rec.get(k)}
+        out["profile"] = rec["bot"].profile.name
+        cards = getattr(rec["bot"].feishu, "_streaming_cards", None)
+        st = cards.get(rec.get("card_msg_id")) if isinstance(cards, dict) else None
+        if st:
+            out["streaming"] = dict(st)
+        recs.append(out)
+    keys = resume_store.record_pending(recs)
+    if recs:
+        log("global", "restart", "info", f"还没开跑的 {len(recs)} 个任务已落盘，起来后接着跑")
+    return keys
+
+
+def _forget_pending_starts(keys: list[str]) -> None:
+    for key in keys:
+        resume_store.drop(key)
+
+
+async def replay_pending_start(bot: BotInstance, rec: dict) -> None:
+    """重启后把一条「收到了但没来得及开跑」的任务接着跑，用它原来那张占位卡片。"""
+    user_id, chat_id = str(rec.get("user_id") or ""), str(rec.get("chat_id") or "")
+    is_group, thread_id = bool(rec.get("is_group")), str(rec.get("thread_id") or "")
+    fields = {k: rec.get(k) for k in pending_start.FIELDS if k != "chat_id"}
+    with pending_start.track(bot, chat_id=chat_id, replay=True, **fields):
+        # 登记接手了，磁盘那条就可以销了：又赶上重启的话会重新落一条
+        resume_store.drop(rec.get("key") or "")
+        cards = getattr(bot.feishu, "_streaming_cards", None)
+        st, card = rec.get("streaming"), rec.get("card_msg_id")
+        if st and card and isinstance(cards, dict):
+            cards[card] = {**st, "seq": int(st.get("seq") or 0) + 20}
+        log(bot.profile.name, "resume", "info", f"接着跑重启前没来得及开跑的任务 chat={chat_id[:24]}")
+        try:
+            if rec.get("spawn"):
+                await handle_spawn(bot, user_id=user_id, **rec["spawn"])
+                return
+            prompt = str(rec.get("prompt") or "")
+            if prompt:
+                text = prompt if is_builtin_passthrough(prompt) else resume_store.build_resume_prompt(rec)
+                msg = _SyntheticMsg(str(rec.get("anchor") or ""), text, chat_id.partition(":")[0], thread_id)
+                if not is_group:
+                    msg.chat_type = "p2p"
+            else:
+                msg = pending_start.unpack_message(rec.get("raw") or {})
+            async with bot._ensure_chat_lock(chat_id):
+                resume_store.remember_original(bot.profile.name, user_id, chat_id, prompt)
+                await _process_message(bot, user_id, chat_id, is_group, thread_id, msg)
+        except Exception as e:  # noqa: BLE001
+            log(bot.profile.name, "resume", "error", f"接着跑失败: {type(e).__name__}: {e}")
+            await notify_resume_skipped(bot, rec, f"出错了（{type(e).__name__}: {e}）")
+
+
+async def _open_run_card(send: Callable) -> str:
+    """发占位卡片。重启后接着跑的任务沿用原来那张，不再多发一张。"""
+    rec = pending_start.current()
+    if rec is not None and rec.get("replay") and rec.get("card_msg_id"):
+        return rec["card_msg_id"]
+    with pending_start.busy():
+        card_msg_id = await send()
+    pending_start.update(card_msg_id=card_msg_id)
+    return card_msg_id
+
+
 def _hot_runs() -> list:
     return [(b, run) for b in list(_bots.values()) for run in list(b.active_runs._runs.values())]
 
@@ -500,6 +581,7 @@ async def _try_hot_restart(
                 retry.append((b, run))
         return recs, retry
 
+    await _wait_starts_settled()
     records, retry = _snap(hot)
     for _ in range(5):
         if not retry:
@@ -516,6 +598,7 @@ async def _try_hot_restart(
             log(tag, "restart", "warn", f"中断接不了的任务时出错，继续: {exc}")
         records, retry = _snap(hot)
     path = hot_restart.write_handoff(records)
+    pending_keys = _save_pending_starts()
     _restart_committed = True
     log(tag, "restart", "info",
         f"热重启：交接 {len(records)} 个任务 → execve（{', '.join(r['runner'].get('kind', '?') for r in records) or '无'}）")
@@ -523,6 +606,7 @@ async def _try_hot_restart(
         hot_restart.exec_self(path)
     except Exception as exc:  # noqa: BLE001 — execve 失败：任务都还在本进程里，接着跑
         _restart_committed = False
+        _forget_pending_starts(pending_keys)
         log(tag, "restart", "error", f"execve 失败: {exc}")
         try:
             os.unlink(path)
@@ -774,10 +858,13 @@ async def _handle_restart_request(
     except Exception as exc:
         log(bot.profile.name, "restart", "warn", f"中断 active runs 异常，继续重启: {exc}")
 
+    await _restart_step(_wait_starts_settled())
+    pending_keys = _save_pending_starts()
     try:
         _trigger_restart()
         return True
     except Exception as exc:
+        _forget_pending_starts(pending_keys)
         _restart_in_progress = False
         _restart_committed = False
         log(bot.profile.name, "restart", "error", f"触发 supervisor 重启失败: {exc}")
@@ -1853,6 +1940,23 @@ async def handle_message_async(bot: BotInstance, event: P2ImMessageReceiveV1):
             ):
                 return
 
+    # trinity 的流转状态没法落盘重放，照旧
+    if bot.profile.is_trinity:
+        await _enter_chat(bot, user_id, chat_id, is_group, thread_id, msg, trinity_ctx)
+        return
+    with pending_start.track(
+        bot, user_id=user_id, chat_id=chat_id, is_group=is_group, thread_id=thread_id,
+        anchor=msg.message_id, raw=pending_start.pack_message(msg),
+    ):
+        await _enter_chat(bot, user_id, chat_id, is_group, thread_id, msg)
+
+
+async def _enter_chat(
+    bot: BotInstance, user_id: str, chat_id: str, is_group: bool, thread_id: str, msg,
+    trinity_ctx: Optional[TrinityContext] = None,
+) -> None:
+    """确定是要处理的消息：插进正在跑的任务，或者排队拿会话锁再处理。"""
+    tag = bot.profile.name
     lock = bot._ensure_chat_lock(chat_id)
 
     # 任务在跑时，新消息先试着直接插进正在跑的进程（不排队）；! 开头 = 打断改道
@@ -2119,6 +2223,7 @@ async def _inject_or_steer(
         ask = ask_user.get(_ask_id)
         if ask is not None and ask_user.resolve(
                 ask, ask_user.answers_from_text(ask, raw.strip()), via="text"):
+            pending_start.done()
             log(tag, "ask", "info", f"用户在话题里打字回答了提问 len={len(raw.strip())}")
             try:
                 await bot.feishu.reply_text(msg.message_id, "✅ 收到，已作为对上面那个问题的回答交给 AI")
@@ -2160,7 +2265,11 @@ async def _inject_or_steer(
             + (_STEER_FRAME if steer else _INJECT_FRAME)
             + text
         )
+        # 先销登记再写：写进去的内容跟着进程走，重启后再重放一遍就重复了
+        rec = pending_start.done()
         uid = await (run_input.steer(body) if steer else run_input.send(body, "next"))
+        if not uid:
+            pending_start.restore(rec)
         if uid and not steer:
             _remember_injection(msg.message_id, user_id, chat_id, uid)
         if uid:
@@ -2319,6 +2428,36 @@ def _drop_resume(bot: BotInstance, active_run: ActiveRun) -> None:
             f"清理续跑记录失败: {type(e).__name__}: {e}")
 
 
+async def _hold_for_restart(bot: BotInstance, card_msg_id: str) -> bool:
+    """正在重启：先等着。重启做成了，这条已经落盘，新进程用同一张卡片接着跑；重启取消了
+    就在这里放行。返回 False = 没法等 / 等太久放弃了（已经写在卡片上）。"""
+    if not resume_store.enabled():  # 自动续跑关了，落不了盘：等也是白等，照实说
+        try:
+            await bot.feishu.update_card(
+                card_msg_id, "♻️ 服务正在重启，本条任务未执行；服务恢复后请重新发送。")
+            await bot.feishu.finalize_streaming_card(card_msg_id)
+        except Exception:
+            pass
+        return False
+    try:
+        await bot.feishu.update_card(card_msg_id, "♻️ 服务正在重启，几秒后自动开始，不用重发。")
+    except Exception:
+        pass
+    deadline = time.monotonic() + _RESTART_HOLD_SECONDS
+    while _restart_in_progress:
+        if time.monotonic() >= deadline:
+            log(bot.profile.name, "restart", "warn", "重启迟迟没完成，放弃等待")
+            try:
+                await bot.feishu.update_card(
+                    card_msg_id, "⚠️ 服务重启卡住了，这条没有执行，请稍后重新发送。")
+                await bot.feishu.finalize_streaming_card(card_msg_id)
+            except Exception:
+                pass
+            return False
+        await asyncio.sleep(0.1)
+    return True
+
+
 async def _run_and_display(
     bot: BotInstance,
     user_id: str, chat_id: str, is_group: bool,
@@ -2335,27 +2474,21 @@ async def _run_and_display(
     消息不丢也不拒，卡片上写明"排队中"，排队期间 /stop、/restart 都能取消它
     （active run 先注册再排队，就是为了这两条救火通道在排队态也能生效）。
     """
-    if _restart_in_progress:
-        try:
-            await bot.feishu.update_card(
-                card_msg_id,
-                "♻️ 服务正在重启，本条任务未执行；服务恢复后请重新发送。",
-            )
-        except Exception:
-            pass
-        try:
-            await bot.feishu.finalize_streaming_card(card_msg_id)
-        except Exception:
-            pass
-        return
-
-    if active_run is None:
-        active_run = bot.active_runs.start_run(user_id, chat_id, card_msg_id)
-    # 重启续跑要的原始上下文挂在 run 上：/restart 广播时只拿得到 ActiveRun。
-    active_run.prompt = text
-    active_run.anchor_msg_id = notify_msg_id or ""
-    active_run.is_group = is_group
-    active_run.thread_id = chat_id.partition(":")[2] if is_group else ""
+    with pending_start.track(
+        bot, user_id=user_id, chat_id=chat_id, is_group=is_group,
+        thread_id=chat_id.partition(":")[2] if is_group else "",
+        anchor=notify_msg_id or "", card_msg_id=card_msg_id, prompt=text,
+    ):
+        if _restart_in_progress and not await _hold_for_restart(bot, card_msg_id):
+            return
+        if active_run is None:
+            active_run = bot.active_runs.start_run(user_id, chat_id, card_msg_id)
+        # 重启续跑要的原始上下文挂在 run 上：/restart 广播时只拿得到 ActiveRun。
+        active_run.prompt = text
+        active_run.anchor_msg_id = notify_msg_id or ""
+        active_run.is_group = is_group
+        active_run.thread_id = chat_id.partition(":")[2] if is_group else ""
+        pending_start.done()  # 从这里起由 ActiveRun（排队中断 / 续跑记录 / 热重启接管）负责
 
     def _gate_aborted() -> bool:
         return bool(active_run.stop_requested) or _restart_committed
@@ -3839,6 +3972,11 @@ async def _process_message(
 
     # ── 斜杠命令 ──────────────────────────────────────────────
     parsed = parse_command(text)
+    if parsed and not is_builtin_passthrough(text) and not (
+            (parsed[1] or "").strip() and (parsed[0] == "btw" or parsed[0] in MODEL_SHORTCUTS
+                                   or parsed[0] in EFFORT_SHORTCUTS)):
+        # 命令当场执行完，重启后不重放（/fork 会多建话题，/restart 会没完没了）
+        pending_start.done()
 
     # /rewind /fork：在锁里做（这个话题没有任务在跑），改的是下一次 resume 的参数
     if parsed and parsed[0] in ("rewind", "fork"):
@@ -4193,6 +4331,7 @@ async def _attach_thread_context(
                     text = f"{context_block}\n\n【用户刚刚 @ 你并说】\n{text}"
                 else:
                     text = f"{context_block}\n\n【用户刚刚 @ 你，没有新正文，请基于上方内容回复】"
+            pending_start.set_prompt(text)  # 游标一推进，这段历史重启后就拼不回来了
             await bot.store.set_last_seen(user_id, chat_id, msg.message_id)
     except Exception as e:
         log(tag, "thread", "warn", f"构建上下文失败（继续处理当前消息）: {e}")
@@ -4259,11 +4398,11 @@ async def _start_agent_run(
             pass
         return
 
+    pending_start.set_prompt(text)
     try:
-        if is_group:
-            card_msg_id = await bot.feishu.reply_card(msg.message_id, loading=True)
-        else:
-            card_msg_id = await bot.feishu.send_card_to_user(user_id, loading=True)
+        card_msg_id = await _open_run_card(lambda: (
+            bot.feishu.reply_card(msg.message_id, loading=True) if is_group
+            else bot.feishu.send_card_to_user(user_id, loading=True)))
     except Exception as e:
         log(tag, "card", "error", f"发送占位卡片失败: {e}")
         if is_group:
@@ -5363,6 +5502,16 @@ async def handle_set_mode(bot: BotInstance, user_id: str, chat_id: str, mode: st
 
 async def handle_button_reply(bot: BotInstance, user_id: str, chat_id: str, text: str, clicked_msg_id: str):
     is_group = (chat_id != user_id)
+    with pending_start.track(
+        bot, user_id=user_id, chat_id=chat_id, is_group=is_group,
+        thread_id=chat_id.partition(":")[2], anchor=clicked_msg_id or "", prompt=text,
+    ):
+        await _button_reply(bot, user_id, chat_id, is_group, text, clicked_msg_id)
+
+
+async def _button_reply(
+    bot: BotInstance, user_id: str, chat_id: str, is_group: bool, text: str, clicked_msg_id: str,
+):
     lock = bot._ensure_chat_lock(chat_id)
 
     if lock.locked() and clicked_msg_id:
@@ -5375,10 +5524,9 @@ async def handle_button_reply(bot: BotInstance, user_id: str, chat_id: str, text
         try:
             session = await bot.store.get_current(user_id, chat_id)
             try:
-                if is_group and clicked_msg_id:
-                    card_msg_id = await bot.feishu.reply_card(clicked_msg_id, loading=True)
-                else:
-                    card_msg_id = await bot.feishu.send_card_to_user(user_id, loading=True)
+                card_msg_id = await _open_run_card(lambda: (
+                    bot.feishu.reply_card(clicked_msg_id, loading=True) if is_group and clicked_msg_id
+                    else bot.feishu.send_card_to_user(user_id, loading=True)))
             except Exception as e:
                 log(bot.profile.name, "btn", "error", f"按钮回复占位卡片失败: {e}")
                 return
@@ -5449,7 +5597,17 @@ async def handle_handover(
 
 # ── /spawn：在指定 (user, chat:thread) 起一条全新 session ────
 
-async def handle_spawn(
+async def handle_spawn(bot: BotInstance, user_id: str, **kwargs) -> tuple[bool, str]:
+    """开新 session 跑一条指令（参数和返回值见 _handle_spawn）；开跑前赶上重启也不丢。"""
+    chat_id = f"{kwargs.get('chat_id_raw', '')}:{kwargs.get('thread_id', '')}"
+    with pending_start.track(
+        bot, user_id=user_id, chat_id=chat_id, is_group=True, thread_id=kwargs.get("thread_id", ""),
+        anchor=kwargs.get("anchor_message_id", ""), prompt=kwargs.get("prompt", ""), spawn=dict(kwargs),
+    ):
+        return await _handle_spawn(bot, user_id, **kwargs)
+
+
+async def _handle_spawn(
     bot: BotInstance,
     user_id: str,
     chat_id_raw: str,
@@ -5519,6 +5677,7 @@ async def handle_spawn(
             return (False, f"thread_id 转换失败：{reason}")
 
     chat_id = f"{chat_id_raw}:{thread_id}"
+    pending_start.update(chat_id=chat_id, thread_id=thread_id)
 
     lock = bot._ensure_chat_lock(chat_id)
     if lock.locked():
@@ -5561,7 +5720,8 @@ async def handle_spawn(
             session = await bot.store.get_current(user_id, chat_id)
 
             try:
-                card_msg_id = await bot.feishu.reply_card(anchor_message_id, loading=True)
+                card_msg_id = await _open_run_card(
+                    lambda: bot.feishu.reply_card(anchor_message_id, loading=True))
             except Exception as e:
                 log(tag, "spawn", "error", f"占位卡片发送失败: {e}")
                 try:
@@ -5952,8 +6112,12 @@ async def wake_thread_internal(
         lock = bot._ensure_chat_lock(chat_id)
         if lock.locked():
             log(tag, "wake", "info", f"进程内唤醒：父 thread 忙，排队等待 thread={thread_id[:12]}...")
-        async with lock:
-            await _process_message(bot, user_id, chat_id, True, thread_id, msg)
+        with pending_start.track(
+            bot, user_id=user_id, chat_id=chat_id, is_group=True, thread_id=thread_id,
+            anchor=anchor_msg_id or "", prompt=prompt,
+        ):
+            async with lock:
+                await _process_message(bot, user_id, chat_id, True, thread_id, msg)
         return True
     except Exception as e:  # noqa: BLE001
         log(tag, "wake", "warn", f"进程内唤醒异常: {type(e).__name__}: {e}")
@@ -5977,17 +6141,22 @@ async def wake_thread_announced(
     """
     tag = bot.profile.name
     anchor = anchor_msg_id
-    if announce and anchor_msg_id:
-        try:
-            mid = await bot.feishu.reply_text(anchor_msg_id, announce)
-            if mid:
-                anchor = mid
-        except Exception as e:  # noqa: BLE001 — 公告 best-effort，绝不因它拦住唤醒
-            log(tag, "wake", "warn", f"唤醒公告发送失败（不影响唤醒）: {type(e).__name__}: {e}")
-    return await wake_thread_internal(
-        bot, user_id=user_id, chat_id_raw=chat_id_raw, thread_id=thread_id,
-        anchor_msg_id=anchor, prompt=prompt,
-    )
+    with pending_start.track(
+        bot, user_id=user_id, chat_id=f"{chat_id_raw}:{thread_id}", is_group=True,
+        thread_id=thread_id, anchor=anchor, prompt=prompt,
+    ):
+        if announce and anchor_msg_id:
+            try:
+                mid = await bot.feishu.reply_text(anchor_msg_id, announce)
+                if mid:
+                    anchor = mid
+                    pending_start.update(anchor=mid)
+            except Exception as e:  # noqa: BLE001 — 公告 best-effort，绝不因它拦住唤醒
+                log(tag, "wake", "warn", f"唤醒公告发送失败（不影响唤醒）: {type(e).__name__}: {e}")
+        return await wake_thread_internal(
+            bot, user_id=user_id, chat_id_raw=chat_id_raw, thread_id=thread_id,
+            anchor_msg_id=anchor, prompt=prompt,
+        )
 
 
 async def resume_run_internal(
@@ -6013,8 +6182,10 @@ async def resume_run_internal(
         lock = bot._ensure_chat_lock(chat_id)
         if lock.locked():
             log(tag, "resume", "info", f"续跑：该会话忙，排队等待 chat={chat_id[:24]}")
-        async with lock:
-            await _process_message(bot, user_id, chat_id, is_group, thread_id or "", msg)
+        # persisted：它的续跑记录还在磁盘上，开跑前又重启的话那条会再投一次，这里别重复落
+        with pending_start.track(bot, chat_id=chat_id, persisted=True):
+            async with lock:
+                await _process_message(bot, user_id, chat_id, is_group, thread_id or "", msg)
         return True
     except Exception as e:  # noqa: BLE001
         log(tag, "resume", "warn", f"续跑直投异常: {type(e).__name__}: {e}")
@@ -6163,6 +6334,7 @@ async def _dispatch_wake_parent_debounced(ptid: str) -> None:
     await _dispatch_wake_parent(grp)
 
 
+@pending_start.busy_call  # 建话题 → 登记 → 起子会话，一气做完再让重启走
 async def dispatch_task(
     bot: BotInstance, *, user_id: str, group_chat_id: str,
     title: str, prompt: str, cap: int = DISPATCH_CONCURRENCY_CAP,
@@ -6738,7 +6910,17 @@ async def _resolve_followup_target(
     return target, owner, thread_id, anchor
 
 
-async def _deliver_followup(
+async def _deliver_followup(bot: BotInstance, **kwargs):
+    """见 _deliver_followup_inner；排队等前一轮、或刚要开跑时赶上重启也不丢。"""
+    with pending_start.track(
+        bot, user_id=kwargs["user_id"], chat_id=kwargs["chat_id"],
+        is_group=kwargs.get("is_group", True), thread_id=kwargs["thread_id"],
+        anchor=kwargs["anchor_message_id"], prompt=kwargs["instruction"],
+    ):
+        await _deliver_followup_inner(bot, **kwargs)
+
+
+async def _deliver_followup_inner(
     bot: BotInstance, *, user_id: str, chat_id: str, thread_id: str,
     anchor_message_id: str, instruction: str, stop_first: bool,
     is_group: bool = True,
@@ -6772,12 +6954,14 @@ async def _deliver_followup(
         if on_start is not None:
             try:
                 if on_start() is False:
+                    pending_start.done()
                     return
             except Exception:  # noqa: BLE001 — 回调只是记账，不能拦住续跑
                 pass
         try:
             session = await bot.store.get_current(user_id, chat_id)
-            card_msg_id = await bot.feishu.reply_card(anchor_message_id, loading=True)
+            card_msg_id = await _open_run_card(
+                lambda: bot.feishu.reply_card(anchor_message_id, loading=True))
         except Exception as e:
             log(tag, "steer", "error", f"续跑前置失败: {type(e).__name__}: {e}")
             try:

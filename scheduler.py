@@ -47,6 +47,7 @@ from apscheduler.triggers.date import DateTrigger
 
 # model / effort 的别名解析 + 校验挪去了 bot_config（dispatch_task 也要用同一套口径）。
 # 这里保留私有别名，调用点不变。
+import pending_start
 from bot_config import _EFFORT_LEVELS  # noqa: F401  （沿用旧名，测试/调试可见）
 from bot_config import normalize_effort as _normalize_effort
 from bot_config import normalize_model as _normalize_model
@@ -465,6 +466,9 @@ def _arm_wake(bot, rec: dict, run_date: datetime, *, persist: bool = True) -> No
                 return
 
         async def _do():
+            # 轮到它真正执行了才从落盘里清掉（以前投出去就清，投完还没执行就重启会丢）。
+            # 往下到 wake_thread_announced 登记（pending_start）为止没有 await，中间断不开。
+            _unpersist_wake(job_id)
             try:
                 from dispatcher import wake_thread_announced, wake_thread_as_user
                 # 公告（bot 身份、一行人话）+ 进程内直投（完整 prompt 只进 session）。
@@ -491,7 +495,6 @@ def _arm_wake(bot, rec: dict, run_date: datetime, *, persist: bool = True) -> No
             print(f"[scheduler/wake] ❌ {job_id} submit 失败: {type(e).__name__}: {e}", flush=True)
         finally:
             _JOB_CHAT_SCOPE.pop(job_id, None)  # 一次性 job 跑完即出作用域表
-            _unpersist_wake(job_id)            # 已触发 → 从落盘里清掉
 
     sched.add_job(
         _fire,
@@ -620,7 +623,13 @@ def restore_pending_resumes() -> tuple[int, int]:
             _submit_resume_notice(bot, bot_loop, rec, why)
             continue
 
-        run_date = now + timedelta(seconds=delay + armed * stagger)
+        # 一行都没跑过的（刚收到就赶上重启）不用等环境稳定，也没有断点要核实，尽快接上
+        pending = rec.get("reason") == "pending"
+        run_date = now + timedelta(seconds=(min(delay, 3) if pending else delay) + armed * stagger)
+        if pending and (rec.get("raw") or {}).get("message_id"):
+            # Lark 断线重连可能把同一条消息再推一次：先占上去重表，别跑两遍
+            from dispatcher import _is_duplicate_event
+            _is_duplicate_event(rec["raw"]["message_id"], rec.get("profile") or "")
         job_id = f"resume-{uuid.uuid4().hex[:8]}"
         _JOB_CHAT_SCOPE[job_id] = rec.get("chat_id", "").partition(":")[0]
         try:
@@ -670,6 +679,10 @@ def _make_resume_fire(bot, bot_loop, rec: dict, job_id: str):
 
     def _fire():
         async def _do():
+            if rec.get("reason") == "pending":
+                from dispatcher import replay_pending_start
+                await replay_pending_start(bot, rec)
+                return
             # attempt 先加：续跑过程中再被打断时，新 run 落盘的记录会带上累加后的
             # 次数，达到上限就不再自动重投（防"续跑→崩→续跑"死循环）。
             # 同时登记**原始指令**，让下一次续跑还是包它，而不是包这一版续跑指令。
@@ -1130,12 +1143,13 @@ def _make_async_fire(task: ScheduledTask, bot, spawn_fn: SpawnFn):
             # 不做用量预检：yixin 2026-11-23 要求去掉刹车线，额度剩多少都照派。
             # 真撞上限由 runner 自己的 rate_limit / 撞墙自动切号兜底。
             print(f"{tag} fire → 在 chat={task.chat_id[:12]}... 发顶楼", flush=True)
-            anchor_msg_id = await bot.feishu.send_post_to_chat(
-                chat_id=task.chat_id,
-                title=task.topic_title,
-                body_text=task.topic_body,
-                mention_open_id=(task.user_id if task.mention else ""),
-            )
+            with pending_start.busy():  # 重启等话题建完再走；后面的由 handle_spawn 登记
+                anchor_msg_id = await bot.feishu.send_post_to_chat(
+                    chat_id=task.chat_id,
+                    title=task.topic_title,
+                    body_text=task.topic_body,
+                    mention_open_id=(task.user_id if task.mention else ""),
+                )
             over = "".join(
                 f" {k}={v}" for k, v in (("model", task.model), ("effort", task.effort)) if v
             )

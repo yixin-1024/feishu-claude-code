@@ -288,7 +288,9 @@ async def test_menu_restart_uses_same_orchestration():
     )
 
 
-async def test_new_run_is_rejected_during_restart():
+async def test_new_run_is_rejected_during_restart_when_auto_resume_is_off(monkeypatch):
+    """自动续跑开着时改成等重启完接着跑，见 test_pending_start.py。"""
+    monkeypatch.setenv("CC_LARK_RESUME_AFTER_RESTART", "0")
     bot = _bot()
     dispatcher._restart_in_progress = True
 

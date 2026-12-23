@@ -22,6 +22,7 @@ import json
 import os
 import threading
 import time
+import uuid
 from typing import Any, Optional
 
 _LOCK = threading.RLock()
@@ -31,6 +32,8 @@ _LOCK = threading.RLock()
 _ATTEMPTS: dict[str, int] = {}
 
 _PROMPT_LIMIT = 4000
+# 一行都没跑过的（queued / pending）：session 里没有这条指令，截断就真丢了，所以基本存全文
+_FULL_PROMPT_LIMIT = 200_000
 _PROGRESS_LIMIT = 1500
 
 # 续跑指令的开头标记。续跑起来的 run 再被打断时，落盘要存**原始指令**而不是上一版
@@ -154,7 +157,7 @@ def record(
         "thread_id": thread_id or "",
         "anchor": anchor or "",
         "card_msg_id": card_msg_id or "",
-        "prompt": (prompt or "")[:_PROMPT_LIMIT],
+        "prompt": (prompt or "")[:_FULL_PROMPT_LIMIT if reason == "queued" else _PROMPT_LIMIT],
         "preview": (preview or "")[:200],
         "progress": "",
         "reason": reason,
@@ -164,6 +167,32 @@ def record(
     }
     _write(lambda data: data.__setitem__(key, rec))
     return key
+
+
+def record_pending(recs: list[dict]) -> list[str]:
+    """重启提交前：把收到了但还没开跑的任务（pending_start）一次写进来，返回各条的 key。
+
+    key 单独一套：同一个话题可能正有任务在跑（热重启接管），用它的 key 会把那条盖掉。
+    """
+    if not (recs and enabled()):
+        return []
+    now = time.time()
+    out: dict[str, dict] = {}
+    for r in recs:
+        key = f"{make_key(r['profile'], r['user_id'], r['chat_id'])}::pending::{uuid.uuid4().hex[:8]}"
+        out[key] = {
+            **r, "key": key, "reason": "pending",
+            "prompt": (r.get("prompt") or "")[:_FULL_PROMPT_LIMIT],
+            "progress": "", "started_at": now, "interrupted_at": now, "attempt": 0,
+        }
+    _write(lambda data: data.update(out))
+    return list(out)
+
+
+def remember_original(profile: str, user_id: str, chat_id: str, prompt: str) -> None:
+    """重放的任务开跑前登记原始指令：它再被打断时落盘存的是原文，不是包了一层的。"""
+    if prompt:
+        _ORIGINALS[make_key(profile, user_id, chat_id)] = prompt
 
 
 def mark_interrupted(key: str, *, reason: str, progress: str = "") -> None:
@@ -279,6 +308,7 @@ def age_minutes(rec: dict, now: Optional[float] = None) -> float:
 _REASON_TEXT = {
     "restart": "cc-lark 服务被 /restart 重启",
     "queued": "cc-lark 服务重启",
+    "pending": "cc-lark 服务重启",
     "crash": "cc-lark 进程意外退出（崩溃 / 被杀 / 机器重启）",
 }
 
@@ -287,7 +317,7 @@ def build_resume_prompt(rec: dict[str, Any]) -> str:
     """把一条中断记录渲染成续跑指令。
 
     两种形态：
-    - `reason == "queued"`：任务当时还在排队，一行都没跑过 —— 直接把原指令重放，
+    - `reason == "queued"` / `"pending"`：任务当时还在排队 / 刚收到还没开跑，一行都没跑过 —— 直接把原指令重放，
       别让模型去"核实上一步"（根本没有上一步，凭空核实只会瞎猜）。
     - 其它：跑到一半被打断 —— 带上原指令 + 中断前的可见进度，并**硬性要求先核实
       写操作是否已生效再继续**（重复开户 / 重复发消息 / 重复提交都是事故）。
@@ -299,9 +329,9 @@ def build_resume_prompt(rec: dict[str, Any]) -> str:
     attempt = int(rec.get("attempt") or 0)
     again = f"（⚠️ 这已经是这条任务第 {attempt + 1} 次被中断后续跑）" if attempt else ""
 
-    if rec.get("reason") == "queued":
+    if rec.get("reason") in ("queued", "pending"):
         return (
-            f"[♻️ 重启续跑] 下面这条指令在{reason}时还排在队列里、一行都没开始跑，"
+            f"[♻️ 重启续跑] 下面这条指令在{reason}时还没轮到、一行都没开始跑，"
             f"现在服务已恢复，请正常从头执行它。{again}\n"
             f"（这是环境自动重投的，不用问用户要不要跑，也不用核实"
             f"「上一步做到哪」——没有上一步。）\n\n"
