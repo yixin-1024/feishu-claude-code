@@ -26,6 +26,7 @@ import sys
 import uuid
 from typing import Any, Callable, Optional
 
+import compact_window
 import session_branch
 
 from bot_config import (
@@ -1231,12 +1232,14 @@ async def _run_claude_print(
                     else:
                         usage = raw_usage
                     usage.pop("iterations", None)
-                    # modelUsage 里带 contextWindow，优先用准确值
+                    # modelUsage 里带 contextWindow，优先用准确值；设了自动压缩窗口的，
+                    # 分母用压缩窗口（到那儿就会被总结掉，显示 / 1M 会以为还早）
                     model_usage = data.get("modelUsage") or {}
                     if isinstance(model_usage, dict) and model_usage:
-                        first = next(iter(model_usage.values()), {})
+                        first_model, first = next(iter(model_usage.items()))
                         if isinstance(first, dict) and first.get("contextWindow"):
-                            usage["_context_window"] = first["contextWindow"]
+                            usage["_context_window"] = compact_window.effective_window(
+                                first["contextWindow"], first_model, extra_env)
                     if usage:
                         await _fire_callback(on_usage, usage)
                     if run_input is not None:

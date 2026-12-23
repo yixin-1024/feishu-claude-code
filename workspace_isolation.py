@@ -113,6 +113,8 @@ def claude_settings(root: str = "") -> dict:
         "theme": "dark",
         "attribution": {"commit": "", "pr": ""},
         "cleanupPeriodDays": 30,
+        # 聊到 66 万 token 才自动压缩（CLI 默认 40 万），和本机其他 Claude bot 一致
+        "autoCompactWindow": 660_000,
         "hooks": {
             "PreToolUse": [
                 {
