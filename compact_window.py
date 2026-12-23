@@ -2,7 +2,13 @@
 
 CLI 报的 contextWindow 是模型窗口（1M），但它在自动压缩窗口处就会把对话总结掉。
 2.1.334 起默认窗口是 400k（12-23 yixin 看到的「359k / 1M (35.9%)」其实马上要压了），
-所以卡片拿设置里的压缩窗口当分母，百分比才说明离下一次压缩还有多远。
+所以卡片拿真正会压的那条线当分母，百分比才说明离下一次压缩还有多远。
+
+压缩窗口 ≠ 压缩线：CLI 会给摘要留 33k，窗口 400k 实际在 367k 压、1M 在 967k 压（官方文档），
+窗口 133k 实测在 99k~101k 压（12-23）。本文件对外说的「压缩线」都是真正触发的那个数。
+
+每个 bot 单独设：.env 里 <PROFILE>_COMPACT_AT=100k（压缩线，改了下一轮生效，不用重启），
+agent_runner 换算成窗口、用环境变量传给 CLI，盖过 settings.json。没设的走 settings.json。
 
 读法跟 CLI 的优先级走：环境变量 CLAUDE_CODE_AUTO_COMPACT_WINDOW > 用户 settings.json 里
 这个模型的 modelSettings > 顶层 autoCompactWindow。项目级 settings 和 managed 不看（本机
@@ -15,12 +21,16 @@ import os
 import re
 from typing import Optional
 
+from bot_config import _profile_env_prefix
+
 ENV_KEY = "CLAUDE_CODE_AUTO_COMPACT_WINDOW"
-# CLI 不接受更小的值
+# CLI 不接受更小的窗口
 _MIN_TOKENS = 100_000
+# 窗口里留给摘要的部分：压缩线 = 窗口 - RESERVE
+RESERVE = 33_000
 
 
-def parse_size(raw) -> int:
+def parse_size(raw, minimum: int = _MIN_TOKENS) -> int:
     """660000 / "660k" / "1M" → token 数；auto、空、小于下限、看不懂的都返回 0。"""
     if isinstance(raw, bool) or raw is None:
         return 0
@@ -31,7 +41,14 @@ def parse_size(raw) -> int:
         if not m:
             return 0
         n = int(float(m.group(1)) * {"": 1, "k": 1_000, "m": 1_000_000}[m.group(2)])
-    return n if n >= _MIN_TOKENS else 0
+    return n if n >= minimum else 0
+
+
+def bot_env(profile_name: str) -> dict:
+    """这个 bot 单独设了压缩线的话，返回要塞给 CLI 的环境变量；没设 / 设得不对返回 {}。"""
+    key = _profile_env_prefix(profile_name) + "COMPACT_AT"
+    line = parse_size(os.getenv(key), _MIN_TOKENS - RESERVE)
+    return {ENV_KEY: str(line + RESERVE)} if line else {}
 
 
 def _model_key(name: str) -> str:
@@ -63,6 +80,6 @@ def configured_size(model: str = "", extra_env: Optional[dict] = None) -> int:
 
 
 def effective_window(window: int, model: str = "", extra_env: Optional[dict] = None) -> int:
-    """卡片该显示的分母：模型窗口和压缩窗口里小的那个。"""
+    """卡片该显示的分母：设了压缩窗口就是压缩线，没设就是模型窗口。"""
     size = configured_size(model, extra_env)
-    return min(window, size) if size else window
+    return min(window, size) - RESERVE if size else window

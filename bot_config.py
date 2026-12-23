@@ -700,6 +700,8 @@ _LIVE_ENV_MODEL_KEYS = (
     "{prefix}_KIRO_EFFORT", "KIRO_EFFORT",
     "{prefix}_GROK_EFFORT", "GROK_EFFORT",
     "{prefix}_QODER_EFFORT", "QODER_EFFORT",
+    # 这个 bot 聊到多少 token 就自动压缩（只管 claude 后端，compact_window.bot_env 每轮现读）
+    "{prefix}_COMPACT_AT",
     # 不是模型项，借同一条同步通道：暂停 / 恢复「Claude Max 用量通报」（quota_watcher 每次 poll 现读）
     "QUOTA_NOTIFY_PAUSED",
     # 同上：Lark 请求复用连接的开关（=0 退回每次新建连接）和空闲连接保留秒数，lark_keepalive 每次现读

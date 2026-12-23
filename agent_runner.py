@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 from typing import Awaitable, Callable, Optional
 
+import compact_window
 from bot_config import Profile, _profile_env_prefix, load_claude_extra_env, resolve_cc_lark_gates
 from claude_context import build_claude_context_brief
 from claude_runner import run_claude
@@ -453,6 +454,8 @@ async def run_agent(
         # 隔离专用配置目录：不加载这个 profile 原来那套全局 CLAUDE.md / 记忆 / MCP / 会话记录，
         # settings.json 里挂着 isolation_guard.py。账号照旧走 runner 注入的 token。
         claude_env = {**claude_env, "CLAUDE_CONFIG_DIR": ensure_claude_home()}
+    # 这个 bot 单独设的压缩线（<PROFILE>_COMPACT_AT），隔离工作区里也照用
+    claude_env = {**claude_env, **compact_window.bot_env(profile.name)}
     if profile.claude_runner:
         # profile 级子后端选择优先于 claude env 文件，便于单独切换某个 bot。
         claude_env = {**claude_env, "CLAUDE_RUNNER": profile.claude_runner}
