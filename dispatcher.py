@@ -2422,13 +2422,17 @@ def _is_wake_turn(text: str, preview_text: str = "") -> bool:
 def _record_run_metrics(bot, *, chat_id: str, session, run_t0: float, first_output_ts: float,
                         success: bool, usage: Optional[dict], retries: int, error,
                         stopped: bool, adopted: bool, wake: bool,
-                        session_id: str = "", effort: str = "", limit_hits: int = 0) -> None:
+                        session_id: str = "", effort: str = "", limit_hits: int = 0,
+                        compact_s: float = 0.0) -> None:
     """session_id / effort：这一轮实际用的。session 对象上的 session_id 要到收尾之后才
     写回（话题第一轮还是空的），effort 没在话题里钉过时也是空的（跟默认走），所以由
     调用方把跑完拿到的 id 和卡片上显示的那个档位传进来。
 
     limit_hits：这一轮撞了几次用量墙（撞墙后切号续跑不算进 retries；2026-12-22 晚 14 个
-    会话同时撞墙、全部自动续上，runs.jsonl 里却一点痕迹没有，只能去翻 cc-lark.log）。"""
+    会话同时撞墙、全部自动续上，runs.jsonl 里却一点痕迹没有，只能去翻 cc-lark.log）。
+
+    compact_s：这一轮花在压缩上下文上的秒数。压缩排在开口之前时首响会多出 1~3 分钟，
+    看首响离群先看这一列（以前只能去翻会话记录里的 compact_boundary）。"""
     path = _runs_log_path()
     if not path:
         return
@@ -2450,6 +2454,7 @@ def _record_run_metrics(bot, *, chat_id: str, session, run_t0: float, first_outp
             "stopped": bool(stopped),
             "retries": int(retries or 0),
             "limit_hits": int(limit_hits or 0),
+            "compact_s": round(float(compact_s or 0.0), 1),
             "error": f"{type(error).__name__}: {str(error)[:160]}" if error else "",
             "input_tokens": u.get("input_tokens"),
             "output_tokens": u.get("output_tokens"),
@@ -2580,7 +2585,10 @@ async def _execute_run(
     current_tool: tuple[str, str, float] | None = None
     # 工具都跑完了、模型还没出正文：从这一刻起算「等待模型回复」（codex 会分开报开始 / 结束）
     tools_done_at = 0.0
-    pty_warning: tuple[str, float] | None = None  # (label, since_ts) — PTY 抓到的 API 限流/过载提示
+    # (label, since_ts, level) — runner 报上来的状态，footer 上带计时显示。
+    # level="warn"：PTY / codex 抓到的 API 限流、过载、重试；"compact"：CLI 正在压缩上下文。
+    pty_warning: tuple[str, float, str] | None = None
+    compact_total = 0.0  # 这一轮花在压缩上下文上的秒数（进 runs.jsonl 的 compact_s）
     _adopt_display = (adopt or {}).get("display") or {}
     if adopt:
         # 热重启接管：卡片上已经展示的东西原样接回来（正文、工具步骤、计时），
@@ -2689,6 +2697,10 @@ async def _execute_run(
         _ask_id = getattr(active_run, "pending_ask", "")
         if isinstance(_ask_id, str) and _ask_id:
             footer.append(f"❓ 等你回答 {_fmt_duration(idle)}")
+        elif pty_warning and pty_warning[2] == "compact":
+            # 压缩上下文要 1~3 分钟、期间不出字是正常的：只显示下面那条压缩计时，
+            # 不再报「无输出」「等待模型回复」。
+            pass
         elif not current_tool and tools_done_at and now - tools_done_at >= 3:
             footer.append(f"💭 工具已跑完，等待模型回复 {_fmt_duration(now - tools_done_at)}")
         elif idle >= 30:
@@ -2699,8 +2711,10 @@ async def _execute_run(
             else:
                 footer.append(f"⚠️ 无输出 {_fmt_duration(idle)}")
         if pty_warning:
-            label, since = pty_warning
-            footer.append(f"🚦 {label} {_fmt_duration(now - since)}")
+            label, since, level = pty_warning
+            # 压缩是正常工作、文字自带图标；🚦 留给限流 / 过载 / 重试这类异常
+            footer.append(f"{label} {_fmt_duration(now - since)}" if level == "compact"
+                          else f"🚦 {label} {_fmt_duration(now - since)}")
         footer_text = " · ".join(footer)
         nonlocal live_card
         live_card = _live_run_card(
@@ -2826,19 +2840,34 @@ async def _execute_run(
     def on_usage(usage: dict):
         final_usage.update(usage)
 
+    def _compact_spent() -> float:
+        """这一轮到现在为止压缩上下文用掉的秒数（含还没结束的那一次）。"""
+        if pty_warning and pty_warning[2] == "compact":
+            return compact_total + (time.time() - pty_warning[1])
+        return compact_total
+
     async def on_status(level: str, label: str):
-        nonlocal pty_warning, last_push_time
+        nonlocal pty_warning, last_push_time, compact_total
         if _stopping():
             return
         if level == "clear" or not label:
             if pty_warning is None:
                 return
+            if pty_warning[2] == "compact":
+                took = time.time() - pty_warning[1]
+                compact_total += took
+                log(bot.profile.name, "compact", "info", f"上下文压缩结束，用了 {took:.0f}s")
             pty_warning = None
         else:
             if pty_warning and pty_warning[0] == label:
                 return  # 同一 label 不刷计时
-            pty_warning = (label, time.time())
-            log(bot.profile.name, "pty", "warn", f"PTY 抓到 API 异常: {label}")
+            if pty_warning and pty_warning[2] == "compact":
+                compact_total += time.time() - pty_warning[1]  # 被别的状态顶掉，先结账
+            pty_warning = (label, time.time(), level)
+            if level == "compact":
+                log(bot.profile.name, "compact", "info", "CLI 开始压缩上下文")
+            else:
+                log(bot.profile.name, "pty", "warn", f"PTY 抓到 API 异常: {label}")
         await push_live()
         last_push_time = time.time()
 
@@ -3485,7 +3514,7 @@ async def _execute_run(
                 retries=retry_count + stall_count, error=None if success else last_exc,
                 stopped=_stopping(), adopted=bool(adopt), wake=_is_wake_turn(text, preview_text),
                 session_id=new_session_id or getattr(last_exc, "cc_session_id", None) or "",
-                effort=card_effort, limit_hits=limit_attempts,
+                effort=card_effort, limit_hits=limit_attempts, compact_s=_compact_spent(),
             )
 
         if not success:

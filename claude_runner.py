@@ -41,6 +41,9 @@ from bot_config import (
 _RUNNER_BACKEND = os.getenv("CLAUDE_RUNNER", "pty").strip().lower()
 
 IDLE_TIMEOUT = 300  # 5 分钟无输出且无子进程 → 视为挂死
+# CLI 压缩上下文（对话太长时自动做，也可能是用户发的 /compact）期间报给卡片的状态文字，
+# 走 on_status 的 "compact" 档。
+COMPACTING_LABEL = "🗜 压缩上下文中"
 _CHECK_INTERVAL = 30  # 静默时每 30 秒检查一次子进程
 # 有子进程但 Claude 端持续无新输出的"卡死"上限。
 # 专治 tail -f / watch / npm run dev：子进程一直在但 Claude 端再也不产出。
@@ -771,6 +774,7 @@ async def run_claude(
                 on_tool_use=on_tool_use,
                 on_process_start=on_process_start,
                 on_usage=on_usage,
+                on_status=on_status,
                 append_system_prompt=append_system_prompt,
                 extra_env=extra_env,
                 on_input_ready=on_input_ready,
@@ -833,6 +837,7 @@ async def _run_claude_print(
     on_input_ready: Optional[Callable[[RunInput], None]] = None,
     on_ask_user: Optional[Callable[[dict], Any]] = None,
     adopt: Optional[dict] = None,
+    on_status: Optional[Callable[[str, str], None]] = None,
 ) -> tuple[str, Optional[str], bool]:
     """`claude --print --output-format stream-json` 模式（兼容/兜底后端）。"""
 
@@ -973,6 +978,16 @@ async def _run_claude_print(
             if not muted:
                 await _fire_callback(cb, *args)
 
+        # CLI 正在压缩上下文。压一次 1~3 分钟（2026-12-20~22 共 88 次，中位 89s、最长 212s），
+        # 期间流里一个字都不出，不报出去卡片上只有「⚠️ 无输出 2m」，看着像卡死。
+        compacting = False
+
+        async def _compact_end():
+            nonlocal compacting
+            if compacting:
+                compacting = False
+                await _emit(on_status, "clear", "")
+
         # 读流循环正停在 readline 上等下一行（上一行的回调都已经做完）。只有这时打交接包
         # 才不会丢东西：偏移已经越过某一行、它的回调却还卡在某个 await 里，接管时那一行
         # 会被当成「已处理」静音掉。
@@ -1103,6 +1118,21 @@ async def _run_claude_print(
                     if branch_opt is not None and not branch_started:
                         branch_started = True
                         session_branch.consume(active_session_id)
+                    # 压缩开始：{"type":"system","subtype":"status","status":"compacting"}；
+                    # 压完：一条 compact_boundary，和一条带 compact_result 的 status（字段见
+                    # claude-agent-sdk 的 SDKStatusMessage / SDKCompactBoundaryMessage）。
+                    # status="requesting" 不算结束：压缩本身也要发请求，拿它当结束的话提示
+                    # 可能刚亮就灭；真漏了结束事件，后面出字 / 调工具 / result 也会收掉。
+                    sub = data.get("subtype")
+                    if sub == "status" and data.get("status") == "compacting":
+                        if not compacting:
+                            compacting = True
+                            await _emit(on_status, "compact", COMPACTING_LABEL)
+                    elif sub == "compact_boundary" or (sub == "status" and (
+                        data.get("status") is None
+                        or "compact_result" in data or "compact_error" in data
+                    )):
+                        await _compact_end()
 
                 elif event_type == "stream_event":
                     evt = data.get("event", {})
@@ -1116,6 +1146,7 @@ async def _run_claude_print(
                             chunk = delta.get("text", "")
                             if chunk:
                                 full_text += chunk
+                                await _compact_end()  # 已经在出字了，压缩肯定结束了
                                 await _emit(on_text_chunk, chunk)
 
                         elif delta_type == "input_json_delta":
@@ -1126,6 +1157,7 @@ async def _run_claude_print(
                         if block.get("type") == "tool_use":
                             pending_tool_name = block.get("name", "")
                             pending_tool_input_json = ""
+                            await _compact_end()
                             await _emit(on_tool_use, pending_tool_name, {})
 
                     elif evt_type == "content_block_stop":
@@ -1139,6 +1171,7 @@ async def _run_claude_print(
                         pending_tool_input_json = ""
 
                 elif event_type == "result":
+                    await _compact_end()
                     sid = data.get("session_id")
                     if sid:
                         new_session_id = sid
