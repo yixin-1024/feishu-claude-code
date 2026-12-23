@@ -84,6 +84,9 @@ def create_bot_loop() -> asyncio.AbstractEventLoop:
         loop.run_forever()
 
     threading.Thread(target=_run, daemon=True, name="bot-loop").start()
+    # Lark 请求在这个循环上复用连接（别的循环、测试里的循环不复用）
+    import lark_keepalive
+    lark_keepalive.bind(loop)
     return loop
 
 

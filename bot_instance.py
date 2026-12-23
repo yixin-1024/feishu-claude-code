@@ -67,11 +67,17 @@ def _install_connect_timeout() -> None:
     做法：只在异步这条路上，把传给 httpx 的超时换成「建连 4s、其余照旧」。SDK 取 token
     走的是同步的 requests（它不认 httpx.Timeout），所以不改 Config 本身，只在
     Transport.aexecute 入口给这一次请求用一份改过超时的浅拷贝。
+
+    12-23 起连接改成复用（lark_keepalive.py），握手只在池里没有空闲连接时才做，这个上限
+    仍然管着那几次。复用带来一种新的失败：拿到的连接已经被对端关了。那种请求肯定没被
+    处理，这里当场换一条新连接重发一次（带文件的上传除外：文件流已经读过，重发会发空）。
     """
     import copy
 
     import httpx
     from lark_oapi.core.http import Transport
+
+    import lark_keepalive
 
     orig = Transport.aexecute
     if getattr(orig, "_cc_lark_connect_timeout", False):
@@ -83,6 +89,14 @@ def _install_connect_timeout() -> None:
         if isinstance(total, (int, float)) and not isinstance(total, bool) and total > connect:
             conf = copy.copy(conf)
             conf.timeout = httpx.Timeout(total, connect=connect)
+        if not lark_keepalive.active():
+            return await orig(conf, req, option)
+        try:
+            return await orig(conf, req, option)
+        except Exception as e:  # noqa: BLE001
+            if not lark_keepalive.should_resend(e) or getattr(req, "files", None):
+                raise
+            lark_keepalive.note_resend(e)
         return await orig(conf, req, option)
 
     aexecute._cc_lark_connect_timeout = True
@@ -91,6 +105,10 @@ def _install_connect_timeout() -> None:
 
 
 _install_connect_timeout()
+
+import lark_keepalive  # noqa: E402
+
+lark_keepalive.install()
 
 
 class BotInstance:
