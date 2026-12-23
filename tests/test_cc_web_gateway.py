@@ -383,6 +383,11 @@ async def test_cancel_kills_process_group(make_gw):
 async def test_cancel_queued_run(make_gw):
     gw, client, cwd = await make_gw(CC_WEB_MAX_CONCURRENT=1)
     r1 = await _start(client, conv="a", prompt="MODE:slow")
+    # 等第一个真的起了进程再往下走：机器忙的时候它还没来得及起就被下面取消掉，
+    # 记录里一个进程都没有，断言就挂了（负载 20+ 时单跑 6 次挂 2 次）。
+    deadline = time.monotonic() + 10
+    while not _calls(cwd) and time.monotonic() < deadline:
+        await asyncio.sleep(0.05)
     r2 = await _start(client, conv="b", prompt="hi")
     st, body = await client.req("POST", f"/v1/runs/{r2}/cancel")
     assert body["status"] == "cancelled"
