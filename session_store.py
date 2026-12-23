@@ -1,10 +1,13 @@
 import asyncio
 import copy
+import glob
 import json
 import os
 import subprocess
 import sys
 import ssl
+import threading
+import time
 import urllib.request
 import urllib.error
 from datetime import datetime, timedelta
@@ -378,10 +381,33 @@ def _archive_file_for(sessions_file: str) -> str:
 
 
 def _write_atomic(path: str, payload: str) -> None:
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        f.write(payload)
-    os.replace(tmp, path)  # 原子操作，崩溃时不会截断原文件
+    # 临时文件按「进程 + 线程」起名，同时在写的两方各写各的。以前全都写 <path>.tmp：
+    # 后台摘要线程和事件循环的保存撞上时，两边往同一个文件里写，先 replace 的把它搬走，
+    # 后 replace 的抛 FileNotFoundError，谁在调用谁那件事就丢了（2026-09 ~ 12 共 6 次：
+    # 派活 2、唤醒 1、用户消息 1、摘要 2），两份内容还可能混着落盘。
+    tmp = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(payload)
+        os.replace(tmp, path)  # 原子操作，崩溃时不会截断原文件
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
+def _sweep_stale_tmp(path: str, max_age_s: float = 3600.0) -> None:
+    """清掉写到一半就被杀掉的进程留下的临时文件（一个最大几 MB）。只碰一小时前的，
+    别的进程正在写的不动。"""
+    cutoff = time.time() - max_age_s
+    for tmp in glob.glob(glob.escape(path) + ".*.tmp"):
+        try:
+            if os.path.getmtime(tmp) < cutoff:
+                os.unlink(tmp)
+        except OSError:
+            pass
 
 
 def _dump_compact(data) -> str:
@@ -531,6 +557,10 @@ class SessionStore:
         self._sessions_file = _sessions_file_for(profile)
         self._archive_file = _archive_file_for(self._sessions_file)
         self._save_lock = asyncio.Lock()  # 保护 _save() 的全局锁
+        # 跑 _save_async 的那个事件循环，别的线程要保存时排到它上面去（save_threadsafe）
+        self._loop: Optional[asyncio.AbstractEventLoop] = None
+        for _f in (self._sessions_file, self._archive_file):
+            _sweep_stale_tmp(_f)
         self._data: dict = self._load()
         if SHARED_THREAD_UID in self._data:
             self._data[SHARED_THREAD_UID] = self._wrap_thread_bucket(
@@ -601,9 +631,28 @@ class SessionStore:
     async def _save_async(self):
         """异步保存：序列化在事件循环里做（数据同时在被改，不能拿到线程里遍历），
         写盘放到线程里，不让慢盘卡住所有 bot。"""
+        self._loop = asyncio.get_running_loop()
         async with self._save_lock:
             payload = _dump_compact(self._data)
             await asyncio.to_thread(_write_atomic, self._sessions_file, payload)
+
+    def save_threadsafe(self, timeout: float = 30.0) -> None:
+        """给事件循环之外的线程用（后台摘要线程）。
+
+        那边直接调 _save() 有两个问题：一是在别的线程里遍历事件循环正在改的数据；
+        二是它序列化得早、落盘得晚时，会用旧快照盖掉事件循环刚存的新内容，重启后那
+        一点改动（比如话题刚换的 session_id）就没了。所以排到事件循环上，和别的保存
+        走同一把锁、按先后顺序写。事件循环还没起来（启动阶段）才直接存。"""
+        loop = self._loop
+        if loop is not None and loop.is_running():
+            try:
+                here = asyncio.get_running_loop()
+            except RuntimeError:
+                here = None
+            if here is not loop:
+                asyncio.run_coroutine_threadsafe(self._save_async(), loop).result(timeout)
+                return
+        self._save()
 
     async def _bg_generate_summary(self, user_id: str, session_id: str):
         """后台生成会话摘要，不阻塞消息流"""

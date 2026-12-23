@@ -30,7 +30,7 @@ class _Store:
                             out.append((uid, h["session_id"]))
         return out
 
-    def _save(self):
+    def save_threadsafe(self):
         self.saved += 1
 
 

@@ -206,9 +206,11 @@ def _summary_pass(
             sleep_fn(5)
         if changed:
             try:
-                bot.store._save()
+                # 这里是后台线程：保存要排到事件循环上做，不能直接 _save()（见该方法说明）
+                bot.store.save_threadsafe()
             except Exception as e:  # noqa: BLE001
-                log(bot.profile.name, "summary", "warn", f"保存摘要失败: {e}")
+                log(bot.profile.name, "summary", "warn",
+                    f"保存摘要失败（下次保存会带上）: {type(e).__name__}: {e}")
         if missing_done:
             log(bot.profile.name, "summary", "info",
                 f"标记 {missing_done} 个已被清理的会话为不可摘要")
