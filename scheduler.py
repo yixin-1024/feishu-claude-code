@@ -426,30 +426,30 @@ def _once_after_load(tasks: list["ScheduledTask"], bots: dict,
             )
 
 
-async def _once_settle(task: "ScheduledTask", bot, *, ok: bool, anchor: str, err: str) -> None:
-    """一次性任务这一发跑完之后的收尾：成功就删条目；失败看情况重试或放弃。"""
-    if ok:
-        await asyncio.to_thread(_once_remove, task, "已触发")
+async def _once_failed(task: "ScheduledTask", bot, *, anchor: str, err: str) -> None:
+    """一次性任务这一发没成之后怎么办：话题没开出来就重试，开出来了就在话题里说明。
+
+    话题开出来的那一刻条目已经删了（见 _make_async_fire），这里不用再删。"""
+    if anchor:
+        # 话题已经在了：再跑一遍就是第二条话题，所以不重试，只说明
+        try:
+            await bot.feishu.reply_text(
+                anchor,
+                f"⚠️ 这条一次性定时任务没能跑起来或中途出错（{err}）。任务已收掉，不会再自动跑；"
+                "需要的话让 AI 重新排一次。",
+            )
+        except Exception as e:  # noqa: BLE001
+            print(f"[scheduler/once] ⚠️ {task.name} 失败说明没发出去: {type(e).__name__}: {e}", flush=True)
         return
     attempts = _once_attempts(task.name)
-    if not anchor and attempts < _ONCE_MAX_ATTEMPTS:
+    if attempts < _ONCE_MAX_ATTEMPTS:
         delay = _ONCE_RETRY_DELAYS[min(attempts, len(_ONCE_RETRY_DELAYS)) - 1]
         _once_release(task.name)
         print(f"[scheduler/once] 🔁 {task.name}「{task.topic_title}」第 {attempts} 次没跑成（{err}），"
               f"{delay} 秒后重试", flush=True)
         _arm_once_job(task, bot, datetime.now(ZoneInfo("Asia/Shanghai")) + timedelta(seconds=delay))
         return
-    # 话题已经开出来却没跑起来，或者重试用完：不再自动跑，在话题里说一声
-    if anchor:
-        try:
-            await bot.feishu.reply_text(
-                anchor,
-                f"⚠️ 这条一次性定时任务没能启动（{err}）。任务已收掉，不会再自动跑；"
-                "需要的话让 AI 重新排一次。",
-            )
-        except Exception as e:  # noqa: BLE001
-            print(f"[scheduler/once] ⚠️ {task.name} 失败说明没发出去: {type(e).__name__}: {e}", flush=True)
-    await asyncio.to_thread(_once_remove, task, f"启动失败（试了 {attempts} 次：{err}）")
+    await asyncio.to_thread(_once_remove, task, f"话题一直开不出来（试了 {attempts} 次：{err}）")
 
 
 def list_tasks() -> list[str]:
@@ -1042,7 +1042,7 @@ def schedule_cron(
 ) -> dict:
     """新增一条定时任务（真·"每天几点干个啥"）—— cc_mcp_server 的 schedule_cron 后端。
 
-    once=True：只在 cron 下一次匹配的时刻跑一次，跑起来后条目自动删掉（见 _once_settle）。
+    once=True：只在 cron 下一次匹配的时刻跑一次，话题开出来后条目自动删掉（见 _make_async_fire）。
 
     安全落盘：prompt 写进独立 data/agent_crons/<name>.md（避开多行 prompt 的 YAML 转义雷），
     再用 yaml.safe_dump 生成一条 entry **追加**到 scheduled_tasks.yaml（只 append、不 load+dump，
@@ -1410,6 +1410,13 @@ def _make_async_fire(task: ScheduledTask, bot, spawn_fn: SpawnFn, *, late_from: 
                 f" {k}={v}" for k, v in (("model", task.model), ("effort", task.effort)) if v
             )
             print(f"{tag} anchor={anchor_msg_id[:14]}... → /spawn{over}", flush=True)
+            if once:
+                # 话题开出来 = 这一次算数了，现在就删条目，不等整轮跑完：spawn_fn 要等会话
+                # 结束才返回（长任务一小时以上），中途热重启的话这个协程就没了。
+                try:
+                    await asyncio.to_thread(_once_remove, task, "已触发")
+                except Exception as e:  # noqa: BLE001 —— 删不掉不耽误开跑（认领标记挡着，不会再跑）
+                    print(f"{tag} ⚠️ 一次性任务删条目异常: {type(e).__name__}: {e}", flush=True)
 
             prompt = task.prompt
             if late_from:
@@ -1434,9 +1441,9 @@ def _make_async_fire(task: ScheduledTask, bot, spawn_fn: SpawnFn, *, late_from: 
             err = f"{type(e).__name__}: {e}"[:200]
             print(f"{tag} ❌ 异常: {type(e).__name__}: {e}", flush=True)
             traceback.print_exc()
-        if once:
+        if once and err:
             try:
-                await _once_settle(task, bot, ok=not err, anchor=anchor_msg_id, err=err)
+                await _once_failed(task, bot, anchor=anchor_msg_id, err=err)
             except Exception as e:  # noqa: BLE001 —— 收尾出错不能影响别的任务
                 print(f"{tag} ⚠️ 一次性任务收尾异常: {type(e).__name__}: {e}", flush=True)
 

@@ -139,6 +139,22 @@ def test_once_task_fires_then_removes_itself(env):
     assert scheduler._once_load() == {}
 
 
+def test_entry_is_removed_as_soon_as_the_topic_exists(env):
+    """不等整轮跑完才删：长任务要跑一小时以上，中途重启的话收尾那段就不会执行了。"""
+    seen: list[bool] = []
+
+    async def long_run(bot, **kw):
+        seen.append("one_shot" in env.cfg.read_text(encoding="utf-8"))
+
+    env.write(_entry("one_shot", "0 10 27 12 *"))
+    scheduler.reload_tasks()
+    task = scheduler._load_tasks(str(env.cfg))[0]
+
+    env.loop.run_until_complete(scheduler._make_async_fire(task, env.bot, long_run)())
+
+    assert seen == [False]      # 会话开跑的时候条目已经不在了
+
+
 def test_once_task_never_runs_twice(env):
     """同一条任务的两发（到点的那发 + 重载排的补跑）撞在一起，只跑一遍。"""
     env.write(_entry("one_shot", "0 10 27 12 *"))
@@ -221,7 +237,7 @@ def test_spawn_failure_after_topic_exists_is_not_retried(env):
 
     assert len(env.bot.feishu.posts) == 1
     assert env.sched.get_job("one_shot__once") is None
-    assert env.bot.feishu.replies and "没能启动" in env.bot.feishu.replies[0][1]
+    assert env.bot.feishu.replies and "没能跑起来" in env.bot.feishu.replies[0][1]
     assert "one_shot" not in env.cfg.read_text(encoding="utf-8")
 
 
