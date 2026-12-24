@@ -222,19 +222,23 @@ async def test_stop_without_running_task_says_so(bot):
 async def test_stop_card_is_not_overwritten_by_late_stream_frames(bot):
     """停止后 runner 还在吐字（真实里必然发生）：停止卡不能被后续帧覆盖回"进行中"。"""
     gate = asyncio.Event()
+    started = asyncio.Event()
     calls = []
 
     async def run_agent(**kwargs):
         calls.append(kwargs)
         cb = kwargs["on_text_chunk"]
         await cb("第一段进度")
+        started.set()
         await gate.wait()
         await cb("停止之后才到的迟到内容")
         return "done", "sess-1", False
 
     with mock.patch.object(dispatcher, "run_agent", run_agent):
         task = asyncio.create_task(_deliver(bot, _msg("@spx_bot go")))
-        await asyncio.sleep(0.05)
+        # 等任务真的跑起来再停：固定睡 50ms 的话，机器忙时 /stop 会先到，没东西可停
+        # （12-24 全量并行跑、load 16 时挂过一次）
+        await asyncio.wait_for(started.wait(), timeout=10)
         await _deliver(bot, _cmd("/stop"))
         gate.set()
         await task
