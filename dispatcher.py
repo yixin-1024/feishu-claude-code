@@ -2557,7 +2557,7 @@ def _record_run_metrics(bot, *, chat_id: str, session, run_t0: float, first_outp
                         success: bool, usage: Optional[dict], retries: int, error,
                         stopped: bool, adopted: bool, wake: bool,
                         session_id: str = "", effort: str = "", limit_hits: int = 0,
-                        compact_s: float = 0.0) -> None:
+                        compact_s: float = 0.0, compact_n: int = 0) -> None:
     """session_id / effort：这一轮实际用的。session 对象上的 session_id 要到收尾之后才
     写回（话题第一轮还是空的），effort 没在话题里钉过时也是空的（跟默认走），所以由
     调用方把跑完拿到的 id 和卡片上显示的那个档位传进来。
@@ -2566,7 +2566,14 @@ def _record_run_metrics(bot, *, chat_id: str, session, run_t0: float, first_outp
     会话同时撞墙、全部自动续上，runs.jsonl 里却一点痕迹没有，只能去翻 cc-lark.log）。
 
     compact_s：这一轮花在压缩上下文上的秒数。压缩排在开口之前时首响会多出 1~3 分钟，
-    看首响离群先看这一列（以前只能去翻会话记录里的 compact_boundary）。"""
+    看首响离群先看这一列（以前只能去翻会话记录里的 compact_boundary）。
+
+    compact_n：这一轮压了几次。压缩线设得低的 bot 会一轮里连着压（2026-12-23 夜 research
+    的 100k 线：一轮 30 分钟压 7 次、22 分钟在压缩，压完上下文已有 7~9 万，离线只剩一两次
+    工具调用），compact_n ≥ 3 或 compact_s 占了大半轮就是压缩线偏低。
+
+    context_tokens / context_limit：收尾时卡片 footer 上的「上下文 X / Y」，Y 是这个 bot
+    的压缩线（没设就是模型窗口）。"""
     path = _runs_log_path()
     if not path:
         return
@@ -2589,12 +2596,14 @@ def _record_run_metrics(bot, *, chat_id: str, session, run_t0: float, first_outp
             "retries": int(retries or 0),
             "limit_hits": int(limit_hits or 0),
             "compact_s": round(float(compact_s or 0.0), 1),
+            "compact_n": int(compact_n or 0),
             "error": f"{type(error).__name__}: {str(error)[:160]}" if error else "",
             "input_tokens": u.get("input_tokens"),
             "output_tokens": u.get("output_tokens"),
             "cache_read_tokens": u.get("cache_read_input_tokens", u.get("_cached_input_tokens")),
             "cache_write_tokens": u.get("cache_creation_input_tokens"),
-            "context_tokens": u.get("_context_tokens"),
+            "context_tokens": _usage_context_tokens(u) or None,
+            "context_limit": int(u.get("_context_window") or 0) or None,
             "cost_usd": u.get("total_cost_usd") or u.get("cost_usd"),
             "adopted": adopted, "wake": wake,
         }
@@ -2723,6 +2732,7 @@ async def _execute_run(
     # level="warn"：PTY / codex 抓到的 API 限流、过载、重试；"compact"：CLI 正在压缩上下文。
     pty_warning: tuple[str, float, str] | None = None
     compact_total = 0.0  # 这一轮花在压缩上下文上的秒数（进 runs.jsonl 的 compact_s）
+    compact_count = 0    # 这一轮压了几次（compact_n）
     _adopt_display = (adopt or {}).get("display") or {}
     if adopt:
         # 热重启接管：卡片上已经展示的东西原样接回来（正文、工具步骤、计时），
@@ -2739,6 +2749,9 @@ async def _execute_run(
         # 首响时间也接回来：run_t0 是旧进程的起点，这里不恢复的话，接管后的第一段输出会被
         # 当成「首响」，runs.jsonl 记成几千秒（12-20 三个接管轮次记了 668 / 4268 / 4514 秒）。
         first_output_ts = float(_adopt_display.get("first_output_ts") or 0.0)
+        # 重启前已经压过的也接回来：被接管的都是长任务，压得最多的就是它们
+        compact_total = float(_adopt_display.get("compact_s") or 0.0)
+        compact_count = int(_adopt_display.get("compact_n") or 0)
         _ct = _adopt_display.get("current_tool")
         if isinstance(_ct, (list, tuple)) and len(_ct) == 3:
             current_tool = (str(_ct[0]), str(_ct[1]), float(_ct[2]))
@@ -2981,7 +2994,7 @@ async def _execute_run(
         return compact_total
 
     async def on_status(level: str, label: str):
-        nonlocal pty_warning, last_push_time, compact_total
+        nonlocal pty_warning, last_push_time, compact_total, compact_count
         if _stopping():
             return
         if level == "clear" or not label:
@@ -2999,6 +3012,7 @@ async def _execute_run(
                 compact_total += time.time() - pty_warning[1]  # 被别的状态顶掉，先结账
             pty_warning = (label, time.time(), level)
             if level == "compact":
+                compact_count += 1
                 log(bot.profile.name, "compact", "info", "CLI 开始压缩上下文")
             else:
                 log(bot.profile.name, "pty", "warn", f"PTY 抓到 API 异常: {label}")
@@ -3043,6 +3057,9 @@ async def _execute_run(
             "start_ts": start_ts,
             "first_output_ts": first_output_ts,
             "current_tool": list(current_tool) if current_tool else None,
+            # 正压到一半的那次：时间先算到这一刻；次数不算，接管后 runner 会补报一次再加上
+            "compact_s": _compact_spent(),
+            "compact_n": compact_count - (1 if pty_warning and pty_warning[2] == "compact" else 0),
         }
 
     active_run.hot_display = _display_snapshot
@@ -3649,6 +3666,7 @@ async def _execute_run(
                 stopped=_stopping(), adopted=bool(adopt), wake=_is_wake_turn(text, preview_text),
                 session_id=new_session_id or getattr(last_exc, "cc_session_id", None) or "",
                 effort=card_effort, limit_hits=limit_attempts, compact_s=_compact_spent(),
+                compact_n=compact_count,
             )
 
         if not success:
@@ -3804,6 +3822,9 @@ async def _execute_run(
                 "——之前的上下文没有带过来。\n\n" + final
             )
         footer = _format_usage_footer(final_usage, session.model)
+        compact_note = _compact_footer_note(compact_count, _compact_spent(), time.time() - run_t0)
+        if footer and compact_note:
+            footer = f"{footer} · {compact_note}"
         if footer:
             final = f"{final}\n\n{footer}"
         # 富卡片版：「过程」（完整工具轨迹 + 中间叙述）收进折叠面板，结论放明面上
@@ -4489,18 +4510,36 @@ def _strip_fake_usage_footer(text: str) -> str:
     return re.sub(r"\n{3,}", "\n\n", cleaned).strip()
 
 
+def _usage_context_tokens(usage: Optional[dict]) -> int:
+    """卡片 footer 上「上下文」那个数：最后一次请求的 prompt + 输出。
+    qoder 不回 token 数，只给上下文占比：runner 按「占比 × 模型窗口」估出 _context_tokens。"""
+    u = usage or {}
+    total = sum(int(u.get(k, 0) or 0) for k in (
+        "input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens", "output_tokens"))
+    return total if total > 0 else int(u.get("_context_tokens") or 0)
+
+
+# 压缩上下文占了这一轮多大比例，才在跑完的卡片上交代一句
+_COMPACT_NOTE_SHARE = 0.25
+
+
+def _compact_footer_note(count: int, seconds: float, elapsed: float) -> str:
+    """跑完的卡片上交代压缩上下文花掉的时间：「🗜 压缩 7 次 21m46s」。
+
+    压缩期间卡片有提示，跑完就没痕迹了，回头看只知道这一轮慢。只在它确实拖慢了这一轮时
+    才写：一轮里压了两次以上，或者压缩占了四分之一以上的时间；长任务里顺带压一次的不写。"""
+    if count <= 0 or seconds < 1:
+        return ""
+    if count < 2 and seconds < max(0.0, elapsed) * _COMPACT_NOTE_SHARE:
+        return ""
+    return f"🗜 压缩 {count} 次 {_fmt_elapsed(seconds)}"
+
+
 def _format_usage_footer(usage: dict, model: str) -> str:
     if not usage:
         return ""
-    input_tok = int(usage.get("input_tokens", 0) or 0)
-    cache_read = int(usage.get("cache_read_input_tokens", 0) or 0)
-    cache_create = int(usage.get("cache_creation_input_tokens", 0) or 0)
-    output_tok = int(usage.get("output_tokens", 0) or 0)
-    total_context = input_tok + cache_read + cache_create + output_tok
-    # qoder 不回 token 数，只给上下文占比：runner 按「占比 × 模型窗口」估出 _context_tokens
+    total_context = _usage_context_tokens(usage)
     ratio = usage.get("_context_ratio")
-    if total_context <= 0:
-        total_context = int(usage.get("_context_tokens") or 0)
     if total_context <= 0:
         if not isinstance(ratio, (int, float)) or ratio <= 0:
             return ""

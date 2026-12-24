@@ -420,3 +420,177 @@ async def test_unfinished_compaction_still_counts_when_run_fails(monkeypatch):
     row = _runs_rows()[-1]
     assert row["ok"] is False
     assert 49 <= row["compact_s"] <= 52, row
+
+
+# ── 跑完之后：压了几次、花了多久要留痕 ──────────────────────────────
+# 2026-12-23 夜 research（压缩线 100k）一轮 30 分钟压了 7 次、22 分钟在压缩：压完上下文
+# 已有 7~9 万，离线只剩一两次工具调用。压缩期间卡片有提示，跑完的卡片上却一点痕迹没有。
+
+def _final_text(bot) -> str:
+    return bot.feishu.update_card_final.await_args.args[1]
+
+
+def _skewed_clock(monkeypatch):
+    real_time = time.time
+    skew = [0.0]
+    monkeypatch.setattr(dispatcher.time, "time", lambda: real_time() + skew[0])
+    return skew
+
+
+async def test_finished_card_says_how_much_of_the_turn_went_to_compacting(monkeypatch):
+    bot = _bot()
+    skew = _skewed_clock(monkeypatch)
+
+    async def thrashing(**kwargs):
+        for took in (152, 170, 201):
+            await kwargs["on_status"]("compact", COMPACTING_LABEL)
+            skew[0] += took
+            await kwargs["on_status"]("compact", COMPACTING_LABEL)  # 30 秒一条的重复上报不算新的一次
+            await kwargs["on_status"]("clear", "")
+            skew[0] += 40
+        kwargs["on_usage"]({"input_tokens": 2, "cache_read_input_tokens": 80_000,
+                            "cache_creation_input_tokens": 2_000, "output_tokens": 944,
+                            "_context_window": 100_000})
+        await kwargs["on_text_chunk"]("好了")
+        return "好了", "sid_1", False
+
+    await _run(bot, thrashing)
+
+    final = _final_text(bot)
+    assert "— 📊 上下文 82.9k / 100k (82.9%) · 🗜 压缩 3 次 8m43s" in final, final
+    row = _runs_rows()[-1]
+    assert row["compact_n"] == 3, row
+    assert 522 <= row["compact_s"] <= 525, row
+    assert row["context_tokens"] == 82_946 and row["context_limit"] == 100_000, row
+
+
+async def test_one_compaction_in_a_long_turn_is_not_worth_a_line(monkeypatch):
+    bot = _bot()
+    skew = _skewed_clock(monkeypatch)
+
+    async def long_turn(**kwargs):
+        skew[0] += 1800
+        await kwargs["on_status"]("compact", COMPACTING_LABEL)
+        skew[0] += 75
+        await kwargs["on_status"]("clear", "")
+        skew[0] += 1800
+        kwargs["on_usage"]({"input_tokens": 2, "cache_read_input_tokens": 90_000, "output_tokens": 10})
+        await kwargs["on_text_chunk"]("好了")
+        return "好了", "sid_1", False
+
+    await _run(bot, long_turn)
+
+    assert "🗜" not in _final_text(bot), _final_text(bot)
+    assert _runs_rows()[-1]["compact_n"] == 1  # 卡片上不写，记录里照记
+
+
+async def test_one_compaction_that_ate_most_of_a_short_turn_is_mentioned(monkeypatch):
+    bot = _bot()
+    skew = _skewed_clock(monkeypatch)
+
+    async def short_turn(**kwargs):
+        await kwargs["on_status"]("compact", COMPACTING_LABEL)
+        skew[0] += 95
+        await kwargs["on_status"]("clear", "")
+        skew[0] += 20
+        kwargs["on_usage"]({"input_tokens": 2, "cache_read_input_tokens": 90_000, "output_tokens": 10})
+        await kwargs["on_text_chunk"]("好了")
+        return "好了", "sid_1", False
+
+    await _run(bot, short_turn)
+
+    assert "· 🗜 压缩 1 次 1m35s" in _final_text(bot), _final_text(bot)
+
+
+async def test_ordinary_turn_has_no_compaction_note_and_zero_count():
+    bot = _bot()
+
+    async def plain(**kwargs):
+        kwargs["on_usage"]({"input_tokens": 2, "cache_read_input_tokens": 90_000, "output_tokens": 10})
+        await kwargs["on_text_chunk"]("好了")
+        return "好了", "sid_2", False
+
+    await _run(bot, plain)
+    assert "🗜" not in _final_text(bot)
+    row = _runs_rows()[-1]
+    assert row["compact_n"] == 0 and row["context_tokens"] == 90_012, row
+    assert row["context_limit"] is None, "runner 没报分母就留空，别拿模型窗口充数"
+
+
+def test_compaction_note_rule():
+    note = dispatcher._compact_footer_note
+    assert note(0, 0.0, 600) == ""
+    assert note(1, 75, 3600) == ""                      # 长任务里顺带压一次
+    assert note(1, 75, 300) == "🗜 压缩 1 次 1m15s"      # 占了四分之一
+    assert note(2, 100, 36000) == "🗜 压缩 2 次 1m40s"   # 两次起步就写
+    assert note(7, 1306.5, 1815.2) == "🗜 压缩 7 次 21m46s"  # 12-23 夜 research 那一轮
+    assert note(1, 0.4, 1) == ""                        # 刚亮就灭的不算
+
+
+def test_context_tokens_match_the_card_footer():
+    """runs.jsonl 的 context_tokens 和卡片上的「上下文 X」是同一个数。"""
+    ctx = dispatcher._usage_context_tokens
+    assert ctx(None) == 0 and ctx({}) == 0
+    assert ctx({"input_tokens": 2, "cache_read_input_tokens": 495_180,
+                "cache_creation_input_tokens": 760, "output_tokens": 168}) == 496_110
+    assert ctx({"_context_tokens": 138_800, "_context_ratio": 0.694}) == 138_800  # qoder 只有估算值
+    usage = {"input_tokens": 1000, "output_tokens": 500}
+    assert dispatcher._format_usage_footer(usage, "opus").startswith("— 📊 上下文 1.5k / ")
+
+
+# ── 热重启：重启前压过的不能清零 ────────────────────────────────────
+
+async def test_hot_restart_snapshot_carries_compactions_so_far(monkeypatch):
+    bot = _bot()
+    skew = _skewed_clock(monkeypatch)
+    run = bot.active_runs.start_run.return_value
+    snaps = {}
+
+    async def fake_run_agent(**kwargs):
+        await kwargs["on_status"]("compact", COMPACTING_LABEL)
+        skew[0] += 80
+        await kwargs["on_status"]("clear", "")
+        snaps["between"] = run.hot_display()
+        await kwargs["on_status"]("compact", COMPACTING_LABEL)
+        skew[0] += 30
+        snaps["mid"] = run.hot_display()   # 重启正好落在第二次压缩中途
+        await kwargs["on_status"]("clear", "")
+        return "好了", "sid_1", False
+
+    await _run(bot, fake_run_agent)
+
+    assert snaps["between"]["compact_n"] == 1 and 79 <= snaps["between"]["compact_s"] <= 82
+    # 没压完的那次：时间算到交接这一刻，次数留给接管后补报的那一下
+    assert snaps["mid"]["compact_n"] == 1, snaps["mid"]
+    assert 109 <= snaps["mid"]["compact_s"] <= 112, snaps["mid"]
+    json.dumps(snaps["mid"])  # 交接包要能落盘
+
+
+async def test_adopted_run_continues_the_compaction_count(monkeypatch):
+    """接上面：旧进程压完 1 次、第 2 次压到 30 秒时重启；接管后 runner 补报，再压 60 秒。"""
+    bot = _bot()
+    skew = _skewed_clock(monkeypatch)
+    monkeypatch.setattr(dispatcher, "_record_resume", lambda *a, **k: None)
+    rec = {"runner": {"kind": "claude", "host_dir": "/x", "offset": 1}, "resume_key": "rk_hot",
+           "display": {"accumulated": "旧进程写的", "run_t0": time.time() - 300,
+                       "start_ts": time.time() - 300, "compact_s": 110.0, "compact_n": 1}}
+
+    async def fake_run_agent(**kwargs):
+        await kwargs["on_status"]("compact", COMPACTING_LABEL)  # 接管完补报的那一下
+        skew[0] += 60
+        await kwargs["on_status"]("clear", "")
+        kwargs["on_usage"]({"input_tokens": 2, "cache_read_input_tokens": 70_000, "output_tokens": 10})
+        await kwargs["on_text_chunk"]("好了")
+        return "好了", "sid_1", False
+
+    with mock.patch.object(dispatcher, "run_agent", fake_run_agent):
+        await dispatcher._run_and_display(
+            bot, user_id="u1", chat_id="c1", is_group=True, text="接着干",
+            card_msg_id="card_id_1", session=_session(), notify_msg_id="msg_orig",
+            adopt=rec, active_run=bot.active_runs.start_run.return_value,
+        )
+
+    row = _runs_rows()[-1]
+    assert row["adopted"] is True and row["compact_n"] == 2, row
+    assert 169 <= row["compact_s"] <= 172, row
+    assert "🗜 压缩 2 次 2m50s" in _final_text(bot), _final_text(bot)
