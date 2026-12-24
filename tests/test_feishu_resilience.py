@@ -307,3 +307,96 @@ async def test_update_card_final_confirm_write_failure_swallowed(monkeypatch):
 
     await client.update_card_final("om_1", "final")  # 不抛
     assert n["i"] == 2
+
+
+# ── 发送去重：重试带同一个 id，不会发出两条 ───────────────────────
+
+class _FakeMessageApi:
+    """记下每个发送请求带的去重 id；前 fail_first 次请求「已经到了 Lark 但回包丢了」。"""
+
+    def __init__(self, fail_first: int = 0):
+        self.uuids: list[str] = []
+        self.fail_first = fail_first
+
+    async def _handle(self, req):
+        self.uuids.append(req.request_body.uuid)
+        if self.fail_first:
+            self.fail_first -= 1
+            raise TimeoutError("read timeout")
+
+        class _Resp:
+            code, msg = 0, "ok"
+            data = type("D", (), {"message_id": "om_sent"})()
+
+            def success(self):
+                return True
+
+        return _Resp()
+
+    areply = acreate = _handle
+
+
+def _client_with_fake_api(monkeypatch, fail_first: int = 0):
+    client = _make_client()
+    api = _FakeMessageApi(fail_first)
+    client.client = type("C", (), {"im": type("IM", (), {"v1": type("V1", (), {"message": api})()})()})()
+
+    async def _no_sleep(_sec):
+        pass
+
+    monkeypatch.setattr(fc.asyncio, "sleep", _no_sleep)
+    return client, api
+
+
+@pytest.mark.parametrize("send", [
+    lambda c: c.reply_text("om_q", "好的"),
+    lambda c: c.reply_card("om_q", content="结果", loading=False),
+    lambda c: c.reply_post("om_q", "标题", "正文"),
+    lambda c: c.send_card_to_user("ou_u", content="结果", loading=False),
+    lambda c: c.send_post_to_chat("oc_c", "标题", "正文"),
+    lambda c: c.send_text_to_user("ou_u", "你好"),
+])
+async def test_retried_send_reuses_one_dedup_id(monkeypatch, send):
+    """回包丢了再重试：两次请求带同一个 id，Lark 只会留一条。"""
+    client, api = _client_with_fake_api(monkeypatch, fail_first=1)
+
+    assert await send(client) == "om_sent"
+
+    assert len(api.uuids) == 2
+    assert api.uuids[0] == api.uuids[1] and 0 < len(api.uuids[0]) <= 50
+
+
+async def test_separate_sends_get_different_dedup_ids(monkeypatch):
+    """两次内容一样的发送是两条消息，不能被当成重复吞掉。"""
+    client, api = _client_with_fake_api(monkeypatch)
+
+    await client.reply_text("om_q", "✅")
+    await client.reply_text("om_q", "✅")
+
+    assert len(set(api.uuids)) == 2
+
+
+async def test_topic_post_survives_a_transient_failure(monkeypatch):
+    """开话题的那一条以前不重试：Lark 一时连不上，那一轮定时任务就没了。"""
+    client, api = _client_with_fake_api(monkeypatch, fail_first=2)
+
+    assert await client.send_post_to_chat("oc_c", "📅 每日报", "🧵 定时任务") == "om_sent"
+    assert len(api.uuids) == 3 and len(set(api.uuids)) == 1
+
+
+async def test_streaming_card_entity_retry_reuses_dedup_id(monkeypatch):
+    client, api = _client_with_fake_api(monkeypatch, fail_first=1)
+
+    async def _create_card(_req):
+        class _Resp:
+            data = type("D", (), {"card_id": "card_1"})()
+
+            def success(self):
+                return True
+        return _Resp()
+
+    client.client.cardkit = type("K", (), {"v1": type("V1", (), {
+        "card": type("Card", (), {"acreate": staticmethod(_create_card)})()})()})()
+
+    assert await client._create_streaming_card(reply_to="om_q") == "om_sent"
+    assert len(api.uuids) == 2 and api.uuids[0] == api.uuids[1]

@@ -19,6 +19,7 @@ import os
 import re
 import tempfile
 import time
+import uuid
 from typing import Optional
 
 import lark_oapi as lark
@@ -142,6 +143,18 @@ def _err_desc(e: BaseException) -> str:
         return f"JSONDecodeError（飞书回了空响应，多为网关 WAF 拦截内容）: {e}"
     text = str(e)
     return f"{type(e).__name__}: {text}" if text else type(e).__name__
+
+
+def _dedup_id() -> str:
+    """一次发送的去重 id（Lark 的 uuid 参数）：同一个 id 一小时内最多发出一条消息，
+    重复的请求直接拿回第一条的 message_id。
+
+    每次「逻辑上的一次发送」取一个，重试时原样带上。不带的话，请求其实已经到了 Lark、
+    只是回包丢了（读超时 / 2200 网关超时）再重试，就会多出一条一模一样的消息；
+    占位卡多出来的那张没人更新，会一直停在「思考中」。12-25 实测：同一个 id 连发 4 次，
+    话题里只有 1 条，4 次返回的 message_id 相同。
+    """
+    return uuid.uuid4().hex
 
 
 def _load_non_retryable_codes() -> frozenset:
@@ -758,6 +771,8 @@ class FeishuClient:
             except Exception as e:
                 print(f"[cardkit] 创建流式卡失败，回退普通卡: {e}", flush=True)
 
+        dedup = _dedup_id()
+
         async def _send():
             req = (
                 CreateMessageRequest.builder()
@@ -767,6 +782,7 @@ class FeishuClient:
                     .receive_id(open_id)
                     .msg_type("interactive")
                     .content(_card_json(content, loading=loading))
+                    .uuid(dedup)
                     .build()
                 )
                 .build()
@@ -792,6 +808,8 @@ class FeishuClient:
             except Exception as e:
                 print(f"[cardkit] 创建流式卡失败，回退普通卡: {e}", flush=True)
 
+        dedup = _dedup_id()
+
         async def _reply():
             req = (
                 ReplyMessageRequest.builder()
@@ -800,6 +818,7 @@ class FeishuClient:
                     ReplyMessageRequestBody.builder()
                     .msg_type("interactive")
                     .content(_card_json(content, loading=loading))
+                    .uuid(dedup)
                     .build()
                 )
                 .build()
@@ -978,24 +997,30 @@ class FeishuClient:
         card_id = await self._retry_with_backoff(_create, max_retries=2)
         card_ref = json.dumps({"type": "card", "data": {"card_id": card_id}}, ensure_ascii=False)
 
+        dedup = _dedup_id()
         if reply_to:
             msg_id = await self._retry_with_backoff(
-                lambda: self._send_card_entity(card_ref, reply_to=reply_to), max_retries=2)
+                lambda: self._send_card_entity(card_ref, reply_to=reply_to, dedup=dedup),
+                max_retries=2)
         else:
             msg_id = await self._retry_with_backoff(
-                lambda: self._send_card_entity(card_ref, open_id=open_id), max_retries=2)
+                lambda: self._send_card_entity(card_ref, open_id=open_id, dedup=dedup),
+                max_retries=2)
 
         self._register_streaming(msg_id, card_id, element_id)
         return msg_id
 
-    async def _send_card_entity(self, card_ref: str, open_id: str = "", reply_to: str = "") -> str:
-        """把已建好的卡片实体作为消息发出（主动发或回复）。"""
+    async def _send_card_entity(self, card_ref: str, open_id: str = "", reply_to: str = "",
+                                dedup: str = "") -> str:
+        """把已建好的卡片实体作为消息发出（主动发或回复）。dedup：见 _dedup_id。"""
+        dedup = dedup or _dedup_id()
         if reply_to:
             req = (
                 ReplyMessageRequest.builder()
                 .message_id(reply_to)
                 .request_body(
-                    ReplyMessageRequestBody.builder().msg_type("interactive").content(card_ref).build()
+                    ReplyMessageRequestBody.builder().msg_type("interactive").content(card_ref)
+                    .uuid(dedup).build()
                 )
                 .build()
             )
@@ -1008,7 +1033,8 @@ class FeishuClient:
             .receive_id_type("open_id")
             .request_body(
                 CreateMessageRequestBody.builder()
-                .receive_id(open_id).msg_type("interactive").content(card_ref).build()
+                .receive_id(open_id).msg_type("interactive").content(card_ref)
+                .uuid(dedup).build()
             )
             .build()
         )
@@ -1663,6 +1689,8 @@ class FeishuClient:
 
     async def reply_text(self, message_id: str, text: str) -> str:
         """回复纯文本消息（触发通知）"""
+        dedup = _dedup_id()
+
         async def _reply():
             req = (
                 ReplyMessageRequest.builder()
@@ -1671,6 +1699,7 @@ class FeishuClient:
                     ReplyMessageRequestBody.builder()
                     .msg_type("text")
                     .content(json.dumps({"text": text}))
+                    .uuid(dedup)
                     .build()
                 )
                 .build()
@@ -1701,6 +1730,8 @@ class FeishuClient:
             }
         }
 
+        dedup = _dedup_id()
+
         async def _do():
             req = (
                 ReplyMessageRequest.builder()
@@ -1709,6 +1740,7 @@ class FeishuClient:
                     ReplyMessageRequestBody.builder()
                     .msg_type("post")
                     .content(json.dumps(content_payload, ensure_ascii=False))
+                    .uuid(dedup)
                     .build()
                 )
                 .build()
@@ -1743,38 +1775,53 @@ class FeishuClient:
                 "content": [line],
             }
         }
-        req = (
-            CreateMessageRequest.builder()
-            .receive_id_type("chat_id")
-            .request_body(
-                CreateMessageRequestBody.builder()
-                .receive_id(chat_id)
-                .msg_type("post")
-                .content(json.dumps(content_payload, ensure_ascii=False))
+        dedup = _dedup_id()
+
+        async def _post():
+            req = (
+                CreateMessageRequest.builder()
+                .receive_id_type("chat_id")
+                .request_body(
+                    CreateMessageRequestBody.builder()
+                    .receive_id(chat_id)
+                    .msg_type("post")
+                    .content(json.dumps(content_payload, ensure_ascii=False))
+                    .uuid(dedup)
+                    .build()
+                )
                 .build()
             )
-            .build()
-        )
-        resp = await self.client.im.v1.message.acreate(req)
-        if not resp.success():
-            raise FeishuApiError("发送 post 消息失败", resp.code, resp.msg)
-        return resp.data.message_id
+            resp = await self.client.im.v1.message.acreate(req)
+            if not resp.success():
+                raise FeishuApiError("发送 post 消息失败", resp.code, resp.msg)
+            return resp.data.message_id
+
+        # 定时任务和派活的话题都靠这一条开出来：以前这里不重试，Lark 一时连不上
+        # （ConnectTimeout / 取 token 失败）那一轮定时任务就整个没了，日志里攒了 48 次。
+        # 带着去重 id 重试，不会开出两条话题。
+        return await self._retry_with_backoff(_post, max_retries=2)
 
     async def send_text_to_user(self, open_id: str, text: str) -> str:
-        """发送纯文本消息"""
-        req = (
-            CreateMessageRequest.builder()
-            .receive_id_type("open_id")
-            .request_body(
-                CreateMessageRequestBody.builder()
-                .receive_id(open_id)
-                .msg_type("text")
-                .content(json.dumps({"text": text}))
+        """发送纯文本消息（带重试；重试带同一个去重 id，不会发出两条）"""
+        dedup = _dedup_id()
+
+        async def _send():
+            req = (
+                CreateMessageRequest.builder()
+                .receive_id_type("open_id")
+                .request_body(
+                    CreateMessageRequestBody.builder()
+                    .receive_id(open_id)
+                    .msg_type("text")
+                    .content(json.dumps({"text": text}))
+                    .uuid(dedup)
+                    .build()
+                )
                 .build()
             )
-            .build()
-        )
-        resp = await self.client.im.v1.message.acreate(req)
-        if not resp.success():
-            raise FeishuApiError("发送文本消息失败", resp.code, resp.msg)
-        return resp.data.message_id
+            resp = await self.client.im.v1.message.acreate(req)
+            if not resp.success():
+                raise FeishuApiError("发送文本消息失败", resp.code, resp.msg)
+            return resp.data.message_id
+
+        return await self._retry_with_backoff(_send, max_retries=2)
