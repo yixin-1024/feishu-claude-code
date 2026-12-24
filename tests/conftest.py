@@ -48,6 +48,11 @@ def _isolate_sessions(tmp_path, monkeypatch):
     # 重启续跑的落盘同理：测试里跑的假 run 绝不能留在 data/pending_resumes.json，
     # 否则下次 bot 启动会真的去把"上次没跑完的活"投回群里。
     monkeypatch.setenv("CC_LARK_RESUME_STORE", str(tmp_path / "pending_resumes.json"))
+    # 定时任务的两份状态（一次性任务认领、重复任务下一次该跑的时刻）同理：测试里一重载，
+    # 线上那份里「不在测试 yaml 里的任务」会被当成已删清掉，排着的一次性任务就丢了记录。
+    monkeypatch.setenv("CC_LARK_ONCE_STATE", str(tmp_path / "once_state.json"))
+    monkeypatch.setenv("CC_LARK_DUE_STATE", str(tmp_path / "due_state.json"))
+    monkeypatch.delenv("CC_LARK_CRON_MISSED_GRACE_MIN", raising=False)
     # /all 卡自动刷新跟的是真卡片（~/.feishu-claude/all_autorefresh.json）：测试别去改它，
     # 本机 .env 里开的名单和间隔也别漏进来（要测的用例自己 setenv）。
     monkeypatch.setenv("CC_LARK_ALL_AUTOREFRESH_STORE", str(tmp_path / "all_autorefresh.json"))

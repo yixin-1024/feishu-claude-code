@@ -387,16 +387,20 @@ def _once_remove(task: "ScheduledTask", why: str) -> bool:
     return False
 
 
-def _arm_once_job(task: "ScheduledTask", bot, run_date: datetime, *, late_from: str = "") -> None:
-    """给一次性任务排一发补跑 / 重试（DateTrigger）。同一条任务只留最新的一发。"""
+def _arm_once_job(task: "ScheduledTask", bot, run_date: datetime, *, late_from: str = "",
+                  late_due: str = "") -> None:
+    """排一发补跑 / 重试（DateTrigger）。同一条任务只留最新的一发。
+
+    一次性任务的补跑和重试、重复任务错过那一轮的补跑（带 late_due）都走这里。"""
     sched, bot_loop, spawn_fn = _STATE["scheduler"], _STATE["bot_loop"], _STATE["spawn_fn"]
     if sched is None:
         return
-    fire = _make_async_fire(task, bot, spawn_fn, late_from=late_from)
+    fire = _make_async_fire(task, bot, spawn_fn, late_from=late_from, late_due=late_due)
+    job_id = f"{task.name}__once" if task.once else f"{task.name}__late"
     sched.add_job(
         _make_sync_fire(task.name, fire, bot_loop),
         trigger=DateTrigger(run_date=run_date),
-        id=f"{task.name}__once", name=f"{task.name}__once", replace_existing=True,
+        id=job_id, name=job_id, replace_existing=True,
         misfire_grace_time=None, coalesce=True, max_instances=1,
     )
 
@@ -450,6 +454,143 @@ async def _once_failed(task: "ScheduledTask", bot, *, anchor: str, err: str) -> 
         _arm_once_job(task, bot, datetime.now(ZoneInfo("Asia/Shanghai")) + timedelta(seconds=delay))
         return
     await asyncio.to_thread(_once_remove, task, f"话题一直开不出来（试了 {attempts} 次：{err}）")
+
+
+# ── 重复任务：错过的那一轮回来后补跑 ─────────────────────────────
+# 每条重复任务记着「下一次该跑的时刻」（data/agent_crons/due_state.json），到点开跑时
+# 往后推一格。重载 / 启动时发现那个时刻已经过了却没被推过 = 那一轮没跑：bot 正在重启，
+# 或者 reload_tasks 全删全加正好落在触发的那一秒把它吞了。还在补跑窗口内就补一轮，
+# 并在 prompt 开头告诉 agent 原定时刻。以前这种情况静默跳过，日报 / 巡检就少一份。
+# 窗口默认 30 分钟，CC_LARK_CRON_MISSED_GRACE_MIN 可改，设 0 = 不补。
+_DUE_LOCK = threading.Lock()
+_DUE_GRACE_DEFAULT_MIN = 30.0
+
+
+def _due_state_path() -> str:
+    override = (os.environ.get("CC_LARK_DUE_STATE") or "").strip()
+    if override:
+        return override
+    return os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                        "data", "agent_crons", "due_state.json")
+
+
+def _due_grace_sec() -> float:
+    raw = (os.environ.get("CC_LARK_CRON_MISSED_GRACE_MIN") or "").strip()
+    try:
+        minutes = float(raw) if raw else _DUE_GRACE_DEFAULT_MIN
+    except ValueError:
+        minutes = _DUE_GRACE_DEFAULT_MIN
+    return max(0.0, minutes * 60)
+
+
+def _due_load() -> dict[str, dict]:
+    try:
+        with open(_due_state_path(), encoding="utf-8") as f:
+            data = _json.load(f)
+        return data if isinstance(data, dict) else {}
+    except FileNotFoundError:
+        return {}
+    except Exception as e:  # noqa: BLE001 —— 读坏了就当没有：全部从现在起算，不会误补
+        print(f"[scheduler/late] ⚠️ 读取状态失败: {type(e).__name__}: {e}", flush=True)
+        return {}
+
+
+def _due_save(data: dict[str, dict]) -> None:
+    path = _due_state_path()
+    try:
+        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+        tmp = f"{path}.tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            _json.dump(data, f, ensure_ascii=False, indent=1)
+        os.replace(tmp, path)
+    except Exception as e:  # noqa: BLE001
+        print(f"[scheduler/late] ⚠️ 保存状态失败: {type(e).__name__}: {e}", flush=True)
+
+
+def _next_due(task: "ScheduledTask", after: datetime) -> str:
+    """after 之后（不含 after 那一刻）下一次该跑的时刻；cron 非法或再也不跑 → 空串。"""
+    try:
+        trig = CronTrigger.from_crontab(task.cron, timezone=task.timezone)
+        # 往后挪一秒：now 正好踩在触发时刻上时，「下一次」不能还是这一次
+        nxt = trig.get_next_fire_time(None, after + timedelta(seconds=1))
+    except Exception:  # noqa: BLE001
+        return ""
+    return nxt.isoformat() if nxt else ""
+
+
+def _due_plan(tasks: list["ScheduledTask"], now: datetime | None = None) -> dict[str, tuple[str, str]]:
+    """对齐重复任务的「下一次该跑的时刻」。
+
+    返回 错过且还在补跑窗口内的：任务名 -> (状态里记的那个时刻, 给人看的原定时刻)。
+    新任务、改过 cron 的任务从现在起算；错过太久的不补，直接排下一次。"""
+    now = now or datetime.now(ZoneInfo("Asia/Shanghai"))
+    grace = _due_grace_sec()
+    missed: dict[str, tuple[str, str]] = {}
+    with _DUE_LOCK:
+        state = _due_load()
+        keep: dict[str, dict] = {}
+        for t in tasks:
+            if t.once:
+                continue
+            rec = state.get(t.name)
+            fresh = {"cron": t.cron, "tz": t.timezone, "due": _next_due(t, now)}
+            if not isinstance(rec, dict) or rec.get("cron") != t.cron or rec.get("tz") != t.timezone:
+                keep[t.name] = fresh
+                continue
+            try:
+                due_dt = datetime.fromisoformat(rec.get("due") or "")
+            except ValueError:
+                keep[t.name] = fresh
+                continue
+            if due_dt > now:
+                keep[t.name] = rec
+                continue
+            late_sec = (now - due_dt).total_seconds()
+            if grace and late_sec <= grace:
+                keep[t.name] = rec   # 留着原来的时刻：补跑那一发凭它认领
+                missed[t.name] = (rec["due"],
+                                  due_dt.astimezone(ZoneInfo(t.timezone)).strftime("%m/%d %H:%M"))
+            else:
+                if grace:
+                    print(f"[scheduler/late] ⏭ {t.name}「{t.topic_title}」原定 "
+                          f"{due_dt.strftime('%m/%d %H:%M')} 那一轮没跑，已过 {late_sec / 60:.0f} 分钟，"
+                          "超出补跑窗口，不补", flush=True)
+                keep[t.name] = fresh
+        if keep != state:
+            _due_save(keep)
+    return missed
+
+
+def _due_claim(task: "ScheduledTask", expect: str = "", now: datetime | None = None) -> bool:
+    """这一轮开跑前，把「下一次该跑的时刻」往后推一格。
+
+    expect 为空：到点的正常触发，总能跑。
+    expect 非空：补跑那一发，只有那一轮还没人跑过（状态里的时刻没被推过）才跑。"""
+    now = now or datetime.now(ZoneInfo("Asia/Shanghai"))
+    with _DUE_LOCK:
+        state = _due_load()
+        rec = state.get(task.name)
+        if expect and (not isinstance(rec, dict) or rec.get("due") != expect):
+            return False
+        state[task.name] = {"cron": task.cron, "tz": task.timezone, "due": _next_due(task, now)}
+        _due_save(state)
+    return True
+
+
+def _due_after_load(tasks: list["ScheduledTask"], bots: dict,
+                    missed: dict[str, tuple[str, str]]) -> None:
+    """任务注册完之后，给错过的那一轮排补跑。"""
+    if _STATE["scheduler"] is None or not missed:
+        return
+    now = datetime.now(ZoneInfo("Asia/Shanghai"))
+    for task in tasks:
+        if task.name not in missed or bots.get(task.profile) is None:
+            continue
+        due, label = missed[task.name]
+        print(f"[scheduler/late] ⏰ {task.name}「{task.topic_title}」原定 {label} 那一轮没跑"
+              "（bot 当时在重启或不在线），5 秒后补跑", flush=True)
+        _arm_once_job(task, bots[task.profile], now + timedelta(seconds=5),
+                      late_from=label, late_due=due)
 
 
 def list_tasks() -> list[str]:
@@ -1204,6 +1345,7 @@ def _reload_tasks_locked(sched, config_path, bots, bot_loop, spawn_fn) -> dict:
     old_names = set(_TASK_REGISTRY.keys())
     removed, added, errors = [], [], []
     missed, spent = _once_plan(new_tasks)
+    due_missed = _due_plan(new_tasks)
 
     # 清空旧 jobs
     for name in list(old_names):
@@ -1248,6 +1390,7 @@ def _reload_tasks_locked(sched, config_path, bots, bot_loop, spawn_fn) -> dict:
 
     try:
         _once_after_load(new_tasks, bots, missed, spent)
+        _due_after_load(new_tasks, bots, due_missed)
     except Exception as e:  # noqa: BLE001 —— 补跑排不上不该让整次重载失败
         print(f"[scheduler/once] ⚠️ 重载后处理失败: {type(e).__name__}: {e}", flush=True)
     return {"ok": True, "removed": removed, "added": added, "errors": errors}
@@ -1277,6 +1420,7 @@ def start_scheduler(
     _TASK_REGISTRY.clear()
     _ONCE_NAMES.clear()
     missed, spent = _once_plan(tasks)
+    due_missed = _due_plan(tasks)
 
     for task in tasks:
         bot = bots.get(task.profile)
@@ -1326,6 +1470,7 @@ def start_scheduler(
     # 一次性任务：重启期间错过的补跑，上个进程认领了却没收尾的把条目收掉
     try:
         _once_after_load(tasks, bots, missed, spent)
+        _due_after_load(tasks, bots, due_missed)
     except Exception as e:  # noqa: BLE001
         print(f"[scheduler/once] ⚠️ 启动后处理失败: {type(e).__name__}: {e}", flush=True)
 
@@ -1382,16 +1527,21 @@ def _wake_nudge_loop(scheduler: BackgroundScheduler) -> None:
             pass
 
 
-def _make_async_fire(task: ScheduledTask, bot, spawn_fn: SpawnFn, *, late_from: str = ""):
+def _make_async_fire(task: ScheduledTask, bot, spawn_fn: SpawnFn, *, late_from: str = "",
+                     late_due: str = ""):
     """生成 async coroutine。fire_task_now 直接 await，sync wrapper 投到 bot_loop。
 
-    late_from：一次性任务补跑时的原定时刻（"12/27 10:00"），会写进 prompt 开头。
+    late_from：补跑时的原定时刻（"12/27 10:00"），会写进 prompt 开头。
+    late_due：重复任务补跑的是哪一轮（状态里记的那个时刻），那一轮已经跑过就不补。
     """
     async def _fire(manual: bool = False):
         tag = f"[scheduler/{task.name}]"
         once = task.once and not manual
         if once and not _once_claim(task.name):
             print(f"{tag} 一次性任务已经跑过或正在跑，这次跳过", flush=True)
+            return
+        if not task.once and not manual and not _due_claim(task, late_due):
+            print(f"{tag} 原定 {late_from} 的那一轮已经跑过，不补", flush=True)
             return
         anchor_msg_id = ""
         err = ""
@@ -1420,8 +1570,9 @@ def _make_async_fire(task: ScheduledTask, bot, spawn_fn: SpawnFn, *, late_from: 
 
             prompt = task.prompt
             if late_from:
+                what = "这条一次性定时任务" if task.once else "这一轮定时任务"
                 prompt = (
-                    f"（补跑说明：这条一次性定时任务原定 {late_from} 触发，当时没能跑"
+                    f"（补跑说明：{what}原定 {late_from} 触发，当时没能跑"
                     "（bot 正在重启或不在线），现在补跑。和时间有关的判断请按现在的实际时间来。）\n\n"
                     + prompt
                 )
@@ -1435,6 +1586,7 @@ def _make_async_fire(task: ScheduledTask, bot, spawn_fn: SpawnFn, *, late_from: 
                 prompt=prompt,
                 model=task.model,
                 effort=task.effort,
+                cron=task.name,   # 进 runs.jsonl，按任务算成本用
             )
             print(f"{tag} done", flush=True)
         except Exception as e:

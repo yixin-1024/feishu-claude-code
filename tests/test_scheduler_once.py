@@ -332,3 +332,117 @@ def test_schedule_cron_once_writes_flag_and_reports_it(env, monkeypatch):
                                    cron="0 9 * * *", prompt="每天", title="日报")
     assert res2["ok"] and res2["once"] is False
     assert [t for t in scheduler._load_tasks(str(env.cfg)) if t.name == res2["name"]][0].once is False
+
+
+# ── 重复任务：错过的那一轮回来后补跑 ─────────────────────────────
+
+def _set_due(name: str, when: datetime) -> str:
+    state = scheduler._due_load()
+    state[name]["due"] = when.isoformat()
+    scheduler._due_save(state)
+    return state[name]["due"]
+
+
+def _daily(env):
+    env.write(_entry("daily", "0 9 * * *", once=False))
+    scheduler.reload_tasks()
+    return scheduler._load_tasks(str(env.cfg))[0]
+
+
+def test_new_recurring_task_is_never_caught_up_on_first_load(env):
+    _daily(env)
+    assert env.sched.get_job("daily__late") is None
+    assert datetime.fromisoformat(scheduler._due_load()["daily"]["due"]) > datetime.now(TZ)
+
+
+def test_recurring_round_missed_during_restart_is_caught_up(env):
+    task = _daily(env)
+    due = _set_due("daily", datetime.now(TZ).replace(microsecond=0) - timedelta(minutes=10))
+
+    scheduler.reload_tasks()          # 相当于 bot 重启回来
+
+    job = env.sched.get_job("daily__late")
+    assert job is not None and (job.trigger.run_date - datetime.now(TZ)).total_seconds() <= 5
+    label = datetime.fromisoformat(due).strftime("%m/%d %H:%M")
+    env.loop.run_until_complete(scheduler._make_async_fire(
+        task, env.bot, env.spawn_fn, late_from=label, late_due=due)())
+
+    assert len(env.spawns) == 1
+    assert env.spawns[0]["prompt"].startswith(f"（补跑说明：这一轮定时任务原定 {label} 触发")
+    assert env.spawns[0]["prompt"].endswith("干活 daily")
+    assert "daily" in env.cfg.read_text(encoding="utf-8")            # 重复任务不删
+    assert datetime.fromisoformat(scheduler._due_load()["daily"]["due"]) > datetime.now(TZ)
+
+
+def test_round_missed_too_long_ago_is_not_caught_up(env):
+    _daily(env)
+    _set_due("daily", datetime.now(TZ) - timedelta(hours=2))
+
+    scheduler.reload_tasks()
+
+    assert env.sched.get_job("daily__late") is None
+    assert datetime.fromisoformat(scheduler._due_load()["daily"]["due"]) > datetime.now(TZ)
+
+
+def test_catch_up_is_dropped_when_the_round_ran_after_all(env):
+    """重载正好落在触发的那一秒：到点的那发和补跑都在路上，只跑一遍。"""
+    task = _daily(env)
+    due = _set_due("daily", datetime.now(TZ) - timedelta(seconds=1))
+    scheduler.reload_tasks()
+    assert env.sched.get_job("daily__late") is not None
+
+    env.fire("daily")                 # 到点的那一发先跑了
+    env.loop.run_until_complete(scheduler._make_async_fire(
+        task, env.bot, env.spawn_fn, late_from="x", late_due=due)())
+
+    assert len(env.spawns) == 1
+
+
+def test_a_normal_run_leaves_nothing_to_catch_up(env):
+    _daily(env)
+    env.fire("daily")
+    scheduler.reload_tasks()
+    assert env.sched.get_job("daily__late") is None and len(env.spawns) == 1
+
+
+def test_grace_zero_turns_catch_up_off(env, monkeypatch):
+    monkeypatch.setenv("CC_LARK_CRON_MISSED_GRACE_MIN", "0")
+    _daily(env)
+    _set_due("daily", datetime.now(TZ) - timedelta(minutes=2))
+
+    scheduler.reload_tasks()
+
+    assert env.sched.get_job("daily__late") is None
+
+
+def test_manual_trigger_leaves_the_schedule_alone(env):
+    _daily(env)
+    before = scheduler._due_load()["daily"]["due"]
+    env.loop.run_until_complete(scheduler.fire_task_now("daily"))
+    assert len(env.spawns) == 1 and scheduler._due_load()["daily"]["due"] == before
+
+
+def test_next_due_is_strictly_after_the_given_moment(env):
+    """now 正好踩在触发时刻上：下一次不能还是这一次，否则跑完又会被当成错过。"""
+    task = _daily(env)
+    on_the_dot = datetime(2026, 12, 26, 9, 0, 0, tzinfo=TZ)
+    assert scheduler._next_due(task, on_the_dot) == "2026-12-27T09:00:00+08:00"
+    assert scheduler._next_due(task, on_the_dot - timedelta(seconds=30)) == "2026-12-26T09:00:00+08:00"
+
+
+def test_edited_or_removed_task_starts_over(env):
+    _daily(env)
+    _set_due("daily", datetime.now(TZ) - timedelta(minutes=5))
+    env.write(_entry("daily", "30 9 * * *", once=False))     # 改了时间 = 重新排
+    scheduler.reload_tasks()
+    assert env.sched.get_job("daily__late") is None
+
+    env.write()                                               # 任务删了，状态跟着清
+    scheduler.reload_tasks()
+    assert scheduler._due_load() == {}
+
+
+def test_fire_tells_the_run_which_task_it_belongs_to(env):
+    _daily(env)
+    env.fire("daily")
+    assert env.spawns[0]["cron"] == "daily"

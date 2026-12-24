@@ -2551,6 +2551,11 @@ def _runs_log_path() -> str:
 
 _WAKE_PROMPT_MARK = "[⏰ 自动唤醒]"  # scheduler._build_wake_prompt 的开头
 
+# 话题（oc:omt）-> 触发它的定时任务名。_handle_spawn 登记，这条话题的第一轮收尾时取走，
+# 写进 runs.jsonl 的 cron 列：哪条定时任务最费、是不是经常白跑，按这一列一加就知道。
+# 只放内存：热重启接管的那一轮会丢标记，按 thread 还能和同话题别的行对上。
+_RUN_CRON: dict[str, str] = {}
+
 
 def _is_wake_turn(text: str, preview_text: str = "") -> bool:
     """这一轮是不是 wake_me_in 到点的自动唤醒。
@@ -2616,6 +2621,7 @@ def _record_run_metrics(bot, *, chat_id: str, session, run_t0: float, first_outp
             "context_limit": int(u.get("_context_window") or 0) or None,
             "cost_usd": u.get("total_cost_usd") or u.get("cost_usd"),
             "adopted": adopted, "wake": wake,
+            "cron": _RUN_CRON.pop(chat_id or "", ""),
         }
         line = json.dumps(rec, ensure_ascii=False) + "\n"
         try:
@@ -5672,8 +5678,11 @@ async def _handle_spawn(
     cwd: str = "",
     workspace: str = "",
     runner: str = "",
+    cron: str = "",
 ) -> tuple[bool, str]:
     """在 (user, chat_id_raw:thread_id) 这一格强制开新 session 跑 prompt。
+
+    cron：这一轮是哪条定时任务触发的（任务名），只用来记进 runs.jsonl。
 
     runner：这条话题换个后端跑（不传 = bot 的 profile runner）。派活点名了某个后端、
     但本机没有专门跑它的 bot 时用（目前只有 pi，见 http_server.runner_fallback_for）。
@@ -5731,6 +5740,8 @@ async def _handle_spawn(
 
     chat_id = f"{chat_id_raw}:{thread_id}"
     pending_start.update(chat_id=chat_id, thread_id=thread_id)
+    if cron:
+        _RUN_CRON[chat_id] = cron
 
     lock = bot._ensure_chat_lock(chat_id)
     if lock.locked():

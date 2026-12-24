@@ -202,3 +202,24 @@ async def test_codex_tool_completed_stops_timer_out_of_order():
             card_msg_id="card_1", session=_session(), notify_msg_id="msg_1",
         )
     assert frames
+
+
+async def test_run_metrics_names_the_scheduled_task_once(tmp_path, monkeypatch):
+    """定时任务开出来的话题：第一轮记上是哪条任务（按任务算成本用），后面有人接着聊的不算。"""
+    import json
+    log_path = tmp_path / "runs.jsonl"
+    monkeypatch.setenv("CC_LARK_RUNS_LOG", str(log_path))
+    monkeypatch.setattr(dispatcher, "_RUN_CRON", {"oc_c:omt_t": "agent_cron_1_abcd"})
+    bot = _bot()
+
+    async def fake_run_agent(**kwargs):
+        return "最终答案", "sess_1", False
+
+    for _ in range(2):
+        with mock.patch.object(dispatcher, "run_agent", fake_run_agent):
+            await dispatcher._run_and_display(
+                bot, user_id="u1", chat_id="oc_c:omt_t", is_group=True, text="hi",
+                card_msg_id="card_1", session=_session(), notify_msg_id="msg_1",
+            )
+    first, second = [json.loads(ln) for ln in log_path.read_text().strip().splitlines()]
+    assert first["cron"] == "agent_cron_1_abcd" and second["cron"] == ""
