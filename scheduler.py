@@ -156,6 +156,10 @@ class ScheduledTask:
     # 后续消息不再主动推给你，得自己点进群里的话题看。默认跟随
     # SCHED_MENTION_OWNER（未设 = 开）。
     mention: bool = True
+    # 只跑一次：到点照常开话题跑，跑起来以后条目自动删掉（留档在 data/agent_crons/removed/）。
+    # 给「12 月 27 号 10 点回来复查」这种定点任务用——以前只能写一条按年循环的 cron，
+    # 再在 prompt 里叮嘱 agent 跑完自己 cancel_cron（忘了或者那轮崩了，明年同一天还会再跑）。
+    once: bool = False
 
     @staticmethod
     def _primary_user(raw_user_id: str, name: str) -> str:
@@ -213,6 +217,7 @@ class ScheduledTask:
             model=_normalize_model(str(raw.get("model") or "")),
             effort=_normalize_effort(str(raw.get("effort") or ""), f"task {raw.get('name')!r}"),
             mention=_as_bool(raw.get("mention"), _mention_owner_default()),
+            once=_as_bool(raw.get("once"), False),
         )
 
 
@@ -245,6 +250,208 @@ _STATE: dict = {
 }
 
 
+# ── 只跑一次的定时任务（yaml 里 once: true）─────────────────────
+# 每条 once 任务第一次被加载时，把「该在哪一刻跑」记到 data/agent_crons/once_state.json。
+# 靠这份记录做三件事：
+#   · 跑之前先认领（claimed）：同一条任务最多真正开跑一次，重载 / 重启撞上也不会跑两遍；
+#   · 条目还在、时刻已过、又没被认领 = bot 当时不在线错过了 → 重载 / 启动时补跑，
+#     并在 prompt 里告诉 agent 原定时刻；
+#   · 话题还没开出来就失败的（Lark 一时发不出去）按 _ONCE_RETRY_DELAYS 重试，
+#     话题已经开出来的不重试（免得同一件事开出两条话题）。
+_ONCE_LOCK = threading.Lock()
+_RELOAD_LOCK = threading.RLock()   # reload_tasks 会被 HTTP 线程和 once 收尾线程同时调
+_YAML_LOCK = threading.Lock()      # 本进程内改 scheduled_tasks.yaml 的两处互斥
+_ONCE_NAMES: set[str] = set()      # 当前已注册的 once 任务名（list_crons 标注用）
+_ONCE_MAX_ATTEMPTS = 3
+_ONCE_RETRY_DELAYS = (120, 600)    # 第 1、2 次失败后隔多少秒再试
+_ONCE_CLAIM_STALE_SEC = 600        # 认领了这么久条目还在 = 那次没收尾（进程中途没了）
+
+
+def _once_state_path() -> str:
+    override = (os.environ.get("CC_LARK_ONCE_STATE") or "").strip()
+    if override:
+        return override
+    return os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                        "data", "agent_crons", "once_state.json")
+
+
+def _once_load() -> dict[str, dict]:
+    try:
+        with open(_once_state_path(), encoding="utf-8") as f:
+            data = _json.load(f)
+        return data if isinstance(data, dict) else {}
+    except FileNotFoundError:
+        return {}
+    except Exception as e:  # noqa: BLE001
+        print(f"[scheduler/once] ⚠️ 读取状态失败: {type(e).__name__}: {e}", flush=True)
+        return {}
+
+
+def _once_save(data: dict[str, dict]) -> None:
+    path = _once_state_path()
+    try:
+        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+        tmp = f"{path}.tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            _json.dump(data, f, ensure_ascii=False, indent=1)
+        os.replace(tmp, path)
+    except Exception as e:  # noqa: BLE001
+        print(f"[scheduler/once] ⚠️ 保存状态失败: {type(e).__name__}: {e}", flush=True)
+
+
+def _once_plan(tasks: list["ScheduledTask"], now: datetime | None = None) -> tuple[dict[str, str], set[str]]:
+    """对齐 once 任务的落盘状态。返回 (错过的: 任务名 -> 原定时刻, 认领过却没收尾的任务名)。
+
+    状态里没有的任务（新建的）和 cron 被改过的任务，从现在起算下一次；yaml 里已经
+    没有的任务，状态一并清掉。"""
+    now = now or datetime.now(ZoneInfo("Asia/Shanghai"))
+    missed: dict[str, str] = {}
+    spent: set[str] = set()
+    with _ONCE_LOCK:
+        state = _once_load()
+        keep: dict[str, dict] = {}
+        for t in tasks:
+            if not t.once:
+                continue
+            rec = state.get(t.name)
+            if not isinstance(rec, dict) or rec.get("cron") != t.cron or rec.get("tz") != t.timezone:
+                try:
+                    due = CronTrigger.from_crontab(t.cron, timezone=t.timezone).get_next_fire_time(None, now)
+                except Exception:  # noqa: BLE001 —— cron 非法：注册那一步会报
+                    continue
+                rec = {"cron": t.cron, "tz": t.timezone,
+                       "due": due.isoformat() if due else "", "attempts": 0}
+            keep[t.name] = rec
+            if rec.get("claimed"):
+                if now.timestamp() - float(rec["claimed"]) > _ONCE_CLAIM_STALE_SEC:
+                    spent.add(t.name)
+                continue
+            try:
+                due_dt = datetime.fromisoformat(rec.get("due") or "")
+            except ValueError:
+                continue
+            if due_dt <= now:
+                missed[t.name] = due_dt.astimezone(ZoneInfo(t.timezone)).strftime("%m/%d %H:%M")
+        if keep != state:
+            _once_save(keep)
+    return missed, spent
+
+
+def _once_claim(name: str) -> bool:
+    """认领这一次运行。已经被认领过（跑过 / 正在跑）或任务已不在 → False。"""
+    with _ONCE_LOCK:
+        state = _once_load()
+        rec = state.get(name)
+        if not isinstance(rec, dict) or rec.get("claimed"):
+            return False
+        rec["claimed"] = time.time()
+        rec["attempts"] = int(rec.get("attempts") or 0) + 1
+        _once_save(state)
+        return True
+
+
+def _once_release(name: str) -> int:
+    """这一次没跑成、话题也没开出来：放开认领，留给重试 / 补跑。返回已经试过几次。"""
+    with _ONCE_LOCK:
+        state = _once_load()
+        rec = state.get(name)
+        if not isinstance(rec, dict):
+            return _ONCE_MAX_ATTEMPTS
+        rec.pop("claimed", None)
+        _once_save(state)
+        return int(rec.get("attempts") or 0)
+
+
+def _once_attempts(name: str) -> int:
+    with _ONCE_LOCK:
+        rec = _once_load().get(name)
+    return int(rec.get("attempts") or 0) if isinstance(rec, dict) else _ONCE_MAX_ATTEMPTS
+
+
+def _once_remove(task: "ScheduledTask", why: str) -> bool:
+    """把跑过的一次性任务从 yaml 里删掉（走 cron_store.cancel：留档 + 重载）。"""
+    import cron_store
+    try:
+        with _YAML_LOCK:
+            res = cron_store.cancel(task.name, chat_id=task.chat_id, reload_fn=reload_tasks,
+                                    path=_STATE.get("config_path") or None)
+    except Exception as e:  # noqa: BLE001
+        res = {"ok": False, "error": f"{type(e).__name__}: {e}"}
+    if res.get("ok"):
+        print(f"[scheduler/once] 🧹 {task.name}「{task.topic_title}」{why}，条目已删"
+              f"（留档 {res.get('stash')}）", flush=True)
+        return True
+    # 删不掉也不会再跑：认领标记还在，下次触发会被 _once_claim 挡住。
+    print(f"[scheduler/once] ⚠️ {task.name}「{task.topic_title}」{why}，但条目没删掉: "
+          f"{res.get('error')}（已记为跑过，不会再触发）", flush=True)
+    return False
+
+
+def _arm_once_job(task: "ScheduledTask", bot, run_date: datetime, *, late_from: str = "") -> None:
+    """给一次性任务排一发补跑 / 重试（DateTrigger）。同一条任务只留最新的一发。"""
+    sched, bot_loop, spawn_fn = _STATE["scheduler"], _STATE["bot_loop"], _STATE["spawn_fn"]
+    if sched is None:
+        return
+    fire = _make_async_fire(task, bot, spawn_fn, late_from=late_from)
+    sched.add_job(
+        _make_sync_fire(task.name, fire, bot_loop),
+        trigger=DateTrigger(run_date=run_date),
+        id=f"{task.name}__once", name=f"{task.name}__once", replace_existing=True,
+        misfire_grace_time=None, coalesce=True, max_instances=1,
+    )
+
+
+def _once_after_load(tasks: list["ScheduledTask"], bots: dict,
+                     missed: dict[str, str], spent: set[str]) -> None:
+    """任务注册完之后：错过的排补跑，认领过却没收尾的把条目收掉。"""
+    sched = _STATE["scheduler"]
+    if sched is None or not (missed or spent):
+        return
+    now = datetime.now(ZoneInfo("Asia/Shanghai"))
+    for task in tasks:
+        bot = bots.get(task.profile)
+        if bot is None:
+            continue
+        if task.name in missed:
+            print(f"[scheduler/once] ⏰ {task.name}「{task.topic_title}」原定 {missed[task.name]} "
+                  f"没跑成（bot 当时在重启或不在线），5 秒后补跑", flush=True)
+            _arm_once_job(task, bot, now + timedelta(seconds=5), late_from=missed[task.name])
+        elif task.name in spent:
+            # 不在重载里直接改 yaml（改完又要重载）：隔 1 秒另起一发
+            sched.add_job(
+                lambda t=task: _once_remove(t, "上次触发后没收尾"),
+                trigger=DateTrigger(run_date=now + timedelta(seconds=1)),
+                id=f"{task.name}__once_gc", name=f"{task.name}__once_gc", replace_existing=True,
+                misfire_grace_time=None,
+            )
+
+
+async def _once_settle(task: "ScheduledTask", bot, *, ok: bool, anchor: str, err: str) -> None:
+    """一次性任务这一发跑完之后的收尾：成功就删条目；失败看情况重试或放弃。"""
+    if ok:
+        await asyncio.to_thread(_once_remove, task, "已触发")
+        return
+    attempts = _once_attempts(task.name)
+    if not anchor and attempts < _ONCE_MAX_ATTEMPTS:
+        delay = _ONCE_RETRY_DELAYS[min(attempts, len(_ONCE_RETRY_DELAYS)) - 1]
+        _once_release(task.name)
+        print(f"[scheduler/once] 🔁 {task.name}「{task.topic_title}」第 {attempts} 次没跑成（{err}），"
+              f"{delay} 秒后重试", flush=True)
+        _arm_once_job(task, bot, datetime.now(ZoneInfo("Asia/Shanghai")) + timedelta(seconds=delay))
+        return
+    # 话题已经开出来却没跑起来，或者重试用完：不再自动跑，在话题里说一声
+    if anchor:
+        try:
+            await bot.feishu.reply_text(
+                anchor,
+                f"⚠️ 这条一次性定时任务没能启动（{err}）。任务已收掉，不会再自动跑；"
+                "需要的话让 AI 重新排一次。",
+            )
+        except Exception as e:  # noqa: BLE001
+            print(f"[scheduler/once] ⚠️ {task.name} 失败说明没发出去: {type(e).__name__}: {e}", flush=True)
+    await asyncio.to_thread(_once_remove, task, f"启动失败（试了 {attempts} 次：{err}）")
+
+
 def list_tasks() -> list[str]:
     """返回所有已注册的任务名（手动触发查表用）。"""
     return sorted(_TASK_REGISTRY.keys())
@@ -258,7 +465,8 @@ async def fire_task_now(name: str) -> None:
     fn = _TASK_REGISTRY.get(name)
     if fn is None:
         raise KeyError(f"task {name!r} 不存在；已注册: {list_tasks()}")
-    await fn()
+    # 手动触发是「现在试跑一遍」：一次性任务不因此算跑过，到点仍会自己跑、跑完才删。
+    await fn(manual=True)
 
 
 # ── wake_me_in 落盘 ────────────────────────────────────────
@@ -830,8 +1038,11 @@ def schedule_cron(
     timezone: str = "Asia/Shanghai",
     model: str = "",
     effort: str = "",
+    once: bool = False,
 ) -> dict:
-    """新增一条**重复**定时任务（真·"每天几点干个啥"）—— cc_mcp_server 的 schedule_cron 后端。
+    """新增一条定时任务（真·"每天几点干个啥"）—— cc_mcp_server 的 schedule_cron 后端。
+
+    once=True：只在 cron 下一次匹配的时刻跑一次，跑起来后条目自动删掉（见 _once_settle）。
 
     安全落盘：prompt 写进独立 data/agent_crons/<name>.md（避开多行 prompt 的 YAML 转义雷），
     再用 yaml.safe_dump 生成一条 entry **追加**到 scheduled_tasks.yaml（只 append、不 load+dump，
@@ -866,9 +1077,11 @@ def schedule_cron(
 
     # 先校验 cron 合法（非法就别落盘）
     try:
-        CronTrigger.from_crontab(cron, timezone=timezone)
+        trig = CronTrigger.from_crontab(cron, timezone=timezone)
     except Exception as e:
         return {"ok": False, "error": f"cron 非法: {e}"}
+    if once and trig.get_next_fire_time(None, datetime.now(ZoneInfo(timezone))) is None:
+        return {"ok": False, "error": f"cron {cron!r} 之后不会再有匹配的时刻，排不了一次性任务"}
 
     # model / effort 同样先校验再落盘，否则一条写坏的 entry 会让整个 yaml 加载不了
     try:
@@ -897,9 +1110,12 @@ def schedule_cron(
         "chat_id": chat_id,
         "user_id": user,
         "topic_title": (title.strip() or f"⏰ 定时任务")[:60],
-        "topic_body": "🧵 定时任务（agent 创建）",
+        "topic_body": ("🧵 一次性定时任务（agent 创建，跑完自动删除）" if once
+                       else "🧵 定时任务（agent 创建）"),
         "prompt_file": rel_prompt,
     }
+    if once:
+        entry["once"] = True
     # 只在显式指定时落字段，保持 yaml 干净（缺省 = 跟随 profile / CLI 默认）
     if model:
         entry["model"] = model
@@ -908,13 +1124,14 @@ def schedule_cron(
     # yaml.safe_dump 负责所有转义/引号；append-only 保留既有内容与注释。
     chunk = yaml.safe_dump([entry], allow_unicode=True, sort_keys=False, default_flow_style=False)
     try:
-        existing = ""
-        if os.path.exists(config_path):
-            with open(config_path, "r", encoding="utf-8") as f:
-                existing = f.read()
-        sep = "" if (not existing or existing.endswith("\n")) else "\n"
-        with open(config_path, "w", encoding="utf-8") as f:
-            f.write(existing + sep + chunk)
+        with _YAML_LOCK:
+            existing = ""
+            if os.path.exists(config_path):
+                with open(config_path, "r", encoding="utf-8") as f:
+                    existing = f.read()
+            sep = "" if (not existing or existing.endswith("\n")) else "\n"
+            with open(config_path, "w", encoding="utf-8") as f:
+                f.write(existing + sep + chunk)
     except OSError as e:
         # 落盘失败：清理已写的 prompt 文件，避免留垃圾
         try:
@@ -930,10 +1147,11 @@ def schedule_cron(
     job = sched.get_job(name)
     nxt = str(job.next_run_time) if (job and job.next_run_time) else "?"
     over = "".join(f" {k}={v}" for k, v in (("model", model), ("effort", effort)) if v)
-    print(f"[scheduler/cron] ✅ 新增 {name} profile={prof} cron='{cron}'{over} → next {nxt}", flush=True)
+    kind = "（只跑一次）" if once else ""
+    print(f"[scheduler/cron] ✅ 新增 {name}{kind} profile={prof} cron='{cron}'{over} → next {nxt}", flush=True)
     return {
         "ok": True, "name": name, "cron": cron, "next_run": nxt,
-        "prompt_file": rel_prompt, "model": model, "effort": effort,
+        "prompt_file": rel_prompt, "model": model, "effort": effort, "once": bool(once),
     }
 
 
@@ -954,6 +1172,7 @@ def list_crons(chat_id: str = "") -> dict:
             "name": j.id,
             "next_run": str(j.next_run_time) if j.next_run_time else None,
             "agent_created": str(j.id).startswith("agent_cron_"),
+            "once": str(j.id) in _ONCE_NAMES,
         })
     return {"ok": True, "jobs": jobs}
 
@@ -972,6 +1191,11 @@ def reload_tasks() -> dict:
     bot_loop = _STATE["bot_loop"]
     spawn_fn = _STATE["spawn_fn"]
 
+    with _RELOAD_LOCK:
+        return _reload_tasks_locked(sched, config_path, bots, bot_loop, spawn_fn)
+
+
+def _reload_tasks_locked(sched, config_path, bots, bot_loop, spawn_fn) -> dict:
     try:
         new_tasks = _load_tasks(config_path)
     except Exception as e:
@@ -979,6 +1203,7 @@ def reload_tasks() -> dict:
 
     old_names = set(_TASK_REGISTRY.keys())
     removed, added, errors = [], [], []
+    missed, spent = _once_plan(new_tasks)
 
     # 清空旧 jobs
     for name in list(old_names):
@@ -989,6 +1214,7 @@ def reload_tasks() -> dict:
         _JOB_CHAT_SCOPE.pop(name, None)
         removed.append(name)
     _TASK_REGISTRY.clear()
+    _ONCE_NAMES.clear()
 
     # 重新注册
     for task in new_tasks:
@@ -1001,9 +1227,13 @@ def reload_tasks() -> dict:
         except Exception as e:
             errors.append(f"{task.name}: cron 非法 {e}")
             continue
+        if task.name in spent:
+            continue  # 跑过了只是条目没删掉：不再注册，_once_after_load 会把它收掉
         async_fire = _make_async_fire(task, bot, spawn_fn)
         _TASK_REGISTRY[task.name] = async_fire
         _JOB_CHAT_SCOPE[task.name] = task.chat_id
+        if task.once:
+            _ONCE_NAMES.add(task.name)
         sched.add_job(
             _make_sync_fire(task.name, async_fire, bot_loop),
             trigger=trigger, id=task.name, name=task.name,
@@ -1011,10 +1241,15 @@ def reload_tasks() -> dict:
         )
         added.append(task.name)
         print(
-            f"[scheduler/reload] ✅ {task.name} → cron='{task.cron}' tz={task.timezone}",
+            f"[scheduler/reload] ✅ {task.name} → cron='{task.cron}' tz={task.timezone}"
+            + ("（只跑一次）" if task.once else ""),
             flush=True,
         )
 
+    try:
+        _once_after_load(new_tasks, bots, missed, spent)
+    except Exception as e:  # noqa: BLE001 —— 补跑排不上不该让整次重载失败
+        print(f"[scheduler/once] ⚠️ 重载后处理失败: {type(e).__name__}: {e}", flush=True)
     return {"ok": True, "removed": removed, "added": added, "errors": errors}
 
 
@@ -1040,6 +1275,8 @@ def start_scheduler(
 
     scheduler = BackgroundScheduler(timezone="Asia/Shanghai")
     _TASK_REGISTRY.clear()
+    _ONCE_NAMES.clear()
+    missed, spent = _once_plan(tasks)
 
     for task in tasks:
         bot = bots.get(task.profile)
@@ -1052,10 +1289,14 @@ def start_scheduler(
         except Exception as e:
             print(f"[scheduler] ⚠️ 任务 {task.name!r} cron={task.cron!r} 非法: {e}", flush=True)
             continue
+        if task.name in spent:
+            continue  # 跑过了只是条目没删掉：不再注册，下面 _once_after_load 会把它收掉
 
         async_fire = _make_async_fire(task, bot, spawn_fn)
         _TASK_REGISTRY[task.name] = async_fire
         _JOB_CHAT_SCOPE[task.name] = task.chat_id
+        if task.once:
+            _ONCE_NAMES.add(task.name)
 
         scheduler.add_job(
             _make_sync_fire(task.name, async_fire, bot_loop),
@@ -1071,7 +1312,7 @@ def start_scheduler(
         )
         print(
             f"[scheduler] ✅ {task.name} → profile={task.profile} chat={task.chat_id[:12]}... "
-            f"cron='{task.cron}' tz={task.timezone}",
+            f"cron='{task.cron}' tz={task.timezone}" + ("（只跑一次）" if task.once else ""),
             flush=True,
         )
 
@@ -1081,6 +1322,12 @@ def start_scheduler(
     _STATE["bots"] = bots
     _STATE["bot_loop"] = bot_loop
     _STATE["spawn_fn"] = spawn_fn
+
+    # 一次性任务：重启期间错过的补跑，上个进程认领了却没收尾的把条目收掉
+    try:
+        _once_after_load(tasks, bots, missed, spent)
+    except Exception as e:  # noqa: BLE001
+        print(f"[scheduler/once] ⚠️ 启动后处理失败: {type(e).__name__}: {e}", flush=True)
 
     # 60s 一次的 wake-nudger：强制 scheduler 重算 next_run_time。
     # 哪怕 monotonic clock 因系统睡眠而 drift，wakeup() 会让 scheduler 立刻按
@@ -1135,10 +1382,19 @@ def _wake_nudge_loop(scheduler: BackgroundScheduler) -> None:
             pass
 
 
-def _make_async_fire(task: ScheduledTask, bot, spawn_fn: SpawnFn):
-    """生成无参 async coroutine。fire_task_now 直接 await，sync wrapper 投到 bot_loop。"""
-    async def _fire():
+def _make_async_fire(task: ScheduledTask, bot, spawn_fn: SpawnFn, *, late_from: str = ""):
+    """生成 async coroutine。fire_task_now 直接 await，sync wrapper 投到 bot_loop。
+
+    late_from：一次性任务补跑时的原定时刻（"12/27 10:00"），会写进 prompt 开头。
+    """
+    async def _fire(manual: bool = False):
         tag = f"[scheduler/{task.name}]"
+        once = task.once and not manual
+        if once and not _once_claim(task.name):
+            print(f"{tag} 一次性任务已经跑过或正在跑，这次跳过", flush=True)
+            return
+        anchor_msg_id = ""
+        err = ""
         try:
             # 不做用量预检：yixin 2026-11-23 要求去掉刹车线，额度剩多少都照派。
             # 真撞上限由 runner 自己的 rate_limit / 撞墙自动切号兜底。
@@ -1155,6 +1411,13 @@ def _make_async_fire(task: ScheduledTask, bot, spawn_fn: SpawnFn):
             )
             print(f"{tag} anchor={anchor_msg_id[:14]}... → /spawn{over}", flush=True)
 
+            prompt = task.prompt
+            if late_from:
+                prompt = (
+                    f"（补跑说明：这条一次性定时任务原定 {late_from} 触发，当时没能跑"
+                    "（bot 正在重启或不在线），现在补跑。和时间有关的判断请按现在的实际时间来。）\n\n"
+                    + prompt
+                )
             # /spawn 服务端会把 om_xxx 自动转成 omt_xxx
             await spawn_fn(
                 bot,
@@ -1162,14 +1425,20 @@ def _make_async_fire(task: ScheduledTask, bot, spawn_fn: SpawnFn):
                 chat_id_raw=task.chat_id,
                 thread_id=anchor_msg_id,
                 anchor_message_id=anchor_msg_id,
-                prompt=task.prompt,
+                prompt=prompt,
                 model=task.model,
                 effort=task.effort,
             )
             print(f"{tag} done", flush=True)
         except Exception as e:
+            err = f"{type(e).__name__}: {e}"[:200]
             print(f"{tag} ❌ 异常: {type(e).__name__}: {e}", flush=True)
             traceback.print_exc()
+        if once:
+            try:
+                await _once_settle(task, bot, ok=not err, anchor=anchor_msg_id, err=err)
+            except Exception as e:  # noqa: BLE001 —— 收尾出错不能影响别的任务
+                print(f"{tag} ⚠️ 一次性任务收尾异常: {type(e).__name__}: {e}", flush=True)
 
     return _fire
 

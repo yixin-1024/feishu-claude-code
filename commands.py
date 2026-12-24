@@ -515,7 +515,11 @@ def cron_overview(chat_id: str, headline: str = "") -> "str | dict":
         title = t["title"] or t["name"]
         when = cron_human(t["cron"])
         nxt = _fmt_next_run(next_runs.get(t["name"]))
-        bits = [when] + ([f"下次 {nxt}"] if nxt != "—" else []) + ([t["model"]] if t["model"] else [])
+        if t.get("once"):
+            # 只跑一次的任务：不说「每月 27 号」，说哪一刻跑
+            bits = ["只跑一次" + (f" · {nxt}" if nxt != "—" else "")] + ([t["model"]] if t["model"] else [])
+        else:
+            bits = [when] + ([f"下次 {nxt}"] if nxt != "—" else []) + ([t["model"]] if t["model"] else [])
         lines.append(f"- ▶️ **{title}**　{' · '.join(bits)}　`{t['cron']}`　"
                      f"<font color='grey'>{t['name']}</font>")
         els += _cron_item(f"▶️ **{title}**", " · ".join(bits),

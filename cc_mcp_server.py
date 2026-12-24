@@ -285,7 +285,8 @@ WAKE_TOOL = {
         "minutes <= 55 when you have the choice; 60 sits right on the edge and anything "
         "longer re-reads the whole context uncached (codex is reliable within ~30 min). "
         "If you genuinely need to wait longer, just schedule the real wait — don't add "
-        "empty wakes only to keep the cache warm. "
+        "empty wakes only to keep the cache warm. To come back later than 24h, use "
+        "schedule_cron with once=true instead. "
         "Thread/recipient/profile context is supplied automatically — you do NOT pass it. "
         "A visible notice stating the exact wake time is AUTO-POSTED to this thread, so "
         "the user can see a wake is already queued (and won't manually re-wake you) — you "
@@ -610,7 +611,11 @@ SCHEDULE_CRON_TOOL = {
         "scheduled time the cc-lark bot opens a fresh turn in a NEW thread in the current "
         "group and runs `prompt`. This is the persistent 'cron' kind — it survives bot "
         "restarts (written to the bot's task config). For a ONE-OFF 'come back in N minutes' "
-        "use wake_me_in instead. `cron` is a 5-field expression: minute hour "
+        "use wake_me_in instead (up to 24h, resumes THIS thread). For a one-off at a specific "
+        "date/time further away (e.g. 'check again on Dec 27 at 10:00'), pass `once: true` "
+        "with a cron that pins that moment ('0 10 27 12 *'): the task runs ONE time in a new "
+        "thread and then deletes itself — do NOT write 'cancel this cron when done' into the "
+        "prompt. `cron` is a 5-field expression: minute hour "
         "day-of-month month day-of-week (timezone Asia/Shanghai), e.g. '0 9 * * *' = daily "
         "09:00, '*/30 * * * *' = every 30 min, '0 9 * * mon' = Mondays 09:00, "
         "'0 9 * * mon-fri' = weekdays 09:00. ⚠️ Day-of-week NUMBERS are NOT standard "
@@ -637,6 +642,14 @@ SCHEDULE_CRON_TOOL = {
             "cron": {"type": "string", "description": "5-field cron: 'minute hour dom month dow' (Asia/Shanghai). dow: prefer names (mon, mon-fri); numbers are 0=Mon … 6=Sun, NOT standard crontab."},
             "prompt": {"type": "string", "description": "Self-contained instruction run at each scheduled time."},
             "title": {"type": "string", "description": "Optional short title for the recurring topic."},
+            "once": {
+                "type": "boolean",
+                "description": (
+                    "true = run only ONCE, at the next time `cron` matches, then the task "
+                    "removes itself (kept on file for recovery). If the bot was offline at that "
+                    "moment it runs as soon as it is back. Default false = recurring."
+                ),
+            },
             "model": {
                 "type": "string",
                 "description": (
@@ -1309,6 +1322,9 @@ def _tool_schedule_cron(args: dict) -> dict:
         "model": (args.get("model") or "").strip(),
         "effort": (args.get("effort") or "").strip(),
     }
+    once = args.get("once") is True
+    if once:
+        payload["once"] = True
     try:
         body = _post_json("/schedule_cron", payload)
     except Exception as e:  # noqa: BLE001
@@ -1323,6 +1339,21 @@ def _tool_schedule_cron(args: dict) -> dict:
     where = f" in workspace «{workspace}»" if workspace else ""
     hint = (" It belongs to THAT group — list/pause/cancel it from there."
             if workspace else " Use list_crons to review.")
+    if once and not body.get("once"):
+        # 常驻 bot 还是旧代码（没 /restart）：它不认 once，建出来的是按 cron 重复的任务
+        return _ok(
+            stale +
+            f"⚠️ Task created{where}: {body.get('name')} — cron '{body.get('cron')}'{over}, "
+            f"next run {body.get('next_run')}. BUT the running bot is older than this tool and "
+            "ignored `once`: this task is RECURRING. Either cancel_cron it after it has run, "
+            "or cancel it now and create it again after the bot has been restarted."
+        )
+    if once:
+        return _ok(
+            stale +
+            f"✅ One-off task created{where}: {body.get('name')} — runs once at "
+            f"{body.get('next_run')}{over}, then deletes itself. It survives restarts.{hint}"
+        )
     return _ok(
         stale +
         f"✅ Recurring task created{where}: {body.get('name')} — cron '{body.get('cron')}'{over}, "
@@ -1346,6 +1377,7 @@ def _tool_list_crons(args: dict) -> dict:
         sections.append("Scheduled jobs:\n" + "\n".join(
             f"- {j.get('name')}　next={j.get('next_run')}"
             + ("　(agent)" if j.get("agent_created") else "")
+            + ("　(runs once, then deletes itself)" if j.get("once") else "")
             for j in jobs
         ))
     # 暂停中的任务已从 scheduler 摘掉，只有本地 sidecar 知道，得在这边补上。

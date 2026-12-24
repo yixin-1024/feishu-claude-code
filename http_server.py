@@ -1026,6 +1026,7 @@ class _CardCallbackHandler(BaseHTTPRequestHandler):
                 title=(p.get("title") or "").strip(),
                 model=(p.get("model") or "").strip(),
                 effort=(p.get("effort") or "").strip(),
+                once=p.get("once") is True,
             )
         except Exception as e:
             self._mcp_error("schedule_cron", _prof, e)

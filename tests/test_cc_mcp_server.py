@@ -341,3 +341,80 @@ def test_post_json_tolerates_non_json_success_body(monkeypatch):
 
     assert body["ok"] is False
     assert "not json at all" in body["error"]
+
+
+# ── schedule_cron 的 once（只跑一次，跑完自动删）──────────────────
+
+def _cron_http(monkeypatch, response: dict) -> dict:
+    import json as _json
+    captured: dict = {}
+
+    class _Resp:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_a):
+            return False
+
+        def read(self):
+            return _json.dumps(response).encode()
+
+    def _urlopen(req, timeout=None):
+        captured["body"] = _json.loads(req.data.decode())
+        return _Resp()
+
+    monkeypatch.setenv("CC_LARK_CONTROL_PORT", "9988")
+    monkeypatch.setenv("CC_LARK_PROFILE", "spx")
+    monkeypatch.setenv("CC_LARK_CHAT_ID", "oc_here")
+    monkeypatch.setenv("CC_LARK_USER_ID", "ou_me")
+    monkeypatch.setattr(cc_mcp_server.urllib.request, "urlopen", _urlopen)
+    return captured
+
+
+def test_schedule_cron_once_is_offered_and_sent(monkeypatch):
+    assert cc_mcp_server.SCHEDULE_CRON_TOOL["inputSchema"]["properties"]["once"]["type"] == "boolean"
+    captured = _cron_http(monkeypatch, {"ok": True, "name": "agent_cron_1", "cron": "0 10 27 12 *",
+                                        "next_run": "2026-12-27 10:00:00+08:00", "once": True})
+
+    result = cc_mcp_server._tool_schedule_cron(
+        {"cron": "0 10 27 12 *", "prompt": "到点复查", "once": True})
+
+    assert captured["body"]["once"] is True
+    text = result["content"][0]["text"]
+    assert result["isError"] is False and "One-off task created" in text
+    assert "2026-12-27 10:00" in text and "deletes itself" in text
+
+
+def test_schedule_cron_recurring_does_not_send_once(monkeypatch):
+    captured = _cron_http(monkeypatch, {"ok": True, "name": "agent_cron_2", "cron": "0 9 * * *",
+                                        "next_run": "2026-12-26 09:00:00+08:00", "once": False})
+
+    result = cc_mcp_server._tool_schedule_cron({"cron": "0 9 * * *", "prompt": "日报"})
+
+    assert "once" not in captured["body"]
+    assert "Recurring task created" in result["content"][0]["text"]
+
+
+def test_schedule_cron_once_warns_when_bot_is_older(monkeypatch):
+    """常驻 bot 还没重启、不认 once：建出来的是重复任务，必须明说，不能报成一次性。"""
+    _cron_http(monkeypatch, {"ok": True, "name": "agent_cron_3", "cron": "0 10 27 12 *",
+                             "next_run": "2026-12-27 10:00:00+08:00"})
+
+    result = cc_mcp_server._tool_schedule_cron(
+        {"cron": "0 10 27 12 *", "prompt": "到点复查", "once": True})
+
+    text = result["content"][0]["text"]
+    assert "RECURRING" in text and "One-off task created" not in text
+
+
+def test_list_crons_marks_one_off_tasks(monkeypatch):
+    _cron_http(monkeypatch, {"ok": True, "jobs": [
+        {"name": "agent_cron_1", "next_run": "2026-12-27 10:00:00+08:00", "agent_created": True, "once": True},
+        {"name": "agent_cron_2", "next_run": "2026-12-26 09:00:00+08:00", "agent_created": True, "once": False},
+    ]})
+    monkeypatch.setattr(cc_mcp_server, "cron_store", None)
+
+    lines = cc_mcp_server._tool_list_crons({})["content"][0]["text"].splitlines()
+
+    assert "runs once" in [ln for ln in lines if "agent_cron_1" in ln][0]
+    assert "runs once" not in [ln for ln in lines if "agent_cron_2" in ln][0]

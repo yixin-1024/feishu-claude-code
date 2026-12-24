@@ -253,9 +253,12 @@ def _apply_and_reload(path: str, original: str, new_text: str, name: str,
 
 # ── 对外操作 ──────────────────────────────────────────────────
 
-def cancel(name: str, *, chat_id: str, reload_fn: Callable[[], dict]) -> dict:
-    """永久删除一条任务。原始条目文本留档到 data/agent_crons/removed/ 以便找回。"""
-    path = tasks_path()
+def cancel(name: str, *, chat_id: str, reload_fn: Callable[[], dict],
+           path: Optional[str] = None) -> dict:
+    """永久删除一条任务。原始条目文本留档到 data/agent_crons/removed/ 以便找回。
+
+    path：要改的 yaml（常驻 scheduler 收掉跑过的一次性任务时传它自己加载的那份）。"""
+    path = path or tasks_path()
     original = _read(path)
     preamble, blocks = split_entries(original)
     idx = _find(blocks, name)
@@ -416,6 +419,7 @@ def list_active(chat_id: str) -> list[dict]:
             "cron": field_value(b, "cron") or "?",
             "title": field_value(b, "topic_title") or "",
             "model": field_value(b, "model") or "",
+            "once": (field_value(b, "once") or "").lower() in ("true", "yes", "on", "1"),
         })
     return out
 

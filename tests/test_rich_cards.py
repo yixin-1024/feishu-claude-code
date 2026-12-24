@@ -534,6 +534,21 @@ def test_cron_overview_lists_tasks_with_buttons(monkeypatch):
     assert sum(1 for o in ops if o[0] == "cancel") == 2
 
 
+def test_cron_overview_shows_one_off_task_as_single_run(monkeypatch):
+    """只跑一次的任务：写「只跑一次 · 哪一刻」，不照 cron 念成每年 / 每月。"""
+    import cron_store
+    import scheduler
+    monkeypatch.setattr(cron_store, "list_active", lambda chat: [
+        {"name": "agent_cron_9", "cron": "0 10 27 12 *", "title": "清盘前复查", "model": "",
+         "once": True}])
+    monkeypatch.setattr(cron_store, "list_paused", lambda chat: [])
+    monkeypatch.setattr(scheduler, "list_crons", lambda chat: {"ok": True, "jobs": [
+        {"name": "agent_cron_9", "next_run": "2026-12-27 10:00:00+08:00"}]})
+    reply = commands.cron_overview("oc_1:omt_1")
+    metas = [e["text"]["content"] for e in reply["body"] if e["tag"] == "div"]
+    assert metas[0] == "只跑一次 · 12-27 10:00"
+
+
 @pytest.mark.parametrize("expr,human", [
     ("0 9 * * *", "每天 09:00"),
     ("30 8 * * mon-fri", "工作日 08:30"),
