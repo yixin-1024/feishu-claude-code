@@ -1131,6 +1131,16 @@ _UPSTREAM_CONTENT_FLAG_HINT = (
     "或交给别的 bot 接手。"
 )
 
+# Claude 自己的 safeguards（内容安全）拦截，而且已经自动换过一次模型（降级 fallback）
+# 仍被拦：和上游内容拦截同理，被拦的消息还在会话里，发『继续』会用同一会话 + 同一模型
+# 重发、几乎必然再次被拦。所以失败卡绝不能给「发继续即可接着跑」的误导提示（线上实例：
+# 12-24 套利/sigma 漏洞分析那条，fable→opus 两个模型都拦，卡片却提示发『继续』）。
+_SAFEGUARDS_FINAL_HINT = (
+    "🛡 这是模型 safeguards（内容安全）拦截，不是 bot 故障：已自动换过一次模型，仍被拦。"
+    "发『继续』会在同一会话里重发、多半再次被拦——换个说法重新提问、发 `/new` 开新会话，"
+    "或把这件事交给非 Claude 的 bot 接手。"
+)
+
 
 def _is_upstream_content_flag(exc: Optional[BaseException]) -> bool:
     text = str(exc or "").lower()
@@ -3698,6 +3708,10 @@ async def _execute_run(
                 err_brief = f"⚠️ 任务未完成：{clean}"
             if _is_upstream_content_flag(last_exc):
                 err_brief += "\n\n" + _UPSTREAM_CONTENT_FLAG_HINT
+            elif is_safeguards_error_text(str(last_exc or "")):
+                # safeguards 拦截走到失败卡 = 已自动换过模型仍被拦（或当前就是降级模型）。
+                # 发『继续』会用同一会话 + 同一模型重发、必再被拦，别给 resume 的误导提示。
+                err_brief += "\n\n" + _SAFEGUARDS_FINAL_HINT
             elif resumable_sid:
                 err_brief += (
                     "\n\n💾 上下文已保留，发『继续』即可接着上次进度跑。"

@@ -139,8 +139,10 @@ async def test_safeguards_does_not_stall_retry_same_model():
     final = bot.feishu.update_card_final.await_args
     body = final.args[1] if len(final.args) > 1 else final.kwargs.get("content", "")
     assert "❌" in body
-    # 崩溃前 session 已保存，用户发『继续』可接着跑
-    assert "上下文已保留" in body
+    # 降级后仍被拦：发『继续』会用同一会话 + 同一模型重发、必再被拦，所以绝不能给
+    # 「上下文已保留，发继续即可」的误导提示，要提示换说法 / /new / 交别的 bot。
+    assert "上下文已保留" not in body
+    assert "safeguards" in body and "/new" in body
 
 
 async def test_safeguards_already_on_fallback_reports_immediately():
@@ -157,6 +159,11 @@ async def test_safeguards_already_on_fallback_reports_immediately():
 
     assert len(calls) == 1
     bot.store.set_model_override.assert_not_awaited()
+    # 同样不该给「发继续即可」的误导提示（继续会用同一模型 opus 重发、必再被拦）
+    final = bot.feishu.update_card_final.await_args
+    body = final.args[1] if len(final.args) > 1 else final.kwargs.get("content", "")
+    assert "上下文已保留" not in body
+    assert dispatcher._SAFEGUARDS_FINAL_HINT.split("：", 1)[0] in body
 
 
 async def test_safeguards_write_op_resumes_with_verify_nudge(monkeypatch):
