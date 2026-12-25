@@ -33,7 +33,7 @@
 4. **排队**：同一个会话一次只跑一个任务。前面的任务还在跑时，支持插话的后端直接把消息送进正在跑的进程，否则等会话锁。
 5. **命令还是任务**：是登记过的命令就由 `commands.handle_command` 查表执行；其余当作给 agent 的话。
 6. **跑**：补上话题上下文，发一张占位卡片，过全机并发闸门（`run_control.RUN_GATE`），再由 `agent_runner.run_agent` 按 runner 分给对应后端。
-7. **回**：后端通过回调报正文、工具调用和用量，`relay.run_core` 边跑边刷卡片，结束后写成收尾卡，并把会话 ID 和用量存进 `session_store`。
+7. **回**：后端通过回调报正文、工具调用和用量，`relay.live_card` 边跑边刷卡片，结束后由 `relay.finishing` 写成收尾卡，并把会话 ID 和用量存进 `session_store`。
 
 定时任务、自动唤醒、派出去的子任务也从第 6 步进来，只是消息由 `scheduler` 或 `relay` 自己构造（`relay.wakeups`、`relay.spawning`）。
 
@@ -46,8 +46,13 @@
 | 收到点击 | `card_actions` |
 | 派活和唤醒 | `takeover`（重启后接着来）、`followups`（往已有话题追加）、`tasks`（派活、移交）、`batches`（一批子任务的收口）、`spawning`（开新会话）、`wakeups`（把一句话投进话题） |
 | 消息变成一轮任务 | `interject`（插话、改道、撤回）、`messages`（取正文、拼上下文）、`session_commands`、`command_cards` |
-| 跑一轮 | `run_entry`（各道闸门）、`run_core`（调后端、刷卡片、重试、收尾）、`restarting`（`/restart`）、`stopping`（`/stop`） |
-| 零件 | `recovery`（认错误、换号换模型）、`run_view`（卡片版式）、`run_text`、`tool_trace`、`run_metrics`、`resume_records`、`shared`（事件循环、bot 表、重启闸门） |
+| 跑一轮的入口 | `run_entry`（各道闸门）、`restarting`（`/restart`） |
+| 跑一轮 | `run_core`（主线）、`retries`（失败了还能不能再来）、`finishing`（收尾卡、存会话）、`asking`（提问卡）、`live_card`（运行中的卡片）、`run_state`（这一轮的状态） |
+| 零件 | `stopping`（`/stop`）、`recovery`（认错误、选号选模型、续跑提示）、`run_view`（卡片版式）、`run_text`、`tool_trace`、`run_metrics`、`resume_records`、`shared`（事件循环、bot 表、重启闸门） |
+
+一轮任务的状态全在一个 `run_state.Run` 里，各阶段都拿着它：准备（`run_core`）→ 调 agent，后端的回调由 `live_card.LiveCard` 接住、改 `run.shown`、刷卡片 → 报错就挨个问 `retries` 里的补救办法，有一个接手就再来一次 → `finishing` 写结果或报错。热重启交接的卡片内容就是 `run.shown` 的 `snapshot()` / `restore()`。加一种补救 = 在 `retries` 写一个函数，再列进 `recover`。
+
+卡片按钮从长连接、HTTP、Telegram 三处进来，验过签名和权限后都交给 `card_actions` 里的处理函数。切账号的按钮都走 `card_actions.press_switch_usage`，只有管理员能切。
 
 下层要通知上层时由上层来登记：一轮跑完，`run_entry.AFTER_RUN` 里登记过的函数会被叫到（`batches` 靠它替重启前派出的子任务交差）。
 
