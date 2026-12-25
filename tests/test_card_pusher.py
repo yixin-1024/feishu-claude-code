@@ -55,6 +55,13 @@ class Rig:
         return [t for _, t in self.writes]
 
 
+async def _until(pred, timeout=30.0):
+    end = time.monotonic() + timeout
+    while not pred():
+        assert time.monotonic() < end, "等待超时"
+        await asyncio.sleep(0.005)
+
+
 @pytest.fixture(autouse=True)
 def _fast(monkeypatch):
     monkeypatch.setattr(card_pusher, "MIN_INTERVAL", 0.1)
@@ -113,17 +120,15 @@ async def test_mark_never_waits_for_the_network():
 
 
 async def test_idle_frames_follow_the_heartbeat(monkeypatch):
-    monkeypatch.setattr(card_pusher, "HEARTBEAT_STEPS", ((0.35, 0.1),))
-    monkeypatch.setattr(card_pusher, "HEARTBEAT_MAX", 5.0)
+    """没有新内容也按心跳推帧走计时；心跳间隔变长就停下来等，来了新内容立即推。"""
     rig = Rig()
+    monkeypatch.setattr(card_pusher, "heartbeat_interval", lambda _idle: 0.01 if len(rig.writes) < 4 else 3600.0)
     rig.pusher.start()
     rig.change("a")
-    await asyncio.sleep(0.9)
-    quiet = len(rig.writes)
-    assert 3 <= quiet <= 5, f"静默 0.35s 内约每 0.1s 一帧，之后就该停下来：{rig.writes}"
+    await _until(lambda: len(rig.writes) == 4)
     rig.change("b")
-    await asyncio.sleep(0.03)
-    assert rig.texts[-1] == "b", "心跳再慢，来了新内容也要立即推"
+    await _until(lambda: rig.texts[-1] == "b")
+    assert rig.texts == ["a"] * 4 + ["b"]
     await rig.pusher.stop()
 
 
@@ -143,7 +148,7 @@ async def test_stop_waits_for_the_frame_in_flight():
 
 async def test_stop_gives_up_on_a_frame_that_never_returns(monkeypatch):
     monkeypatch.setattr(card_pusher, "DRAIN_TIMEOUT", 0.1)
-    rig = Rig(took=3600, timeout=3600)
+    rig = Rig(took=3600, timeout=30.00)
     rig.pusher.start()
     rig.change("a")
     await asyncio.sleep(0.05)

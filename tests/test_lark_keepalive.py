@@ -12,6 +12,7 @@ import asyncio
 import io
 import os
 import sys
+import time
 
 import httpx
 import pytest
@@ -41,6 +42,7 @@ class _Server:
         self.drop_second_on_conn = False  # 每条连接的第 2 个请求：不回就关连接
         self.close_idle_after: float = 0.0  # 回完后空闲这么久就由服务端关连接
         self.drop_all = False  # 所有请求：收下，不回就关连接
+        self.release = asyncio.Event()  # 置位前 /held 一直不回
         self._server = None
         self._tasks: set = set()
 
@@ -98,6 +100,8 @@ class _Server:
                     return
                 if path.startswith("/slow"):
                     await asyncio.sleep(0.4)
+                if path == "/held":
+                    await self.release.wait()
                 extra = b"Set-Cookie: sid=abc123; Path=/\r\n" if path == "/set-cookie" else b""
                 body = b'{"code":0}'
                 writer.write(
@@ -111,6 +115,13 @@ class _Server:
                 await writer.drain()
         finally:
             writer.close()
+
+
+async def _until(pred, timeout=30.0):
+    end = time.monotonic() + timeout
+    while not pred():
+        assert time.monotonic() < end, "等待超时"
+        await asyncio.sleep(0.005)
 
 
 @pytest_asyncio.fixture
@@ -243,8 +254,7 @@ async def test_peer_closing_the_reused_connection_is_resent_on_a_new_one(server,
     assert [r[0] for r in server.requests] == [1, 1, 2]
     assert ka.stats == {"requests": 3, "clients": 2, "retired": 1, "resent": 1}
     assert lark_keepalive._client is not first
-    await asyncio.sleep(0.05)
-    assert first.is_closed
+    await _until(lambda: first.is_closed)
     assert "换新连接重发" in capsys.readouterr().out
 
 
@@ -301,15 +311,15 @@ async def test_connect_failure_does_not_retire_the_pool(server, ka):
 async def test_retired_client_is_closed_only_after_its_requests_finish(server, ka):
     """一个请求把客户端搞退役时，同一个客户端上别的请求还在路上：不能被连带掐断。"""
     server.drop_once = {"/open-apis/reset"}
-    slow = asyncio.create_task(_call(server, "/slow/a"))
-    await asyncio.sleep(0.1)  # slow 已经发出去，占着第 1 条连接
+    held = asyncio.create_task(_call(server, "/held"))
+    await _until(lambda: "/held" in server.paths())  # 已经到服务端，占着第 1 条连接
     first = lark_keepalive._client
     await _call(server, "/open-apis/reset")  # 被丢 → 退役 → 换新客户端重发成功
     assert lark_keepalive._client is not first
     assert not first.is_closed, "还有请求在这个客户端上跑"
-    await slow  # 没被掐断
-    await asyncio.sleep(0.05)
-    assert first.is_closed
+    server.release.set()
+    await held  # 没被掐断
+    await _until(lambda: first.is_closed)
     assert ka.stats["retired"] == 1 and ka.stats["resent"] == 1
 
 
