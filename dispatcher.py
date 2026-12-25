@@ -2841,7 +2841,7 @@ async def _execute_run(
                  if full_process else "...\n\n") + d[-_MAX_STREAM_DISPLAY:]
         return d
 
-    def _build_display() -> str:
+    def _snapshot_body() -> str:
         parts = []
         if tool_history:
             parts.append("\n".join(tool_history[-_TOOL_HISTORY_SHOWN:]))
@@ -2854,7 +2854,10 @@ async def _execute_run(
         # 改写快照，避免终止竞态把“自动续跑”分隔等迟到内容混进停止卡。
         if not _stopping():
             active_run.last_body = body
+        return body
 
+    def _build_display() -> str:
+        body = _snapshot_body()
         now = time.time()
         footer = [f"⏱ {_fmt_duration(now - start_ts)}"]
         if current_tool:
@@ -2900,7 +2903,12 @@ async def _execute_run(
         text = _build_display()
         await push(text, live_card)
 
+    # 升级前的接管包没有调用 ID，只能认回最后一个仍在计时的工具。
+    legacy_row = (len(tool_history) - 1 if current_tool and tool_history and
+                  "running_tools" not in _adopt_display else None)
+
     async def on_tool_use(name: str, inp: dict):
+        nonlocal legacy_row
         nonlocal accumulated, last_push_time, plan_exited, current_tool, last_output_ts
         nonlocal first_output_ts, tools_done_at
         if _stopping():
@@ -2962,6 +2970,9 @@ async def _execute_run(
         if call_id:
             row, since = running_tools.get(call_id, (row, now))
             if end:
+                if (row == len(tool_history) and legacy_row is not None
+                        and legacy_row < len(tool_idents) and tool_idents[legacy_row] == key):
+                    row, legacy_row = legacy_row, None
                 running_tools.pop(call_id, None)
             else:
                 running_tools[call_id] = (row, since)
@@ -2995,6 +3006,7 @@ async def _execute_run(
         last_output_ts = now
         # 快速并发时合并中间帧，首次开工和全部结束仍立即推送。
         if call_id and running_tools and (end or len(running_tools) > 1) and now - last_push_time < _PUSH_INTERVAL:
+            _snapshot_body()  # 此刻 /stop 或重启也要保留最新一步，只省网络刷新。
             return
         await push_live()
         last_push_time = time.time()
@@ -3108,6 +3120,14 @@ async def _execute_run(
     active_run.hot_display = _display_snapshot
 
     async def _on_turn_result(final: str):
+        nonlocal current_tool, tools_done_at, legacy_row
+        # 中断改道时，Codex 可能直接发 turn/completed，没有逐个补 item/completed。
+        # 同一进程的下一轮不能再显示已中断的工具在计时。
+        if running_tools or legacy_row is not None:
+            running_tools.clear()
+            legacy_row = None
+            current_tool = None
+            tools_done_at = 0.0
         final = (final or "").strip()
         if final:
             turn_results.append(final)

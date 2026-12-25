@@ -232,6 +232,7 @@ async def test_parallel_calls_keep_independent_rows_and_clocks():
     session = _session()
     session.runner = "pi"
     snapshots = []
+    stop_bodies = []
 
     async def fake_run_agent(**kwargs):
         async def event(tid, state=""):
@@ -240,6 +241,7 @@ async def test_parallel_calls_keep_independent_rows_and_clocks():
                 data["_agy_state"] = state
             await kwargs["on_tool_use"]("read", data)
             snapshots.append(run.hot_display())
+            stop_bodies.append(run.last_body)
 
         await event("a")
         await event("b")
@@ -255,6 +257,7 @@ async def test_parallel_calls_keep_independent_rows_and_clocks():
             card_msg_id="card_1", session=session, notify_msg_id="msg_1",
         )
     assert len(snapshots) == 6
+    assert stop_bodies[3].count("same") == 3 and "❌" in stop_bodies[3]
     assert snapshots[3]["current_tool"] == snapshots[2]["current_tool"]
     assert snapshots[4]["current_tool"] == snapshots[0]["current_tool"]
     assert snapshots[5]["current_tool"] is None and snapshots[5]["running_tools"] == []
@@ -267,6 +270,14 @@ async def test_parallel_calls_keep_independent_rows_and_clocks():
 
 
 async def test_parallel_calls_complete_on_their_original_rows_after_adoption():
+    await _check_tool_adoption(legacy=False)
+
+
+async def test_adopt_an_inflight_command_from_before_tool_ids():
+    await _check_tool_adoption(legacy=True)
+
+
+async def _check_tool_adoption(legacy):
     bot = _bot()
     session = _session()
     session.runner = "codex"
@@ -278,9 +289,15 @@ async def test_parallel_calls_complete_on_their_original_rows_after_adoption():
         "current_tool": ["bash", "second", 200.0],
     }}
     snapshots = []
+    if legacy:
+        del handoff["display"]["running_tools"]
+        handoff["display"]["tool_history"][0] = handoff["display"]["tool_full"][0] = "✅ first"
 
     async def fake_run_agent(**kwargs):
-        for tid, command in [("c2", "second"), ("c1", "first")]:
+        events = [("c2", "second")]
+        if not legacy:
+            events.append(("c1", "first"))
+        for tid, command in events:
             await kwargs["on_tool_use"]("bash", {
                 "command": command, "status": "completed", "_cc_call_id": tid, "_cc_call_end": True,
             })
@@ -292,6 +309,36 @@ async def test_parallel_calls_complete_on_their_original_rows_after_adoption():
             bot, user_id="u1", chat_id="c1", is_group=False, text="hi", session=session,
             card_msg_id="card_1", notify_msg_id="msg_1", adopt=handoff, active_run=run,
         )
+    if legacy:
+        assert snapshots[0]["current_tool"] is None
+        assert snapshots[0]["tool_full"] == ["✅ first", "✅ **执行命令：** `second`"]
+        return
     assert snapshots[0]["current_tool"] == ["bash", "first", 100.0]
     assert snapshots[1]["current_tool"] is None
     assert snapshots[1]["tool_full"] == ["✅ **执行命令：** `first`", "✅ **执行命令：** `second`"]
+
+
+async def test_interrupt_does_not_carry_unfinished_tool_clock_to_next_turn():
+    bot = _bot()
+    run = bot.active_runs.start_run.return_value
+    session = _session()
+    session.runner = "codex"
+    snapshots = []
+
+    async def fake_run_agent(**kwargs):
+        handle = mock.Mock()
+        kwargs["on_input_ready"](handle)
+        await kwargs["on_tool_use"]("bash", {"command": "old", "_cc_call_id": "a"})
+        await handle.on_turn_result("")
+        await kwargs["on_text_chunk"]("switched")
+        snapshots.append(run.hot_display())
+        return "done", "s", False
+
+    with mock.patch.object(dispatcher, "run_agent", fake_run_agent):
+        await dispatcher._run_and_display(
+            bot, user_id="u1", chat_id="c1", is_group=True, text="hi",
+            card_msg_id="card_1", session=session, notify_msg_id="msg_1",
+        )
+    assert snapshots[0]["current_tool"] is None
+    assert snapshots[0]["running_tools"] == []
+    assert "old" in snapshots[0]["tool_full"][0]
