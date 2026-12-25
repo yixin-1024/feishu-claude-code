@@ -277,3 +277,21 @@ async def test_pi_runner_sticks_but_other_runners_snap_back(tmp_path, monkeypatc
     await s.set_runner("u", "oc_2", "kiro", model="auto")
     cur = await s.get_current("u", "oc_2")
     assert cur.runner == "claude"
+
+
+@pytest.mark.parametrize("cost", [None, 0.023])
+async def test_pi_compatible_provider_not_assumed_free(tmp_path, monkeypatch, cost):
+    monkeypatch.setenv("PI_LOCAL_PROVIDER", "custom")
+    monkeypatch.setenv("PI_LOCAL_MODELS", "example")
+    monkeypatch.setattr("pi_runner.session_cost", lambda sid: 0.123 if cost else 0)
+    s = _new_store(tmp_path, monkeypatch)
+    await s.set_runner("u", "oc_1", "pi", model="custom/example")
+    await s.on_agent_response("u", "oc_1", "fake-id", "hi", usage={"_turn_cost_usd": cost})
+    reply = await handle_command("usage", "", "u", "oc_1", s, bot=_bot())
+    text = reply if isinstance(reply, str) else reply.get("text", "")
+    assert "custom/example" in text
+    assert "不计费" not in text and "Gemini" not in text
+    if cost:
+        assert "$0.02" in text and "$0.12" in text
+    else:
+        assert "$0" not in text and "未记录费用" in text

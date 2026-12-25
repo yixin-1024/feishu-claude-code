@@ -4311,18 +4311,19 @@ async def handle_command(
             )
             if ctx_line:
                 lines.append(ctx_line)
-            if is_local_model(model):
-                lines.append("本地模型，不计费")
-            else:
-                turn = format_cost((last_usage or {}).get("_turn_cost_usd"))
-                if turn:
-                    lines.append(f"上一轮花费：{turn}（pi 按模型价目表估算）")
-                total = format_cost(await asyncio.to_thread(session_cost, cur.get("session_id")))
-                if total:
-                    lines.append(f"本会话累计：{total}")
+            # PI_LOCAL_* 也接收费的兼容服务，不能凭注册路径判断是否免费。
+            turn = (last_usage or {}).get("_turn_cost_usd")
+            total = await asyncio.to_thread(session_cost, cur.get("session_id"))
+            if isinstance(turn, (int, float)) and turn > 0:
+                lines.append(f"上一轮估算：{format_cost(turn)}")
+            if isinstance(total, (int, float)) and total > 0:
+                lines.append(f"本会话累计估算：{format_cost(total)}")
             lines.append("Runner: `pi`")
             lines.append(f"模型: `{model}`")
-            lines.append("走本机的 Gemini API key 计费；Gemini 4 价格是估算。")
+            if is_local_model(model):
+                lines.append("费用按 Pi 记录的价目估算。未记录费用不代表免费。")
+            else:
+                lines.append("走本机的 Gemini API key 计费；Gemini 4 价格是估算。")
             return _wrap_usage_output(lines)
         if runner == "grok":
             model = _session_model(store, cur, chat_id, runner)
