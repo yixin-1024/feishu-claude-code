@@ -282,13 +282,15 @@ async def test_second_message_same_chat_is_queued_and_serialized(bot):
 
     with mock.patch.object(dispatcher, "run_agent", run_agent):
         t1 = asyncio.create_task(_deliver(bot, _msg("@spx_bot 第一件")))
-        await asyncio.sleep(0.05)
+        await _until(lambda: order)
         t2 = asyncio.create_task(_deliver(bot, _msg("@spx_bot 第二件")))
-        await asyncio.sleep(0.05)
+
+        def queue_notices():
+            return [p["text"] for p in bot.feishu._post_sync.of("sendMessage") if "排队中" in p.get("text", "")]
+
+        await _until(queue_notices)  # 第二条要收到「📬 排队中」回执
         assert order == ["第一件"], f"同 chat 没串行：{order}"
-        queue_notices = [p["text"] for p in bot.feishu._post_sync.of("sendMessage") if "排队中" in p.get("text", "")]
-        assert queue_notices, "第二条没收到「📬 排队中」回执"
-        assert "📬" in queue_notices[0]
+        assert "📬" in queue_notices()[0]
         gate.set()
         await asyncio.gather(t1, t2)
     assert len(order) == 2 and order[1].endswith("第二件"), f"排队的消息必须照跑，不能丢：{order}"
@@ -296,10 +298,12 @@ async def test_second_message_same_chat_is_queued_and_serialized(bot):
 
 async def test_different_chats_do_not_block_each_other(bot):
     gate = asyncio.Event()
+    started: list[str] = []
     done: list[str] = []
 
     async def run_agent(**kwargs):
         body = kwargs["message"].rsplit("】\n\n", 1)[-1]
+        started.append(body)
         if body == "慢活":
             await gate.wait()
         done.append(body)
@@ -307,7 +311,7 @@ async def test_different_chats_do_not_block_each_other(bot):
 
     with mock.patch.object(dispatcher, "run_agent", run_agent):
         slow = asyncio.create_task(_deliver(bot, _msg("@spx_bot 慢活", chat=-100123)))
-        await asyncio.sleep(0.05)
+        await _until(lambda: started)
         await _deliver(bot, _msg("@spx_bot 快活", chat=-100999))
         assert done == ["快活"], f"另一个群被前一个群堵住了：{done}"
         gate.set()
@@ -317,10 +321,12 @@ async def test_different_chats_do_not_block_each_other(bot):
 
 async def test_private_and_group_are_separate_queues(bot):
     gate = asyncio.Event()
+    started: list[str] = []
     done: list[str] = []
 
     async def run_agent(**kwargs):
         body = kwargs["message"].rsplit("】\n\n", 1)[-1]
+        started.append(body)
         if body == "群里的慢活":
             await gate.wait()
         done.append(body)
@@ -328,7 +334,7 @@ async def test_private_and_group_are_separate_queues(bot):
 
     with mock.patch.object(dispatcher, "run_agent", run_agent):
         slow = asyncio.create_task(_deliver(bot, _msg("@spx_bot 群里的慢活")))
-        await asyncio.sleep(0.05)
+        await _until(lambda: started)
         await _deliver(bot, _msg("私聊的活", chat=PRIVATE))
         assert done == ["私聊的活"]
         gate.set()
@@ -973,9 +979,7 @@ async def test_schedule_wake_accepts_a_telegram_profile(bot, monkeypatch):
     assert rec["anchor"] == "-100123:1234"
 
     # 公告发到本会话（复合 key 能被 reply_text 拆开）
-    await asyncio.sleep(0.05)
-    sends = [p["text"] for p in bot.feishu._post_sync.of("sendMessage")]
-    assert any("已排定自动唤醒" in t for t in sends), f"没发唤醒公告：{sends}"
+    await _until(lambda: any("已排定自动唤醒" in p["text"] for p in bot.feishu._post_sync.of("sendMessage")))
 
 
 async def test_schedule_wake_rejects_bad_args_on_telegram(bot, monkeypatch):
@@ -1210,7 +1214,7 @@ async def test_stop_card_lands_even_under_real_throttle(bot, monkeypatch):
     calls = []
     with mock.patch.object(dispatcher, "run_agent", _agent(calls, gate=gate, chunk_text="节流下的进度 QQQ")):
         task = asyncio.create_task(_deliver(bot, _msg("@spx_bot 干活")))
-        await asyncio.sleep(0.05)
+        await _until(lambda: calls)
         await _deliver(bot, _cmd("/stop"))
         gate.set()
         await task
