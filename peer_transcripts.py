@@ -22,6 +22,7 @@ import glob
 import json
 import os
 import re
+import threading
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -434,6 +435,19 @@ def _render_pi(path: str, out: _Out) -> None:
 
 _RENDERERS = {"codex": _render_codex, "claude": _render_claude, "pi": _render_pi}
 
+# 多个 bot 可同时在线程池整理同一话题。按目录分组，避免旧稿后写覆盖新稿；
+# 固定数量，不为历史话题永久保留锁。
+_DIGEST_LOCKS = tuple(threading.Lock() for _ in range(64))
+
+
+def _digest_lock(directory: str):
+    return _DIGEST_LOCKS[hash(directory) % len(_DIGEST_LOCKS)]
+
+
+def _source_stamp(peer: PeerSession) -> str:
+    # 与 peer_seen 一样，记录读取前取到的源文件 mtime（含子 agent）。写稿时间只管过期清理。
+    return f"<!-- cc-lark source-mtime={peer.mtime} -->\n"
+
 
 def render_digest(peer: PeerSession, dest: str) -> DigestStats:
     """把 peer 的原始记录整理成 markdown 写到 dest（先写临时文件再改名）。"""
@@ -473,6 +487,7 @@ def render_digest(peer: PeerSession, dest: str) -> DigestStats:
     os.makedirs(os.path.dirname(dest), mode=0o700, exist_ok=True)
     tmp = f"{dest}.tmp{os.getpid()}"
     with open(tmp, "w", encoding="utf-8") as f:
+        f.write(_source_stamp(peer))
         f.write(body)
     os.chmod(tmp, 0o600)
     os.replace(tmp, dest)
@@ -486,31 +501,41 @@ def digest_path(chat_id: str, peer: PeerSession, base: Optional[str] = None) -> 
 
 
 def ensure_digest(chat_id: str, peer: PeerSession, base: Optional[str] = None) -> tuple[str, int]:
-    """整理稿路径 + 字节数；源文件比整理稿新才重新生成。"""
+    """只复用同一源版本的稿。读完到发布之间源文件可能追加，不能比较稿和源的 mtime。"""
     dest = digest_path(chat_id, peer, base)
-    try:
-        fresh = os.path.getmtime(dest) >= peer.mtime
-    except OSError:
-        fresh = False
-    if not fresh:
+    with _digest_lock(os.path.dirname(dest)):
+        try:
+            with open(dest, "rb") as f:
+                st = os.fstat(f.fileno())
+                # 清理仍按 14 天，交接时不足一小时的缓存提前重建，给接手方留出阅读时间。
+                expires = st.st_mtime + _KEEP_DAYS * 86400
+                if expires > time.time() + 3600 and f.readline(128) == _source_stamp(peer).encode():
+                    return dest, st.st_size
+        except OSError:
+            pass
         render_digest(peer, dest)
-    return dest, os.path.getsize(dest)
+        return dest, os.path.getsize(dest)
 
 
 def prune(base: Optional[str] = None, keep_days: int = _KEEP_DAYS) -> None:
     base = base or PEER_DIR
     cutoff = time.time() - keep_days * 86400
-    for path in glob.glob(os.path.join(base, "*", "*.md")):
-        try:
-            if os.path.getmtime(path) < cutoff:
-                os.remove(path)
-        except OSError:
-            pass
     for d in glob.glob(os.path.join(base, "*")):
+        lock = _digest_lock(d)
+        if not lock.acquire(blocking=False):
+            continue  # 正在生成，留给下次清理
         try:
+            for path in glob.glob(os.path.join(glob.escape(d), "*.md")):
+                try:
+                    if os.path.getmtime(path) < cutoff:
+                        os.remove(path)
+                except OSError:
+                    pass
             os.rmdir(d)          # 只删空目录
         except OSError:
             pass
+        finally:
+            lock.release()
 
 
 # ── 给接手 bot 的提示词 ────────────────────────────────────────────────

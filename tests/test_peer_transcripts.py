@@ -4,7 +4,11 @@ import json
 import os
 import sys
 import tempfile
+import threading
+import time
 import types
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from unittest import mock
 
 import pytest
@@ -228,6 +232,71 @@ def test_collect_fresh_then_only_updates(codex_home, tmp_path):
     # 自己 /new 过（fresh）：看过的也重新给
     block4, _ = pt.collect(CHAT, snaps, seen=seen, fresh=True, base=base)
     assert "完整记录，不只是它发出来的结论" in block4
+
+
+def test_collect_includes_append_between_read_and_publish(codex_home, tmp_path, monkeypatch):
+    """第一次已读到 EOF 才补上结论，整理稿的时间就比结论还新。"""
+    base = str(tmp_path / "peer")
+    snaps = pt.snapshot(CHAT, "main", [_gpt_bot()])
+    src = pt.locate_source("codex", GPT_SID)
+    os.utime(src, (1, 1))
+    render = pt._RENDERERS["codex"]
+
+    def append_after_read(path, out):
+        render(path, out)
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(json.dumps(_ri(11, {"type": "message", "role": "assistant",
+                                        "content": "FINAL-ANSWER"})) + "\n")
+        os.utime(path, (2, 2))
+
+    with monkeypatch.context() as m:
+        m.setitem(pt._RENDERERS, "codex", append_after_read)
+        block, seen = pt.collect(CHAT, snaps, fresh=True, base=base)
+    path = Path(block.split("`")[1])
+    assert "FINAL-ANSWER" not in path.read_text(encoding="utf-8")
+    assert os.path.getmtime(path) > os.path.getmtime(src)
+
+    block, seen = pt.collect(CHAT, snaps, seen=seen, base=base)
+    assert str(path) in block
+    assert "FINAL-ANSWER" in path.read_text(encoding="utf-8")
+    assert pt.collect(CHAT, snaps, seen=seen, base=base) == ("", seen)
+
+
+@pytest.mark.parametrize("remaining", [-60, 600])
+def test_collect_expired_digest_rebuilt_before_handoff(codex_home, tmp_path, remaining):
+    base = str(tmp_path / "peer")
+    snaps = pt.snapshot(CHAT, "main", [_gpt_bot()])
+    os.utime(pt.locate_source("codex", GPT_SID), (1, 1))
+    block, _ = pt.collect(CHAT, snaps, fresh=True, base=base)
+    path = Path(block.split("`")[1])
+    old = time.time() - pt._KEEP_DAYS * 86400 + remaining
+    os.utime(path, (old, old))  # 已过期或马上过期，/new 后重新引用
+    block, _ = pt.collect(CHAT, snaps, fresh=True, base=base)
+    assert str(path) in block
+    assert "rate_limit=500 rps" in path.read_text(encoding="utf-8")
+    assert path.stat().st_mtime > old
+
+
+def test_concurrent_handoffs_rebuild_legacy_digest_once(codex_home, tmp_path):
+    src = pt.locate_source("codex", GPT_SID)
+    peer = pt.PeerSession("gptbot", "codex", GPT_SID, src, os.path.getmtime(src))
+    dest = Path(pt.digest_path(CHAT, peer, str(tmp_path)))
+    dest.parent.mkdir()
+    dest.write_text("# 无源版本的旧稿\n", encoding="utf-8")
+    start = threading.Barrier(2, timeout=5)
+
+    def handoff():
+        start.wait()
+        return pt.ensure_digest(CHAT, peer, str(tmp_path))
+
+    with mock.patch.object(pt, "render_digest", wraps=pt.render_digest) as render:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            futures = [pool.submit(handoff) for _ in range(2)]
+            results = [future.result(timeout=5) for future in futures]
+        render.assert_called_once()
+    assert results == [(str(dest), dest.stat().st_size)] * 2
+    assert "rate_limit=500 rps" in dest.read_text(encoding="utf-8")
+    assert dest.stat().st_mode & 0o777 == 0o600
 
 
 def test_collect_skips_isolated_and_unsupported(codex_home, tmp_path):
