@@ -89,6 +89,9 @@ def test_first_turn_streams_tools_usage_and_final(fake):
     assert ("bash", "/bin/zsh -lc 'cat secret.txt'", "completed") in cmds
     done = next(t for n, t in tools if n == "bash" and "secret" in t["command"] and t["status"] == "completed")
     assert done["exit_code"] == 0 and "MAGENTA-42" in done["output"]
+    pair = [t for n, t in tools if n == "bash" and "secret" in t["command"]]
+    assert pair[0]["_cc_call_id"] == pair[1]["_cc_call_id"] != ""
+    assert [t["_cc_call_end"] for t in pair] == [False, True]
     # 上下文占用取 last，带模型窗口
     assert usages[-1]["_context_window"] == 258400
     assert usages[-1]["input_tokens"] > 0

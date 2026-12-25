@@ -1116,6 +1116,8 @@ async def _run_turn(
                 else:
                     tool = item_to_tool(item, done)
                     if tool:
+                        if item.get("id"):
+                            tool[1].update(_cc_call_id=str(item["id"]), _cc_call_end=done)
                         await _cb(on_tool_use, tool[0], tool[1])
             elif method == "thread/tokenUsage/updated":
                 usage = normalize_token_usage(p.get("tokenUsage") or {})

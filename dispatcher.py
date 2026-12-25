@@ -2715,6 +2715,9 @@ async def _execute_run(
     tool_full: list[str] = []
     # 与 tool_history 一一对应的 (工具名, 入参标识)，用于判断覆盖还是新起一行
     tool_idents: list[tuple[str, str]] = []
+    # Pi / Codex 的调用 ID → (原行号, 起始时间)，只保留在跑的工具。
+    # 同名同参仍可并发，完成顺序与调用顺序无关。
+    running_tools: dict[str, tuple[int, float]] = {}
     # 运行卡上的「⏹ 停止」按钮：只认发起人点（签名绑 _cc_uid），只停这张卡对应的任务
     stop_value = {"action": "stop_run", "cid": chat_id,
                   "profile": bot.profile.name, "_cc_uid": user_id}
@@ -2757,6 +2760,8 @@ async def _execute_run(
         tool_history = [str(x) for x in (_adopt_display.get("tool_history") or [])]
         tool_full = [str(x) for x in (_adopt_display.get("tool_full") or [])]
         tool_idents = [tuple(x) for x in (_adopt_display.get("tool_idents") or [])]
+        for call_id, row, since in _adopt_display.get("running_tools") or []:
+            running_tools[call_id] = (row, since)
         ask_options = [tuple(x) for x in (_adopt_display.get("ask_options") or [])]
         plan_exited = bool(_adopt_display.get("plan_exited"))
         final_usage = dict(_adopt_display.get("final_usage") or {})
@@ -2945,31 +2950,52 @@ async def _execute_run(
                 return
         tool_line = _format_tool(name, inp)
         tool_line_full = _format_tool_full(name, inp)
-        # 同一个工具的后续状态（先报名字后补入参 / 开始→完成）覆盖上一行；
-        # 换了工具或换了入参就新起一行——否则卡片上永远只剩一条记录。
         ident = _tool_identity(name, inp)
-        if tool_idents and tool_idents[-1][0] == (name or "").lower() and (
+        key = ((name or "").lower(), ident)
+        call_id = inp.get("_cc_call_id")
+        if not isinstance(call_id, str):
+            call_id = ""
+        end = inp.get("_cc_call_end") is True
+        now = time.time()
+        # 带 ID 的事件只按 ID 定位，其余后端保留「先报名字后补入参」的旧逻辑。
+        row = len(tool_history)
+        if call_id:
+            row, since = running_tools.get(call_id, (row, now))
+            if end:
+                running_tools.pop(call_id, None)
+            else:
+                running_tools[call_id] = (row, since)
+        elif tool_idents and tool_idents[-1][0] == key[0] and (
             not tool_idents[-1][1] or tool_idents[-1][1] == ident
         ):
-            tool_history[-1] = tool_line
-            tool_full[-1] = tool_line_full
-            tool_idents[-1] = ((name or "").lower(), ident)
+            row -= 1
+        if row < len(tool_history):
+            tool_history[row] = tool_line
+            tool_full[row] = tool_line_full
+            tool_idents[row] = key
         else:
             tool_history.append(tool_line)
             tool_full.append(tool_line_full)
-            tool_idents.append(((name or "").lower(), ident))
-        short = _short_arg(_tool_primary_arg(inp), 36)
-        status = str(inp.get("status") or "") if isinstance(inp, dict) else ""
-        if status in ("completed", "failed"):
-            # 结束事件只停表，不重新开表（以前 codex 的 completed 也把计时清零重算，
-            # 卡片上一个早跑完的命令还在「🔧 bash … 35s」地涨）。别的工具还在跑就留着它。
-            if current_tool is None or (current_tool[0], current_tool[1]) == (name, short):
-                current_tool = None
-                tools_done_at = time.time()
-        else:
-            current_tool = (name, short, time.time())
+            tool_idents.append(key)
+        short = _short_arg(ident, 36)
+        if running_tools:
+            # 最后启动的工具先结束时，切回仍在跑的那个，沿用它原来的起点。
+            index, started = next(reversed(running_tools.values()))
+            active_name, arg = tool_idents[index]
+            current_tool = (active_name, _short_arg(arg, 36), started)
             tools_done_at = 0.0
-        last_output_ts = time.time()
+        elif (end or inp.get("status") in ("completed", "failed", "error")
+              or inp.get("_agy_state") in ("DONE", "ERROR")):
+            if end or current_tool is None or (current_tool[0], current_tool[1]) == (name, short):
+                current_tool = None
+                tools_done_at = now
+        else:
+            current_tool = (name, short, now)
+            tools_done_at = 0.0
+        last_output_ts = now
+        # 快速并发时合并中间帧，首次开工和全部结束仍立即推送。
+        if call_id and running_tools and (end or len(running_tools) > 1) and now - last_push_time < _PUSH_INTERVAL:
+            return
         await push_live()
         last_push_time = time.time()
 
@@ -2981,7 +3007,7 @@ async def _execute_run(
         tools_done_at = 0.0
         if not first_output_ts:
             first_output_ts = time.time()
-        if current_tool:
+        if current_tool and not running_tools:
             current_tool = None
         accumulated += chunk
         last_output_ts = time.time()
@@ -3065,6 +3091,7 @@ async def _execute_run(
             "tool_history": list(tool_history),
             "tool_full": list(tool_full),
             "tool_idents": [list(x) for x in tool_idents],
+            "running_tools": [[key, row, since] for key, (row, since) in running_tools.items()],
             "ask_options": [list(x) for x in ask_options],
             "plan_exited": plan_exited,
             "final_usage": dict(final_usage),
@@ -3218,6 +3245,8 @@ async def _execute_run(
             while True:
                 # 上一个进程意外退出（续跑 / 切号 / 降级重试）时，已经插进去但模型还没
                 # 开始处理的话会跟着进程一起没了——补在这次的消息后面。
+                if adopt_runner is None:
+                    running_tools.clear()  # 新进程不能继承上一次失败尝试的未完成调用
                 prev_input, cur_input = cur_input, None
                 active_run.input = None
                 if prev_input is not None:

@@ -160,6 +160,9 @@ def test_streams_text_tools_and_usage(monkeypatch, sessions):
     assert (text, sid, fallback) == ("搞定了", SID, False)
     # 两条 assistant 消息之间补空行；thinking 不进正文
     assert "".join(chunks) == "先看看\n\n搞定了"
+    assert [(i.pop("_cc_call_id"), i.pop("_cc_call_end")) for _, i in tools] == [
+        ("call_1", False), ("call_1", True), ("call_2", False), ("call_2", True), ("call_3", False),
+    ]
     assert tools == [
         ("bash", {"command": "ls"}),
         ("bash", {"command": "ls", "status": "completed", "exit_code": 0}),
@@ -256,7 +259,7 @@ def test_resume_rejected_by_pi_retries_fresh(monkeypatch, sessions):
     assert "--session" not in captured["calls"][1]["cmd"]
 
 
-def test_parallel_tools_only_mark_latest_done(monkeypatch, sessions):
+def test_parallel_tools_report_each_result_once(monkeypatch, sessions):
     stream = [
         STREAM[0],
         _j({"type": "tool_execution_start", "toolCallId": "a", "toolName": "bash", "args": {"command": "echo 1"}}),
@@ -264,14 +267,19 @@ def test_parallel_tools_only_mark_latest_done(monkeypatch, sessions):
         _j({"type": "tool_execution_end", "toolCallId": "a", "toolName": "bash", "isError": False,
             "result": {"structuredContent": {"exit_code": 0}}}),
         _j({"type": "tool_execution_end", "toolCallId": "b", "toolName": "read", "isError": True, "result": {}}),
+        _j({"type": "tool_execution_end", "toolCallId": "a", "toolName": "bash"}),
         STREAM[-3], STREAM[-2], STREAM[-1],
     ]
     tools = []
     _patch_exec(monkeypatch, [FakeProc(stream)], {})
     _run(sessions, on_tool_use=lambda n, i: tools.append((n, i)))
+    assert [(i.pop("_cc_call_id"), i.pop("_cc_call_end")) for _, i in tools] == [
+        ("a", False), ("b", False), ("a", True), ("b", True),
+    ]
     assert tools == [
         ("bash", {"command": "echo 1"}),
         ("read", {"path": "/x"}),
+        ("bash", {"command": "echo 1", "status": "completed", "exit_code": 0}),
         ("read", {"path": "/x", "_agy_state": "ERROR"}),
     ]
 

@@ -223,3 +223,75 @@ async def test_run_metrics_names_the_scheduled_task_once(tmp_path, monkeypatch):
             )
     first, second = [json.loads(ln) for ln in log_path.read_text().strip().splitlines()]
     assert first["cron"] == "agent_cron_1_abcd" and second["cron"] == ""
+
+
+async def test_parallel_calls_keep_independent_rows_and_clocks():
+    """并发调用可以同参；先结束的工具让出计时器，最后一帧一次性展示全部结果。"""
+    bot = _bot()
+    run = bot.active_runs.start_run.return_value
+    session = _session()
+    session.runner = "pi"
+    snapshots = []
+
+    async def fake_run_agent(**kwargs):
+        async def event(tid, state=""):
+            data = {"path": "same", "_cc_call_id": tid, "_cc_call_end": bool(state)}
+            if state:
+                data["_agy_state"] = state
+            await kwargs["on_tool_use"]("read", data)
+            snapshots.append(run.hot_display())
+
+        await event("a")
+        await event("b")
+        await event("c")
+        await event("b", "ERROR")
+        await event("c", "DONE")
+        await event("a", "DONE")
+        return "done", "s", False
+
+    with mock.patch.object(dispatcher, "run_agent", fake_run_agent):
+        await dispatcher._run_and_display(
+            bot, user_id="u1", chat_id="c1", is_group=True, text="hi",
+            card_msg_id="card_1", session=session, notify_msg_id="msg_1",
+        )
+    assert len(snapshots) == 6
+    assert snapshots[3]["current_tool"] == snapshots[2]["current_tool"]
+    assert snapshots[4]["current_tool"] == snapshots[0]["current_tool"]
+    assert snapshots[5]["current_tool"] is None and snapshots[5]["running_tools"] == []
+    for field in ("tool_history", "tool_full"):
+        assert [line[0] for line in snapshots[5][field]] == ["✅", "❌", "✅"]
+    assert bot.feishu.update_card.await_count == 2
+    frame = bot.feishu.update_card.await_args.args[1]
+    assert frame.count("same") == 3 and "_cc_call" not in frame
+    assert "🔧" not in frame.split("⏱")[-1]
+
+
+async def test_parallel_calls_complete_on_their_original_rows_after_adoption():
+    bot = _bot()
+    session = _session()
+    session.runner = "codex"
+    run = bot.active_runs.start_run.return_value
+    handoff = {"runner": {"kind": "codex", "offset": 7}, "display": {
+        "tool_history": ["first", "second"], "tool_full": ["first", "second"],
+        "tool_idents": [["bash", "first"], ["bash", "second"]],
+        "running_tools": [["c1", 0, 100.0], ["c2", 1, 200.0]],
+        "current_tool": ["bash", "second", 200.0],
+    }}
+    snapshots = []
+
+    async def fake_run_agent(**kwargs):
+        for tid, command in [("c2", "second"), ("c1", "first")]:
+            await kwargs["on_tool_use"]("bash", {
+                "command": command, "status": "completed", "_cc_call_id": tid, "_cc_call_end": True,
+            })
+            snapshots.append(run.hot_display())
+        return "done", "s", False
+
+    with mock.patch.object(dispatcher, "run_agent", fake_run_agent):
+        await dispatcher._run_and_display(
+            bot, user_id="u1", chat_id="c1", is_group=False, text="hi", session=session,
+            card_msg_id="card_1", notify_msg_id="msg_1", adopt=handoff, active_run=run,
+        )
+    assert snapshots[0]["current_tool"] == ["bash", "first", 100.0]
+    assert snapshots[1]["current_tool"] is None
+    assert snapshots[1]["tool_full"] == ["✅ **执行命令：** `first`", "✅ **执行命令：** `second`"]

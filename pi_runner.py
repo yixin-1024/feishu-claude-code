@@ -794,7 +794,6 @@ async def run_pi(
         # 上一次推给卡片的是「💭」行（已自带结尾空行）：紧跟的正文别再补空行
         thought_shown_last = False
         tool_args: dict[str, tuple[str, dict]] = {}
-        last_started_tool = ""
         last_usage: dict = {}
         turn_tokens = 0
         turn_cost = 0.0
@@ -893,17 +892,20 @@ async def run_pi(
                 elif etype == "tool_execution_start":
                     name = str(data.get("toolName") or "tool")
                     args = data.get("args") if isinstance(data.get("args"), dict) else {}
-                    last_started_tool = str(data.get("toolCallId") or "")
-                    tool_args[last_started_tool] = (name, args)
-                    await _fire_callback(on_tool_use, _tool_name(name), dict(args))
+                    tid = str(data.get("toolCallId") or "")
+                    tool_args[tid] = (name, args)
+                    await _fire_callback(on_tool_use, _tool_name(name), {
+                        **args, "_cc_call_id": tid, "_cc_call_end": False,
+                    })
 
                 elif etype == "tool_execution_end":
                     tid = str(data.get("toolCallId") or "")
-                    name, args = tool_args.pop(tid, (str(data.get("toolName") or "tool"), data.get("args") or {}))
-                    # 卡片只会把「同一工具的后续状态」并进最后一行。pi 会并行跑工具，别的工具
-                    # 已经起了一行时再报完成就成了重复的一行，所以只给最后起的那个补 ✅。
-                    if tid == last_started_tool:
-                        await _fire_callback(on_tool_use, _tool_name(name), _tool_done_input(name, args, data))
+                    started = tool_args.pop(tid, None)
+                    if started is not None:
+                        name, args = started
+                        inp = _tool_done_input(name, args, data)
+                        inp.update(_cc_call_id=tid, _cc_call_end=True)
+                        await _fire_callback(on_tool_use, _tool_name(name), inp)
 
                 elif etype == "auto_retry_start":
                     print(
