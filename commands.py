@@ -15,6 +15,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from dataclasses import dataclass
 from datetime import datetime
 
 import group_allowlist
@@ -22,6 +23,11 @@ import user_acl
 from agy_runner import AGY_EFFORT_LEVELS, resolve_agy_bin
 from bg_tasks import spawn
 from bot_config import CLAUDE_CLI, CLAUDE_EFFORT_LEVELS, CODEX_EFFORT_LEVELS, DEFAULT_CWD, load_claude_extra_env
+from command_handlers import (
+    help_page,  # noqa: F401  登记 /help
+    registry,
+)
+from command_handlers.registry import CommandContext, LockFree, Reply, command
 from grok_runner import GROK_EFFORT_LEVELS
 from kiro_runner import KIRO_EFFORT_LEVELS
 from pi_runner import model_buttons as pi_model_buttons
@@ -397,65 +403,6 @@ def _codex_effort_levels(model: str) -> tuple[str, ...]:
     return CODEX_EFFORT_LEVELS
 
 
-HELP_TEXT = """\
-📖 **可用命令**
-
-**Bot 管理：**
-`/help` — 显示此帮助
-`/stop` — 停止当前正在运行的任务（请单独发送；同条消息后的文字不会执行）
-`/new` 或 `/clear` — 开始新 session
-`/defaults` — 新开 session，并把当前 chat 参数重置为配置默认值
-`/resume` — 查看历史 sessions / `/resume [序号]` 恢复
-`/runner [codex|claude|opencode|mimo|grok|maka|agy|qoder|kiro|pi]` — 切换当前 chat 使用 Codex / Claude Code / opencode / MiMo Code / Grok CLI / Apache Maka / Antigravity / Qoder CLI / Kiro CLI / pi
-`/model [名称]` — 切换当前 bot 后端支持的模型（也可填完整 ID；会重开 session；后端专属名不用带前缀，如 agy 上 `/model carbon`）
-`/fable` `/opus` `/sonnet` `/haiku` `[指令]` — 快捷切模型并**直接执行后面的指令**，沿用当前 session 不丢上下文（例：`/opus 帮我查一下数据库`；仅 claude runner 可用）
-`/flash` `/neon` `/hydrogen` `/carbon` `/argon` `[指令]` — 同上，快捷切到 Gemini 3.8 Flash / Gemini 4 Neon / Hydrogen / Carbon / Argon（仅 agy runner 可用；例：`/carbon 帮我查一下数据库`）
-`/effort [级别]` — 设置当前对话推理强度（default / low / medium / high / xhigh / max / ultra）
-`/low` `/medium` `/high` `/xhigh` `/max` `[指令]` — 快捷切推理强度并**直接执行后面的指令**，沿用当前 session（例：`/max 帮我查一下数据库`；单发只切档）
-`/mode [模式]` — 切换权限模式（default / plan / acceptEdits / bypassPermissions）
-`/status` — 显示当前 session 信息
-`/cd [路径]` — 切换工具执行的工作目录
-`/ls [路径]` — 查看当前工作目录下的文件/目录
-`/exec <命令>` — 在当前 cwd 执行 shell 命令（30s 超时）
-`/workspace` 或 `/ws` — 保存/切换群组工作空间
-
-**查看能力：**
-`/skills` — 列出已安装的 Claude Skills
-`/mcp` — 列出已配置的 MCP Servers
-`/usage` — 查看当前 runner 的上下文/用量信息
-`/accounts` — 账户全景（Claude runner：Max 用量 + 智能切换状态；agy runner：Antigravity 账号；codex runner：ChatGPT 账号的套餐 / 7 天用量 / 重置时间）
-`/switch <账户>` — 切换本机全局账户（Claude Code；agy runner 下切 Antigravity 账号，`/switch save [名字]` 存当前号；codex runner 下切 ChatGPT 账号，本机所有 codex bot 共用，`/switch add` 手机设备码登录加新号、`/switch remove <名字>` 删快照）
-`/server` 或 `/sys` — 本机 CPU / 负载 / 内存 / 磁盘 / 进程一屏看
-`/cron` — 本群的定时任务，卡片上直接暂停 / 恢复 / 删除
-`/all` — 用量 + 服务器状态一张卡（刷新按钮两块一起刷）；管理员还能在卡上一键换默认模型（Fable / Opus / Sonnet / Haiku）和默认推理强度（Low ~ Max）：**私聊里改全局**（所有 Claude bot），**群里改只对本群生效**（有「跟随全局」按钮）；也可发 `/all model fable`、`/all effort high`、`/all model global`
-
-**审计：**
-`/verify [关注点]` — 在话题群里开新 session，审上方整段对话（既审 bot 的回答也审代码改动）
-
-**服务管理：**
-`/restart` — 热重启：换上新代码，正在跑的 Claude / Codex / agy 任务不中断（群聊需 @ 当前 bot）；新代码起不来就不重启。`/restart cold` 冷重启（打断任务、起来后自动续跑），`/restart force` 冷重启且跳过预检
-`/group add <chat_id> [cwd]` — 把群加白名单并设默认 cwd（实时生效 + 持久化到 .env）
-`/acl` — 操作者名单：`/acl add @某人`、`/acl remove @某人`、`/acl clear`、`/acl dm on|off`（只有管理员能用）
-
-
-**对话控制（Claude）：**
-`/btw <问题>` — 任务在跑时顺便问一句：马上单独回答，**不打断任务、不写进主对话**（没任务在跑就当普通消息）
-`/rewind [轮数]` — 对话退回 1 轮（或 N 轮），下一条消息从那之前接着聊；只退对话，改过的文件不会撤销
-`/fork [标题]` — 在本群新开一个话题，带着到现在为止的对话分叉出去，原话题不受影响（仅话题群）
-`/goal <条件>` — 没达到条件就不让它停（如「测试全过」）；`/goal clear` 取消
-`/context` — 看上下文都被什么占了 · `/recap` — 一句话总结本会话 · `/skill-doctor` — 找出白占上下文的技能 · `/compact` — 压缩上下文
-任务在跑时撤回刚插的话：还没被处理的会一并取消
-
-**Runner Skills / Slash 透传：**
-`/commit` — 提交代码
-其他 `/xxx` — 自动转发给当前 runner 处理
-
-**MCP 工具：** 已配置的 MCP servers 自动可用，直接对话即可调用。
-
-**发送任意普通消息即可与当前 runner 对话。**\
-"""
-
-
 def _fmt_next_run(raw) -> str:
     if not raw:
         return "—"
@@ -733,7 +680,6 @@ def parse_command(text: str) -> tuple[str, str] | None:
     return cmd, args
 
 
-# Bot 自身处理的命令，其余 /xxx 转发给 Claude
 # `/fable xxx` `/opus xxx` `/sonnet xxx` `/haiku xxx`：一条消息完成「切模型 + 执行指令」。
 # 与 `/model X` 的区别：不重开 session（Claude CLI 支持 --resume 时换 --model），
 # 用户在一个会话里临时换个模型接着问、上下文不丢。带指令时由 dispatcher 拦截、
@@ -747,9 +693,11 @@ def parse_command(text: str) -> tuple[str, str] | None:
 # 快捷指令 → {能用它的 runner: 切到的模型}，模型和 `/model <同名>` 在该 runner 上解析出来的
 # 一致。runner 由 profile 钉死、快捷指令切不了，当前 runner 不在表里就拒绝执行
 # （别把 Claude 模型塞给 agy，或反过来）。
+CLAUDE_MODEL_SHORTCUTS = ("fable", "opus", "sonnet", "haiku")
+AGY_MODEL_SHORTCUTS = ("flash", "neon", "hydrogen", "carbon", "argon")
 MODEL_SHORTCUT_TARGETS: dict[str, dict[str, str]] = {
-    **{k: {"claude": MODEL_ALIASES[k]} for k in ("fable", "opus", "sonnet", "haiku")},
-    **{k: {"agy": MODEL_ALIASES[f"agy-{k}"]} for k in ("flash", "neon", "hydrogen", "carbon", "argon")},
+    **{k: {"claude": MODEL_ALIASES[k]} for k in CLAUDE_MODEL_SHORTCUTS},
+    **{k: {"agy": MODEL_ALIASES[f"agy-{k}"]} for k in AGY_MODEL_SHORTCUTS},
 }
 MODEL_SHORTCUTS: tuple[str, ...] = tuple(MODEL_SHORTCUT_TARGETS)
 
@@ -757,69 +705,6 @@ MODEL_SHORTCUTS: tuple[str, ...] = tuple(MODEL_SHORTCUT_TARGETS)
 # 本来就不动 session。带指令由 dispatcher 拦截后继续跑；裸命令走 handle_command 只切档。
 # 档位是否可用按当前 runner/模型判断（和 `/effort` 同一份档位表），不支持就拒绝、不执行。
 EFFORT_SHORTCUTS: tuple[str, ...] = ("low", "medium", "high", "xhigh", "max")
-
-BOT_COMMANDS = {
-    "help",
-    "h",
-    "new",
-    "clear",
-    "resume",
-    "runner",
-    "model",
-    "effort",
-    "mode",
-    "status",
-    "cd",
-    "ls",
-    "exec",
-    "workspace",
-    "ws",
-    "skills",
-    "mcp",
-    "usage",
-    "accounts",
-    "switch",
-    "stop",
-    "restart",
-    "group",
-    "acl",
-    "defaults",
-    "server",
-    "sys",
-    "all",
-    "cron",
-    "crons",
-    *MODEL_SHORTCUTS,
-    *EFFORT_SHORTCUTS,
-}
-
-# ── 免排队（lock-free）命令 ───────────────────────────────────────────────
-# 这些 /xxx 只读当前状态、不改 session、不拉 runner，和「前面那条消息在跑什么」
-# 毫无关系。让它们跟在 per-chat 锁后面排队，只会得到"任务跑 20 分钟、想看一眼
-# /usage 也得等 20 分钟"这种纯粹的体验损失，所以 dispatcher 在锁外直接放行。
-#
-# 判定必须保守：只要**可能写 session**（开新会话 / 换 runner / 换模型 / 改 cwd），
-# 就得留在锁里 —— 正在跑的那个 run 结束时会把 session_id 写回 store，并发改写会串台。
-READONLY_COMMANDS = frozenset({"help", "h", "status", "usage", "accounts", "skills", "mcp", "ls"})
-
-# 这些只有「不带参数」时是纯展示（列当前值 + 给切换按钮）；一带参数就落库。
-# 按钮点出去走的是 handle_menu_command，本来就在锁外，行为一致。
-READONLY_WHEN_BARE = frozenset(
-    {
-        "resume",
-        "workspace",
-        "ws",
-        "model",
-        "runner",
-        "effort",
-        "mode",
-        # `/all switch <token>` 是卡片上的切号按钮，会改本机全局凭证
-        "all",
-        # 裸 /cron 只列本群定时任务；暂停 / 恢复 / 删除走卡片按钮（cron_op）
-        "cron",
-        "crons",
-    }
-)
 
 
 def run_cmd_toast(cmd_text: str) -> str:
@@ -841,11 +726,8 @@ def run_cmd_toast(cmd_text: str) -> str:
 
 
 def is_lock_free_command(cmd: str, args: str = "") -> bool:
-    """这条命令能不能绕过 per-chat 锁、和正在跑的任务并行处理。"""
-    cmd = (cmd or "").lower()
-    if cmd in READONLY_COMMANDS:
-        return True
-    return cmd in READONLY_WHEN_BARE and not (args or "").strip()
+    """这条命令能不能绕过 per-chat 锁、和正在跑的任务并行处理（每条命令登记时声明，见 registry.LockFree）。"""
+    return registry.is_lock_free(cmd, args)
 
 
 REPO_ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -3705,874 +3587,914 @@ async def apply_model_effort(
     }
 
 
-async def handle_command(  # noqa: C901
-    cmd: str, args: str, user_id: str, chat_id: str, store: SessionStore, bot=None
-) -> str | None:
-    """处理命令，返回回复文本。返回 None 表示不是 bot 命令，应转发给 Claude。"""
+def _run_cmd_button(text: str, cmd: str, chat_id: str) -> dict:
+    """点了等于替用户发一条 `cmd` 的按钮。"""
+    return {"text": text, "value": {"action": "run_cmd", "cmd": cmd, "cid": chat_id}}
 
-    if cmd not in BOT_COMMANDS:
-        return None  # 不认识的 /xxx → 转发给 Claude（如 /commit 等 skill）
 
-    if cmd in MODEL_SHORTCUTS:
-        # 带指令的形态（`/opus 帮我查一下`）在 dispatcher 里就被拦下：切完模型把
-        # 指令当普通消息继续跑，不会走到这里。这里只处理裸 `/opus`：只切模型。
-        try:
-            model = await apply_model_shortcut(cmd, user_id, chat_id, store)
-        except ModelShortcutUnavailable as e:
-            return f"❌ {e}"
-        return (
-            f"✅ 已切换模型为 `{model}`（沿用当前 session，上下文不丢；/model default 可清除）。\n"
-            f"直接发消息即可；也可以 `/{cmd} <指令>` 一步到位。"
+def _mode_buttons(chat_id: str) -> list[dict]:
+    """切权限模式的四个按钮（/new 的回执和裸 /mode 共用）。"""
+    return [
+        {"text": text, "value": {"action": "set_mode", "mode": mode, "cid": chat_id}}
+        for text, mode in (
+            ("📋 规划", "plan"),
+            ("✏️ 接受编辑", "acceptEdits"),
+            ("🚀 全自动", "bypassPermissions"),
+            ("🔒 需确认", "default"),
         )
+    ]
 
-    if cmd in EFFORT_SHORTCUTS:
-        # 同上：带指令的 `/max 帮我查一下` 由 dispatcher 拦截，这里只处理裸 `/max`。
-        try:
-            level = await apply_effort_shortcut(cmd, user_id, chat_id, store)
-        except EffortShortcutUnavailable as e:
-            return f"❌ {e}"
-        return (
-            f"✅ 当前对话推理强度已设为 `{level}`（沿用当前 session；`/effort default` 可清除）。\n"
-            f"直接发消息即可；也可以 `/{cmd} <指令>` 一步到位。"
-        )
 
-    if cmd == "ws":
-        cmd = "workspace"
+@command(
+    *CLAUDE_MODEL_SHORTCUTS,
+    help="`/fable` `/opus` `/sonnet` `/haiku` `[指令]` — 快捷切模型并**直接执行后面的指令**，沿用当前 session 不丢上下文（例：`/opus 帮我查一下数据库`；仅 claude runner 可用）",
+)
+@command(
+    *AGY_MODEL_SHORTCUTS,
+    help="`/flash` `/neon` `/hydrogen` `/carbon` `/argon` `[指令]` — 同上，快捷切到 Gemini 3.8 Flash / Gemini 4 Neon / Hydrogen / Carbon / Argon（仅 agy runner 可用；例：`/carbon 帮我查一下数据库`）",
+)
+async def handle_model_shortcut(ctx: CommandContext) -> str:
+    # 带指令的形态（`/opus 帮我查一下`）在 dispatcher 里就被拦下：切完模型把
+    # 指令当普通消息继续跑，不会走到这里。这里只处理裸 `/opus`：只切模型。
+    try:
+        model = await apply_model_shortcut(ctx.name, ctx.user_id, ctx.chat_id, ctx.store)
+    except ModelShortcutUnavailable as e:
+        return f"❌ {e}"
+    return (
+        f"✅ 已切换模型为 `{model}`（沿用当前 session，上下文不丢；/model default 可清除）。\n"
+        f"直接发消息即可；也可以 `/{ctx.name} <指令>` 一步到位。"
+    )
 
-    if cmd in ("help", "h"):
-        return HELP_TEXT
 
-    elif cmd in ("new", "clear"):
-        # /new [mode] — 开新 session，可选指定模式
-        new_mode = None
-        if args:
-            alias = MODE_ALIASES.get(args.lower(), args)
-            if alias in VALID_MODES:
-                new_mode = alias
+@command(
+    *EFFORT_SHORTCUTS,
+    help="`/low` `/medium` `/high` `/xhigh` `/max` `[指令]` — 快捷切推理强度并**直接执行后面的指令**，沿用当前 session（例：`/max 帮我查一下数据库`；单发只切档）",
+)
+async def handle_effort_shortcut(ctx: CommandContext) -> str:
+    # 同上：带指令的 `/max 帮我查一下` 由 dispatcher 拦截，这里只处理裸 `/max`。
+    try:
+        level = await apply_effort_shortcut(ctx.name, ctx.user_id, ctx.chat_id, ctx.store)
+    except EffortShortcutUnavailable as e:
+        return f"❌ {e}"
+    return (
+        f"✅ 当前对话推理强度已设为 `{level}`（沿用当前 session；`/effort default` 可清除）。\n"
+        f"直接发消息即可；也可以 `/{ctx.name} <指令>` 一步到位。"
+    )
 
-        old_title = await store.new_session(user_id, chat_id)
-        if new_mode:
-            await store.set_permission_mode(user_id, chat_id, new_mode)
 
-        cur = await store.get_current(user_id, chat_id)
-        parts = []
-        if old_title:
-            parts.append(f"✅ 已开始新 session。\n上个会话：「{old_title}」")
-        else:
-            parts.append("✅ 已开始新 session。")
-        parts.append(f"Runner：**{cur.runner}**")
-        parts.append(f"模型：**{cur.model}**")
-        if cur.runner in {"claude", "codex"}:
-            parts.append(f"推理强度：**{_effective_effort_label(store, bot, cur.runner, cur.effort)}**")
-        parts.append(f"当前模式：**{cur.permission_mode}**")
-        return {
-            "text": "\n".join(parts),
-            "buttons": [
-                {"text": "📋 规划", "value": {"action": "set_mode", "mode": "plan", "cid": chat_id}},
-                {"text": "✏️ 接受编辑", "value": {"action": "set_mode", "mode": "acceptEdits", "cid": chat_id}},
-                {"text": "🚀 全自动", "value": {"action": "set_mode", "mode": "bypassPermissions", "cid": chat_id}},
-                {"text": "🔒 需确认", "value": {"action": "set_mode", "mode": "default", "cid": chat_id}},
-            ],
-        }
+@command("new", "clear", help="`/new` 或 `/clear` — 开始新 session")
+async def handle_new(ctx: CommandContext) -> dict:
+    """/new [mode] — 开新 session，可选指定模式"""
+    store, user_id, chat_id = ctx.store, ctx.user_id, ctx.chat_id
+    new_mode = None
+    if ctx.args:
+        alias = MODE_ALIASES.get(ctx.args.lower(), ctx.args)
+        if alias in VALID_MODES:
+            new_mode = alias
 
-    elif cmd == "defaults":
-        old_title = await store.reset_current_to_defaults(user_id, chat_id)
-        cur = await store.get_current(user_id, chat_id)
-        lines = ["✅ 已重置为配置默认参数，并开始新 session。"]
-        if old_title:
-            lines.append(f"上个会话：「{old_title}」")
-        lines.extend([f"Runner: `{cur.runner}`", f"模型: `{cur.model}`"])
-        if cur.runner in {"claude", "codex"}:
-            lines.append(f"推理强度: `{_effective_effort_label(store, bot, cur.runner, cur.effort)}`")
-        lines.extend([f"权限模式: `{cur.permission_mode}`", f"工作目录: `{cur.cwd}`"])
-        return "\n".join(lines)
+    old_title = await store.new_session(user_id, chat_id)
+    if new_mode:
+        await store.set_permission_mode(user_id, chat_id, new_mode)
 
-    elif cmd == "resume":
-        if not args:
-            return await _format_session_list(user_id, chat_id, store)
-        # 如果是数字序号，先在合并列表中找到对应 session_id
-        try:
-            idx = int(args) - 1
-            all_sessions = await _build_session_list(user_id, chat_id, store)
-            if 0 <= idx < len(all_sessions):
-                args = all_sessions[idx]["session_id"]
-            else:
-                return f"❌ 序号 {int(args)} 超出范围（共 {len(all_sessions)} 条）。"
-        except ValueError:
-            pass  # 直接用 session ID 字符串
-        session_id, old_title = await store.resume_session(user_id, chat_id, args)
-        if not session_id:
-            return f"❌ 未找到 session：`{args}`，用 `/resume` 查看列表。"
-        # 用摘要作为会话名，没有就用 ID 前缀
-        name = store.get_summary(user_id, session_id) or f"#{session_id[:8]}"
-        reply = f"✅ 已恢复会话「{name}」，继续对话吧。"
-        if old_title:
-            reply += f"\n上个会话：「{old_title}」"
-        return reply
-
-    elif cmd == "runner":
-        cur = await store.get_current(user_id, chat_id)
-        if not args:
-            runner = (cur.runner or "claude").lower()
-            return {
-                "text": f"当前 runner：**{runner}**\n当前模型：**{cur.model}**",
-                "buttons": [
-                    {"text": "Codex", "value": {"action": "run_cmd", "cmd": "/runner codex", "cid": chat_id}},
-                    {"text": "Claude Code", "value": {"action": "run_cmd", "cmd": "/runner claude", "cid": chat_id}},
-                    {"text": "opencode", "value": {"action": "run_cmd", "cmd": "/runner opencode", "cid": chat_id}},
-                    {"text": "MiMo Code", "value": {"action": "run_cmd", "cmd": "/runner mimo", "cid": chat_id}},
-                    {"text": "Grok CLI", "value": {"action": "run_cmd", "cmd": "/runner grok", "cid": chat_id}},
-                    {"text": "Maka", "value": {"action": "run_cmd", "cmd": "/runner maka", "cid": chat_id}},
-                    {"text": "Antigravity", "value": {"action": "run_cmd", "cmd": "/runner agy", "cid": chat_id}},
-                    {"text": "Qoder", "value": {"action": "run_cmd", "cmd": "/runner qoder", "cid": chat_id}},
-                    {"text": "Kiro", "value": {"action": "run_cmd", "cmd": "/runner kiro", "cid": chat_id}},
-                    {"text": "pi", "value": {"action": "run_cmd", "cmd": "/runner pi", "cid": chat_id}},
-                    {"text": "OpenAI Dots", "value": {"action": "run_cmd", "cmd": "/runner dots", "cid": chat_id}},
-                ],
-            }
-        requested = args.strip().lower().replace("_", "-")
-        if requested in {"claude-code", "claudecode"}:
-            requested = "claude"
-        if requested in {"mimo-code", "mimocode"}:
-            requested = "mimo"
-        if requested in {"grok-cli", "grokcli", "xai"}:
-            requested = "grok"
-        if requested in {"maka-agent", "apache-maka"}:
-            requested = "maka"
-        if requested in {"antigravity", "antigravity-cli"}:
-            requested = "agy"
-        if requested in {"dot", "openai-dots", "openai-dot"}:
-            requested = "dots"
-        if requested in {"qodercli", "qoder-cli"}:
-            requested = "qoder"
-        if requested in {"kiro-cli", "kirocli"}:
-            requested = "kiro"
-        if requested in {"pi-agent", "pi-coding-agent", "pi-mono"}:
-            requested = "pi"
-        from bot_config import RUNNERS
-
-        if requested not in RUNNERS:
-            return f"❌ 未知 runner：`{args}`\n可选：`codex`、`claude`（Claude Code）、`opencode`、`mimo`（MiMo Code）、`grok`（Grok CLI）、`maka`（Apache Maka）、`agy`（Antigravity CLI）、`qoder`（Qoder CLI）、`kiro`（Kiro CLI）、`pi`（earendil-works/pi）、`dots`（网页版 OpenAI Dots）"
-        model = _runner_default_model(bot, requested)
-        await store.set_runner(user_id, chat_id, requested, model=model)
-        return f"✅ 已切换 runner 为 `{requested}`，模型 `{model}`。已开始新 session。"
-
-    elif cmd == "model":
-        if not args:
-            cur = await store.get_current(user_id, chat_id)
-            raw = await store.get_current_raw(user_id, chat_id)
-            overridden = bool(raw.get("model_override"))
-            runner = (getattr(cur, "runner", "") or getattr(getattr(bot, "profile", None), "runner", "claude")).lower()
-            pi_balance_hint = ""
-            if runner == "dots":
-                return "当前 runner：**dots**（网页版 OpenAI Dots）\n模型由 Dot 自己决定，这里没有可切换的模型。"
-            if runner == "codex":
-                buttons = [
-                    {"text": label, "value": {"action": "run_cmd", "cmd": f"/model {slug}", "cid": chat_id}}
-                    for slug, label in _codex_model_buttons()
-                ]
-            elif runner == "opencode":
-                buttons = [
-                    {
-                        "text": "🚀 Gemini 3.8 Flash",
-                        "value": {"action": "run_cmd", "cmd": "/model gemini38", "cid": chat_id},
-                    },
-                    {
-                        "text": "Gemini 3.7 Flash",
-                        "value": {"action": "run_cmd", "cmd": "/model gemini37", "cid": chat_id},
-                    },
-                    {
-                        "text": "🛠 3.1 Pro CustomTools",
-                        "value": {"action": "run_cmd", "cmd": "/model customtools", "cid": chat_id},
-                    },
-                    {
-                        "text": "💎 Gemini 3.1 Pro",
-                        "value": {"action": "run_cmd", "cmd": "/model gemini-pro", "cid": chat_id},
-                    },
-                    {
-                        "text": "⚡ Gemini 2.5 Flash",
-                        "value": {"action": "run_cmd", "cmd": "/model gemini-flash", "cid": chat_id},
-                    },
-                ]
-            elif runner == "mimo":
-                buttons = [
-                    {"text": "🧠 Opus 4.8", "value": {"action": "run_cmd", "cmd": "/model mimo-opus", "cid": chat_id}},
-                    {
-                        "text": "⚡ Sonnet 4.6",
-                        "value": {"action": "run_cmd", "cmd": "/model mimo-sonnet", "cid": chat_id},
-                    },
-                ]
-            elif runner == "maka":
-                buttons = [
-                    {
-                        "text": "🐋 DeepSeek V4 Flash",
-                        "value": {"action": "run_cmd", "cmd": "/model maka-deepseek", "cid": chat_id},
-                    },
-                    {
-                        "text": "🐋 DeepSeek V4 Pro",
-                        "value": {"action": "run_cmd", "cmd": "/model maka-deepseek-pro", "cid": chat_id},
-                    },
-                    {
-                        "text": "🆓 Nemotron 3 Ultra",
-                        "value": {"action": "run_cmd", "cmd": "/model maka-free", "cid": chat_id},
-                    },
-                ]
-            elif runner == "agy":
-                # 两条鉴权通道的模型表不重叠（agy 1.5.9 `agy models` 实测）：
-                #   API key：Gemini 4 四款 + 3.8/3.7/3.6 Flash + 3.1 Pro，没有 Claude/GPT；
-                #   OAuth 订阅：按号的档位不同（免费/赠送号只有 3.8 Flash + Claude 4.6 + GPT-OSS，
-                #   付费 Pro 有 Gemini 4），所以按这个 bot 的 `agy models` 实时出，拉不到才用兜底表。
-                # 点了另一边的模型 agy 会直接报 not recognized，所以只列本 bot 那条通道的。
-                # 拿不到 profile 时按 bot_config 的默认（agy_model_provider="gemini"）算 API key。
-                agy_profile = getattr(bot, "profile", None)
-                agy_api_key_mode = bool(_agy_api_key_provider(agy_profile)) if agy_profile is not None else True
-                if agy_api_key_mode:
-                    buttons = [
-                        {
-                            "text": "✴️ Gemini 4 Neon",
-                            "value": {"action": "run_cmd", "cmd": "/model neon", "cid": chat_id},
-                        },
-                        {
-                            "text": "💧 Gemini 4 Hydrogen",
-                            "value": {"action": "run_cmd", "cmd": "/model hydrogen", "cid": chat_id},
-                        },
-                        {
-                            "text": "🪨 Gemini 4 Carbon",
-                            "value": {"action": "run_cmd", "cmd": "/model carbon", "cid": chat_id},
-                        },
-                        {
-                            "text": "🔆 Gemini 4 Argon",
-                            "value": {"action": "run_cmd", "cmd": "/model argon", "cid": chat_id},
-                        },
-                        {
-                            "text": "🚀 Gemini 3.8 Flash",
-                            "value": {"action": "run_cmd", "cmd": "/model flash", "cid": chat_id},
-                        },
-                        {
-                            "text": "Gemini 3.7 Flash",
-                            "value": {"action": "run_cmd", "cmd": "/model 37", "cid": chat_id},
-                        },
-                        {
-                            "text": "Gemini 3.6 Flash",
-                            "value": {"action": "run_cmd", "cmd": "/model 36", "cid": chat_id},
-                        },
-                        {
-                            "text": "💎 Gemini 3.1 Pro",
-                            "value": {"action": "run_cmd", "cmd": "/model pro", "cid": chat_id},
-                        },
-                    ]
-                elif live_models := await _agy_live_models(bot):
-                    # 订阅号的模型表因档而异（付费 Pro 有 Gemini 4），按 `agy models` 实时出
-                    buttons = [
-                        {
-                            "text": f"{_AGY_MODEL_EMOJI.get(mid, '')} {label}".strip(),
-                            "value": {"action": "run_cmd", "cmd": f"/model {_agy_model_cmd(mid)}", "cid": chat_id},
-                        }
-                        for mid, label in live_models
-                    ]
-                else:
-                    # 拉不到实时表时的兜底（免费/赠送号的那几款）。
-                    # 第三方模型保留 agy- 前缀：裸 opus / sonnet 是 Claude 的通用别名
-                    buttons = [
-                        {
-                            "text": "🚀 Gemini 3.8 Flash",
-                            "value": {"action": "run_cmd", "cmd": "/model flash", "cid": chat_id},
-                        },
-                        {
-                            "text": "🧠 Claude Opus 4.6",
-                            "value": {"action": "run_cmd", "cmd": "/model agy-opus", "cid": chat_id},
-                        },
-                        {
-                            "text": "⚡ Claude Sonnet 4.6",
-                            "value": {"action": "run_cmd", "cmd": "/model agy-sonnet", "cid": chat_id},
-                        },
-                        {
-                            "text": "GPT-OSS 120B",
-                            "value": {"action": "run_cmd", "cmd": "/model agy-gpt", "cid": chat_id},
-                        },
-                    ]
-            elif runner == "qoder":
-                # 按钮跟着 `qodercli --list-models` 的实时表走（上下架很勤），拉不到才用内置表
-                from qoder_runner import QODER_FALLBACK_MODELS, qoder_model_label
-
-                buttons = [
-                    {
-                        "text": qoder_model_label(name),
-                        "value": {"action": "run_cmd", "cmd": f"/model {name}", "cid": chat_id},
-                    }
-                    for name in (await _qoder_live_models(bot) or QODER_FALLBACK_MODELS)
-                ]
-            elif runner == "kiro":
-                buttons = [
-                    {"text": "🧭 Auto 1x", "value": {"action": "run_cmd", "cmd": "/model kiro-auto", "cid": chat_id}},
-                    {
-                        "text": "🧠 Opus 5.5 2x",
-                        "value": {"action": "run_cmd", "cmd": "/model kiro-opus", "cid": chat_id},
-                    },
-                    {
-                        "text": "⚡ Sonnet 5.5 1.3x",
-                        "value": {"action": "run_cmd", "cmd": "/model kiro-sonnet", "cid": chat_id},
-                    },
-                    {
-                        "text": "🪶 Haiku 4.5 0.4x",
-                        "value": {"action": "run_cmd", "cmd": "/model kiro-haiku", "cid": chat_id},
-                    },
-                    {
-                        "text": "🤖 GPT-5.6 Terra 2.2x",
-                        "value": {"action": "run_cmd", "cmd": "/model kiro-gpt", "cid": chat_id},
-                    },
-                    {
-                        "text": "☀️ GPT-5.6 Sol 4.4x",
-                        "value": {"action": "run_cmd", "cmd": "/model kiro-gpt-sol", "cid": chat_id},
-                    },
-                    {
-                        "text": "🌙 GPT-5.6 Luna 0.6x",
-                        "value": {"action": "run_cmd", "cmd": "/model kiro-gpt-luna", "cid": chat_id},
-                    },
-                    {
-                        "text": "🐋 DeepSeek 3.2 0.25x",
-                        "value": {"action": "run_cmd", "cmd": "/model kiro-deepseek", "cid": chat_id},
-                    },
-                    {
-                        "text": "🇨🇳 Qwen3 Coder 0.05x",
-                        "value": {"action": "run_cmd", "cmd": "/model kiro-qwen", "cid": chat_id},
-                    },
-                ]
-            elif runner == "pi":
-                # 当前用的那款前面带 ●；收费的本地 provider（Venice / Lebrel）在正文里报余额
-                from pi_runner import local_balance_lines
-                from pi_runner import resolve_model as pi_resolve_model
-
-                try:
-                    pi_current = pi_resolve_model(
-                        cur.model, getattr(getattr(bot, "profile", None), "name", None)
-                    ).lower()
-                except Exception:
-                    pi_current = ""
-                buttons = [
-                    {
-                        "text": ("● " if alias.lower() == pi_current else "") + label,
-                        "value": {"action": "run_cmd", "cmd": f"/model {alias}", "cid": chat_id},
-                    }
-                    for alias, label in pi_model_buttons()
-                ]
-                try:
-                    balance_lines = await asyncio.wait_for(asyncio.to_thread(local_balance_lines), timeout=8)
-                except Exception:
-                    balance_lines = []
-                if balance_lines:
-                    pi_balance_hint = "\n" + "\n".join(balance_lines)
-            elif runner == "grok":
-                buttons = [
-                    {"text": "🤖 GPT-5.4", "value": {"action": "run_cmd", "cmd": "/model wow-gpt", "cid": chat_id}},
-                    {"text": "🇨🇳 GLM-5.2", "value": {"action": "run_cmd", "cmd": "/model wow-glm", "cid": chat_id}},
-                    {
-                        "text": "🐋 DeepSeek V4",
-                        "value": {"action": "run_cmd", "cmd": "/model wow-deepseek", "cid": chat_id},
-                    },
-                    {"text": "🌙 Kimi K2.7", "value": {"action": "run_cmd", "cmd": "/model wow-kimi", "cid": chat_id}},
-                ]
-            else:
-                buttons = [
-                    {"text": "📖 Fable", "value": {"action": "run_cmd", "cmd": "/model fable", "cid": chat_id}},
-                    {"text": "🧠 Opus", "value": {"action": "run_cmd", "cmd": "/model opus", "cid": chat_id}},
-                    {"text": "⚡ Sonnet", "value": {"action": "run_cmd", "cmd": "/model sonnet", "cid": chat_id}},
-                    {"text": "🐇 Haiku", "value": {"action": "run_cmd", "cmd": "/model haiku", "cid": chat_id}},
-                ]
-            # 清除 override、回到 profile 默认（仅在已覆盖时给按钮）
-            if overridden:
-                buttons.append(
-                    {"text": "↩️ 跟随默认", "value": {"action": "run_cmd", "cmd": "/model default", "cid": chat_id}}
-                )
-            status = "（本 session 覆盖）" if overridden else "（跟随默认）"
-            followed = _session_model(store, {}, chat_id, runner)
-            default_line = (
-                f"profile 默认：**{store.default_model}**"
-                if followed == store.default_model
-                else f"本群默认：**{followed}**（profile 默认 {store.default_model}）"
-            )
-            hint = "\n按钮上是每轮 credits 倍率；◑ 每天 22:00–8:00 打折" if runner == "qoder" else pi_balance_hint
-            return {
-                "text": (f"当前 runner：**{runner}**\n当前模型：**{cur.model}** {status}\n{default_line}{hint}"),
-                "buttons": buttons,
-                # 飞书卡片上收成一个下拉框（当前模型默认选中）；Telegram 仍是一排按钮
-                "select": {
-                    "prefix": "/model ",
-                    "placeholder": "切换模型",
-                    "initial": _current_option_cmd(buttons, "/model ", cur.model, runner),
-                    "keep": ["/model default"],
-                },
-            }
-        # /model default|reset|clear|默认 → 清除 override，回落 profile 默认
-        if args.strip().lower() in {"default", "reset", "clear", "默认", "跟随默认"}:
-            await store.set_model(user_id, chat_id, "")
-            raw = await store.get_current_raw(user_id, chat_id)
-            followed = _session_model(store, {}, chat_id, raw.get("runner") or "")
-            scope = "profile 默认" if followed == store.default_model else "本群默认"
-            return f"✅ 已清除模型覆盖，跟随{scope} `{followed}`。已开始新 session。"
-        cur = await store.get_current(user_id, chat_id)
-        model = resolve_model_alias(args, cur.runner)
-        if (cur.runner or "").lower() == "qoder":
-            # 下架的名字 qodercli 不报错、悄悄退回 auto，所以拿实时表先对一遍（顺便纠正大小写）
-            from qoder_runner import canonical_qoder_model
-
-            available = await _qoder_live_models(bot)
-            if available:
-                found = canonical_qoder_model(model, available)
-                if not found:
-                    return (
-                        f"❌ Qoder 现在没有模型 `{model}`。\n"
-                        f"可选：{'、'.join(f'`{m}`' for m in available)}（发 `/model` 出按钮）"
-                    )
-                model = found
-        from bot_config import is_model_compatible_with_runner
-
-        if not is_model_compatible_with_runner(model, cur.runner):
-            return (
-                f"❌ 模型 `{model}` 与当前 runner `{cur.runner}` 不兼容。\n"
-                f"请使用适用于 `{cur.runner}` 的模型（输入 `/model` 查看可选列表）。"
-            )
-        await store.set_model(user_id, chat_id, model)
-        return f"✅ 已切换模型为 `{model}`（仅本 session 覆盖，/model default 可清除）。已开始新 session。"
-
-    elif cmd == "effort":
-        cur = await store.get_current(user_id, chat_id)
-        runner = (cur.runner or "claude").lower()
-        levels, unsupported = _effort_levels_for(runner, cur.model)
-        if levels is None:
-            return unsupported
-
-        raw = await store.get_current_raw(user_id, chat_id)
-        overridden = bool(raw.get("effort_override"))
-        configured_default, from_chat = _default_effort_for(store, bot, runner, chat_id)
-        default_scope = "本群默认" if from_chat else "profile 默认"
-        effective = raw.get("effort_override") or configured_default or "CLI 默认"
-
-        if not args:
-            buttons = [
-                {
-                    "text": level.upper() if level in {"xhigh", "max", "ultra"} else level.title(),
-                    "value": {"action": "run_cmd", "cmd": f"/effort {level}", "cid": chat_id},
-                }
-                for level in levels
-            ]
-            if overridden:
-                buttons.append(
-                    {"text": "↩️ 跟随默认", "value": {"action": "run_cmd", "cmd": "/effort default", "cid": chat_id}}
-                )
-            status = "当前对话覆盖" if overridden else "跟随默认"
-            return {
-                "text": (
-                    f"当前 runner：**{runner}**\n"
-                    f"当前模型：**{cur.model}**\n"
-                    f"当前推理强度：**{effective}**（{status}）\n"
-                    f"{default_scope}：**{configured_default or 'CLI 默认'}**\n"
-                    "可用档位受当前模型能力限制。"
-                ),
-                "buttons": buttons,
-                "select": {
-                    "prefix": "/effort ",
-                    "placeholder": "切换推理强度",
-                    "initial": f"/effort {str(effective).lower()}",
-                    "keep": ["/effort default"],
-                },
-            }
-
-        requested = args.strip().lower()
-        if requested in {"default", "reset", "clear", "默认", "跟随默认"}:
-            await store.set_effort(user_id, chat_id, "")
-            default_label = configured_default or "CLI 默认"
-            return f"✅ 已清除推理强度覆盖，当前对话跟随 {default_scope} `{default_label}`；下一轮调用生效。"
-        if requested not in levels:
-            options = "、".join(f"`{level}`" for level in levels)
-            return f"❌ `{runner}` 不支持推理强度 `{args}`。可选：{options}、`default`。"
-        await store.set_effort(user_id, chat_id, requested)
-        return f"✅ 当前对话推理强度已设为 `{requested}`，下一轮调用生效（session 保持不变）。"
-
-    elif cmd == "status":
-        cur = await store.get_current_raw(user_id, chat_id)
-        sid = cur.get("session_id") or "（新 session）"
-        runner = cur.get("runner") or getattr(getattr(bot, "profile", None), "runner", "claude")
-        model = _session_model(store, cur, chat_id, runner)
-        cwd = cur.get("cwd", "~")
-        workspace = cur.get("workspace") or "（未绑定）"
-        started = cur.get("started_at", "")[:16].replace("T", " ")
-        mode = cur.get("permission_mode") or "bypassPermissions"
-        runner = str(runner).lower()
-        context_line = _format_context_line(
-            cur.get("session_id"), model, runner=runner, current_usage=cur.get("last_usage") or None
-        )
-        quota_line = (
-            await asyncio.to_thread(_format_codex_rate_line, cur.get("session_id"))
-            if runner == "codex"
-            else ""
-            if runner in {"opencode", "mimo", "grok", "maka", "agy", "qoder", "kiro", "pi", "dots"}
-            else await asyncio.to_thread(_get_quota_compact)
-        )
-
-        lines = ["📊 **当前 Session 状态**", f"Session ID: `{sid}`", f"Runner: `{runner}`", f"模型: `{model}`"]
-        if runner in {"claude", "codex", "grok", "maka", "agy", "qoder", "kiro", "pi"}:
-            effort_override = cur.get("effort_override")
-            effort = _effective_effort_label(store, bot, runner, effort_override, chat_id)
-            if effort_override:
-                effort_status = "当前对话覆盖"
-            elif _default_effort_for(store, bot, runner, chat_id)[1]:
-                effort_status = "跟随本群默认"
-            else:
-                effort_status = "跟随默认"
-            lines.append(f"推理强度: `{effort}`（{effort_status}）")
-        lines.extend(
-            [
-                f"权限模式: `{mode}`",
-                f"工作空间: `{workspace}`",
-                f"工作目录: `{cwd}`",
-                f"开始时间: {started}",
-                # 全局并发闸门现状（跨所有 profile / 群）：卡在"排队中"时看这行就知道
-                # 是被上限挡住了，还是真在跑。
-                f"全局并发: {RUN_GATE.describe()}",
-            ]
-        )
-        if context_line:
-            lines.append(context_line)
-        if quota_line:
-            lines.append(quota_line)
-        text = "\n".join(lines)
-        if not chat_id:
-            return text
-        body = _status_card_elements(lines, model=model, context_line=context_line)
-        return {"text": text, "buttons": [], "body": body} if body else text
-
-    elif cmd == "mode":
-        if not args:
-            cur = await store.get_current(user_id, chat_id)
-            return {
-                "text": f"当前模式：**{cur.permission_mode}**\n{VALID_MODES.get(cur.permission_mode, '')}",
-                "buttons": [
-                    {"text": "📋 规划", "value": {"action": "set_mode", "mode": "plan", "cid": chat_id}},
-                    {"text": "✏️ 接受编辑", "value": {"action": "set_mode", "mode": "acceptEdits", "cid": chat_id}},
-                    {"text": "🚀 全自动", "value": {"action": "set_mode", "mode": "bypassPermissions", "cid": chat_id}},
-                    {"text": "🔒 需确认", "value": {"action": "set_mode", "mode": "default", "cid": chat_id}},
-                ],
-            }
-        mode = MODE_ALIASES.get(args.lower(), args)
-        if mode not in VALID_MODES:
-            return f"❌ 未知模式：`{args}`\n可选：{', '.join(f'`{m}`' for m in VALID_MODES)}"
-        await store.set_permission_mode(user_id, chat_id, mode)
-        return f"✅ 已切换为 **{mode}** — {VALID_MODES[mode]}"
-
-    elif cmd == "cd":
-        if not args:
-            return "⚠️ 用法：`/cd [路径]`"
-        path = os.path.expanduser(args)
-        if not os.path.isdir(path):
-            return f"❌ 路径不存在：`{path}`"
-        old_name = (await store.get_current_raw(user_id, chat_id)).get("workspace", "")
-        await store.set_cwd(user_id, chat_id, path)
-        suffix = "，并解除原工作空间绑定" if old_name else ""
-        return f"✅ 工作目录已切换为 `{path}`{suffix}"
-
-    elif cmd == "ls":
-        return await _list_directory(user_id, chat_id, store, args)
-
-    elif cmd == "exec":
-        return await _exec_shell(user_id, chat_id, store, args)
-
-    elif cmd == "workspace":
-        return await _handle_workspace_command(args, user_id, chat_id, store)
-
-    elif cmd == "skills":
-        # 走线程：要 os.walk 整个 plugins/skills 目录树，插件多时能卡住事件循环
-        return await asyncio.to_thread(_list_skills, chat_id)
-
-    elif cmd == "mcp":
-        # 走线程：内部是 `claude mcp list` 子进程，最长 10s
-        return await asyncio.to_thread(_list_mcp)
-
-    elif cmd == "usage":
-        cur = await store.get_current_raw(user_id, chat_id)
-        runner = str(cur.get("runner") or getattr(getattr(bot, "profile", None), "runner", "claude")).lower()
-
-        def _wrap_usage_output(text_lines: list[str], buttons: list[dict] | None = None) -> "str | dict":
-            if buttons:
-                return {"text": "\n".join(text_lines), "buttons": buttons}
-            if chat_id:
-                return {
-                    "text": "\n".join(text_lines),
-                    "buttons": [{"text": "🔄 刷新", "value": {"action": "run_cmd", "cmd": "/usage", "cid": chat_id}}],
-                }
-            return "\n".join(text_lines)
-
-        if runner == "dots":
-            # Dot 的额度算在 ChatGPT 账号上，这里查不到；顺手做一次连通性体检更有用
-            import dots_runner
-
-            profile_name = getattr(getattr(bot, "profile", None), "name", "") or ""
-            lines = ["🫧 **OpenAI Dots 连接状态**", ""]
-            try:
-                st = await dots_runner.run_driver_oneshot(profile_name, "status")
-                lines.append(f"Dot：`{st.get('name') or '?'}`（房间 `{(st.get('room') or '?')[:12]}…`）")
-                lines.append("状态：" + (f"忙（{st.get('label')}）" if st.get("busy") else "空闲"))
-            except Exception as e:
-                lines.append(f"❌ 连不上 Dots 页面：{e}")
-            relay = "运行中" if dots_runner.relay_running(profile_name) else "没在跑"
-            lines.append(f"回复转发器：{relay}（豆包说的每一条都转到私聊）")
-            lines.append("额度：算在 ChatGPT 账号上，cc-lark 这边查不到。")
-            return "\n".join(lines)
-        if runner == "codex":
-            model = _session_model(store, cur, chat_id, runner)
-            lines = ["📊 **Codex 用量**", ""]
-            lines.append(
-                _format_context_line(
-                    cur.get("session_id"), model, runner="codex", current_usage=cur.get("last_usage") or None
-                )
-            )
-            rate_limits = await asyncio.to_thread(_get_codex_rate_limits)
-            bar_lines = _codex_usage_bar_lines(rate_limits)
-            if bar_lines:
-                suffix = "（最近任务上报）" if rate_limits.get("_source") == "reported" else ""
-                lines.append("")
-                lines.append(f"**Codex 配额{suffix}**")
-                lines.extend(bar_lines)
-            else:
-                lines.append("Codex 配额: `实时获取失败，请稍后重试`")
-            codex_rows: list[dict] = []
-            try:
-                from codex_account_switcher import SHARED_NOTE, list_accounts_summary, mask_email
-
-                codex_rows = await asyncio.to_thread(list_accounts_summary)
-                active_row = next((r for r in codex_rows if r.get("active")), None)
-                if active_row:
-                    lines.append("")
-                    lines.append(f"账号：`{active_row['name']}`（{mask_email(active_row['email'])}）· {SHARED_NOTE}")
-            except Exception:
-                codex_rows = []
-            lines.append("")
-            lines.append("Runner: `codex`")
-            lines.append(f"模型: `{model}`")
-            codex_buttons = _codex_switch_buttons(chat_id, for_usage=True, rows=codex_rows) if chat_id else []
-            if any(b["value"].get("action") == "switch_usage" for b in codex_buttons):
-                lines.append("👇 点按钮切 codex 账号（只影响新任务）")
-            return _wrap_usage_output(lines, codex_buttons or None)
-        if runner == "opencode":
-            model = _session_model(store, cur, chat_id, runner)
-            lines = ["📈 **opencode 用量**"]
-            ctx_line = _format_context_line(
-                cur.get("session_id"), model, runner="opencode", current_usage=cur.get("last_usage") or None
-            )
-            if ctx_line:
-                lines.append(ctx_line)
-            lines.append("Runner: `opencode`")
-            lines.append(f"模型: `{model}`")
-            return _wrap_usage_output(lines)
-        if runner == "qoder":
-            model = _session_model(store, cur, chat_id, runner)
-            lines = ["📈 **Qoder CLI 用量**"]
-            last_usage = cur.get("last_usage") or None
-            ctx_line = _format_context_line(cur.get("session_id"), model, runner="qoder", current_usage=last_usage)
-            if ctx_line:
-                lines.append(ctx_line)
-            from qoder_runner import format_credits_suffix
-
-            credits = format_credits_suffix(last_usage or {})
-            if credits:
-                lines.append(f"上一轮 credits: {credits}")
-            lines.append("Runner: `qoder`")
-            lines.append(f"模型: `{model}`")
-            lines.append("")
-            lines.extend(await asyncio.to_thread(_qoder_plan_lines, getattr(bot, "profile", None)))
-            return _wrap_usage_output(lines)
-        if runner == "kiro":
-            model = _session_model(store, cur, chat_id, runner)
-            lines = ["📈 **Kiro CLI 用量**"]
-            last_usage = cur.get("last_usage") or None
-            ctx_line = _format_context_line(cur.get("session_id"), model, runner="kiro", current_usage=last_usage)
-            if ctx_line:
-                lines.append(ctx_line)
-            turn = (last_usage or {}).get("_turn_credits")
-            if isinstance(turn, (int, float)):
-                lines.append(f"上一轮 credits: {turn:.2f}")
-            lines.append("Runner: `kiro`")
-            lines.append(f"模型: `{model}`")
-            lines.append("")
-            lines.extend(await asyncio.to_thread(_kiro_plan_lines, getattr(bot, "profile", None)))
-            return _wrap_usage_output(lines)
-        if runner == "pi":
-            from pi_runner import format_cost, is_local_model, resolve_model, session_cost
-
-            profile_name = getattr(getattr(bot, "profile", None), "name", "") or ""
-            model = resolve_model(_session_model(store, cur, chat_id, runner), profile_name)
-            lines = ["📈 **pi 用量**"]
-            last_usage = cur.get("last_usage") or None
-            ctx_line = _format_context_line(cur.get("session_id"), model, runner="pi", current_usage=last_usage)
-            if ctx_line:
-                lines.append(ctx_line)
-            # PI_LOCAL_* 也接收费的兼容服务，不能凭注册路径判断是否免费。
-            turn = (last_usage or {}).get("_turn_cost_usd")
-            total = await asyncio.to_thread(session_cost, cur.get("session_id"))
-            if isinstance(turn, (int, float)) and turn > 0:
-                lines.append(f"上一轮估算：{format_cost(turn)}")
-            if isinstance(total, (int, float)) and total > 0:
-                lines.append(f"本会话累计估算：{format_cost(total)}")
-            lines.append("Runner: `pi`")
-            lines.append(f"模型: `{model}`")
-            if is_local_model(model):
-                lines.append("费用按 Pi 记录的价目估算。未记录费用不代表免费。")
-            else:
-                lines.append("走本机的 Gemini API key 计费；Gemini 4 价格是估算。")
-            return _wrap_usage_output(lines)
-        if runner == "grok":
-            model = _session_model(store, cur, chat_id, runner)
-            lines = ["📈 **Grok CLI 用量**"]
-            ctx_line = _format_context_line(
-                cur.get("session_id"), model, runner="grok", current_usage=cur.get("last_usage") or None
-            )
-            if ctx_line:
-                lines.append(ctx_line)
-            lines.append("Runner: `grok`")
-            lines.append(f"模型: `{model}`")
-            return _wrap_usage_output(lines)
-        if runner == "agy":
-            model = _session_model(store, cur, chat_id, runner)
-            profile = getattr(bot, "profile", None)
-            agy_home = _agy_profile_home(profile)
-            api_key_provider = _agy_api_key_provider(profile)
-            if agy_home:
-                # 这个 bot 有自己的 Google 登录：账号和额度都只看它的 HOME
-                acct_name, acct_email = "", await asyncio.to_thread(_agy_oauth_email, agy_home)
-            else:
-                acct_name, acct_email = await asyncio.to_thread(_agy_current_account)
-                if not (acct_name or acct_email) and not api_key_provider:
-                    # Linux 没有 keychain，OAuth 登录态在 ~/.gemini 的凭证文件里
-                    acct_email = await asyncio.to_thread(_agy_oauth_email)
-            title = "📈 **Antigravity CLI 用量**"
-            if acct_name:
-                title += f" — 当前 `{acct_name}`"
-            elif acct_email:
-                title += f" — 当前 `{acct_email}`"
-            lines = [title]
-            ctx_line = _format_context_line(
-                cur.get("session_id"), model, runner="agy", current_usage=cur.get("last_usage") or None
-            )
-            if ctx_line:
-                lines.append(ctx_line)
-            lines.append("")
-            if api_key_provider:
-                # API key 按量计费，没有订阅额度；别去查本机 OAuth 那个号的额度
-                lines.append(
-                    f"订阅额度: `无——这个 bot 的 agy 走 API key（AGY_MODEL_PROVIDER={api_key_provider}），"
-                    "按量计费、没有额度概念`"
-                )
-            else:
-                bar_lines = _agy_usage_bar_lines(await asyncio.to_thread(_fetch_agy_quota, profile))
-                if bar_lines:
-                    lines.append("**订阅额度**")
-                    lines.extend(bar_lines)
-                else:
-                    lines.append("订阅额度: `拿不到——agy 没登录，或 /usage 查询失败`")
-            lines.append("")
-            lines.append("Runner: `agy`")
-            lines.append(f"模型: `{model}`")
-            # 底部账号切换按钮：点击即切本机全局 agy 凭证并原地重渲染 /usage。
-            # bot 用自己的 agy_home 时只留刷新按钮，因为全局那份不是它在用的号。
-            buttons = _agy_switch_buttons(chat_id, for_usage=True, include_accounts=not agy_home) if chat_id else []
-            if any(b.get("value", {}).get("action") == "switch_usage" for b in buttons):
-                lines.append("")
-                lines.append("👇 点账号按钮切换 Antigravity 账号 · 🔄 刷新用量：")
-            return _wrap_usage_output(lines, buttons)
-        if runner == "mimo":
-            model = _session_model(store, cur, chat_id, runner)
-            lines = ["📈 **MiMo Code 用量**"]
-            ctx_line = _format_context_line(
-                cur.get("session_id"), model, runner="mimo", current_usage=cur.get("last_usage") or None
-            )
-            if ctx_line:
-                lines.append(ctx_line)
-            lines.append("Runner: `mimo`")
-            lines.append(f"模型: `{model}`")
-            return _wrap_usage_output(lines)
-        if runner == "maka":
-            model = _session_model(store, cur, chat_id, runner)
-            lines = ["📈 **Apache Maka 用量**"]
-            ctx_line = _format_context_line(
-                cur.get("session_id"), model, runner="maka", current_usage=cur.get("last_usage") or None
-            )
-            if ctx_line:
-                lines.append(ctx_line)
-            lines.append("Runner: `maka`")
-            lines.append(f"模型: `{model}`")
-            return _wrap_usage_output(lines)
-        # 走线程：_get_usage 内部 probe_all() 会给**每个账户**发一次真实 API 请求
-        # （单次就有 10s 超时）。留在事件循环里跑 = 这段时间全 profile 的卡片推送、
-        # 流式刷新、WS 回调集体冻住，正是「/usage 一点整个 bot 就卡住」的根因。
-        return await asyncio.to_thread(_get_usage, chat_id)
-
-    elif cmd == "all":
-        return await _get_all(args, user_id, chat_id, store, bot)
-
-    elif cmd in ("cron", "crons"):
-        return await asyncio.to_thread(cron_overview, chat_id)
-
-    elif cmd in ("server", "sys"):
-        import server_stats
-
-        if not chat_id:
-            return await asyncio.to_thread(server_stats.get_report)
-        text, elements = await asyncio.to_thread(server_stats.get_report_rich)
-        reply = {
-            "text": text,
-            "buttons": [{"text": "🔄 刷新", "value": {"action": "run_cmd", "cmd": "/server", "cid": chat_id}}],
-        }
-        if elements:
-            reply["body"] = elements  # 卡片上画指标卡 + 表格，text 是文字版
-        return reply
-
-    elif cmd == "accounts":
-        cur = await store.get_current(user_id, chat_id)
-        runner = str(getattr(cur, "runner", "") or getattr(getattr(bot, "profile", None), "runner", "claude")).lower()
-        if runner == "agy":
-            return await asyncio.to_thread(_get_agy_accounts, chat_id)
-        if runner == "codex":
-            return await asyncio.to_thread(_get_codex_accounts, chat_id)
-        return await asyncio.to_thread(_get_accounts)
-
-    elif cmd == "switch":
-        cur = await store.get_current(user_id, chat_id)
-        runner = str(getattr(cur, "runner", "") or getattr(getattr(bot, "profile", None), "runner", "claude")).lower()
-        # agy 也有多号切换（凭证在 keychain 的 gemini/antigravity 条目里）
-        if runner == "agy":
-            return await asyncio.to_thread(_handle_agy_switch, args, chat_id)
-        # codex 也能切 ChatGPT 号（本机所有 codex bot 共用 ~/.codex/auth.json）
-        if runner == "codex":
-            return await _handle_codex_switch(args, user_id, chat_id, bot)
-        if runner != "claude":
-            return (
-                "⚠️ `/switch` 只用于 Claude Code / agy / codex 账号切换。\n"
-                f"当前 chat runner 是 `{runner}`；可先发送 `/runner claude` 或 `/runner agy`。"
-            )
-        name = args.strip()
-        if not name:
-            return await asyncio.to_thread(_get_account_switch_picker, chat_id)
-        return await asyncio.to_thread(_switch_claude_account, name)
-
-    elif cmd == "stop":
-        return "⏹ /stop 命令在消息队列外处理，如果看到这条说明当前没有运行中的任务。"
-
-    elif cmd == "restart":
-        # 真正重启必须由 dispatcher 统一编排：先把提醒发出去，再中断 active
-        # runs，最后触发 supervisor。这里绝不能先 _trigger_restart 再等调用方回复。
-        return "⚠️ 请单独发送 `/restart`；重启将由消息分发器安全执行。"
-
-    elif cmd == "group":
-        if bot is not None and not user_acl.is_admin(bot.profile, user_id):
-            return "⛔ 只有管理员能用 `/group`。"
-        return await _handle_group_command(args, bot)
-
-    elif cmd == "acl":
-        # 纯文本的 /acl 在 dispatcher 锁外处理（能拿到 @ 的人）；走到这里的是富文本 /
-        # 卡片按钮，没有 @ 目标，只能看名单、开关私聊、或写 ou_ id。
-        if bot is None:
-            return "❌ 内部错误：handler 缺少 bot 上下文"
-        return await user_acl.handle_acl_command(bot, user_id, chat_id, args)
-
+    cur = await store.get_current(user_id, chat_id)
+    parts = []
+    if old_title:
+        parts.append(f"✅ 已开始新 session。\n上个会话：「{old_title}」")
     else:
-        return None  # fallback: 转发给 Claude
+        parts.append("✅ 已开始新 session。")
+    parts.append(f"Runner：**{cur.runner}**")
+    parts.append(f"模型：**{cur.model}**")
+    if cur.runner in {"claude", "codex"}:
+        parts.append(f"推理强度：**{_effective_effort_label(store, ctx.bot, cur.runner, cur.effort)}**")
+    parts.append(f"当前模式：**{cur.permission_mode}**")
+    return {"text": "\n".join(parts), "buttons": _mode_buttons(chat_id)}
+
+
+@command("defaults", help="`/defaults` — 新开 session，并把当前 chat 参数重置为配置默认值")
+async def handle_defaults(ctx: CommandContext) -> str:
+    store = ctx.store
+    old_title = await store.reset_current_to_defaults(ctx.user_id, ctx.chat_id)
+    cur = await store.get_current(ctx.user_id, ctx.chat_id)
+    lines = ["✅ 已重置为配置默认参数，并开始新 session。"]
+    if old_title:
+        lines.append(f"上个会话：「{old_title}」")
+    lines.extend([f"Runner: `{cur.runner}`", f"模型: `{cur.model}`"])
+    if cur.runner in {"claude", "codex"}:
+        lines.append(f"推理强度: `{_effective_effort_label(store, ctx.bot, cur.runner, cur.effort)}`")
+    lines.extend([f"权限模式: `{cur.permission_mode}`", f"工作目录: `{cur.cwd}`"])
+    return "\n".join(lines)
+
+
+@command("resume", help="`/resume` — 查看历史 sessions / `/resume [序号]` 恢复", lock_free=LockFree.WHEN_BARE)
+async def handle_resume(ctx: CommandContext) -> Reply:
+    store, user_id, chat_id, args = ctx.store, ctx.user_id, ctx.chat_id, ctx.args
+    if not args:
+        return await _format_session_list(user_id, chat_id, store)
+    # 如果是数字序号，先在合并列表中找到对应 session_id
+    try:
+        idx = int(args) - 1
+        all_sessions = await _build_session_list(user_id, chat_id, store)
+        if 0 <= idx < len(all_sessions):
+            args = all_sessions[idx]["session_id"]
+        else:
+            return f"❌ 序号 {int(args)} 超出范围（共 {len(all_sessions)} 条）。"
+    except ValueError:
+        pass  # 直接用 session ID 字符串
+    session_id, old_title = await store.resume_session(user_id, chat_id, args)
+    if not session_id:
+        return f"❌ 未找到 session：`{args}`，用 `/resume` 查看列表。"
+    # 用摘要作为会话名，没有就用 ID 前缀
+    name = store.get_summary(user_id, session_id) or f"#{session_id[:8]}"
+    reply = f"✅ 已恢复会话「{name}」，继续对话吧。"
+    if old_title:
+        reply += f"\n上个会话：「{old_title}」"
+    return reply
+
+
+# 裸 /runner 的按钮：(显示名, runner)
+_RUNNER_BUTTONS = (
+    ("Codex", "codex"),
+    ("Claude Code", "claude"),
+    ("opencode", "opencode"),
+    ("MiMo Code", "mimo"),
+    ("Grok CLI", "grok"),
+    ("Maka", "maka"),
+    ("Antigravity", "agy"),
+    ("Qoder", "qoder"),
+    ("Kiro", "kiro"),
+    ("pi", "pi"),
+    ("OpenAI Dots", "dots"),
+)
+
+# `/runner` 认的别的叫法（下划线已换成连字符）
+_RUNNER_ALIASES = {
+    "claude-code": "claude",
+    "claudecode": "claude",
+    "mimo-code": "mimo",
+    "mimocode": "mimo",
+    "grok-cli": "grok",
+    "grokcli": "grok",
+    "xai": "grok",
+    "maka-agent": "maka",
+    "apache-maka": "maka",
+    "antigravity": "agy",
+    "antigravity-cli": "agy",
+    "dot": "dots",
+    "openai-dots": "dots",
+    "openai-dot": "dots",
+    "qodercli": "qoder",
+    "qoder-cli": "qoder",
+    "kiro-cli": "kiro",
+    "kirocli": "kiro",
+    "pi-agent": "pi",
+    "pi-coding-agent": "pi",
+    "pi-mono": "pi",
+}
+
+
+@command(
+    "runner",
+    help="`/runner [codex|claude|opencode|mimo|grok|maka|agy|qoder|kiro|pi]` — 切换当前 chat 使用 Codex / Claude Code / opencode / MiMo Code / Grok CLI / Apache Maka / Antigravity / Qoder CLI / Kiro CLI / pi",
+    lock_free=LockFree.WHEN_BARE,
+)
+async def handle_runner(ctx: CommandContext) -> Reply:
+    cur = await ctx.store.get_current(ctx.user_id, ctx.chat_id)
+    if not ctx.args:
+        runner = (cur.runner or "claude").lower()
+        return {
+            "text": f"当前 runner：**{runner}**\n当前模型：**{cur.model}**",
+            "buttons": [_run_cmd_button(text, f"/runner {name}", ctx.chat_id) for text, name in _RUNNER_BUTTONS],
+        }
+    requested = ctx.args.strip().lower().replace("_", "-")
+    requested = _RUNNER_ALIASES.get(requested, requested)
+    from bot_config import RUNNERS
+
+    if requested not in RUNNERS:
+        return f"❌ 未知 runner：`{ctx.args}`\n可选：`codex`、`claude`（Claude Code）、`opencode`、`mimo`（MiMo Code）、`grok`（Grok CLI）、`maka`（Apache Maka）、`agy`（Antigravity CLI）、`qoder`（Qoder CLI）、`kiro`（Kiro CLI）、`pi`（earendil-works/pi）、`dots`（网页版 OpenAI Dots）"
+    model = _runner_default_model(ctx.bot, requested)
+    await ctx.store.set_runner(ctx.user_id, ctx.chat_id, requested, model=model)
+    return f"✅ 已切换 runner 为 `{requested}`，模型 `{model}`。已开始新 session。"
+
+
+# ── /model 面板：每个 runner 列哪些模型 ───────────────────────────────────
+
+# 固定清单的 runner：(按钮字, `/model` 后面的参数)
+_FIXED_MODEL_CHOICES: dict[str, tuple[tuple[str, str], ...]] = {
+    "claude": (("📖 Fable", "fable"), ("🧠 Opus", "opus"), ("⚡ Sonnet", "sonnet"), ("🐇 Haiku", "haiku")),
+    "opencode": (
+        ("🚀 Gemini 3.8 Flash", "gemini38"),
+        ("Gemini 3.7 Flash", "gemini37"),
+        ("🛠 3.1 Pro CustomTools", "customtools"),
+        ("💎 Gemini 3.1 Pro", "gemini-pro"),
+        ("⚡ Gemini 2.5 Flash", "gemini-flash"),
+    ),
+    "mimo": (("🧠 Opus 4.8", "mimo-opus"), ("⚡ Sonnet 4.6", "mimo-sonnet")),
+    "maka": (
+        ("🐋 DeepSeek V4 Flash", "maka-deepseek"),
+        ("🐋 DeepSeek V4 Pro", "maka-deepseek-pro"),
+        ("🆓 Nemotron 3 Ultra", "maka-free"),
+    ),
+    "kiro": (
+        ("🧭 Auto 1x", "kiro-auto"),
+        ("🧠 Opus 5.5 2x", "kiro-opus"),
+        ("⚡ Sonnet 5.5 1.3x", "kiro-sonnet"),
+        ("🪶 Haiku 4.5 0.4x", "kiro-haiku"),
+        ("🤖 GPT-5.6 Terra 2.2x", "kiro-gpt"),
+        ("☀️ GPT-5.6 Sol 4.4x", "kiro-gpt-sol"),
+        ("🌙 GPT-5.6 Luna 0.6x", "kiro-gpt-luna"),
+        ("🐋 DeepSeek 3.2 0.25x", "kiro-deepseek"),
+        ("🇨🇳 Qwen3 Coder 0.05x", "kiro-qwen"),
+    ),
+    "grok": (
+        ("🤖 GPT-5.4", "wow-gpt"),
+        ("🇨🇳 GLM-5.2", "wow-glm"),
+        ("🐋 DeepSeek V4", "wow-deepseek"),
+        ("🌙 Kimi K2.7", "wow-kimi"),
+    ),
+}
+
+# agy 两条鉴权通道的模型表不重叠（agy 1.5.9 `agy models` 实测）：
+#   API key：Gemini 4 四款 + 3.8/3.7/3.6 Flash + 3.1 Pro，没有 Claude/GPT；
+#   OAuth 订阅：按号的档位不同（免费/赠送号只有 3.8 Flash + Claude 4.6 + GPT-OSS，
+#   付费 Pro 有 Gemini 4），所以按这个 bot 的 `agy models` 实时出，拉不到才用兜底表。
+# 点了另一边的模型 agy 会直接报 not recognized，所以只列本 bot 那条通道的。
+_AGY_API_KEY_CHOICES = (
+    ("✴️ Gemini 4 Neon", "neon"),
+    ("💧 Gemini 4 Hydrogen", "hydrogen"),
+    ("🪨 Gemini 4 Carbon", "carbon"),
+    ("🔆 Gemini 4 Argon", "argon"),
+    ("🚀 Gemini 3.8 Flash", "flash"),
+    ("Gemini 3.7 Flash", "37"),
+    ("Gemini 3.6 Flash", "36"),
+    ("💎 Gemini 3.1 Pro", "pro"),
+)
+# 拉不到实时表时的兜底（免费/赠送号的那几款）。
+# 第三方模型保留 agy- 前缀：裸 opus / sonnet 是 Claude 的通用别名
+_AGY_OAUTH_FALLBACK_CHOICES = (
+    ("🚀 Gemini 3.8 Flash", "flash"),
+    ("🧠 Claude Opus 4.6", "agy-opus"),
+    ("⚡ Claude Sonnet 4.6", "agy-sonnet"),
+    ("GPT-OSS 120B", "agy-gpt"),
+)
+
+
+async def _agy_model_choices(ctx: CommandContext) -> list[tuple[str, str]]:
+    # 拿不到 profile 时按 bot_config 的默认（agy_model_provider="gemini"）算 API key。
+    if ctx.profile is None or _agy_api_key_provider(ctx.profile):
+        return list(_AGY_API_KEY_CHOICES)
+    # 订阅号的模型表因档而异（付费 Pro 有 Gemini 4），按 `agy models` 实时出
+    live_models = await _agy_live_models(ctx.bot)
+    if live_models:
+        return [(f"{_AGY_MODEL_EMOJI.get(mid, '')} {label}".strip(), _agy_model_cmd(mid)) for mid, label in live_models]
+    return list(_AGY_OAUTH_FALLBACK_CHOICES)
+
+
+async def _qoder_model_choices(ctx: CommandContext) -> list[tuple[str, str]]:
+    # 按钮跟着 `qodercli --list-models` 的实时表走（上下架很勤），拉不到才用内置表
+    from qoder_runner import QODER_FALLBACK_MODELS, qoder_model_label
+
+    names = await _qoder_live_models(ctx.bot) or QODER_FALLBACK_MODELS
+    return [(qoder_model_label(name), name) for name in names]
+
+
+def _pi_model_choices(ctx: CommandContext, model: str) -> list[tuple[str, str]]:
+    """当前用的那款前面带 ●。"""
+    from pi_runner import resolve_model as pi_resolve_model
+
+    try:
+        current = pi_resolve_model(model, getattr(ctx.profile, "name", None)).lower()
+    except Exception:
+        current = ""
+    return [(("● " if alias.lower() == current else "") + label, alias) for alias, label in pi_model_buttons()]
+
+
+async def _pi_balance_hint() -> str:
+    """收费的本地 provider（Venice / Lebrel）在正文里报余额。"""
+    from pi_runner import local_balance_lines
+
+    try:
+        lines = await asyncio.wait_for(asyncio.to_thread(local_balance_lines), timeout=8)
+    except Exception:
+        lines = []
+    return "\n" + "\n".join(lines) if lines else ""
+
+
+async def _model_choices(ctx: CommandContext, runner: str, model: str) -> tuple[list[tuple[str, str]], str]:
+    """这个 runner 的 /model 面板：([(按钮字, `/model` 参数)], 正文末尾的补充说明)。"""
+    if runner == "codex":
+        return [(label, slug) for slug, label in _codex_model_buttons()], ""
+    if runner == "agy":
+        return await _agy_model_choices(ctx), ""
+    if runner == "qoder":
+        return await _qoder_model_choices(ctx), "\n按钮上是每轮 credits 倍率；◑ 每天 22:00–8:00 打折"
+    if runner == "pi":
+        return _pi_model_choices(ctx, model), await _pi_balance_hint()
+    return list(_FIXED_MODEL_CHOICES.get(runner, _FIXED_MODEL_CHOICES["claude"])), ""
+
+
+async def _model_panel(ctx: CommandContext) -> Reply:
+    """裸 `/model`：当前模型 + 可切的模型。"""
+    store, chat_id = ctx.store, ctx.chat_id
+    cur = await store.get_current(ctx.user_id, chat_id)
+    raw = await store.get_current_raw(ctx.user_id, chat_id)
+    overridden = bool(raw.get("model_override"))
+    runner = ctx.runner_or_default(getattr(cur, "runner", ""))
+    if runner == "dots":
+        return "当前 runner：**dots**（网页版 OpenAI Dots）\n模型由 Dot 自己决定，这里没有可切换的模型。"
+    choices, hint = await _model_choices(ctx, runner, cur.model)
+    buttons = [_run_cmd_button(text, f"/model {arg}", chat_id) for text, arg in choices]
+    # 清除 override、回到 profile 默认（仅在已覆盖时给按钮）
+    if overridden:
+        buttons.append(_run_cmd_button("↩️ 跟随默认", "/model default", chat_id))
+    status = "（本 session 覆盖）" if overridden else "（跟随默认）"
+    followed = _session_model(store, {}, chat_id, runner)
+    default_line = (
+        f"profile 默认：**{store.default_model}**"
+        if followed == store.default_model
+        else f"本群默认：**{followed}**（profile 默认 {store.default_model}）"
+    )
+    return {
+        "text": (f"当前 runner：**{runner}**\n当前模型：**{cur.model}** {status}\n{default_line}{hint}"),
+        "buttons": buttons,
+        # 飞书卡片上收成一个下拉框（当前模型默认选中）；Telegram 仍是一排按钮
+        "select": {
+            "prefix": "/model ",
+            "placeholder": "切换模型",
+            "initial": _current_option_cmd(buttons, "/model ", cur.model, runner),
+            "keep": ["/model default"],
+        },
+    }
+
+
+# `/model default`、`/effort default` 这类「清掉覆盖」的写法
+_RESET_WORDS = frozenset({"default", "reset", "clear", "默认", "跟随默认"})
+
+
+@command(
+    "model",
+    help="`/model [名称]` — 切换当前 bot 后端支持的模型（也可填完整 ID；会重开 session；后端专属名不用带前缀，如 agy 上 `/model carbon`）",
+    lock_free=LockFree.WHEN_BARE,
+)
+async def handle_model(ctx: CommandContext) -> Reply:
+    store, user_id, chat_id, args = ctx.store, ctx.user_id, ctx.chat_id, ctx.args
+    if not args:
+        return await _model_panel(ctx)
+    # /model default|reset|clear|默认 → 清除 override，回落 profile 默认
+    if args.strip().lower() in _RESET_WORDS:
+        await store.set_model(user_id, chat_id, "")
+        raw = await store.get_current_raw(user_id, chat_id)
+        followed = _session_model(store, {}, chat_id, raw.get("runner") or "")
+        scope = "profile 默认" if followed == store.default_model else "本群默认"
+        return f"✅ 已清除模型覆盖，跟随{scope} `{followed}`。已开始新 session。"
+    cur = await store.get_current(user_id, chat_id)
+    model = resolve_model_alias(args, cur.runner)
+    if (cur.runner or "").lower() == "qoder":
+        # 下架的名字 qodercli 不报错、悄悄退回 auto，所以拿实时表先对一遍（顺便纠正大小写）
+        from qoder_runner import canonical_qoder_model
+
+        available = await _qoder_live_models(ctx.bot)
+        if available:
+            found = canonical_qoder_model(model, available)
+            if not found:
+                return (
+                    f"❌ Qoder 现在没有模型 `{model}`。\n"
+                    f"可选：{'、'.join(f'`{m}`' for m in available)}（发 `/model` 出按钮）"
+                )
+            model = found
+    from bot_config import is_model_compatible_with_runner
+
+    if not is_model_compatible_with_runner(model, cur.runner):
+        return (
+            f"❌ 模型 `{model}` 与当前 runner `{cur.runner}` 不兼容。\n"
+            f"请使用适用于 `{cur.runner}` 的模型（输入 `/model` 查看可选列表）。"
+        )
+    await store.set_model(user_id, chat_id, model)
+    return f"✅ 已切换模型为 `{model}`（仅本 session 覆盖，/model default 可清除）。已开始新 session。"
+
+
+@command(
+    "effort",
+    help="`/effort [级别]` — 设置当前对话推理强度（default / low / medium / high / xhigh / max / ultra）",
+    lock_free=LockFree.WHEN_BARE,
+)
+async def handle_effort(ctx: CommandContext) -> Reply:
+    store, user_id, chat_id, args = ctx.store, ctx.user_id, ctx.chat_id, ctx.args
+    cur = await store.get_current(user_id, chat_id)
+    runner = (cur.runner or "claude").lower()
+    levels, unsupported = _effort_levels_for(runner, cur.model)
+    if levels is None:
+        return unsupported
+
+    raw = await store.get_current_raw(user_id, chat_id)
+    overridden = bool(raw.get("effort_override"))
+    configured_default, from_chat = _default_effort_for(store, ctx.bot, runner, chat_id)
+    default_scope = "本群默认" if from_chat else "profile 默认"
+    effective = raw.get("effort_override") or configured_default or "CLI 默认"
+
+    if not args:
+        buttons = [
+            _run_cmd_button(
+                level.upper() if level in {"xhigh", "max", "ultra"} else level.title(), f"/effort {level}", chat_id
+            )
+            for level in levels
+        ]
+        if overridden:
+            buttons.append(_run_cmd_button("↩️ 跟随默认", "/effort default", chat_id))
+        status = "当前对话覆盖" if overridden else "跟随默认"
+        return {
+            "text": (
+                f"当前 runner：**{runner}**\n"
+                f"当前模型：**{cur.model}**\n"
+                f"当前推理强度：**{effective}**（{status}）\n"
+                f"{default_scope}：**{configured_default or 'CLI 默认'}**\n"
+                "可用档位受当前模型能力限制。"
+            ),
+            "buttons": buttons,
+            "select": {
+                "prefix": "/effort ",
+                "placeholder": "切换推理强度",
+                "initial": f"/effort {str(effective).lower()}",
+                "keep": ["/effort default"],
+            },
+        }
+
+    requested = args.strip().lower()
+    if requested in _RESET_WORDS:
+        await store.set_effort(user_id, chat_id, "")
+        default_label = configured_default or "CLI 默认"
+        return f"✅ 已清除推理强度覆盖，当前对话跟随 {default_scope} `{default_label}`；下一轮调用生效。"
+    if requested not in levels:
+        options = "、".join(f"`{level}`" for level in levels)
+        return f"❌ `{runner}` 不支持推理强度 `{args}`。可选：{options}、`default`。"
+    await store.set_effort(user_id, chat_id, requested)
+    return f"✅ 当前对话推理强度已设为 `{requested}`，下一轮调用生效（session 保持不变）。"
+
+
+async def _status_quota_line(runner: str, session_id: str | None) -> str:
+    """额度一行：codex 和 Claude 有，其它后端没有可查的地方。"""
+    if runner == "codex":
+        return await asyncio.to_thread(_format_codex_rate_line, session_id)
+    if runner in {"opencode", "mimo", "grok", "maka", "agy", "qoder", "kiro", "pi", "dots"}:
+        return ""
+    return await asyncio.to_thread(_get_quota_compact)
+
+
+def _status_effort_line(ctx: CommandContext, runner: str, override: str | None) -> str:
+    if runner not in {"claude", "codex", "grok", "maka", "agy", "qoder", "kiro", "pi"}:
+        return ""
+    effort = _effective_effort_label(ctx.store, ctx.bot, runner, override, ctx.chat_id)
+    if override:
+        source = "当前对话覆盖"
+    elif _default_effort_for(ctx.store, ctx.bot, runner, ctx.chat_id)[1]:
+        source = "跟随本群默认"
+    else:
+        source = "跟随默认"
+    return f"推理强度: `{effort}`（{source}）"
+
+
+@command("status", help="`/status` — 显示当前 session 信息", lock_free=LockFree.ALWAYS)
+async def handle_status(ctx: CommandContext) -> Reply:
+    chat_id = ctx.chat_id
+    cur = await ctx.store.get_current_raw(ctx.user_id, chat_id)
+    sid = cur.get("session_id") or "（新 session）"
+    runner = cur.get("runner") or getattr(ctx.profile, "runner", "claude")
+    model = _session_model(ctx.store, cur, chat_id, runner)
+    cwd = cur.get("cwd", "~")
+    workspace = cur.get("workspace") or "（未绑定）"
+    started = cur.get("started_at", "")[:16].replace("T", " ")
+    mode = cur.get("permission_mode") or "bypassPermissions"
+    runner = str(runner).lower()
+    context_line = _format_context_line(
+        cur.get("session_id"), model, runner=runner, current_usage=cur.get("last_usage") or None
+    )
+    quota_line = await _status_quota_line(runner, cur.get("session_id"))
+    effort_line = _status_effort_line(ctx, runner, cur.get("effort_override"))
+
+    lines = ["📊 **当前 Session 状态**", f"Session ID: `{sid}`", f"Runner: `{runner}`", f"模型: `{model}`"]
+    if effort_line:
+        lines.append(effort_line)
+    lines.extend(
+        [
+            f"权限模式: `{mode}`",
+            f"工作空间: `{workspace}`",
+            f"工作目录: `{cwd}`",
+            f"开始时间: {started}",
+            # 全局并发闸门现状（跨所有 profile / 群）：卡在"排队中"时看这行就知道
+            # 是被上限挡住了，还是真在跑。
+            f"全局并发: {RUN_GATE.describe()}",
+        ]
+    )
+    if context_line:
+        lines.append(context_line)
+    if quota_line:
+        lines.append(quota_line)
+    text = "\n".join(lines)
+    if not chat_id:
+        return text
+    body = _status_card_elements(lines, model=model, context_line=context_line)
+    return {"text": text, "buttons": [], "body": body} if body else text
+
+
+@command(
+    "mode",
+    help="`/mode [模式]` — 切换权限模式（default / plan / acceptEdits / bypassPermissions）",
+    lock_free=LockFree.WHEN_BARE,
+)
+async def handle_mode(ctx: CommandContext) -> Reply:
+    if not ctx.args:
+        cur = await ctx.store.get_current(ctx.user_id, ctx.chat_id)
+        return {
+            "text": f"当前模式：**{cur.permission_mode}**\n{VALID_MODES.get(cur.permission_mode, '')}",
+            "buttons": _mode_buttons(ctx.chat_id),
+        }
+    mode = MODE_ALIASES.get(ctx.args.lower(), ctx.args)
+    if mode not in VALID_MODES:
+        return f"❌ 未知模式：`{ctx.args}`\n可选：{', '.join(f'`{m}`' for m in VALID_MODES)}"
+    await ctx.store.set_permission_mode(ctx.user_id, ctx.chat_id, mode)
+    return f"✅ 已切换为 **{mode}** — {VALID_MODES[mode]}"
+
+
+@command("cd", help="`/cd [路径]` — 切换工具执行的工作目录")
+async def handle_cd(ctx: CommandContext) -> str:
+    if not ctx.args:
+        return "⚠️ 用法：`/cd [路径]`"
+    path = os.path.expanduser(ctx.args)
+    if not os.path.isdir(path):
+        return f"❌ 路径不存在：`{path}`"
+    old_name = (await ctx.store.get_current_raw(ctx.user_id, ctx.chat_id)).get("workspace", "")
+    await ctx.store.set_cwd(ctx.user_id, ctx.chat_id, path)
+    suffix = "，并解除原工作空间绑定" if old_name else ""
+    return f"✅ 工作目录已切换为 `{path}`{suffix}"
+
+
+@command("ls", help="`/ls [路径]` — 查看当前工作目录下的文件/目录", lock_free=LockFree.ALWAYS)
+async def handle_ls(ctx: CommandContext) -> str:
+    return await _list_directory(ctx.user_id, ctx.chat_id, ctx.store, ctx.args)
+
+
+@command("exec", help="`/exec <命令>` — 在当前 cwd 执行 shell 命令（30s 超时）")
+async def handle_exec(ctx: CommandContext) -> str:
+    return await _exec_shell(ctx.user_id, ctx.chat_id, ctx.store, ctx.args)
+
+
+@command("workspace", "ws", help="`/workspace` 或 `/ws` — 保存/切换群组工作空间", lock_free=LockFree.WHEN_BARE)
+async def handle_workspace(ctx: CommandContext) -> Reply:
+    return await _handle_workspace_command(ctx.args, ctx.user_id, ctx.chat_id, ctx.store)
+
+
+@command("skills", help="`/skills` — 列出已安装的 Claude Skills", lock_free=LockFree.ALWAYS)
+async def handle_skills(ctx: CommandContext) -> Reply:
+    # 走线程：要 os.walk 整个 plugins/skills 目录树，插件多时能卡住事件循环
+    return await asyncio.to_thread(_list_skills, ctx.chat_id)
+
+
+@command("mcp", help="`/mcp` — 列出已配置的 MCP Servers", lock_free=LockFree.ALWAYS)
+async def handle_mcp(ctx: CommandContext) -> str:
+    # 走线程：内部是 `claude mcp list` 子进程，最长 10s
+    return await asyncio.to_thread(_list_mcp)
+
+
+# ── /usage：每个 runner 一页 ──────────────────────────────────────────────
+
+
+@dataclass(frozen=True)
+class _UsageView:
+    """渲染一页 /usage 要的东西。"""
+
+    ctx: CommandContext
+    runner: str
+    cur: dict  # 会话原始记录
+
+    @property
+    def last_usage(self) -> dict:
+        return self.cur.get("last_usage") or {}
+
+    def model(self) -> str:
+        return _session_model(self.ctx.store, self.cur, self.ctx.chat_id, self.runner)
+
+    def context_line(self, model: str) -> str:
+        return _format_context_line(
+            self.cur.get("session_id"), model, runner=self.runner, current_usage=self.last_usage or None
+        )
+
+    def reply(self, lines: list[str], buttons: list[dict] | None = None) -> str | dict:
+        """没给按钮就只放一个刷新；没有 chat_id（按钮没处回传）时是纯文本。"""
+        text = "\n".join(lines)
+        if not buttons and self.ctx.chat_id:
+            buttons = [_run_cmd_button("🔄 刷新", "/usage", self.ctx.chat_id)]
+        return {"text": text, "buttons": buttons} if buttons else text
+
+
+async def _usage_dots(view: _UsageView) -> str:
+    # Dot 的额度算在 ChatGPT 账号上，这里查不到；顺手做一次连通性体检更有用
+    import dots_runner
+
+    profile_name = view.ctx.profile_name
+    lines = ["🫧 **OpenAI Dots 连接状态**", ""]
+    try:
+        st = await dots_runner.run_driver_oneshot(profile_name, "status")
+        lines.append(f"Dot：`{st.get('name') or '?'}`（房间 `{(st.get('room') or '?')[:12]}…`）")
+        lines.append("状态：" + (f"忙（{st.get('label')}）" if st.get("busy") else "空闲"))
+    except Exception as e:
+        lines.append(f"❌ 连不上 Dots 页面：{e}")
+    relay = "运行中" if dots_runner.relay_running(profile_name) else "没在跑"
+    lines.append(f"回复转发器：{relay}（豆包说的每一条都转到私聊）")
+    lines.append("额度：算在 ChatGPT 账号上，cc-lark 这边查不到。")
+    return "\n".join(lines)
+
+
+async def _usage_codex(view: _UsageView) -> Reply:
+    chat_id = view.ctx.chat_id
+    model = view.model()
+    lines = ["📊 **Codex 用量**", "", view.context_line(model)]
+    rate_limits = await asyncio.to_thread(_get_codex_rate_limits)
+    bar_lines = _codex_usage_bar_lines(rate_limits)
+    if bar_lines:
+        suffix = "（最近任务上报）" if rate_limits.get("_source") == "reported" else ""
+        lines.append("")
+        lines.append(f"**Codex 配额{suffix}**")
+        lines.extend(bar_lines)
+    else:
+        lines.append("Codex 配额: `实时获取失败，请稍后重试`")
+    codex_rows: list[dict] = []
+    try:
+        from codex_account_switcher import SHARED_NOTE, list_accounts_summary, mask_email
+
+        codex_rows = await asyncio.to_thread(list_accounts_summary)
+        active_row = next((r for r in codex_rows if r.get("active")), None)
+        if active_row:
+            lines.append("")
+            lines.append(f"账号：`{active_row['name']}`（{mask_email(active_row['email'])}）· {SHARED_NOTE}")
+    except Exception:
+        codex_rows = []
+    lines.append("")
+    lines.append("Runner: `codex`")
+    lines.append(f"模型: `{model}`")
+    buttons = _codex_switch_buttons(chat_id, for_usage=True, rows=codex_rows) if chat_id else []
+    if any(b["value"].get("action") == "switch_usage" for b in buttons):
+        lines.append("👇 点按钮切 codex 账号（只影响新任务）")
+    return view.reply(lines, buttons)
+
+
+# 查不到额度的后端：只报上下文 / runner / 模型
+_CONTEXT_ONLY_USAGE_TITLES = {
+    "opencode": "📈 **opencode 用量**",
+    "grok": "📈 **Grok CLI 用量**",
+    "mimo": "📈 **MiMo Code 用量**",
+    "maka": "📈 **Apache Maka 用量**",
+}
+
+
+async def _usage_context_only(view: _UsageView) -> Reply:
+    model = view.model()
+    lines = [_CONTEXT_ONLY_USAGE_TITLES[view.runner]]
+    ctx_line = view.context_line(model)
+    if ctx_line:
+        lines.append(ctx_line)
+    lines.append(f"Runner: `{view.runner}`")
+    lines.append(f"模型: `{model}`")
+    return view.reply(lines)
+
+
+async def _usage_qoder(view: _UsageView) -> Reply:
+    from qoder_runner import format_credits_suffix
+
+    model = view.model()
+    lines = ["📈 **Qoder CLI 用量**"]
+    ctx_line = view.context_line(model)
+    if ctx_line:
+        lines.append(ctx_line)
+    credits = format_credits_suffix(view.last_usage)
+    if credits:
+        lines.append(f"上一轮 credits: {credits}")
+    lines.append("Runner: `qoder`")
+    lines.append(f"模型: `{model}`")
+    lines.append("")
+    lines.extend(await asyncio.to_thread(_qoder_plan_lines, view.ctx.profile))
+    return view.reply(lines)
+
+
+async def _usage_kiro(view: _UsageView) -> Reply:
+    model = view.model()
+    lines = ["📈 **Kiro CLI 用量**"]
+    ctx_line = view.context_line(model)
+    if ctx_line:
+        lines.append(ctx_line)
+    turn = view.last_usage.get("_turn_credits")
+    if isinstance(turn, (int, float)):
+        lines.append(f"上一轮 credits: {turn:.2f}")
+    lines.append("Runner: `kiro`")
+    lines.append(f"模型: `{model}`")
+    lines.append("")
+    lines.extend(await asyncio.to_thread(_kiro_plan_lines, view.ctx.profile))
+    return view.reply(lines)
+
+
+async def _usage_pi(view: _UsageView) -> Reply:
+    from pi_runner import format_cost, is_local_model, resolve_model, session_cost
+
+    model = resolve_model(view.model(), view.ctx.profile_name)
+    lines = ["📈 **pi 用量**"]
+    ctx_line = view.context_line(model)
+    if ctx_line:
+        lines.append(ctx_line)
+    # PI_LOCAL_* 也接收费的兼容服务，不能凭注册路径判断是否免费。
+    turn = view.last_usage.get("_turn_cost_usd")
+    total = await asyncio.to_thread(session_cost, view.cur.get("session_id"))
+    if isinstance(turn, (int, float)) and turn > 0:
+        lines.append(f"上一轮估算：{format_cost(turn)}")
+    if isinstance(total, (int, float)) and total > 0:
+        lines.append(f"本会话累计估算：{format_cost(total)}")
+    lines.append("Runner: `pi`")
+    lines.append(f"模型: `{model}`")
+    if is_local_model(model):
+        lines.append("费用按 Pi 记录的价目估算。未记录费用不代表免费。")
+    else:
+        lines.append("走本机的 Gemini API key 计费；Gemini 4 价格是估算。")
+    return view.reply(lines)
+
+
+async def _agy_usage_title(agy_home: str, api_key_provider: str) -> str:
+    """标题里带上这个 bot 实际在用的 Google 号。"""
+    if agy_home:
+        # 这个 bot 有自己的 Google 登录：账号和额度都只看它的 HOME
+        acct_name, acct_email = "", await asyncio.to_thread(_agy_oauth_email, agy_home)
+    else:
+        acct_name, acct_email = await asyncio.to_thread(_agy_current_account)
+        if not (acct_name or acct_email) and not api_key_provider:
+            # Linux 没有 keychain，OAuth 登录态在 ~/.gemini 的凭证文件里
+            acct_email = await asyncio.to_thread(_agy_oauth_email)
+    who = acct_name or acct_email
+    return "📈 **Antigravity CLI 用量**" + (f" — 当前 `{who}`" if who else "")
+
+
+async def _usage_agy(view: _UsageView) -> Reply:
+    chat_id, profile = view.ctx.chat_id, view.ctx.profile
+    model = view.model()
+    agy_home = _agy_profile_home(profile)
+    api_key_provider = _agy_api_key_provider(profile)
+    lines = [await _agy_usage_title(agy_home, api_key_provider)]
+    ctx_line = view.context_line(model)
+    if ctx_line:
+        lines.append(ctx_line)
+    lines.append("")
+    if api_key_provider:
+        # API key 按量计费，没有订阅额度；别去查本机 OAuth 那个号的额度
+        lines.append(
+            f"订阅额度: `无——这个 bot 的 agy 走 API key（AGY_MODEL_PROVIDER={api_key_provider}），"
+            "按量计费、没有额度概念`"
+        )
+    else:
+        bar_lines = _agy_usage_bar_lines(await asyncio.to_thread(_fetch_agy_quota, profile))
+        if bar_lines:
+            lines.append("**订阅额度**")
+            lines.extend(bar_lines)
+        else:
+            lines.append("订阅额度: `拿不到——agy 没登录，或 /usage 查询失败`")
+    lines.append("")
+    lines.append("Runner: `agy`")
+    lines.append(f"模型: `{model}`")
+    # 底部账号切换按钮：点击即切本机全局 agy 凭证并原地重渲染 /usage。
+    # bot 用自己的 agy_home 时只留刷新按钮，因为全局那份不是它在用的号。
+    buttons = _agy_switch_buttons(chat_id, for_usage=True, include_accounts=not agy_home) if chat_id else []
+    if any(b.get("value", {}).get("action") == "switch_usage" for b in buttons):
+        lines.append("")
+        lines.append("👇 点账号按钮切换 Antigravity 账号 · 🔄 刷新用量：")
+    return view.reply(lines, buttons)
+
+
+_USAGE_PAGES = {
+    "dots": _usage_dots,
+    "codex": _usage_codex,
+    "qoder": _usage_qoder,
+    "kiro": _usage_kiro,
+    "pi": _usage_pi,
+    "agy": _usage_agy,
+    **dict.fromkeys(_CONTEXT_ONLY_USAGE_TITLES, _usage_context_only),
+}
+
+
+@command("usage", help="`/usage` — 查看当前 runner 的上下文/用量信息", lock_free=LockFree.ALWAYS)
+async def handle_usage(ctx: CommandContext) -> Reply:
+    cur = await ctx.store.get_current_raw(ctx.user_id, ctx.chat_id)
+    runner = ctx.runner_or_default(cur.get("runner"))
+    page = _USAGE_PAGES.get(runner)
+    if page is not None:
+        return await page(_UsageView(ctx=ctx, runner=runner, cur=cur))
+    # 走线程：_get_usage 内部 probe_all() 会给**每个账户**发一次真实 API 请求
+    # （单次就有 10s 超时）。留在事件循环里跑 = 这段时间全 profile 的卡片推送、
+    # 流式刷新、WS 回调集体冻住，正是「/usage 一点整个 bot 就卡住」的根因。
+    return await asyncio.to_thread(_get_usage, ctx.chat_id)
+
+
+# `/all switch <token>`、`/all model …` 是卡片上的按钮，会改本机全局凭证 / 配置，所以带参数要排队
+@command(
+    "all",
+    help="`/all` — 用量 + 服务器状态一张卡（刷新按钮两块一起刷）；管理员还能在卡上一键换默认模型（Fable / Opus / Sonnet / Haiku）和默认推理强度（Low ~ Max）：**私聊里改全局**（所有 Claude bot），**群里改只对本群生效**（有「跟随全局」按钮）；也可发 `/all model fable`、`/all effort high`、`/all model global`",
+    lock_free=LockFree.WHEN_BARE,
+)
+async def handle_all(ctx: CommandContext) -> Reply:
+    return await _get_all(ctx.args, ctx.user_id, ctx.chat_id, ctx.store, ctx.bot)
+
+
+# 裸 /cron 只列本群定时任务；暂停 / 恢复 / 删除走卡片按钮（cron_op）
+@command("cron", "crons", help="`/cron` — 本群的定时任务，卡片上直接暂停 / 恢复 / 删除", lock_free=LockFree.WHEN_BARE)
+async def handle_cron(ctx: CommandContext) -> Reply:
+    return await asyncio.to_thread(cron_overview, ctx.chat_id)
+
+
+@command("server", "sys", help="`/server` 或 `/sys` — 本机 CPU / 负载 / 内存 / 磁盘 / 进程一屏看")
+async def handle_server(ctx: CommandContext) -> Reply:
+    import server_stats
+
+    if not ctx.chat_id:
+        return await asyncio.to_thread(server_stats.get_report)
+    text, elements = await asyncio.to_thread(server_stats.get_report_rich)
+    reply = {"text": text, "buttons": [_run_cmd_button("🔄 刷新", "/server", ctx.chat_id)]}
+    if elements:
+        reply["body"] = elements  # 卡片上画指标卡 + 表格，text 是文字版
+    return reply
+
+
+@command(
+    "accounts",
+    help="`/accounts` — 账户全景（Claude runner：Max 用量 + 智能切换状态；agy runner：Antigravity 账号；codex runner：ChatGPT 账号的套餐 / 7 天用量 / 重置时间）",
+    lock_free=LockFree.ALWAYS,
+)
+async def handle_accounts(ctx: CommandContext) -> Reply:
+    cur = await ctx.store.get_current(ctx.user_id, ctx.chat_id)
+    runner = ctx.runner_or_default(getattr(cur, "runner", ""))
+    if runner == "agy":
+        return await asyncio.to_thread(_get_agy_accounts, ctx.chat_id)
+    if runner == "codex":
+        return await asyncio.to_thread(_get_codex_accounts, ctx.chat_id)
+    return await asyncio.to_thread(_get_accounts)
+
+
+@command(
+    "switch",
+    help="`/switch <账户>` — 切换本机全局账户（Claude Code；agy runner 下切 Antigravity 账号，`/switch save [名字]` 存当前号；codex runner 下切 ChatGPT 账号，本机所有 codex bot 共用，`/switch add` 手机设备码登录加新号、`/switch remove <名字>` 删快照）",
+)
+async def handle_switch(ctx: CommandContext) -> Reply:
+    cur = await ctx.store.get_current(ctx.user_id, ctx.chat_id)
+    runner = ctx.runner_or_default(getattr(cur, "runner", ""))
+    # agy 也有多号切换（凭证在 keychain 的 gemini/antigravity 条目里）
+    if runner == "agy":
+        return await asyncio.to_thread(_handle_agy_switch, ctx.args, ctx.chat_id)
+    # codex 也能切 ChatGPT 号（本机所有 codex bot 共用 ~/.codex/auth.json）
+    if runner == "codex":
+        return await _handle_codex_switch(ctx.args, ctx.user_id, ctx.chat_id, ctx.bot)
+    if runner != "claude":
+        return (
+            "⚠️ `/switch` 只用于 Claude Code / agy / codex 账号切换。\n"
+            f"当前 chat runner 是 `{runner}`；可先发送 `/runner claude` 或 `/runner agy`。"
+        )
+    name = ctx.args.strip()
+    if not name:
+        return await asyncio.to_thread(_get_account_switch_picker, ctx.chat_id)
+    return await asyncio.to_thread(_switch_claude_account, name)
+
+
+@command("stop", help="`/stop` — 停止当前正在运行的任务（请单独发送；同条消息后的文字不会执行）")
+async def handle_stop(ctx: CommandContext) -> str:
+    return "⏹ /stop 命令在消息队列外处理，如果看到这条说明当前没有运行中的任务。"
+
+
+@command(
+    "restart",
+    help="`/restart` — 热重启：换上新代码，正在跑的 Claude / Codex / agy 任务不中断（群聊需 @ 当前 bot）；新代码起不来就不重启。`/restart cold` 冷重启（打断任务、起来后自动续跑），`/restart force` 冷重启且跳过预检",
+)
+async def handle_restart(ctx: CommandContext) -> str:
+    # 真正重启必须由 dispatcher 统一编排：先把提醒发出去，再中断 active
+    # runs，最后触发 supervisor。这里绝不能先 _trigger_restart 再等调用方回复。
+    return "⚠️ 请单独发送 `/restart`；重启将由消息分发器安全执行。"
+
+
+@command(
+    "group", help="`/group add <chat_id> [cwd]` — 把群加白名单并设默认 cwd（实时生效 + 持久化到 .env）", admin_only=True
+)
+async def handle_group(ctx: CommandContext) -> str:
+    return await _handle_group_command(ctx.args, ctx.bot)
+
+
+@command(
+    "acl",
+    help="`/acl` — 操作者名单：`/acl add @某人`、`/acl remove @某人`、`/acl clear`、`/acl dm on|off`（只有管理员能用）",
+    admin_only=True,
+)
+async def handle_acl(ctx: CommandContext) -> str:
+    # 纯文本的 /acl 在 dispatcher 锁外处理（能拿到 @ 的人）；走到这里的是富文本 /
+    # 卡片按钮，没有 @ 目标，只能看名单、开关私聊、或写 ou_ id。
+    if ctx.bot is None:
+        return "❌ 内部错误：handler 缺少 bot 上下文"
+    return await user_acl.handle_acl_command(ctx.bot, ctx.user_id, ctx.chat_id, ctx.args)
+
+
+async def handle_command(cmd: str, args: str, user_id: str, chat_id: str, store: SessionStore, bot=None) -> Reply:
+    """处理命令，返回回复文本 / 卡片。返回 None 表示不是 bot 命令，应转发给 Claude（如 /commit 等 skill）。"""
+    entry = registry.find(cmd)
+    if entry is None:
+        return None
+    if entry.admin_only and bot is not None and not user_acl.is_admin(bot.profile, user_id):
+        return f"⛔ 只有管理员能用 `/{entry.name}`。"
+    return await entry.handler(CommandContext(cmd, args, user_id, chat_id, store, bot))

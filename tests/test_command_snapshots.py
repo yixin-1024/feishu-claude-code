@@ -36,6 +36,7 @@ import server_stats
 import session_store
 import user_acl
 from bot_config import Profile
+from command_handlers import registry
 from run_control import RUN_GATE
 
 SNAPSHOT_FILE = Path(__file__).parent / "snapshots" / "commands.json"
@@ -722,7 +723,7 @@ def test_case_names_are_unique_and_snapshots_have_no_leftovers(golden):
 def test_every_command_has_a_snapshot():
     covered = {line.split()[0][1:] for _, line, _ in CASES}
     shortcuts = {*commands.MODEL_SHORTCUTS, *commands.EFFORT_SHORTCUTS}
-    assert covered >= commands.BOT_COMMANDS - shortcuts
+    assert covered >= registry.all_names() - shortcuts
 
 
 # ── 命令的归类：谁算 bot 命令、谁免排队 ───────────────────────────────────
@@ -737,9 +738,9 @@ SHORTCUTS = {
 
 
 def test_command_classification_is_pinned():
-    assert commands.BOT_COMMANDS == ALWAYS_LOCK_FREE | LOCK_FREE_WHEN_BARE | QUEUED | SHORTCUTS
-    assert {c for c in commands.BOT_COMMANDS if commands.is_lock_free_command(c, "")} == (
+    assert registry.all_names() == ALWAYS_LOCK_FREE | LOCK_FREE_WHEN_BARE | QUEUED | SHORTCUTS
+    assert {c for c in registry.all_names() if commands.is_lock_free_command(c, "")} == (
         ALWAYS_LOCK_FREE | LOCK_FREE_WHEN_BARE
     )
-    assert {c for c in commands.BOT_COMMANDS if commands.is_lock_free_command(c, "x")} == ALWAYS_LOCK_FREE
+    assert {c for c in registry.all_names() if commands.is_lock_free_command(c, "x")} == ALWAYS_LOCK_FREE
     assert not commands.is_lock_free_command("commit", "")

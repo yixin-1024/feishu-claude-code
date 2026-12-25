@@ -18,6 +18,7 @@ import lark_oapi as lark
 import commands
 import feishu_client as fc
 import server_stats
+from command_handlers import help_page, registry
 from feishu_client import FeishuClient
 
 
@@ -306,14 +307,14 @@ def test_all_without_chat_is_plain_text(monkeypatch):
 
 
 def test_all_registration_and_toast():
-    assert "all" in commands.BOT_COMMANDS
+    assert "all" in registry.all_names()
     assert commands.is_lock_free_command("all", "")
     assert not commands.is_lock_free_command("all", "switch token2")
     assert commands.run_cmd_toast("/all") == "正在刷新…"
     assert commands.run_cmd_toast("/all switch token2") == "正在切换到 token2…"
     assert commands.run_cmd_toast("/usage") == "正在刷新用量…"
     assert commands.run_cmd_toast("/server") == "/server"
-    assert "`/all`" in commands.HELP_TEXT
+    assert "`/all`" in help_page.render()
 
 
 # ── 飞书卡片排版 ──────────────────────────────────────────────

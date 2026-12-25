@@ -10,6 +10,7 @@
 import pytest
 
 import commands
+from command_handlers import help_page, registry
 from commands import (
     MODEL_SHORTCUT_TARGETS,
     MODEL_SHORTCUTS,
@@ -43,13 +44,13 @@ AGY_SHORTCUTS = {
 def test_shortcuts_registered_aliased_and_documented():
     assert ("fable", "opus", "sonnet", "haiku", *AGY_SHORTCUTS) == MODEL_SHORTCUTS
     for cmd in MODEL_SHORTCUTS:
-        assert cmd in commands.BOT_COMMANDS, cmd
+        assert cmd in registry.all_names(), cmd
         # 切模型要写 session，不能被当成免排队的只读命令
         assert not commands.is_lock_free_command(cmd, ""), cmd
-    assert "`/fable` `/opus` `/sonnet` `/haiku`" in commands.HELP_TEXT
-    assert "直接执行后面的指令" in commands.HELP_TEXT
-    assert "`/flash` `/neon` `/hydrogen` `/carbon` `/argon`" in commands.HELP_TEXT
-    assert "仅 agy runner 可用" in commands.HELP_TEXT
+    assert "`/fable` `/opus` `/sonnet` `/haiku`" in help_page.render()
+    assert "直接执行后面的指令" in help_page.render()
+    assert "`/flash` `/neon` `/hydrogen` `/carbon` `/argon`" in help_page.render()
+    assert "仅 agy runner 可用" in help_page.render()
 
 
 def test_shortcut_targets_match_model_command_on_their_runner():

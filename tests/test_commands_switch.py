@@ -3,6 +3,7 @@ from types import SimpleNamespace
 import pytest
 
 import commands
+from command_handlers import help_page, registry
 
 
 class _Store:
@@ -84,8 +85,8 @@ def test_switch_helper_preserves_identity_warning(monkeypatch):
 
 
 def test_switch_is_registered_and_documented():
-    assert "switch" in commands.BOT_COMMANDS
-    assert "/switch <账户>" in commands.HELP_TEXT
+    assert "switch" in registry.all_names()
+    assert "/switch <账户>" in help_page.render()
 
 
 @pytest.mark.asyncio

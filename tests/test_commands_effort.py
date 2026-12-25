@@ -4,6 +4,7 @@ import pytest
 
 import commands
 from bot_config import CLAUDE_EFFORT_LEVELS, CODEX_EFFORT_LEVELS
+from command_handlers import help_page, registry
 from session_store import SessionStore
 
 
@@ -32,9 +33,9 @@ def _button_commands(reply: dict) -> list[str]:
 
 
 def test_effort_is_registered_and_documented():
-    assert "effort" in commands.BOT_COMMANDS
-    assert "/effort [级别]" in commands.HELP_TEXT
-    assert "default / low / medium" in commands.HELP_TEXT
+    assert "effort" in registry.all_names()
+    assert "/effort [级别]" in help_page.render()
+    assert "default / low / medium" in help_page.render()
 
 
 @pytest.mark.asyncio

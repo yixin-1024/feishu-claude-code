@@ -9,6 +9,7 @@
 import pytest
 
 import commands
+from command_handlers import help_page, registry
 from commands import EFFORT_SHORTCUTS, EffortShortcutUnavailable, apply_effort_shortcut
 from session_store import SessionStore
 
@@ -20,10 +21,10 @@ def _store(tmp_path, runner: str = "claude", model: str = "claude-sonnet-4-6") -
 def test_effort_shortcuts_registered_and_documented():
     assert EFFORT_SHORTCUTS == ("low", "medium", "high", "xhigh", "max")
     for cmd in EFFORT_SHORTCUTS:
-        assert cmd in commands.BOT_COMMANDS, cmd
+        assert cmd in registry.all_names(), cmd
         # 切档要写 session，不能被当成免排队的只读命令
         assert not commands.is_lock_free_command(cmd, ""), cmd
-    assert "`/low` `/medium` `/high` `/xhigh` `/max`" in commands.HELP_TEXT
+    assert "`/low` `/medium` `/high` `/xhigh` `/max`" in help_page.render()
 
 
 @pytest.mark.asyncio
