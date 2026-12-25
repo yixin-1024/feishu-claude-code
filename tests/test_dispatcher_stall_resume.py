@@ -114,7 +114,7 @@ async def test_incomplete_task_never_reports_success_or_restarts_budget():
     assert result is None
     assert len(calls) == 1
     body = bot.feishu.update_card_final.await_args.args[1]
-    assert "任务未完成" in body
+    assert "任务未完成" in body and "IncompleteTaskError" not in body
     assert "正在扫描" in body
     assert "配额恢复" not in body
     bot.store.on_agent_response.assert_awaited_once_with(

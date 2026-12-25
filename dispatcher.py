@@ -4673,7 +4673,7 @@ def _format_run_error(exc: Optional[BaseException]) -> str:
     """
     if exc is None:
         return "（未知错误）"
-    raw = f"{type(exc).__name__}: {exc}"
+    raw = str(exc) if isinstance(exc, IncompleteTaskError) else f"{type(exc).__name__}: {exc}"
     s = _ANSI_RE.sub("", raw)
     s = s.translate({ord(c): None for c in _CTRL_CHARS})
     s = re.sub(r"[ \t]+", " ", s)

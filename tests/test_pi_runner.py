@@ -10,6 +10,7 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import pi_runner
+from auto_continue import IncompleteTaskError
 from pi_runner import run_pi
 
 
@@ -695,7 +696,7 @@ def test_thinking_shown_on_card_but_not_in_result(monkeypatch, sessions):
 
 
 def test_thinking_after_text_gets_blank_line(monkeypatch, sessions):
-    stream = [STREAM[0], STREAM[3], _delta("先看看"), _thinking_end("hmm"), _delta("好"), STREAM[-2], STREAM[-1]]
+    stream = [STREAM[0], STREAM[3], _delta("先看看"), _thinking_end("hmm"), _delta("好"), _end("stop", "先看看好"), STREAM[-2], STREAM[-1]]
     chunks = []
     _patch_exec(monkeypatch, [FakeProc(stream)], {})
     _run(sessions, on_text_chunk=chunks.append)
@@ -736,3 +737,42 @@ def test_skill_args_follow_claude_home(monkeypatch, tmp_path):
     assert pi_runner._skill_args(str(cwd)) == ["--skill", str(spx)]
     # claude_home 下没有 skills 目录：什么都不带，也不退回 ~/.claude/skills
     assert pi_runner._skill_args(str(cwd), str(tmp_path / "empty")) == []
+
+
+def _end(reason, text=""):
+    return _j({"type": "message_end", "message": {
+        "role": "assistant", "stopReason": reason,
+        "content": [{"type": "text", "text": text}] if text else [],
+    }})
+
+
+@pytest.mark.parametrize("tail,rc,why", [
+    ([_end("length")], 0, "上限"),
+    ([_delta("半截"), _end("length", "半截")], 0, "上限"),
+    ([STREAM[3], _end("length", "半截")], 0, "上限"),
+    ([_end("aborted", "半截"), STREAM[-1]], 0, "中止"),
+    ([_j({"type": "agent_settled", "aborted": True})], 0, "中止"),
+    ([_end("stop")], 0, "正文"),
+    ([], 0, "工具"),
+    ([STREAM[3], _delta("半截")], 0, "结束"),
+    ([STREAM[3], _delta("半截")], 1, "退出"),
+    ([_end("stop", "看似完成")], -9, "退出"),
+])
+def test_progress_is_not_a_final_answer(monkeypatch, sessions, tail, rc, why):
+    chunks = []
+    _patch_exec(monkeypatch, [FakeProc(STREAM[:8] + tail, returncode=rc)], {})
+    with pytest.raises(IncompleteTaskError, match=why) as error:
+        _run(sessions, on_text_chunk=chunks.append)
+    assert error.value.cc_session_id == SID
+    assert not getattr(error.value, "cc_retryable_resume", False)
+    assert chunks[0] == "先看看"
+    if why == "上限" and len(tail) == 2:
+        assert "".join(chunks).count("半截") == 1
+
+
+def test_output_limit_then_pi_retry_succeeds(monkeypatch, sessions):
+    stream = STREAM[:8] + [_end("length", "草稿"),
+                           _j({"type": "compaction_end", "willRetry": True}),
+                           _end("stop", "完整回答"), STREAM[-1]]
+    _patch_exec(monkeypatch, [FakeProc(stream)], {})
+    assert _run(sessions) == ("完整回答", SID, False)

@@ -14,7 +14,7 @@ agent_start / turn_start / message_start / message_update（assistantMessageEven
 text_delta / thinking_delta / toolcall_* 增量）/ message_end（权威消息：content、usage、
 cost、stopReason、errorMessage）/ tool_execution_start|update|end / turn_end /
 agent_end / agent_settled。stdout 只有 JSONL，告警和日志在 stderr。
-⚠️ 模型出错（stopReason=error/aborted）时 JSON 模式退出码仍是 0，要自己看 message_end。
+⚠️ 模型出错、中止或截断（stopReason=error/aborted/length）时 JSON 模式退出码仍是 0，要自己看 message_end。
 
 会话：pi 的会话是一个 jsonl 文件，id 在会话头里。默认按 cwd 分目录存，换了 cwd 再用
 `--session <id>` 会在终端里问「Fork this session into current directory? [y/N]」，
@@ -80,6 +80,7 @@ import shutil
 import tempfile
 from typing import Callable, Optional
 
+from auto_continue import IncompleteTaskError
 from bot_config import (
     pi_local_env,
     pi_local_models,
@@ -783,8 +784,10 @@ async def run_pi(
             except Exception:  # noqa: BLE001
                 pass
 
-        full_text = ""
+        text_tail = ""
         last_text = ""
+        last_stop = ""
+        settled_aborted = False
         new_session_id: Optional[str] = None
         text_started_in_message = False
         show_thinking = _show_thinking()
@@ -843,6 +846,7 @@ async def run_pi(
                 elif etype == "message_start":
                     if (data.get("message") or {}).get("role") == "assistant":
                         text_started_in_message = False
+                        last_stop, last_text, error_msg = "pending", "", ""
 
                 elif etype == "message_update":
                     ev = data.get("assistantMessageEvent") or {}
@@ -851,10 +855,10 @@ async def run_pi(
                         if not chunk:
                             continue
                         # 工具调用前后是两条 assistant 消息，中间补个空行，别把两段话粘在一起
-                        if not text_started_in_message and full_text and not full_text.endswith("\n"):
+                        if not text_started_in_message and text_tail and text_tail != "\n":
                             chunk = "\n\n" + chunk
                         text_started_in_message = True
-                        full_text += chunk
+                        text_tail = chunk[-1]
                         if thought_shown_last:
                             chunk = chunk.lstrip("\n")
                             thought_shown_last = False
@@ -863,7 +867,7 @@ async def run_pi(
                         line = _thinking_line(ev.get("content"))
                         if line:
                             # 只上卡片（成为收尾「🔍 过程」的一部分），不进返回的正文
-                            prefix = "\n\n" if (full_text and not thought_shown_last) else ""
+                            prefix = "\n\n" if (text_tail and not thought_shown_last) else ""
                             thought_shown_last = True
                             await _fire_callback(on_text_chunk, prefix + line + "\n\n")
 
@@ -871,9 +875,8 @@ async def run_pi(
                     msg = data.get("message") or {}
                     if msg.get("role") != "assistant":
                         continue
-                    text = _message_text(msg).strip()
-                    if text:
-                        last_text = text
+                    # 权威正文只取最后一条，即使为空也不能沿用工具调用前的进度。
+                    last_text = _message_text(msg).strip()
                     usage = msg.get("usage") or {}
                     if usage:
                         last_usage = _context_usage(usage)
@@ -881,11 +884,11 @@ async def run_pi(
                         cost = (usage.get("cost") or {}).get("total")
                         if isinstance(cost, (int, float)):
                             turn_cost += float(cost)
-                    stop = str(msg.get("stopReason") or "")
-                    if stop in ("error", "aborted"):
-                        error_msg = str(msg.get("errorMessage") or stop)
-                    elif stop:
-                        error_msg = ""
+                    last_stop = str(msg.get("stopReason") or "")
+                    error_msg = str(msg.get("errorMessage") or "error") if last_stop == "error" else ""
+
+                elif etype == "agent_settled":
+                    settled_aborted = bool(data.get("aborted"))
 
                 elif etype == "tool_execution_start":
                     name = str(data.get("toolName") or "tool")
@@ -936,13 +939,30 @@ async def run_pi(
                 usage_out["_turn_cost_usd"] = round(turn_cost, 6)
             await _fire_callback(on_usage, usage_out)
 
+        # Pi 可能在 length 后自动压缩并补答，读完整轮再判断。中止和截断保留
+        # 进度与会话，不能按瞬时上游错误重发（工具可能已执行）。
+        if settled_aborted or last_stop == "aborted":
+            raise IncompleteTaskError("Pi 已中止本轮回复。", new_session_id)
+        if last_stop == "length":
+            if last_text and not text_started_in_message:
+                await _fire_callback(on_text_chunk, ("\n\n" if text_tail else "") + last_text)
+            raise IncompleteTaskError("Pi 达到单次输出上限，回复被截断。", new_session_id)
         if error_msg:
             exc = RuntimeError(f"pi 执行出错：{error_msg[:800]}")
             if new_session_id:
                 exc.cc_session_id = new_session_id
                 exc.cc_retryable_resume = not is_fatal_error_text(error_msg)
             raise exc
-        return (last_text or full_text).strip(), new_session_id, proc.returncode, stderr_text
+        if proc.returncode not in (0, None):
+            if last_stop or text_tail:
+                raise IncompleteTaskError(f"Pi 异常退出（{proc.returncode}），请核对已执行的步骤。", new_session_id)
+        elif last_stop == "toolUse":
+            raise IncompleteTaskError("Pi 调用工具后没有给出最终回复。", new_session_id)
+        elif last_stop != "stop":
+            raise IncompleteTaskError("未收到 Pi 正常结束回复的信号。", new_session_id)
+        elif not last_text:
+            raise IncompleteTaskError("Pi 最后一条回复没有正文。", new_session_id)
+        return last_text, new_session_id, proc.returncode, stderr_text
 
     used_fresh_session_fallback = False
     try:
@@ -960,8 +980,6 @@ async def run_pi(
         shutil.rmtree(tmp_dir, ignore_errors=True)
 
     if returncode not in (0, None):
-        if final_text:
-            return final_text, new_session_id, used_fresh_session_fallback
         exc = RuntimeError(f"pi exited with code {returncode}: {stderr_text[-500:] or 'no stderr'}")
         if returncode > 0 and new_session_id and not is_fatal_error_text(stderr_text):
             exc.cc_session_id = new_session_id
