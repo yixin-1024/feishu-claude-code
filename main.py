@@ -43,6 +43,8 @@ from runtime import install_loop_proxy, install_ws_timeout
 install_loop_proxy()
 install_ws_timeout()
 
+from lark_oapi.event.callback.model.p2_card_action_trigger import P2CardActionTriggerResponse
+
 import all_autorefresh
 import dispatcher
 import external_api
@@ -53,6 +55,7 @@ import inbox_watcher
 import runtime
 import telegram_gateway
 from bot_instance import BotInstance, set_registry
+from command_handlers import account_admin
 from scheduler import (
     ThreadDelivery,
     cancel_wake,
@@ -116,6 +119,14 @@ def _thread_delivery() -> ThreadDelivery:
         notify_resume_skipped=dispatcher.notify_resume_skipped,
         is_duplicate_event=dispatcher._is_duplicate_event,
     )
+
+
+def _on_card_action(bot: BotInstance, data):
+    """长连接的卡片点击：先拦非管理员的切号按钮，其余原样交给 dispatcher（验签、去重都在那边）。"""
+    value = data.event.action.value or {}
+    if denied := account_admin.button_denied(bot, data.event.operator.open_id, value.get("action", "")):
+        return P2CardActionTriggerResponse({"toast": {"type": "warning", "content": denied}})
+    return dispatcher.on_card_action(bot, data)
 
 
 def _make_reload_all(ext_cfg_path: str):
@@ -228,7 +239,7 @@ def main():  # noqa: C901
         bots=_bots,
         bindings=runtime.RuntimeBindings(
             on_lark_message=dispatcher.handle_message_async,
-            on_card_action=dispatcher.on_card_action,
+            on_card_action=_on_card_action,
             spawn_fn=dispatcher.handle_spawn,
             on_lark_recall=dispatcher.handle_recall_async,
             start_telegram_polling=telegram_gateway.start_polling,

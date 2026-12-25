@@ -3,16 +3,15 @@
 import asyncio
 from datetime import datetime
 
-import user_acl
-from command_handlers import card_buttons
+from command_handlers import account_admin, card_buttons
 
 # `/switch` 在 codex runner 下的保留子命令（不能当账号名用）
 _CODEX_SWITCH_SUBCMDS = {"save", "remove", "rm", "list", "ls", "add", "login", "login-check", "login-cancel"}
-CODEX_ADMIN_ONLY = "⛔ 只有管理员能切换 / 添加 / 删除 codex 账号。"
+CODEX_ADMIN_ONLY = account_admin.admin_only_text("codex")
 
 
 def codex_is_admin(bot, user_id: str) -> bool:
-    return bot is None or user_acl.is_admin(bot.profile, user_id)
+    return account_admin.is_account_admin(bot, user_id)
 
 
 def codex_switch_buttons(chat_id: str, *, for_usage: bool = False, rows: list[dict] | None = None) -> list[dict]:

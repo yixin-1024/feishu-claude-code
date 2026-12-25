@@ -533,6 +533,11 @@ def handle_callback(bot: BotInstance, cq: dict, submit: Callable) -> None:
         ack(run_cmd_toast(cmd_text))
         return
     if action == "switch_usage":
+        from command_handlers.account_admin import button_denied
+
+        if denied := button_denied(bot, user_id, action):
+            ack(denied, alert=True)
+            return
         name = value.get("name", "")
         if name:
             submit(dispatcher.handle_switch_usage(bot, user_id, chat_id, name, card_key))

@@ -277,7 +277,7 @@ python3 main.py
 |------|------|
 | `/usage` | 查看当前 runner 的上下文/用量信息（Claude 系带 5h/7d 用量和重置时间）|
 | `/accounts` | 查看已保存的 Claude Max 账户及自动切换状态；codex runner 下看 ChatGPT 账号（打码邮箱 / 套餐 / 7 天用量 / 重置时间 / 切换按钮） |
-| `/switch <账户>` | 在 Claude runner 下切换本机全局 Claude Code 账户；codex runner 下切换 ChatGPT 账号（见下） |
+| `/switch <账户>` | 切号只限管理员（没配 `<P>_ADMIN_OPEN_IDS` 就不限），卡片按钮也一样。在 Claude runner 下切换本机全局 Claude Code 账户；codex runner 下切换 ChatGPT 账号（见下） |
 | `/skills` | 列出已安装的 Claude Skills |
 | `/mcp` | 列出 MCP Servers |
 | `/help` | 帮助 |

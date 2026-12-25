@@ -1179,6 +1179,11 @@ class _CardCallbackHandler(BaseHTTPRequestHandler):
             toast_content = run_cmd_toast(cmd_text)
             self._respond(200, {"toast": {"type": "info", "content": toast_content}})
         elif action_type == "switch_usage":
+            from command_handlers.account_admin import button_denied
+
+            if denied := button_denied(bot, user_id, action_type):
+                self._respond(200, {"toast": {"type": "warning", "content": denied}})
+                return
             name = value.get("name", "")
             if name:
                 _submit(_handlers.handle_switch_usage(bot, user_id, chat_id, name, clicked_msg_id))

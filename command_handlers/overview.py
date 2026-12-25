@@ -7,6 +7,7 @@ from datetime import datetime
 import quota_format
 import user_acl
 from command_handlers import (
+    account_admin,
     agy_accounts,
     card_buttons,
     claude_accounts,
@@ -97,8 +98,8 @@ async def _apply_all_action(ctx: CommandContext, runner: str, in_group: bool, is
         switch = {"agy": agy_accounts.switch_agy_account, "codex": codex_accounts.switch_codex_account}.get(
             runner, claude_accounts.switch_claude_account
         )
-        if runner == "codex" and not codex_accounts.codex_is_admin(bot, ctx.user_id):
-            result = codex_accounts.CODEX_ADMIN_ONLY
+        if not account_admin.is_account_admin(bot, ctx.user_id):
+            result = account_admin.admin_only_text(runner)
         else:
             result = await asyncio.to_thread(switch, sub[1].strip())
         first = (result or "").split("\n", 1)[0].strip()

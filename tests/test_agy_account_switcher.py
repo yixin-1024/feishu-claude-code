@@ -315,5 +315,5 @@ async def test_switch_logout_subcommand_routes_to_logout(monkeypatch):
 
 
 def test_remove_subcommand_requires_name(monkeypatch):
-    reply = agy_accounts.handle_agy_switch("remove", "oc")
+    reply = agy_accounts.handle_agy_switch("remove", "ou", "oc", None)
     assert "用法" in reply

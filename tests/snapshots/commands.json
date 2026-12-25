@@ -2267,6 +2267,39 @@
    "text": "📊 **Claude 用量** · 当前 `work`\n\n剩余 **45%** · 01/01 08:00 重置\n5 小时剩余 **60%** · 01/01 08:00 重置\nFable 剩余 **70%**\n\n**其他账户**\n`home` ✅ 剩 90% · 01/01 08:00 重置 · Fable 剩 70%（推荐切换）\n`dead` ⚠️ token 失效\n`full` ❌ 剩 0% · ⛔ 已撞墙 · 01/01 08:00 重置 · 5 小时剩 80% · 01/01 08:00 重置 · Fable 剩 70%\n\n自动切换：⏸ 未启用（`.env` 设 `ACCOUNT_AUTO_SWITCH=1` 打开）\n👇 点按钮切换 Claude Code 账户"
   }
  },
+ "all-switch-agy-notadmin": {
+  "reply": {
+   "after": "🖥 server compact=True",
+   "buttons": [
+    {
+     "text": "● g1",
+     "value": {
+      "action": "run_cmd",
+      "cid": "oc_group:omt_topic",
+      "cmd": "/all switch g1"
+     }
+    },
+    {
+     "text": "g2",
+     "value": {
+      "action": "run_cmd",
+      "cid": "oc_group:omt_topic",
+      "cmd": "/all switch g2"
+     }
+    },
+    {
+     "text": "🔄 刷新",
+     "value": {
+      "action": "run_cmd",
+      "cid": "oc_group:omt_topic",
+      "cmd": "/all"
+     }
+    }
+   ],
+   "corner": "<时刻> 刷新",
+   "text": "📈 **Antigravity CLI 用量** — 当前 `g1`\n\n⛔ 只有管理员能切换 / 添加 / 删除 agy 账号。\n上下文: （暂无数据，发一条消息后可见）\n\n订阅额度: `无——这个 bot 的 agy 走 API key（AGY_MODEL_PROVIDER=gemini），按量计费、没有额度概念`\n\nRunner: `agy`\n模型: `gemini-3.8-flash`\n\n👇 点账号按钮切换 Antigravity 账号 · 🔄 刷新用量："
+  }
+ },
  "all-switch-bad": {
   "reply": {
    "after": "🖥 server compact=True",
@@ -2477,6 +2510,203 @@
    ],
    "corner": "<时刻> 刷新",
    "text": "📊 **Codex 账号**\n\n⛔ 只有管理员能切换 / 添加 / 删除 codex 账号。\n\n● `c1` 剩 **60%** · 01/01 08:00 重置 (<倒计时>)\n`c2` ⚠️ 查不到：401"
+  }
+ },
+ "all-switch-noadmins": {
+  "reply": {
+   "after": "🖥 server compact=True",
+   "buttons": [
+    {
+     "text": "● work",
+     "value": {
+      "action": "run_cmd",
+      "cid": "oc_group:omt_topic",
+      "cmd": "/all switch work"
+     }
+    },
+    {
+     "text": "home",
+     "value": {
+      "action": "run_cmd",
+      "cid": "oc_group:omt_topic",
+      "cmd": "/all switch home"
+     }
+    },
+    {
+     "text": "dead",
+     "value": {
+      "action": "run_cmd",
+      "cid": "oc_group:omt_topic",
+      "cmd": "/all switch dead"
+     }
+    },
+    {
+     "text": "full",
+     "value": {
+      "action": "run_cmd",
+      "cid": "oc_group:omt_topic",
+      "cmd": "/all switch full"
+     }
+    },
+    {
+     "text": "🔄 刷新",
+     "value": {
+      "action": "run_cmd",
+      "cid": "oc_group:omt_topic",
+      "cmd": "/all"
+     }
+    },
+    {
+     "group": "**本群默认模型**（全局 Opus）",
+     "text": "● 跟随全局",
+     "value": {
+      "action": "run_cmd",
+      "cid": "oc_group:omt_topic",
+      "cmd": "/all model global"
+     }
+    },
+    {
+     "group": "**本群默认模型**（全局 Opus）",
+     "text": "Fable",
+     "value": {
+      "action": "run_cmd",
+      "cid": "oc_group:omt_topic",
+      "cmd": "/all model fable"
+     }
+    },
+    {
+     "group": "**本群默认模型**（全局 Opus）",
+     "text": "Opus",
+     "value": {
+      "action": "run_cmd",
+      "cid": "oc_group:omt_topic",
+      "cmd": "/all model opus"
+     }
+    },
+    {
+     "group": "**本群默认模型**（全局 Opus）",
+     "text": "Sonnet",
+     "value": {
+      "action": "run_cmd",
+      "cid": "oc_group:omt_topic",
+      "cmd": "/all model sonnet"
+     }
+    },
+    {
+     "group": "**本群默认模型**（全局 Opus）",
+     "text": "Haiku",
+     "value": {
+      "action": "run_cmd",
+      "cid": "oc_group:omt_topic",
+      "cmd": "/all model haiku"
+     }
+    },
+    {
+     "group": "**本群默认推理强度**（全局 CLI 默认）",
+     "text": "● 跟随全局",
+     "value": {
+      "action": "run_cmd",
+      "cid": "oc_group:omt_topic",
+      "cmd": "/all effort global"
+     }
+    },
+    {
+     "group": "**本群默认推理强度**（全局 CLI 默认）",
+     "text": "Low",
+     "value": {
+      "action": "run_cmd",
+      "cid": "oc_group:omt_topic",
+      "cmd": "/all effort low"
+     }
+    },
+    {
+     "group": "**本群默认推理强度**（全局 CLI 默认）",
+     "text": "Medium",
+     "value": {
+      "action": "run_cmd",
+      "cid": "oc_group:omt_topic",
+      "cmd": "/all effort medium"
+     }
+    },
+    {
+     "group": "**本群默认推理强度**（全局 CLI 默认）",
+     "text": "High",
+     "value": {
+      "action": "run_cmd",
+      "cid": "oc_group:omt_topic",
+      "cmd": "/all effort high"
+     }
+    },
+    {
+     "group": "**本群默认推理强度**（全局 CLI 默认）",
+     "text": "XHigh",
+     "value": {
+      "action": "run_cmd",
+      "cid": "oc_group:omt_topic",
+      "cmd": "/all effort xhigh"
+     }
+    },
+    {
+     "group": "**本群默认推理强度**（全局 CLI 默认）",
+     "text": "Max",
+     "value": {
+      "action": "run_cmd",
+      "cid": "oc_group:omt_topic",
+      "cmd": "/all effort max"
+     }
+    }
+   ],
+   "corner": "<时刻> 刷新",
+   "text": "📊 **Claude 用量** · 当前 `work`\n\n剩余 **45%** · 01/01 08:00 重置\n5 小时剩余 **60%** · 01/01 08:00 重置\nFable 剩余 **70%**\n\n**其他账户**\n`home` ✅ 剩 90% · 01/01 08:00 重置 · Fable 剩 70%（推荐切换）\n`dead` ⚠️ token 失效\n`full` ❌ 剩 0% · ⛔ 已撞墙 · 01/01 08:00 重置 · 5 小时剩 80% · 01/01 08:00 重置 · Fable 剩 70%\n\n自动切换：⏸ 未启用（`.env` 设 `ACCOUNT_AUTO_SWITCH=1` 打开）\n👇 点按钮切换 Claude Code 账户"
+  }
+ },
+ "all-switch-notadmin": {
+  "reply": {
+   "after": "🖥 server compact=True",
+   "buttons": [
+    {
+     "text": "● work",
+     "value": {
+      "action": "run_cmd",
+      "cid": "oc_group:omt_topic",
+      "cmd": "/all switch work"
+     }
+    },
+    {
+     "text": "home",
+     "value": {
+      "action": "run_cmd",
+      "cid": "oc_group:omt_topic",
+      "cmd": "/all switch home"
+     }
+    },
+    {
+     "text": "dead",
+     "value": {
+      "action": "run_cmd",
+      "cid": "oc_group:omt_topic",
+      "cmd": "/all switch dead"
+     }
+    },
+    {
+     "text": "full",
+     "value": {
+      "action": "run_cmd",
+      "cid": "oc_group:omt_topic",
+      "cmd": "/all switch full"
+     }
+    },
+    {
+     "text": "🔄 刷新",
+     "value": {
+      "action": "run_cmd",
+      "cid": "oc_group:omt_topic",
+      "cmd": "/all"
+     }
+    }
+   ],
+   "corner": "<时刻> 刷新",
+   "text": "📊 **Claude 用量** · 当前 `work`\n\n⛔ 只有管理员能切换 / 添加 / 删除 Claude 账号。\n\n剩余 **45%** · 01/01 08:00 重置\n5 小时剩余 **60%** · 01/01 08:00 重置\nFable 剩余 **70%**\n\n**其他账户**\n`home` ✅ 剩 90% · 01/01 08:00 重置 · Fable 剩 70%（推荐切换）\n`dead` ⚠️ token 失效\n`full` ❌ 剩 0% · ⛔ 已撞墙 · 01/01 08:00 重置 · 5 小时剩 80% · 01/01 08:00 重置 · Fable 剩 70%\n\n自动切换：⏸ 未启用（`.env` 设 `ACCOUNT_AUTO_SWITCH=1` 打开）\n👇 点按钮切换 Claude Code 账户"
   }
  },
  "all@agy": {
@@ -4023,10 +4253,10 @@
   "reply": "⚠️ 用法：`/group add <chat_id> [cwd]`"
  },
  "h": {
-  "reply": "📖 **可用命令**\n\n**Bot 管理：**\n`/help` — 显示此帮助\n`/stop` — 停止当前正在运行的任务（请单独发送；同条消息后的文字不会执行）\n`/new` 或 `/clear` — 开始新 session\n`/defaults` — 新开 session，并把当前 chat 参数重置为配置默认值\n`/resume` — 查看历史 sessions / `/resume [序号]` 恢复\n`/runner [codex|claude|opencode|mimo|grok|maka|agy|qoder|kiro|pi]` — 切换当前 chat 使用 Codex / Claude Code / opencode / MiMo Code / Grok CLI / Apache Maka / Antigravity / Qoder CLI / Kiro CLI / pi\n`/model [名称]` — 切换当前 bot 后端支持的模型（也可填完整 ID；会重开 session；后端专属名不用带前缀，如 agy 上 `/model carbon`）\n`/fable` `/opus` `/sonnet` `/haiku` `[指令]` — 快捷切模型并**直接执行后面的指令**，沿用当前 session 不丢上下文（例：`/opus 帮我查一下数据库`；仅 claude runner 可用）\n`/flash` `/neon` `/hydrogen` `/carbon` `/argon` `[指令]` — 同上，快捷切到 Gemini 3.8 Flash / Gemini 4 Neon / Hydrogen / Carbon / Argon（仅 agy runner 可用；例：`/carbon 帮我查一下数据库`）\n`/effort [级别]` — 设置当前对话推理强度（default / low / medium / high / xhigh / max / ultra）\n`/low` `/medium` `/high` `/xhigh` `/max` `[指令]` — 快捷切推理强度并**直接执行后面的指令**，沿用当前 session（例：`/max 帮我查一下数据库`；单发只切档）\n`/mode [模式]` — 切换权限模式（default / plan / acceptEdits / bypassPermissions）\n`/status` — 显示当前 session 信息\n`/cd [路径]` — 切换工具执行的工作目录\n`/ls [路径]` — 查看当前工作目录下的文件/目录\n`/exec <命令>` — 在当前 cwd 执行 shell 命令（30s 超时）\n`/workspace` 或 `/ws` — 保存/切换群组工作空间\n\n**查看能力：**\n`/skills` — 列出已安装的 Claude Skills\n`/mcp` — 列出已配置的 MCP Servers\n`/usage` — 查看当前 runner 的上下文/用量信息\n`/accounts` — 账户全景（Claude runner：Max 用量 + 智能切换状态；agy runner：Antigravity 账号；codex runner：ChatGPT 账号的套餐 / 7 天用量 / 重置时间）\n`/switch <账户>` — 切换本机全局账户（Claude Code；agy runner 下切 Antigravity 账号，`/switch save [名字]` 存当前号；codex runner 下切 ChatGPT 账号，本机所有 codex bot 共用，`/switch add` 手机设备码登录加新号、`/switch remove <名字>` 删快照）\n`/server` 或 `/sys` — 本机 CPU / 负载 / 内存 / 磁盘 / 进程一屏看\n`/cron` — 本群的定时任务，卡片上直接暂停 / 恢复 / 删除\n`/all` — 用量 + 服务器状态一张卡（刷新按钮两块一起刷）；管理员还能在卡上一键换默认模型（Fable / Opus / Sonnet / Haiku）和默认推理强度（Low ~ Max）：**私聊里改全局**（所有 Claude bot），**群里改只对本群生效**（有「跟随全局」按钮）；也可发 `/all model fable`、`/all effort high`、`/all model global`\n\n**审计：**\n`/verify [关注点]` — 在话题群里开新 session，审上方整段对话（既审 bot 的回答也审代码改动）\n\n**服务管理：**\n`/restart` — 热重启：换上新代码，正在跑的 Claude / Codex / agy 任务不中断（群聊需 @ 当前 bot）；新代码起不来就不重启。`/restart cold` 冷重启（打断任务、起来后自动续跑），`/restart force` 冷重启且跳过预检\n`/group add <chat_id> [cwd]` — 把群加白名单并设默认 cwd（实时生效 + 持久化到 .env）\n`/acl` — 操作者名单：`/acl add @某人`、`/acl remove @某人`、`/acl clear`、`/acl dm on|off`（只有管理员能用）\n\n\n**对话控制（Claude）：**\n`/btw <问题>` — 任务在跑时顺便问一句：马上单独回答，**不打断任务、不写进主对话**（没任务在跑就当普通消息）\n`/rewind [轮数]` — 对话退回 1 轮（或 N 轮），下一条消息从那之前接着聊；只退对话，改过的文件不会撤销\n`/fork [标题]` — 在本群新开一个话题，带着到现在为止的对话分叉出去，原话题不受影响（仅话题群）\n`/goal <条件>` — 没达到条件就不让它停（如「测试全过」）；`/goal clear` 取消\n`/context` — 看上下文都被什么占了 · `/recap` — 一句话总结本会话 · `/skill-doctor` — 找出白占上下文的技能 · `/compact` — 压缩上下文\n任务在跑时撤回刚插的话：还没被处理的会一并取消\n\n**Runner Skills / Slash 透传：**\n`/commit` — 提交代码\n其他 `/xxx` — 自动转发给当前 runner 处理\n\n**MCP 工具：** 已配置的 MCP servers 自动可用，直接对话即可调用。\n\n**发送任意普通消息即可与当前 runner 对话。**"
+  "reply": "📖 **可用命令**\n\n**Bot 管理：**\n`/help` — 显示此帮助\n`/stop` — 停止当前正在运行的任务（请单独发送；同条消息后的文字不会执行）\n`/new` 或 `/clear` — 开始新 session\n`/defaults` — 新开 session，并把当前 chat 参数重置为配置默认值\n`/resume` — 查看历史 sessions / `/resume [序号]` 恢复\n`/runner [codex|claude|opencode|mimo|grok|maka|agy|qoder|kiro|pi]` — 切换当前 chat 使用 Codex / Claude Code / opencode / MiMo Code / Grok CLI / Apache Maka / Antigravity / Qoder CLI / Kiro CLI / pi\n`/model [名称]` — 切换当前 bot 后端支持的模型（也可填完整 ID；会重开 session；后端专属名不用带前缀，如 agy 上 `/model carbon`）\n`/fable` `/opus` `/sonnet` `/haiku` `[指令]` — 快捷切模型并**直接执行后面的指令**，沿用当前 session 不丢上下文（例：`/opus 帮我查一下数据库`；仅 claude runner 可用）\n`/flash` `/neon` `/hydrogen` `/carbon` `/argon` `[指令]` — 同上，快捷切到 Gemini 3.8 Flash / Gemini 4 Neon / Hydrogen / Carbon / Argon（仅 agy runner 可用；例：`/carbon 帮我查一下数据库`）\n`/effort [级别]` — 设置当前对话推理强度（default / low / medium / high / xhigh / max / ultra）\n`/low` `/medium` `/high` `/xhigh` `/max` `[指令]` — 快捷切推理强度并**直接执行后面的指令**，沿用当前 session（例：`/max 帮我查一下数据库`；单发只切档）\n`/mode [模式]` — 切换权限模式（default / plan / acceptEdits / bypassPermissions）\n`/status` — 显示当前 session 信息\n`/cd [路径]` — 切换工具执行的工作目录\n`/ls [路径]` — 查看当前工作目录下的文件/目录\n`/exec <命令>` — 在当前 cwd 执行 shell 命令（30s 超时）\n`/workspace` 或 `/ws` — 保存/切换群组工作空间\n\n**查看能力：**\n`/skills` — 列出已安装的 Claude Skills\n`/mcp` — 列出已配置的 MCP Servers\n`/usage` — 查看当前 runner 的上下文/用量信息\n`/accounts` — 账户全景（Claude runner：Max 用量 + 智能切换状态；agy runner：Antigravity 账号；codex runner：ChatGPT 账号的套餐 / 7 天用量 / 重置时间）\n`/switch <账户>` — 切换本机全局账户，只限管理员（Claude Code；agy runner 下切 Antigravity 账号，`/switch save [名字]` 存当前号；codex runner 下切 ChatGPT 账号，本机所有 codex bot 共用，`/switch add` 手机设备码登录加新号、`/switch remove <名字>` 删快照）\n`/server` 或 `/sys` — 本机 CPU / 负载 / 内存 / 磁盘 / 进程一屏看\n`/cron` — 本群的定时任务，卡片上直接暂停 / 恢复 / 删除\n`/all` — 用量 + 服务器状态一张卡（刷新按钮两块一起刷）；管理员还能在卡上一键换默认模型（Fable / Opus / Sonnet / Haiku）和默认推理强度（Low ~ Max）：**私聊里改全局**（所有 Claude bot），**群里改只对本群生效**（有「跟随全局」按钮）；也可发 `/all model fable`、`/all effort high`、`/all model global`\n\n**审计：**\n`/verify [关注点]` — 在话题群里开新 session，审上方整段对话（既审 bot 的回答也审代码改动）\n\n**服务管理：**\n`/restart` — 热重启：换上新代码，正在跑的 Claude / Codex / agy 任务不中断（群聊需 @ 当前 bot）；新代码起不来就不重启。`/restart cold` 冷重启（打断任务、起来后自动续跑），`/restart force` 冷重启且跳过预检\n`/group add <chat_id> [cwd]` — 把群加白名单并设默认 cwd（实时生效 + 持久化到 .env）\n`/acl` — 操作者名单：`/acl add @某人`、`/acl remove @某人`、`/acl clear`、`/acl dm on|off`（只有管理员能用）\n\n\n**对话控制（Claude）：**\n`/btw <问题>` — 任务在跑时顺便问一句：马上单独回答，**不打断任务、不写进主对话**（没任务在跑就当普通消息）\n`/rewind [轮数]` — 对话退回 1 轮（或 N 轮），下一条消息从那之前接着聊；只退对话，改过的文件不会撤销\n`/fork [标题]` — 在本群新开一个话题，带着到现在为止的对话分叉出去，原话题不受影响（仅话题群）\n`/goal <条件>` — 没达到条件就不让它停（如「测试全过」）；`/goal clear` 取消\n`/context` — 看上下文都被什么占了 · `/recap` — 一句话总结本会话 · `/skill-doctor` — 找出白占上下文的技能 · `/compact` — 压缩上下文\n任务在跑时撤回刚插的话：还没被处理的会一并取消\n\n**Runner Skills / Slash 透传：**\n`/commit` — 提交代码\n其他 `/xxx` — 自动转发给当前 runner 处理\n\n**MCP 工具：** 已配置的 MCP servers 自动可用，直接对话即可调用。\n\n**发送任意普通消息即可与当前 runner 对话。**"
  },
  "help": {
-  "reply": "📖 **可用命令**\n\n**Bot 管理：**\n`/help` — 显示此帮助\n`/stop` — 停止当前正在运行的任务（请单独发送；同条消息后的文字不会执行）\n`/new` 或 `/clear` — 开始新 session\n`/defaults` — 新开 session，并把当前 chat 参数重置为配置默认值\n`/resume` — 查看历史 sessions / `/resume [序号]` 恢复\n`/runner [codex|claude|opencode|mimo|grok|maka|agy|qoder|kiro|pi]` — 切换当前 chat 使用 Codex / Claude Code / opencode / MiMo Code / Grok CLI / Apache Maka / Antigravity / Qoder CLI / Kiro CLI / pi\n`/model [名称]` — 切换当前 bot 后端支持的模型（也可填完整 ID；会重开 session；后端专属名不用带前缀，如 agy 上 `/model carbon`）\n`/fable` `/opus` `/sonnet` `/haiku` `[指令]` — 快捷切模型并**直接执行后面的指令**，沿用当前 session 不丢上下文（例：`/opus 帮我查一下数据库`；仅 claude runner 可用）\n`/flash` `/neon` `/hydrogen` `/carbon` `/argon` `[指令]` — 同上，快捷切到 Gemini 3.8 Flash / Gemini 4 Neon / Hydrogen / Carbon / Argon（仅 agy runner 可用；例：`/carbon 帮我查一下数据库`）\n`/effort [级别]` — 设置当前对话推理强度（default / low / medium / high / xhigh / max / ultra）\n`/low` `/medium` `/high` `/xhigh` `/max` `[指令]` — 快捷切推理强度并**直接执行后面的指令**，沿用当前 session（例：`/max 帮我查一下数据库`；单发只切档）\n`/mode [模式]` — 切换权限模式（default / plan / acceptEdits / bypassPermissions）\n`/status` — 显示当前 session 信息\n`/cd [路径]` — 切换工具执行的工作目录\n`/ls [路径]` — 查看当前工作目录下的文件/目录\n`/exec <命令>` — 在当前 cwd 执行 shell 命令（30s 超时）\n`/workspace` 或 `/ws` — 保存/切换群组工作空间\n\n**查看能力：**\n`/skills` — 列出已安装的 Claude Skills\n`/mcp` — 列出已配置的 MCP Servers\n`/usage` — 查看当前 runner 的上下文/用量信息\n`/accounts` — 账户全景（Claude runner：Max 用量 + 智能切换状态；agy runner：Antigravity 账号；codex runner：ChatGPT 账号的套餐 / 7 天用量 / 重置时间）\n`/switch <账户>` — 切换本机全局账户（Claude Code；agy runner 下切 Antigravity 账号，`/switch save [名字]` 存当前号；codex runner 下切 ChatGPT 账号，本机所有 codex bot 共用，`/switch add` 手机设备码登录加新号、`/switch remove <名字>` 删快照）\n`/server` 或 `/sys` — 本机 CPU / 负载 / 内存 / 磁盘 / 进程一屏看\n`/cron` — 本群的定时任务，卡片上直接暂停 / 恢复 / 删除\n`/all` — 用量 + 服务器状态一张卡（刷新按钮两块一起刷）；管理员还能在卡上一键换默认模型（Fable / Opus / Sonnet / Haiku）和默认推理强度（Low ~ Max）：**私聊里改全局**（所有 Claude bot），**群里改只对本群生效**（有「跟随全局」按钮）；也可发 `/all model fable`、`/all effort high`、`/all model global`\n\n**审计：**\n`/verify [关注点]` — 在话题群里开新 session，审上方整段对话（既审 bot 的回答也审代码改动）\n\n**服务管理：**\n`/restart` — 热重启：换上新代码，正在跑的 Claude / Codex / agy 任务不中断（群聊需 @ 当前 bot）；新代码起不来就不重启。`/restart cold` 冷重启（打断任务、起来后自动续跑），`/restart force` 冷重启且跳过预检\n`/group add <chat_id> [cwd]` — 把群加白名单并设默认 cwd（实时生效 + 持久化到 .env）\n`/acl` — 操作者名单：`/acl add @某人`、`/acl remove @某人`、`/acl clear`、`/acl dm on|off`（只有管理员能用）\n\n\n**对话控制（Claude）：**\n`/btw <问题>` — 任务在跑时顺便问一句：马上单独回答，**不打断任务、不写进主对话**（没任务在跑就当普通消息）\n`/rewind [轮数]` — 对话退回 1 轮（或 N 轮），下一条消息从那之前接着聊；只退对话，改过的文件不会撤销\n`/fork [标题]` — 在本群新开一个话题，带着到现在为止的对话分叉出去，原话题不受影响（仅话题群）\n`/goal <条件>` — 没达到条件就不让它停（如「测试全过」）；`/goal clear` 取消\n`/context` — 看上下文都被什么占了 · `/recap` — 一句话总结本会话 · `/skill-doctor` — 找出白占上下文的技能 · `/compact` — 压缩上下文\n任务在跑时撤回刚插的话：还没被处理的会一并取消\n\n**Runner Skills / Slash 透传：**\n`/commit` — 提交代码\n其他 `/xxx` — 自动转发给当前 runner 处理\n\n**MCP 工具：** 已配置的 MCP servers 自动可用，直接对话即可调用。\n\n**发送任意普通消息即可与当前 runner 对话。**"
+  "reply": "📖 **可用命令**\n\n**Bot 管理：**\n`/help` — 显示此帮助\n`/stop` — 停止当前正在运行的任务（请单独发送；同条消息后的文字不会执行）\n`/new` 或 `/clear` — 开始新 session\n`/defaults` — 新开 session，并把当前 chat 参数重置为配置默认值\n`/resume` — 查看历史 sessions / `/resume [序号]` 恢复\n`/runner [codex|claude|opencode|mimo|grok|maka|agy|qoder|kiro|pi]` — 切换当前 chat 使用 Codex / Claude Code / opencode / MiMo Code / Grok CLI / Apache Maka / Antigravity / Qoder CLI / Kiro CLI / pi\n`/model [名称]` — 切换当前 bot 后端支持的模型（也可填完整 ID；会重开 session；后端专属名不用带前缀，如 agy 上 `/model carbon`）\n`/fable` `/opus` `/sonnet` `/haiku` `[指令]` — 快捷切模型并**直接执行后面的指令**，沿用当前 session 不丢上下文（例：`/opus 帮我查一下数据库`；仅 claude runner 可用）\n`/flash` `/neon` `/hydrogen` `/carbon` `/argon` `[指令]` — 同上，快捷切到 Gemini 3.8 Flash / Gemini 4 Neon / Hydrogen / Carbon / Argon（仅 agy runner 可用；例：`/carbon 帮我查一下数据库`）\n`/effort [级别]` — 设置当前对话推理强度（default / low / medium / high / xhigh / max / ultra）\n`/low` `/medium` `/high` `/xhigh` `/max` `[指令]` — 快捷切推理强度并**直接执行后面的指令**，沿用当前 session（例：`/max 帮我查一下数据库`；单发只切档）\n`/mode [模式]` — 切换权限模式（default / plan / acceptEdits / bypassPermissions）\n`/status` — 显示当前 session 信息\n`/cd [路径]` — 切换工具执行的工作目录\n`/ls [路径]` — 查看当前工作目录下的文件/目录\n`/exec <命令>` — 在当前 cwd 执行 shell 命令（30s 超时）\n`/workspace` 或 `/ws` — 保存/切换群组工作空间\n\n**查看能力：**\n`/skills` — 列出已安装的 Claude Skills\n`/mcp` — 列出已配置的 MCP Servers\n`/usage` — 查看当前 runner 的上下文/用量信息\n`/accounts` — 账户全景（Claude runner：Max 用量 + 智能切换状态；agy runner：Antigravity 账号；codex runner：ChatGPT 账号的套餐 / 7 天用量 / 重置时间）\n`/switch <账户>` — 切换本机全局账户，只限管理员（Claude Code；agy runner 下切 Antigravity 账号，`/switch save [名字]` 存当前号；codex runner 下切 ChatGPT 账号，本机所有 codex bot 共用，`/switch add` 手机设备码登录加新号、`/switch remove <名字>` 删快照）\n`/server` 或 `/sys` — 本机 CPU / 负载 / 内存 / 磁盘 / 进程一屏看\n`/cron` — 本群的定时任务，卡片上直接暂停 / 恢复 / 删除\n`/all` — 用量 + 服务器状态一张卡（刷新按钮两块一起刷）；管理员还能在卡上一键换默认模型（Fable / Opus / Sonnet / Haiku）和默认推理强度（Low ~ Max）：**私聊里改全局**（所有 Claude bot），**群里改只对本群生效**（有「跟随全局」按钮）；也可发 `/all model fable`、`/all effort high`、`/all model global`\n\n**审计：**\n`/verify [关注点]` — 在话题群里开新 session，审上方整段对话（既审 bot 的回答也审代码改动）\n\n**服务管理：**\n`/restart` — 热重启：换上新代码，正在跑的 Claude / Codex / agy 任务不中断（群聊需 @ 当前 bot）；新代码起不来就不重启。`/restart cold` 冷重启（打断任务、起来后自动续跑），`/restart force` 冷重启且跳过预检\n`/group add <chat_id> [cwd]` — 把群加白名单并设默认 cwd（实时生效 + 持久化到 .env）\n`/acl` — 操作者名单：`/acl add @某人`、`/acl remove @某人`、`/acl clear`、`/acl dm on|off`（只有管理员能用）\n\n\n**对话控制（Claude）：**\n`/btw <问题>` — 任务在跑时顺便问一句：马上单独回答，**不打断任务、不写进主对话**（没任务在跑就当普通消息）\n`/rewind [轮数]` — 对话退回 1 轮（或 N 轮），下一条消息从那之前接着聊；只退对话，改过的文件不会撤销\n`/fork [标题]` — 在本群新开一个话题，带着到现在为止的对话分叉出去，原话题不受影响（仅话题群）\n`/goal <条件>` — 没达到条件就不让它停（如「测试全过」）；`/goal clear` 取消\n`/context` — 看上下文都被什么占了 · `/recap` — 一句话总结本会话 · `/skill-doctor` — 找出白占上下文的技能 · `/compact` — 压缩上下文\n任务在跑时撤回刚插的话：还没被处理的会一并取消\n\n**Runner Skills / Slash 透传：**\n`/commit` — 提交代码\n其他 `/xxx` — 自动转发给当前 runner 处理\n\n**MCP 工具：** 已配置的 MCP servers 自动可用，直接对话即可调用。\n\n**发送任意普通消息即可与当前 runner 对话。**"
  },
  "low-on-dots": {
   "reply": "❌ 当前 runner `dots` 暂不支持 `/effort`；请先切换到 `claude`、`codex`、`grok`、`maka`、`agy`、`qoder`、`kiro` 或 `pi`。\n这条消息**没有执行**；去掉 `/low` 前缀重发即可。"
@@ -8274,11 +8504,43 @@
    "text": "👤 agy 账号全景"
   }
  },
+ "switch-agy-list-notadmin": {
+  "reply": {
+   "buttons": [
+    {
+     "text": "● g1",
+     "value": {
+      "action": "run_cmd",
+      "cid": "oc_group:omt_topic",
+      "cmd": "/switch g1"
+     }
+    },
+    {
+     "text": "g2",
+     "value": {
+      "action": "run_cmd",
+      "cid": "oc_group:omt_topic",
+      "cmd": "/switch g2"
+     }
+    }
+   ],
+   "text": "👤 agy 账号全景"
+  }
+ },
  "switch-agy-logout": {
   "reply": "✅ logged out require_saved=True\n⚠️ 登录要在本机终端里跑 `agy` 完成（要开浏览器授权），bot 代不了。"
  },
+ "switch-agy-logout-notadmin": {
+  "reply": "⛔ 只有管理员能切换 / 添加 / 删除 agy 账号。"
+ },
  "switch-agy-name": {
   "reply": "✅ agy 账号已切换：→ g2\n新启动的 agy 任务会用该账号；正在运行的任务不受影响。\n发 `/usage` 可以看这个号的额度。"
+ },
+ "switch-agy-noadmins": {
+  "reply": "✅ agy 账号已切换：→ g2\n新启动的 agy 任务会用该账号；正在运行的任务不受影响。\n发 `/usage` 可以看这个号的额度。"
+ },
+ "switch-agy-notadmin": {
+  "reply": "⛔ 只有管理员能切换 / 添加 / 删除 agy 账号。"
  },
  "switch-agy-remove": {
   "reply": "⚠️ 用法：`/switch remove <名字>`"
@@ -8286,8 +8548,14 @@
  "switch-agy-remove-name": {
   "reply": "✅ removed g2"
  },
+ "switch-agy-remove-notadmin": {
+  "reply": "⛔ 只有管理员能切换 / 添加 / 删除 agy 账号。"
+ },
  "switch-agy-save": {
   "reply": "✅ 已保存 agy 账号：saved me guard=False\n之后 `/switch <名字>` 即可切回来。"
+ },
+ "switch-agy-save-notadmin": {
+  "reply": "⛔ 只有管理员能切换 / 添加 / 删除 agy 账号。"
  },
  "switch-agy-save-reserved": {
   "reply": "❌ `List` 是保留字，换个名字"
@@ -8441,6 +8709,51 @@
  },
  "switch-no-accounts": {
   "reply": "❌ 没有已保存的 Claude Code 账户。请先在本机运行 `claude-switch save <名称>`。"
+ },
+ "switch-noadmins": {
+  "reply": "✅ Claude Code 账户已切换为 `home`。\n新启动的 Claude Code 任务会使用该账户；正在运行的任务不受影响。\n当前 chat 的 runner / model 保持不变。\n自动切换将在约 30 分钟的手动保护期后恢复判断。\n⚠️ 该账户缺少 identity 快照，Claude Code 可能要求重新登录。"
+ },
+ "switch-notadmin": {
+  "reply": "⛔ 只有管理员能切换 / 添加 / 删除 Claude 账号。"
+ },
+ "switch-pick-notadmin": {
+  "reply": {
+   "buttons": [
+    {
+     "text": "● work",
+     "value": {
+      "action": "run_cmd",
+      "cid": "oc_group:omt_topic",
+      "cmd": "/switch work"
+     }
+    },
+    {
+     "text": "home",
+     "value": {
+      "action": "run_cmd",
+      "cid": "oc_group:omt_topic",
+      "cmd": "/switch home"
+     }
+    },
+    {
+     "text": "dead",
+     "value": {
+      "action": "run_cmd",
+      "cid": "oc_group:omt_topic",
+      "cmd": "/switch dead"
+     }
+    },
+    {
+     "text": "full",
+     "value": {
+      "action": "run_cmd",
+      "cid": "oc_group:omt_topic",
+      "cmd": "/switch full"
+     }
+    }
+   ],
+   "text": "👤 **切换 Claude Code 账户**\n当前账户：`work`\n该操作只切换本机全局 Claude Code 凭证，不改变当前 chat 的 runner / model。"
+  }
  },
  "switch-pool": {
   "reply": {

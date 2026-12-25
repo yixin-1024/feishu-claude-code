@@ -1,6 +1,6 @@
 """agy（Antigravity）账号切换：与 Claude 那套同形，但底层只有 keychain 一份态。"""
 
-from command_handlers import card_buttons
+from command_handlers import account_admin, card_buttons
 
 # `/switch` 在 agy runner 下的保留子命令（不能当账号名用）：存成这些名字的快照切不过去，
 # `/switch list` 只会列账号。和 handle_agy_switch 认的子命令一致。
@@ -157,13 +157,17 @@ def _logout_agy_account(args: str) -> str:
     return f"✅ {detail}\n⚠️ 登录要在本机终端里跑 `agy` 完成（要开浏览器授权），bot 代不了。"
 
 
-def handle_agy_switch(args: str, chat_id: str) -> dict | str:
-    """agy runner 下的 `/switch`：无参出选择卡，`save`/`logout`/`remove` 走管理分支。"""
+def handle_agy_switch(args: str, user_id: str, chat_id: str, bot) -> dict | str:
+    """agy runner 下的 `/switch`：无参 / list 谁都能看，切换和 `save`/`logout`/`remove` 只限管理员。"""
     args = (args or "").strip()
     if not args:
         return _get_agy_switch_picker(chat_id)
     head, _, rest = args.partition(" ")
     head_l = head.lower()
+    if head_l in ("list", "ls"):
+        return get_agy_accounts(chat_id)
+    if not account_admin.is_account_admin(bot, user_id):
+        return account_admin.admin_only_text("agy")
     if head_l == "save":
         return _save_agy_account(rest.strip())
     if head_l == "logout":
@@ -173,6 +177,4 @@ def handle_agy_switch(args: str, chat_id: str) -> dict | str:
         if not target:
             return "⚠️ 用法：`/switch remove <名字>`"
         return _remove_agy_account(target)
-    if head_l in ("list", "ls"):
-        return get_agy_accounts(chat_id)
     return switch_agy_account(head)
