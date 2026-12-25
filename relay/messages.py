@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+import sys
+import traceback
 
 import commands
 import pending_start
@@ -185,7 +187,7 @@ def _split_run_shortcut(user_text: str) -> tuple[str, str]:
     return "", user_text
 
 
-async def extract_message_text(  # noqa: C901
+async def extract_message_text(
     bot: BotInstance, user_id: str, is_group: bool, thread_id: str, msg
 ) -> tuple[str, str] | None:
     """把一条飞书消息转成给 agent 的正文：下载图片 / 文件、语音转写、富文本拆图。
@@ -194,143 +196,134 @@ async def extract_message_text(  # noqa: C901
     群聊里只 @ 没正文时返回空 text：话题里由话题上下文补齐，普通群由群里最近的
     消息补齐（attach_chat_context）。
     """
-    tag = bot.profile.name
-    text = ""
-    preview_text = ""
-
     if msg.message_type == "text":
-        try:
-            text = json.loads(msg.content).get("text", "").strip()
-        except Exception:
-            return None
-        if not text:
-            return None
-
+        return _read_text(bot, is_group, msg)
+    if msg.message_type == "post":
+        return await _read_post(bot, is_group, msg)
+    if msg.message_type not in _ATTACHMENTS:
+        return None
+    read, doing = _ATTACHMENTS[msg.message_type]
+    try:
+        return await read(bot, msg)
+    except Exception as e:
+        log(bot.profile.name, msg.message_type, "error", f"{doing}失败: {e}")
         if is_group:
-            text = strip_lark_mentions(text, getattr(msg, "mentions", None))
-
-        preview_text = text
-        log(tag, "text", "info", f"{text[:50] if text else '(空)'}")
-
-    elif msg.message_type == "image":
-        try:
-            image_key = json.loads(msg.content).get("image_key", "")
-            if not image_key:
-                return None
-            img_path = await bot.feishu.download_image(msg.message_id, image_key)
-            text = f"[用户发送了一张图片，路径：{img_path}，请读取并分析这张图片，直接回复用中文]"
-            preview_text = "[图片]"
-        except Exception as e:
-            log(tag, "image", "error", f"下载图片失败: {e}")
-            if is_group:
-                try:
-                    await bot.feishu.reply_card(msg.message_id, content=f"❌ 下载图片失败：{e}", loading=False)
-                except Exception:
-                    pass
-            else:
-                await bot.feishu.send_text_to_user(user_id, f"❌ 下载图片失败：{e}")
-            return None
-
-    elif msg.message_type == "audio":
-        try:
-            content_obj = json.loads(msg.content)
-            file_key = content_obj.get("file_key", "")
-            if not file_key:
-                return None
-            duration_ms = int(content_obj.get("duration") or 0)
-            audio_path = await bot.feishu.download_file(
-                msg.message_id, file_key, msg_type="audio", file_name="voice.opus"
-            )
-            transcript = await bot.feishu.speech_to_text(audio_path, file_id=msg.message_id)
-            if not transcript:
-                raise RuntimeError("识别结果为空（可能没说话或环境噪音过大）")
-            text = (
-                f"[用户发送了一条语音消息（{duration_ms // 1000}s），以下为自动转写，"
-                f"可能存在同音字/分词误差，请按口语理解]\n{transcript}"
-            )
-            preview_text = f"🎤 {transcript[:40]}"
-            log(tag, "audio", "info", f"转写 {duration_ms}ms → {transcript[:50]}")
-        except Exception as e:
-            log(tag, "audio", "error", f"语音转写失败: {e}")
-            if is_group:
-                try:
-                    await bot.feishu.reply_card(msg.message_id, content=f"❌ 语音转写失败：{e}", loading=False)
-                except Exception:
-                    pass
-            else:
-                await bot.feishu.send_text_to_user(user_id, f"❌ 语音转写失败：{e}")
-            return None
-
-    elif msg.message_type == "file":
-        try:
-            content_obj = json.loads(msg.content)
-            file_key = content_obj.get("file_key", "")
-            file_name = content_obj.get("file_name", "") or "file"
-            if not file_key:
-                return None
-            fpath = await bot.feishu.download_file(msg.message_id, file_key, msg_type="file", file_name=file_name)
-            text = f"[用户发送了文件：{file_name}，本地路径：{fpath}。请根据需要读取该文件并分析，用中文回复。]"
-            # Telegram 的文件/视频可以带一句说明（caption），Lark 的 file 消息没有
-            # 这个字段，所以这里读到就带上、读不到就照旧。
-            caption = (content_obj.get("caption") or "").strip()
-            prefix, caption = _split_run_shortcut(caption)
-            if caption:
-                text += f"\n用户对这个文件的说明：{caption}"
-            preview_text = f"[文件 {file_name}]"
-            if prefix:
-                text = prefix + text
-                preview_text = prefix + preview_text
-        except Exception as e:
-            log(tag, "file", "error", f"下载文件失败: {e}")
-            if is_group:
-                try:
-                    await bot.feishu.reply_card(msg.message_id, content=f"❌ 下载文件失败：{e}", loading=False)
-                except Exception:
-                    pass
-            else:
-                await bot.feishu.send_text_to_user(user_id, f"❌ 下载文件失败：{e}")
-            return None
-
-    elif msg.message_type == "post":
-        post_text = parse_post_content(msg.content).strip()
-        image_keys = extract_post_image_keys(msg.content)
-
-        if is_group:
-            post_text = strip_lark_mentions(post_text, getattr(msg, "mentions", None))
-
-        img_paths: list[str] = []
-        for ik in image_keys:
             try:
-                path = await bot.feishu.download_image(msg.message_id, ik)
-                img_paths.append(path)
-            except Exception as e:
-                log(tag, "post", "warn", f"下载 post 图片失败 key={ik[:8]}...: {e}")
-
-        if not post_text and not img_paths and not is_group:
-            log(tag, "post", "info", "空内容，忽略")
-            return None
-
-        if img_paths:
-            paths_list = "\n".join(f"  - {p}" for p in img_paths)
-            prefix, user_words = _split_run_shortcut(post_text)
-            caption = user_words or "（无文字说明）"
-            text = prefix + (
-                f"[用户发送了富文本消息，含 {len(img_paths)} 张图片]\n"
-                f"文字内容：{caption}\n"
-                f"图片路径：\n{paths_list}\n"
-                f"请读取并分析这些图片，结合文字回复（中文）。"
-            )
-            preview_text = prefix + (user_words[:40] if user_words else f"[富文本 + {len(img_paths)} 图]")
+                await bot.feishu.reply_card(msg.message_id, content=f"❌ {doing}失败：{e}", loading=False)
+            except Exception:
+                pass
         else:
-            text = post_text
-            preview_text = post_text
-
-        log(tag, "post", "info", f"text_len={len(post_text)} imgs={len(img_paths)}")
-
-    else:
+            await bot.feishu.send_text_to_user(user_id, f"❌ {doing}失败：{e}")
         return None
 
-    return text, preview_text
+
+def _read_text(bot: BotInstance, is_group: bool, msg) -> tuple[str, str] | None:
+    try:
+        text = json.loads(msg.content).get("text", "").strip()
+    except Exception:
+        return None
+    if not text:
+        return None
+    if is_group:
+        text = strip_lark_mentions(text, getattr(msg, "mentions", None))
+    log(bot.profile.name, "text", "info", f"{text[:50] if text else '(空)'}")
+    return text, text
+
+
+async def _read_image(bot: BotInstance, msg) -> tuple[str, str] | None:
+    image_key = json.loads(msg.content).get("image_key", "")
+    if not image_key:
+        return None
+    img_path = await bot.feishu.download_image(msg.message_id, image_key)
+    return f"[用户发送了一张图片，路径：{img_path}，请读取并分析这张图片，直接回复用中文]", "[图片]"
+
+
+async def _read_audio(bot: BotInstance, msg) -> tuple[str, str] | None:
+    content_obj = json.loads(msg.content)
+    file_key = content_obj.get("file_key", "")
+    if not file_key:
+        return None
+    duration_ms = int(content_obj.get("duration") or 0)
+    audio_path = await bot.feishu.download_file(msg.message_id, file_key, msg_type="audio", file_name="voice.opus")
+    transcript = await bot.feishu.speech_to_text(audio_path, file_id=msg.message_id)
+    if not transcript:
+        raise RuntimeError("识别结果为空（可能没说话或环境噪音过大）")
+    text = (
+        f"[用户发送了一条语音消息（{duration_ms // 1000}s），以下为自动转写，"
+        f"可能存在同音字/分词误差，请按口语理解]\n{transcript}"
+    )
+    log(bot.profile.name, "audio", "info", f"转写 {duration_ms}ms → {transcript[:50]}")
+    return text, f"🎤 {transcript[:40]}"
+
+
+async def _read_file(bot: BotInstance, msg) -> tuple[str, str] | None:
+    content_obj = json.loads(msg.content)
+    file_key = content_obj.get("file_key", "")
+    file_name = content_obj.get("file_name", "") or "file"
+    if not file_key:
+        return None
+    fpath = await bot.feishu.download_file(msg.message_id, file_key, msg_type="file", file_name=file_name)
+    text = f"[用户发送了文件：{file_name}，本地路径：{fpath}。请根据需要读取该文件并分析，用中文回复。]"
+    # Telegram 的文件/视频可以带一句说明（caption），Lark 的 file 消息没有
+    # 这个字段，所以这里读到就带上、读不到就照旧。
+    prefix, caption = _split_run_shortcut((content_obj.get("caption") or "").strip())
+    if caption:
+        text += f"\n用户对这个文件的说明：{caption}"
+    return prefix + text, f"{prefix}[文件 {file_name}]"
+
+
+# 消息类型 → (怎么读, 读不出来时说「…失败」)
+_ATTACHMENTS = {
+    "image": (_read_image, "下载图片"),
+    "audio": (_read_audio, "语音转写"),
+    "file": (_read_file, "下载文件"),
+}
+
+
+async def _read_post(bot: BotInstance, is_group: bool, msg) -> tuple[str, str] | None:
+    """富文本。图片下载失败的那几张跳过，文字照常处理。"""
+    tag = bot.profile.name
+    post_text = parse_post_content(msg.content).strip()
+    image_keys = extract_post_image_keys(msg.content)
+    if is_group:
+        post_text = strip_lark_mentions(post_text, getattr(msg, "mentions", None))
+    img_paths: list[str] = []
+    for ik in image_keys:
+        try:
+            img_paths.append(await bot.feishu.download_image(msg.message_id, ik))
+        except Exception as e:
+            log(tag, "post", "warn", f"下载 post 图片失败 key={ik[:8]}...: {e}")
+    if not post_text and not img_paths and not is_group:
+        log(tag, "post", "info", "空内容，忽略")
+        return None
+    log(tag, "post", "info", f"text_len={len(post_text)} imgs={len(img_paths)}")
+    if not img_paths:
+        return post_text, post_text
+    paths_list = "\n".join(f"  - {p}" for p in img_paths)
+    prefix, user_words = _split_run_shortcut(post_text)
+    text = prefix + (
+        f"[用户发送了富文本消息，含 {len(img_paths)} 张图片]\n"
+        f"文字内容：{user_words or '（无文字说明）'}\n"
+        f"图片路径：\n{paths_list}\n"
+        f"请读取并分析这些图片，结合文字回复（中文）。"
+    )
+    return text, prefix + (user_words[:40] if user_words else f"[富文本 + {len(img_paths)} 图]")
+
+
+async def report_crash(bot: BotInstance, user_id: str, is_group: bool, msg, err: Exception) -> None:
+    """处理这条消息时炸了。可能在建卡片之前就抛了（路由层 / store / 权限检查等），
+    此时没有卡片可改，直接回复用户的原消息，让出错可见。"""
+    log(bot.profile.name, "msg", "error", f"消息处理异常: {type(err).__name__}: {err}")
+    traceback.print_exception(err, file=sys.stdout)
+    sys.stdout.flush()
+    try:
+        err_text = f"❌ 异常退出：{type(err).__name__}: {err}"
+        if is_group:
+            await bot.feishu.reply_text(msg.message_id, err_text)
+        else:
+            await bot.feishu.send_text_to_user(user_id, err_text)
+    except Exception:
+        pass
 
 
 async def _peer_work_block(bot: BotInstance, user_id: str, chat_id: str) -> str:

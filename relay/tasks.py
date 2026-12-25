@@ -5,9 +5,11 @@ from __future__ import annotations
 import asyncio
 import os
 import time
+from functools import partial
 
 import handover_store
 import pending_start
+import task_results
 import task_routes
 import user_acl
 from bot_config import is_model_compatible_with_runner, normalize_effort, normalize_model, normalize_model_for_runner
@@ -58,7 +60,7 @@ def format_dispatch_body(prompt: str, header: str = "", show_prompt: bool = True
 
 
 @pending_start.busy_call  # 建话题 → 登记 → 起子会话，一气做完再让重启走
-async def dispatch_task(  # noqa: C901
+async def dispatch_task(
     bot: BotInstance,
     *,
     user_id: str,
@@ -106,32 +108,30 @@ async def dispatch_task(  # noqa: C901
     cwd/workspace/body_header：外部事件触发 API（external_api）用——workspace 由
     route 配置钉死并强制落到子会话，body_header 换掉顶楼那行状态说明以标出触发来源。
     """
+
+    def refuse(error: str, why: str = "") -> dict:
+        log(bot.profile.name, "dispatch", "warn", f"派发被拒：{why or error}")
+        return {"ok": False, "error": error}
+
     if not group_chat_id:
-        log(bot.profile.name, "dispatch", "warn", "派发被拒：缺少 group_chat_id")
-        return {"ok": False, "error": "缺少 group_chat_id（派发目标群）"}
+        return refuse("缺少 group_chat_id（派发目标群）", "缺少 group_chat_id")
     if not (prompt and prompt.strip()):
-        log(bot.profile.name, "dispatch", "warn", f"派发被拒：prompt 为空 chat={group_chat_id[:12]}...")
-        return {"ok": False, "error": "prompt 不能为空"}
+        return refuse("prompt 不能为空", f"prompt 为空 chat={group_chat_id[:12]}...")
     # 先归一 model/effort 再建话题：非法值不该留下一条空话题在群里。
     try:
         model = normalize_model(model)
         effort = normalize_effort(effort, "dispatch_task")
     except ValueError as e:
-        log(bot.profile.name, "dispatch", "warn", f"派发被拒：{e}")
-        return {"ok": False, "error": str(e)}
+        return refuse(str(e))
     active = _dispatch_active(group_chat_id)
     if active >= cap:
-        log(
-            bot.profile.name,
-            "dispatch",
-            "warn",
-            f"派发被拒：并发达上限 chat={group_chat_id[:12]}... active={active}/{cap}",
+        return refuse(
+            f"并发已达上限 {cap}（本群在跑/在启动的子会话 {active}），等已派的跑完再派下一波",
+            f"并发达上限 chat={group_chat_id[:12]}... active={active}/{cap}",
         )
-        return {"ok": False, "error": f"并发已达上限 {cap}（本群在跑/在启动的子会话 {active}），等已派的跑完再派下一波"}
     user = user_id or bot.store.find_primary_user() or ""
     if not user:
-        log(bot.profile.name, "dispatch", "warn", "派发被拒：无法确定归属人 user_id")
-        return {"ok": False, "error": "无法确定归属人 user_id"}
+        return refuse("无法确定归属人 user_id")
 
     # 跨 agent：子会话在 child_bot 名下跑；缺省同 bot（原行为）。
     child_bot = target_bot or bot
@@ -144,30 +144,7 @@ async def dispatch_task(  # noqa: C901
 
     # runner：子话题换个后端跑（agent 点名的后端本机没有专门的 bot，由同一个 bot 代跑）
     child_runner = runner or child_bot.profile.runner
-    # 下面直接读子 bot 的 DISPATCH_MODEL / DEFAULT_MODEL：先看一眼 .env 改没改（不用重启）
-    user_acl.refresh(child_bot.profile)
-    if model:
-        if not is_model_compatible_with_runner(model, child_runner):
-            fallback_target = (
-                "" if runner else (child_bot.profile.dispatch_model or child_bot.profile.default_model or "")
-            )
-            corrected_model = normalize_model_for_runner("", child_runner, fallback=fallback_target)
-            log(
-                bot.profile.name,
-                "dispatch",
-                "warn",
-                f"派发指定模型 {model!r} 与目标 runner={child_runner} 不兼容，已自动修正为 {corrected_model!r}",
-            )
-            model = corrected_model
-        else:
-            model = normalize_model_for_runner(model, child_runner)
-
-    # 没显式指定就用**子 bot** profile 的 dispatch 默认模型（DISPATCH_MODEL）——
-    # 让"主对话用便宜模型聊天、派出去的活用最强模型"成为配置保证，而不是靠派发方
-    # 每次记得传 model。取 child_bot 的：model 属于跑它的那个后端。
-    if not model and not runner:
-        model = normalize_model(child_bot.profile.dispatch_model)
-
+    model = _child_model(bot, child_bot, model, runner)
     topic_title = (title.strip() if (title and title.strip()) else prompt.strip().splitlines()[0])[:60]
     if cross or runner:
         topic_title = f"[{child_runner}] {topic_title}"[:60]
@@ -183,14 +160,7 @@ async def dispatch_task(  # noqa: C901
         if cross:
             hint = f"（跨 agent 派发：确认 {child_bot.profile.name}[{child_bot.profile.runner}] 这个 bot 已被拉进本群）"
         return {"ok": False, "error": f"建话题失败: {type(e).__name__}: {e}{hint}"}
-
-    thread_id = anchor
-    try:
-        resolved = await child_bot.feishu.get_message_thread_id(anchor)
-        if resolved:
-            thread_id = resolved
-    except Exception:
-        pass
+    thread_id = await _topic_of(child_bot, anchor)
 
     # Persist before scheduling the worker: even a queued/failed startup belongs to it.
     try:
@@ -209,36 +179,13 @@ async def dispatch_task(  # noqa: C901
             "anchor_message_id": anchor,
         }
 
-    # 父批次登记（带父上下文才启用回报闭环）
-    if parent_thread and parent_anchor:
-        grp = batches.DISPATCH_PARENTS.setdefault(
-            parent_thread,
-            {
-                "bot": bot,
-                "thread": parent_thread,
-                "anchor": parent_anchor,
-                # 父在哪个群：跨群派发时**不是** group_chat_id（那是子会话的群）
-                "chat": parent_chat or group_chat_id,
-                "user": user,
-                "pending": 0,
-                "results": [],
-                "created_at": time.time(),
-            },
+    if parent_thread and parent_anchor:  # 带父上下文才启用回报闭环
+        # 父在哪个群：跨群派发时**不是** group_chat_id（那是子会话的群）
+        _join_batch(
+            bot, user, parent_thread, parent_anchor, parent_chat or group_chat_id, thread_id, topic_title, group_chat_id
         )
-        grp["pending"] += 1
-        grp.setdefault("t0", {})[thread_id] = time.time()
-        grp.setdefault("children", {})[thread_id] = {"title": topic_title, "chat": group_chat_id}
-        batches.persist_dispatch_parents()
-        # 新 dispatch 进来 → 作废上一次"疑似收口"的 debounce（把这一波并进来），
-        # 修 wave-split：不让先跑完的子会话提前用半波结果唤醒父 agent。
-        _timer = grp.pop("wake_timer", None)
-        if _timer is not None and not _timer.done():
-            _timer.cancel()
-
     # Local completion mailbox is independent of Lark parent-thread notifications.
     # In particular, cc voice intentionally disables those notifications.
-    import task_results
-
     try:
         task_results.begin(
             thread_id=thread_id, profile=bot.profile.name, user_id=user_id, title=topic_title, chat_id=group_chat_id
@@ -251,7 +198,7 @@ async def dispatch_task(  # noqa: C901
     t = asyncio.create_task(
         spawning.handle_spawn(
             child_bot,
-            user_id=(child_user or user),
+            user_id=child_user,
             chat_id_raw=group_chat_id,
             thread_id=thread_id,
             anchor_message_id=anchor,
@@ -265,64 +212,17 @@ async def dispatch_task(  # noqa: C901
     )
     _DISPATCH_CHILDREN.setdefault(group_chat_id, set()).add(t)
     DISPATCH_CHILD_THREADS.add(thread_id)
-
-    def _on_child_done(fut, _title=topic_title, _thread=thread_id, _ptid=parent_thread, _chat=group_chat_id):
-        DISPATCH_CHILD_THREADS.discard(_thread)
-        _bucket = _DISPATCH_CHILDREN.get(_chat)
-        if _bucket is not None:
-            _bucket.discard(fut)
-            if not _bucket:
-                _DISPATCH_CHILDREN.pop(_chat, None)
-        # handle_spawn 返回 (ok, text)：ok=False 时 text 是失败原因。
-        # 掉活（忙被拒/卡片失败/agent 出错）必须报 ⚠️，不能装 ✅。
-        exc = None
-        ok = False
-        result_text = ""
-        fail_reason = ""
-        cancelled = fut.cancelled()
-        try:
-            exc = fut.exception() if not cancelled else None
-        except Exception:
-            exc = None
-        if exc is not None:
-            fail_reason = f"{type(exc).__name__}: {exc}"
-        else:
-            r = None
-            try:
-                r = fut.result() if not cancelled else None
-            except Exception:
-                pass
-            if isinstance(r, tuple) and len(r) == 2:
-                ok = bool(r[0])
-                if ok:
-                    result_text = r[1] or ""
-                else:
-                    fail_reason = r[1] or "子会话未跑完（原因未知）"
-            else:  # 兼容旧契约（裸文本/None）
-                ok = r is not None
-                result_text = r or ""
-                if not ok:
-                    fail_reason = "子会话未返回结果"
-        if cancelled:
-            fail_reason = "子任务已取消"
-        if shared.restart_committed and not ok:
-            # 是重启把它停掉的：新进程会接管 / 续跑它，到时再交差（父批次已落盘）。
-            # 这里别报「⚠️ 未完成」，也别把结果记成 failed。
-            log(bot.profile.name, "dispatch", "info", f"子任务 {_thread[:14]} 因重启中断，留给重启后的进程交差")
-            return
-        batches.dispatch_child_complete(
-            _ptid,
-            title=_title,
-            thread=_thread,
-            ok=ok,
-            result_text=result_text,
-            fail_reason=fail_reason,
-            cancelled=cancelled,
+    t.add_done_callback(
+        partial(
+            _on_child_done,
             bot=bot,
+            title=topic_title,
+            thread_id=thread_id,
+            group_chat_id=group_chat_id,
+            parent_thread=parent_thread,
             parent_anchor=parent_anchor,
         )
-
-    t.add_done_callback(_on_child_done)
+    )
 
     over = "".join(f" {k}={v}" for k, v in (("model", model), ("effort", effort)) if v)
     log(
@@ -349,6 +249,126 @@ async def dispatch_task(  # noqa: C901
         "workspace": workspace,
         "cwd": cwd,
     }
+
+
+def _child_model(bot: BotInstance, child_bot: BotInstance, model: str, runner: str) -> str:
+    """子会话用哪个模型。model 属于跑它的那个后端，所以默认值取 child_bot 的。"""
+    child_runner = runner or child_bot.profile.runner
+    # 下面直接读子 bot 的 DISPATCH_MODEL / DEFAULT_MODEL：先看一眼 .env 改没改（不用重启）
+    user_acl.refresh(child_bot.profile)
+    if model and is_model_compatible_with_runner(model, child_runner):
+        model = normalize_model_for_runner(model, child_runner)
+    elif model:
+        fallback = "" if runner else (child_bot.profile.dispatch_model or child_bot.profile.default_model or "")
+        corrected = normalize_model_for_runner("", child_runner, fallback=fallback)
+        log(
+            bot.profile.name,
+            "dispatch",
+            "warn",
+            f"派发指定模型 {model!r} 与目标 runner={child_runner} 不兼容，已自动修正为 {corrected!r}",
+        )
+        model = corrected
+    # 没显式指定就用**子 bot** profile 的 dispatch 默认模型（DISPATCH_MODEL）——
+    # 让"主对话用便宜模型聊天、派出去的活用最强模型"成为配置保证，而不是靠派发方
+    # 每次记得传 model。
+    if not model and not runner:
+        model = normalize_model(child_bot.profile.dispatch_model)
+    return model
+
+
+async def _topic_of(bot: BotInstance, anchor: str) -> str:
+    try:
+        return await bot.feishu.get_message_thread_id(anchor) or anchor
+    except Exception:
+        return anchor
+
+
+def _join_batch(
+    bot: BotInstance,
+    user: str,
+    parent_thread: str,
+    parent_anchor: str,
+    parent_chat: str,
+    thread_id: str,
+    title: str,
+    group_chat_id: str,
+) -> None:
+    """登记进派发方的这一批：全跑完时唤醒它一次。"""
+    grp = batches.DISPATCH_PARENTS.setdefault(
+        parent_thread,
+        {
+            "bot": bot,
+            "thread": parent_thread,
+            "anchor": parent_anchor,
+            "chat": parent_chat,
+            "user": user,
+            "pending": 0,
+            "results": [],
+            "created_at": time.time(),
+        },
+    )
+    grp["pending"] += 1
+    grp.setdefault("t0", {})[thread_id] = time.time()
+    grp.setdefault("children", {})[thread_id] = {"title": title, "chat": group_chat_id}
+    batches.persist_dispatch_parents()
+    # 新 dispatch 进来 → 作废上一次"疑似收口"的 debounce（把这一波并进来），
+    # 修 wave-split：不让先跑完的子会话提前用半波结果唤醒父 agent。
+    timer = grp.pop("wake_timer", None)
+    if timer is not None and not timer.done():
+        timer.cancel()
+
+
+def _child_result(fut: asyncio.Future) -> tuple[bool, str, str]:
+    """子会话的结局：(成没成, 最终文本, 失败原因)。
+
+    handle_spawn 返回 (ok, text)：ok=False 时 text 是失败原因。
+    掉活（忙被拒/卡片失败/agent 出错）必须报 ⚠️，不能装 ✅。"""
+    if fut.cancelled():
+        return False, "", "子任务已取消"
+    if (exc := fut.exception()) is not None:
+        return False, "", f"{type(exc).__name__}: {exc}"
+    got = fut.result()
+    if isinstance(got, tuple) and len(got) == 2:
+        ok, text = got
+        return (True, text or "", "") if ok else (False, "", text or "子会话未跑完（原因未知）")
+    if got is None:  # 兼容旧契约（裸文本/None）
+        return False, "", "子会话未返回结果"
+    return True, got or "", ""
+
+
+def _on_child_done(
+    fut: asyncio.Future,
+    *,
+    bot: BotInstance,
+    title: str,
+    thread_id: str,
+    group_chat_id: str,
+    parent_thread: str,
+    parent_anchor: str,
+) -> None:
+    DISPATCH_CHILD_THREADS.discard(thread_id)
+    bucket = _DISPATCH_CHILDREN.get(group_chat_id)
+    if bucket is not None:
+        bucket.discard(fut)
+        if not bucket:
+            _DISPATCH_CHILDREN.pop(group_chat_id, None)
+    ok, result_text, fail_reason = _child_result(fut)
+    if shared.restart_committed and not ok:
+        # 是重启把它停掉的：新进程会接管 / 续跑它，到时再交差（父批次已落盘）。
+        # 这里别报「⚠️ 未完成」，也别把结果记成 failed。
+        log(bot.profile.name, "dispatch", "info", f"子任务 {thread_id[:14]} 因重启中断，留给重启后的进程交差")
+        return
+    batches.dispatch_child_complete(
+        parent_thread,
+        title=title,
+        thread=thread_id,
+        ok=ok,
+        result_text=result_text,
+        fail_reason=fail_reason,
+        cancelled=fut.cancelled(),
+        bot=bot,
+        parent_anchor=parent_anchor,
+    )
 
 
 # ── 会话移交（handover）───────────────────────────────────────────────────

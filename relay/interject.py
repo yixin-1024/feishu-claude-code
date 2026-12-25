@@ -5,8 +5,6 @@ from __future__ import annotations
 import asyncio
 import json
 import re
-import sys
-import traceback
 from collections import OrderedDict
 
 import ask_user
@@ -114,7 +112,14 @@ async def handle_recall_async(bot: BotInstance, data) -> None:
             log(tag, "inject", "warn", f"卡片标记撤回失败: {_err_desc(e)}")
 
 
-async def inject_or_steer(  # noqa: C901
+async def _reply_quietly(bot: BotInstance, msg, text: str) -> None:
+    try:
+        await bot.feishu.reply_text(msg.message_id, text)
+    except Exception:
+        pass
+
+
+async def inject_or_steer(
     bot: BotInstance, user_id: str, chat_id: str, is_group: bool, thread_id: str, msg, lock: asyncio.Lock
 ) -> bool:
     """话题里有任务在跑时的新消息。返回 True = 已处理，False = 照旧排队。
@@ -125,7 +130,6 @@ async def inject_or_steer(  # noqa: C901
       任务，再按新指令续跑」。
     先发的图片 / 文件照旧经话题上下文带进去（和正常一条消息一样走 messages.attach_thread_context）。
     """
-    tag = bot.profile.name
     run = bot.active_runs.get_run(user_id, chat_id)
     if run is None or run.stop_requested:
         return False
@@ -133,93 +137,39 @@ async def inject_or_steer(  # noqa: C901
     if raw.startswith("/"):
         return False  # 命令走原路径（排队后照常处理）
     steer = raw[:1] in _STEER_MARKS
-    # 模型正在等提问卡的回答：打的字直接当回答交给它（不当插话排队）
-    _ask_id = getattr(run, "pending_ask", "")
-    if not steer and isinstance(_ask_id, str) and _ask_id and raw.strip():
-        ask = ask_user.get(_ask_id)
-        if ask is not None and ask_user.resolve(ask, ask_user.answers_from_text(ask, raw.strip()), via="text"):
-            pending_start.done()
-            log(tag, "ask", "info", f"用户在话题里打字回答了提问 len={len(raw.strip())}")
-            try:
-                await bot.feishu.reply_text(msg.message_id, "✅ 收到，已作为对上面那个问题的回答交给 AI")
-            except Exception:
-                pass
-            return True
+    if not steer and await _answer_question(bot, run, msg, raw):
+        return True
     run_input = getattr(run, "input", None)
     if not steer and not (run_input is not None and getattr(run_input, "open", False)):
         return False
 
-    extracted = await messages.extract_message_text(bot, user_id, is_group, thread_id, msg)
-    if extracted is None:
+    composed = await _compose(bot, user_id, chat_id, is_group, thread_id, msg, steer)
+    if composed is None:
         return True
-    text, preview_text = extracted
-    if steer:
-        text = _strip_steer_mark(text)
-        preview_text = _strip_steer_mark(preview_text)
-    if thread_id:
-        text = await messages.attach_thread_context(bot, user_id, chat_id, thread_id, msg, text)
-        if text is None:
-            return True
-    elif is_group:
-        text = await messages.attach_chat_context(bot, chat_id, msg, text)
+    text, preview_text = composed
     if not text.strip():
-        try:
-            await bot.feishu.reply_text(msg.message_id, "ℹ️ 这条消息没有内容，也没有新的话题消息可读，没有插进任务。")
-        except Exception:
-            pass
+        await _reply_quietly(bot, msg, "ℹ️ 这条消息没有内容，也没有新的话题消息可读，没有插进任务。")
         return True
-    preview = tool_trace.short_arg((preview_text or raw or "[附件]").strip(), 60)
 
     # 判断和写入之间有好几次网络请求（下载附件、拉话题历史），进程可能已经收尾——重新取
     run = bot.active_runs.get_run(user_id, chat_id)
-    run_input = getattr(run, "input", None) if run is not None else None
-    if run is not None and not run.stop_requested and run_input is not None:
-        body = (
-            run_text.turn_header(msg.message_id, user_id, thread_id=thread_id)
-            + (STEER_FRAME if steer else _INJECT_FRAME)
-            + text
-        )
-        # 先销登记再写：写进去的内容跟着进程走，重启后再重放一遍就重复了
-        rec = pending_start.done()
-        uid = await (run_input.steer(body) if steer else run_input.send(body, "next"))
-        if not uid:
-            pending_start.restore(rec)
-        if uid and not steer:
-            _remember_injection(msg.message_id, user_id, chat_id, uid)
-        if uid:
+    if run is not None and not run.stop_requested and getattr(run, "input", None) is not None:
+        body = run_text.turn_header(msg.message_id, user_id, thread_id=thread_id)
+        body += (STEER_FRAME if steer else _INJECT_FRAME) + text
+        if uid := await _write_into(bot, run, user_id, chat_id, msg, body, steer):
             log(
-                tag,
+                bot.profile.name,
                 "inject",
                 "info",
                 f"{'打断改道' if steer else '插话'}已写进运行中的进程 "
                 f"uid={uid[:8]} len={len(text)} chat={chat_id[:24]}",
             )
-            if run.on_inject is not None:
-                try:
-                    await run.on_inject(preview, steer)
-                except Exception as e:
-                    log(tag, "inject", "warn", f"卡片标记插话失败: {_err_desc(e)}")
-            try:
-                await bot.feishu.reply_text(
-                    msg.message_id,
-                    "⏹ 已打断当前任务，按这条新指令接着做"
-                    if steer
-                    else "📨 已插进正在执行的任务：当前这一步做完就处理，不用等整个任务结束",
-                )
-            except Exception:
-                pass
+            await _tell_injected(bot, run, msg, (preview_text or raw or "[附件]").strip(), steer)
             return True
-        log(tag, "inject", "info", "进程正好在收尾，插不进去，改走排队")
+        log(bot.profile.name, "inject", "info", "进程正好在收尾，插不进去，改走排队")
 
     if steer and run is not None and not run.stop_requested:
-        # 插不进进程：停掉当前任务，拿到锁后按新指令续跑（resume 同一会话）
-        log(tag, "inject", "info", f"! 打断：当前任务没有可写入的进程，停掉后续跑 chat={chat_id[:24]}")
-        try:
-            await run_control.stop_run(
-                bot.active_runs, user_id, chat_id, on_stopped=lambda r: stopping.announce_stopped_run(bot, r)
-            )
-        except Exception as e:
-            log(tag, "inject", "warn", f"停止当前任务失败: {_err_desc(e)}")
+        await _stop_for_steer(bot, user_id, chat_id)
         text = STEER_FRAME + text
     elif lock.locked():
         await reply_queued_notice(bot, msg.message_id)
@@ -228,15 +178,78 @@ async def inject_or_steer(  # noqa: C901
         try:
             await messages.start_agent_run(bot, user_id, chat_id, is_group, thread_id, msg, text, preview_text)
         except Exception as e:
-            log(tag, "msg", "error", f"消息处理异常: {type(e).__name__}: {e}")
-            traceback.print_exc(file=sys.stdout)
-            sys.stdout.flush()
-            try:
-                err_text = f"❌ 异常退出：{type(e).__name__}: {e}"
-                if is_group:
-                    await bot.feishu.reply_text(msg.message_id, err_text)
-                else:
-                    await bot.feishu.send_text_to_user(user_id, err_text)
-            except Exception:
-                pass
+            await messages.report_crash(bot, user_id, is_group, msg, e)
     return True
+
+
+async def _answer_question(bot: BotInstance, run, msg, raw: str) -> bool:
+    """模型正在等提问卡的回答：打的字直接当回答交给它（不当插话排队）。"""
+    ask_id = getattr(run, "pending_ask", "")
+    if not isinstance(ask_id, str) or not ask_id or not raw.strip():
+        return False
+    ask = ask_user.get(ask_id)
+    if ask is None or not ask_user.resolve(ask, ask_user.answers_from_text(ask, raw.strip()), via="text"):
+        return False
+    pending_start.done()
+    log(bot.profile.name, "ask", "info", f"用户在话题里打字回答了提问 len={len(raw.strip())}")
+    await _reply_quietly(bot, msg, "✅ 收到，已作为对上面那个问题的回答交给 AI")
+    return True
+
+
+async def _compose(
+    bot: BotInstance, user_id: str, chat_id: str, is_group: bool, thread_id: str, msg, steer: bool
+) -> tuple[str, str] | None:
+    """取正文、带上还没看过的话题 / 群消息。None = 不用再处理了。"""
+    extracted = await messages.extract_message_text(bot, user_id, is_group, thread_id, msg)
+    if extracted is None:
+        return None
+    text, preview_text = extracted
+    if steer:
+        text, preview_text = _strip_steer_mark(text), _strip_steer_mark(preview_text)
+    if thread_id:
+        text = await messages.attach_thread_context(bot, user_id, chat_id, thread_id, msg, text)
+        if text is None:
+            return None
+    elif is_group:
+        text = await messages.attach_chat_context(bot, chat_id, msg, text)
+    return text, preview_text
+
+
+async def _write_into(bot: BotInstance, run, user_id: str, chat_id: str, msg, body: str, steer: bool) -> str:
+    """写进正在跑的进程，返回这句话的 uid；空串 = 它正好在收尾，没写进去。"""
+    # 先销登记再写：写进去的内容跟着进程走，重启后再重放一遍就重复了
+    rec = pending_start.done()
+    uid = await (run.input.steer(body) if steer else run.input.send(body, "next"))
+    if not uid:
+        pending_start.restore(rec)
+        return ""
+    if not steer:
+        _remember_injection(msg.message_id, user_id, chat_id, uid)
+    return uid
+
+
+async def _tell_injected(bot: BotInstance, run, msg, said: str, steer: bool) -> None:
+    if run.on_inject is not None:
+        try:
+            await run.on_inject(tool_trace.short_arg(said, 60), steer)
+        except Exception as e:
+            log(bot.profile.name, "inject", "warn", f"卡片标记插话失败: {_err_desc(e)}")
+    await _reply_quietly(
+        bot,
+        msg,
+        "⏹ 已打断当前任务，按这条新指令接着做"
+        if steer
+        else "📨 已插进正在执行的任务：当前这一步做完就处理，不用等整个任务结束",
+    )
+
+
+async def _stop_for_steer(bot: BotInstance, user_id: str, chat_id: str) -> None:
+    """插不进进程：停掉当前任务，拿到锁后按新指令续跑（resume 同一会话）。"""
+    tag = bot.profile.name
+    log(tag, "inject", "info", f"! 打断：当前任务没有可写入的进程，停掉后续跑 chat={chat_id[:24]}")
+    try:
+        await run_control.stop_run(
+            bot.active_runs, user_id, chat_id, on_stopped=lambda r: stopping.announce_stopped_run(bot, r)
+        )
+    except Exception as e:
+        log(tag, "inject", "warn", f"停止当前任务失败: {_err_desc(e)}")

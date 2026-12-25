@@ -805,13 +805,13 @@ def test_safe_stale_callback_query_has_no_grace_but_fails_closed():
 # ── 消息类型 → dispatcher 分支 ──────────────────────────────
 
 
-def test_safe_every_produced_type_has_a_dispatcher_branch():
-    """网关只会产出 text/image/post/audio/file 这 5 种；messages.extract_message_text（从
-    messages.process_message 拆出来的按类型取正文）的 else 分支是"直接 return"，多一种就是静默丢消息。"""
-    import inspect
-
-    src = inspect.getsource(messages.extract_message_text)
+async def test_safe_every_produced_type_can_be_read():
+    """网关只会产出 text/image/post/audio/file 这 5 种；messages.extract_message_text 遇到
+    不认识的类型直接返回 None，漏一种就是静默丢消息。"""
     bot = _bot()
+    bot.feishu.download_image = mock.AsyncMock(return_value="/dl/image")
+    bot.feishu.download_file = mock.AsyncMock(return_value="/dl/file")
+    bot.feishu.speech_to_text = mock.AsyncMock(return_value="你好")
     samples = {
         "text": _msg(),
         "image": _msg(text=None, photo=[{"file_id": "p", "file_size": 9}]),
@@ -822,7 +822,8 @@ def test_safe_every_produced_type_has_a_dispatcher_branch():
     for want, m in samples.items():
         ev = gw.build_event(bot, m)
         assert ev.event.message.message_type == want, want
-        assert f'msg.message_type == "{want}"' in src, f"dispatcher 没有 {want} 分支"
+        got = await messages.extract_message_text(bot, "7", False, "", ev.event.message)
+        assert got is not None and all(got), f"{want} 读不出正文"
 
 
 def test_safe_audio_duration_unit_round_trips():

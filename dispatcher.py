@@ -8,9 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-import sys
 import time
-import traceback
 
 from lark_oapi.api.im.v1.model import P2ImMessageReceiveV1
 
@@ -115,7 +113,7 @@ def _log_acl_group_skip(tag: str, raw_chat_id: str) -> None:
 # ── 核心消息处理 ─────────────────────────────────────────────
 
 
-async def handle_message_async(bot: BotInstance, event: P2ImMessageReceiveV1):  # noqa: C901
+async def handle_message_async(bot: BotInstance, event: P2ImMessageReceiveV1) -> None:
     """异步处理一条飞书消息"""
     msg = event.event.message
     tag = bot.profile.name
@@ -145,107 +143,16 @@ async def handle_message_async(bot: BotInstance, event: P2ImMessageReceiveV1):  
     except Exception as e:
         log(tag, "inbox", "warn", f"inbox observe 失败（已忽略）: {e}")
 
-    # 访问控制：群聊白名单 + 用户 allowlist（静默忽略，避免泄露 bot 存在）
-    user_acl.refresh(bot.profile)  # .env 改了名单就重读，不用重启
-    if (
-        is_group
-        and "*" not in bot.profile.allowed_group_chat_ids
-        and raw_chat_id not in bot.profile.allowed_group_chat_ids
-    ):
-        _log_acl_group_skip(tag, raw_chat_id)
+    if not _allowed(bot, user_id, is_group, raw_chat_id):
         return
-    # 人员名单：管理员 > 本群名单 / 私聊开关+名单 > 全局名单（见 user_acl）
-    if not user_acl.user_allowed(bot.profile, user_id, is_group=is_group, raw_chat_id=raw_chat_id):
-        log(tag, "acl", "info", f"user={user_id} 不在{'本群' if is_group else '私聊'}名单 chat={raw_chat_id[:14]}")
+    if msg.message_type == "text" and await _answered_without_queue(bot, user_id, chat_id, is_group, msg):
         return
-
-    # 锁外快路径：/stop、/restart、/ 命令菜单，以及所有只读命令（不排队）
-    if msg.message_type == "text":
-        try:
-            _text = json.loads(msg.content).get("text", "").strip()
-        except Exception:
-            _text = ""
-        if is_group:
-            _text = strip_lark_mentions(_text, getattr(msg, "mentions", None))
-
-        # 人工 /stop 永远只表示取消，不能把同一条消息后面的文字隐式当成
-        # "停止并续跑"指令。实时纠偏仍由显式 MCP steer_task 提供。
-        # 精确匹配命令前缀，避免"怎么让你 /stop"这类普通句子误触发。
-        _parsed_stop = parse_command(_text)
-        if _parsed_stop and _parsed_stop[0] == "stop":
-            if is_group and not await _is_current_bot_mentioned(bot, msg):
-                return
-            _instr = _parsed_stop[1]
-            reply = await stopping.handle_stop_command(bot, user_id, chat_id)
-            if _instr:
-                reply += "\n\nℹ️ `/stop` 后的文字不会自动执行；如需新任务，请另发一条消息。"
-            if is_group:
-                await bot.feishu.reply_card(msg.message_id, content=reply, loading=False)
-            else:
-                await bot.feishu.send_card_to_user(user_id, content=reply, loading=False)
-            return
-
-        _parsed_lock_free = parse_command(_text)
-        if _parsed_lock_free and _parsed_lock_free[0] == "restart":
-            if is_group and not await _is_current_bot_mentioned(bot, msg):
-                return
-            _rmode = restarting.restart_mode_arg(_parsed_lock_free[1])
-            await restarting.handle_restart_request(
-                bot, user_id, is_group, msg.message_id, **({"mode": _rmode} if _rmode else {})
-            )
-            return
-
-        # /acl 要读消息里 @ 到的人（_text 里的 @ 占位已被剥掉），所以在这里直接处理；
-        # 不碰 session，不用排队。富文本里的 /acl 走 handle_command（没有 @ 目标）。
-        if _parsed_lock_free and _parsed_lock_free[0] == "acl":
-            if is_group and not await _is_current_bot_mentioned(bot, msg):
-                return
-            bot_open_id = await bot.feishu.get_bot_open_id() if is_group else ""
-            reply = await user_acl.handle_acl_command(
-                bot,
-                user_id,
-                chat_id,
-                _parsed_lock_free[1],
-                user_acl.mention_targets(getattr(msg, "mentions", None), bot_open_id),
-            )
-            if is_group:
-                await bot.feishu.reply_card(msg.message_id, content=reply, loading=False)
-            else:
-                await bot.feishu.send_card_to_user(user_id, content=reply, loading=False)
-            return
-
-        # /btw：任务在跑时旁路问一句，不排队、不打断、不进主对话。没有能接的进程时
-        # 落到下面的普通流程（messages.process_message 会去掉 /btw 前缀当普通消息跑）。
-        if _parsed_lock_free and _parsed_lock_free[0] == "btw":
-            if is_group and not await _is_current_bot_mentioned(bot, msg):
-                return
-            if await session_commands.handle_btw(bot, user_id, chat_id, is_group, msg, _parsed_lock_free[1]):
-                return
-
-        # 只读命令（/usage /status /help /skills …）不进队列：它们跟前面那条消息
-        # 毫无关系，也不会动 session，没理由陪着一个跑 20 分钟的任务一起等。
-        # 每条消息本来就是 loop 上独立的 task，这里 await 掉即是真并行。
-        if _parsed_lock_free and is_lock_free_command(*_parsed_lock_free):
-            if is_group and not await _is_current_bot_mentioned(bot, msg):
-                return
-            await command_cards.run_lock_free_command(
-                bot, user_id, chat_id, is_group, _parsed_lock_free[0], _parsed_lock_free[1], msg.message_id
-            )
-            return
-
-        if _text == "/":
-            if is_group and not await _is_current_bot_mentioned(bot, msg):
-                return
-            await command_cards.show_command_menu(bot, user_id, chat_id, is_group, msg.message_id)
-            return
-
     # 群聊只响应 @机器人 的消息。
     # 例外：语音消息没法 @ 人，在已有会话记录的话题 thread 里直接放行
     # （新 thread 首条消息仍要求文字 @，和 text 行为一致）。
-    if is_group:
-        if not await _is_current_bot_mentioned(bot, msg):
-            if not (msg.message_type == "audio" and thread_id and bot.store.has_chat_record(user_id, chat_id)):
-                return
+    if is_group and not await _is_current_bot_mentioned(bot, msg):
+        if not (msg.message_type == "audio" and thread_id and bot.store.has_chat_record(user_id, chat_id)):
+            return
 
     with pending_start.track(
         bot,
@@ -259,9 +166,91 @@ async def handle_message_async(bot: BotInstance, event: P2ImMessageReceiveV1):  
         await _enter_chat(bot, user_id, chat_id, is_group, thread_id, msg)
 
 
+def _allowed(bot: BotInstance, user_id: str, is_group: bool, raw_chat_id: str) -> bool:
+    """访问控制：群聊白名单 + 用户 allowlist（静默忽略，避免泄露 bot 存在）。"""
+    tag = bot.profile.name
+    user_acl.refresh(bot.profile)  # .env 改了名单就重读，不用重启
+    groups = bot.profile.allowed_group_chat_ids
+    if is_group and "*" not in groups and raw_chat_id not in groups:
+        _log_acl_group_skip(tag, raw_chat_id)
+        return False
+    # 人员名单：管理员 > 本群名单 / 私聊开关+名单 > 全局名单（见 user_acl）
+    if not user_acl.user_allowed(bot.profile, user_id, is_group=is_group, raw_chat_id=raw_chat_id):
+        log(tag, "acl", "info", f"user={user_id} 不在{'本群' if is_group else '私聊'}名单 chat={raw_chat_id[:14]}")
+        return False
+    return True
+
+
+async def _answered_without_queue(bot: BotInstance, user_id: str, chat_id: str, is_group: bool, msg) -> bool:
+    """不用排会话锁的：/stop、/restart、/acl、/btw、/ 命令菜单，以及所有只读命令。
+    返回 True = 到此为止；False = 走普通流程。"""
+    try:
+        text = json.loads(msg.content).get("text", "").strip()
+    except Exception:
+        text = ""
+    if is_group:
+        text = strip_lark_mentions(text, getattr(msg, "mentions", None))
+    name, args = parse_command(text) or ("", "")
+    if name not in _LOCK_FREE_ACTIONS and text != "/" and not (name and is_lock_free_command(name, args)):
+        return False
+    if is_group and not await _is_current_bot_mentioned(bot, msg):
+        return True
+    if name in _LOCK_FREE_ACTIONS:
+        return await _LOCK_FREE_ACTIONS[name](bot, user_id, chat_id, is_group, msg, args)
+    if text == "/":
+        await command_cards.show_command_menu(bot, user_id, chat_id, is_group, msg.message_id)
+    else:
+        # 只读命令（/usage /status /help /skills …）不进队列：它们跟前面那条消息
+        # 毫无关系，也不会动 session，没理由陪着一个跑 20 分钟的任务一起等。
+        # 每条消息本来就是 loop 上独立的 task，这里 await 掉即是真并行。
+        await command_cards.run_lock_free_command(bot, user_id, chat_id, is_group, name, args, msg.message_id)
+    return True
+
+
+async def _reply(bot: BotInstance, user_id: str, is_group: bool, msg, text: str) -> None:
+    if is_group:
+        await bot.feishu.reply_card(msg.message_id, content=text, loading=False)
+    else:
+        await bot.feishu.send_card_to_user(user_id, content=text, loading=False)
+
+
+async def _stop(bot: BotInstance, user_id: str, chat_id: str, is_group: bool, msg, args: str) -> bool:
+    # 人工 /stop 永远只表示取消，不能把同一条消息后面的文字隐式当成
+    # "停止并续跑"指令。实时纠偏仍由显式 MCP steer_task 提供。
+    reply = await stopping.handle_stop_command(bot, user_id, chat_id)
+    if args:
+        reply += "\n\nℹ️ `/stop` 后的文字不会自动执行；如需新任务，请另发一条消息。"
+    await _reply(bot, user_id, is_group, msg, reply)
+    return True
+
+
+async def _restart(bot: BotInstance, user_id: str, chat_id: str, is_group: bool, msg, args: str) -> bool:
+    mode = restarting.restart_mode_arg(args)
+    await restarting.handle_restart_request(bot, user_id, is_group, msg.message_id, **({"mode": mode} if mode else {}))
+    return True
+
+
+async def _acl(bot: BotInstance, user_id: str, chat_id: str, is_group: bool, msg, args: str) -> bool:
+    # /acl 要读消息里 @ 到的人（正文里的 @ 占位已被剥掉），所以在这里直接处理；
+    # 不碰 session，不用排队。富文本里的 /acl 走 handle_command（没有 @ 目标）。
+    bot_open_id = await bot.feishu.get_bot_open_id() if is_group else ""
+    targets = user_acl.mention_targets(getattr(msg, "mentions", None), bot_open_id)
+    await _reply(bot, user_id, is_group, msg, await user_acl.handle_acl_command(bot, user_id, chat_id, args, targets))
+    return True
+
+
+async def _btw(bot: BotInstance, user_id: str, chat_id: str, is_group: bool, msg, args: str) -> bool:
+    # 任务在跑时旁路问一句，不排队、不打断、不进主对话。没有能接的进程时返回 False，
+    # 走普通流程（messages.process_message 会去掉 /btw 前缀当普通消息跑）。
+    return await session_commands.handle_btw(bot, user_id, chat_id, is_group, msg, args)
+
+
+# 精确匹配命令名，"怎么让你 /stop"这类普通句子不会误触发
+_LOCK_FREE_ACTIONS = {"stop": _stop, "restart": _restart, "acl": _acl, "btw": _btw}
+
+
 async def _enter_chat(bot: BotInstance, user_id: str, chat_id: str, is_group: bool, thread_id: str, msg) -> None:
     """确定是要处理的消息：插进正在跑的任务，或者排队拿会话锁再处理。"""
-    tag = bot.profile.name
     lock = bot._ensure_chat_lock(chat_id)
 
     # 任务在跑时，新消息先试着直接插进正在跑的进程（不排队）；! 开头 = 打断改道
@@ -276,16 +265,4 @@ async def _enter_chat(bot: BotInstance, user_id: str, chat_id: str, is_group: bo
         try:
             await messages.process_message(bot, user_id, chat_id, is_group, thread_id, msg)
         except Exception as e:
-            log(tag, "msg", "error", f"消息处理异常: {type(e).__name__}: {e}")
-            traceback.print_exc(file=sys.stdout)
-            sys.stdout.flush()
-            # messages.process_message 可能在建卡片之前就抛了（路由层 / store / 权限检查等），
-            # 此时没有 card_msg_id / notify_msg_id 可改。直接 reply 用户原消息，让出错可见。
-            try:
-                err_text = f"❌ 异常退出：{type(e).__name__}: {e}"
-                if is_group:
-                    await bot.feishu.reply_text(msg.message_id, err_text)
-                else:
-                    await bot.feishu.send_text_to_user(user_id, err_text)
-            except Exception:
-                pass
+            await messages.report_crash(bot, user_id, is_group, msg, e)
