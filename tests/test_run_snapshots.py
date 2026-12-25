@@ -27,7 +27,7 @@ from claude_runner import ClaudeConfigError
 from feishu_client import FeishuClient
 from tests.fake_lark_cards import FakeLark
 from tests.fake_lark_cards import client as fake_client
-from tests.run_rig import CHAT, OWNER, USER, Rig, until
+from tests.run_rig import CHAT, OWNER, USER, Rig, lines, until
 
 SNAPSHOT_FILE = Path(__file__).parent / "snapshots" / "runs.json"
 UPDATE = os.environ.get("UPDATE_SNAPSHOTS") == "1"
@@ -175,6 +175,23 @@ async def ok_codex_tools_with_call_ids(rig):
     await rig.play(script)
 
 
+@case
+async def ok_tool_name_first_then_arguments(rig):
+    """有的后端先报工具名、参数后补：同一行改写，不多出一步。"""
+
+    async def script(run):
+        run.start()
+        await run.tool("Bash")
+        await run.tool("Bash", command="ls")
+        await run.tool("EnterWorktree", name="wt", frame=False)
+        await run.tool("ExitWorktree", frame=False)
+        await run.tool("Bash", command="pwd")
+        await run.beat()
+        return "完"
+
+    await rig.play(script)
+
+
 # ── 运行中的状态行 ────────────────────────────────────────────────────────
 
 
@@ -309,6 +326,41 @@ async def ask_nobody_answers(rig):
     await rig.play(_ask)
 
 
+@case
+async def ask_in_a_private_chat(rig):
+    rig.mp.setenv("CLAUDE_PRINT_STREAM_INPUT", "1")
+    rig.scripts.append(_ask)
+    rig.send("部署一下", private=True)
+    await until(lambda: rig.run_of(chat=USER) and rig.run_of(chat=USER).pending_ask and rig.frames, "提问卡")
+    rig.send("测试", private=True)
+    await rig.settle()
+
+
+@case
+async def ask_card_cannot_be_sent(rig):
+    rig.mp.setenv("CLAUDE_PRINT_STREAM_INPUT", "1")
+    rig.lark.fail["reply_rich_card"] = [RuntimeError("卡片发不出去")]
+    await rig.play(_ask)
+
+
+@case
+async def ask_and_the_task_is_stopped(rig):
+    async def script(run):
+        run.start(interactive=True)
+        asking = asyncio.ensure_future(run.kw["on_ask_user"](QUESTION))
+        await run.stopped()
+        asking.cancel()  # 真后端也是这样：进程没了就不等回答了
+        await asyncio.gather(asking, return_exceptions=True)
+        raise error("exit code 1")
+
+    rig.mp.setenv("CLAUDE_PRINT_STREAM_INPUT", "1")
+    rig.scripts.append(script)
+    rig.send("部署一下")
+    await until(lambda: rig.run_of() and rig.run_of().pending_ask and rig.frames, "提问卡")
+    rig.send("/stop")
+    await rig.settle()
+
+
 # ── 报错 ──────────────────────────────────────────────────────────────────
 
 
@@ -395,6 +447,25 @@ async def retry_stream_cut_then_ok(rig):
         raise error("API Error: Connection closed", cc_retryable_resume=True, cc_session_id="sid-cut")
 
     await rig.play(cut, answer)
+
+
+@case
+async def retry_after_an_answered_interjection(rig):
+    """前一个进程答过插话再断的：续跑从头画，不能把旧的回答拼进结论。"""
+
+    async def cut(run):
+        run.start(interactive=True)
+        await run.text("第一件做完了")
+        await run.input.on_turn_result("第一件做完了")
+        raise error("API Error: Connection closed", cc_retryable_resume=True, cc_session_id="sid-cut")
+
+    async def again(run):
+        run.start(interactive=True)
+        await run.text("都做完了")
+        await run.input.on_turn_result("都做完了")
+        return "都做完了"
+
+    await rig.play(cut, again)
 
 
 @case
@@ -506,8 +577,14 @@ def _until_stopped(*, output=True, interactive=False):
             await run.text("做到一半")
         run.rig.ready = True
         await run.stopped()
-        # 进程被停之后迟到的输出，不能再上卡
+        # 进程被停之后迟到的东西，不能再上卡
         await run.text("迟到的输出", frame=False)
+        await run.tool("Read", file_path="/late", frame=False)
+        await run.status("warn", "迟到的状态", frame=False)
+        now = run.rig.run_of() or run.rig.run_of(chat=USER)
+        await now.on_inject("迟到的插话", False)
+        await now.on_note("迟到的说明")
+        run.rig.note("停止后卡片内容没再变", lines(now.last_body))
         raise error("exit code -15")
 
     return script
@@ -776,6 +853,61 @@ async def restart_hot_hands_over_and_takes_back(rig):
     rig.scripts.append(after)
     rig.note("接回来的", len(await rig.dispatcher.adopt_handoff(handoffs[0])))
     await rig.settle()
+
+
+@case
+async def restart_hot_takes_back_every_part_of_the_card(rig):
+    """交接包里每一样展示状态都要接得回来（字段是手写的，等于钉死旧版本交来的格式）。"""
+    await rig.bot.store.set_permission_mode(USER, CHAT, "plan")
+    display = {
+        "accumulated": "先问一句",
+        "tool_history": ["🔧 **执行命令：** `make`"],
+        "tool_full": ["🔧 **执行命令：** `make all`"],
+        "tool_idents": [["bash", "make all"]],
+        "ask_options": [["甲方案", "甲"], ["乙方案", "乙"]],
+        "plan_exited": True,
+        "final_usage": {"input_tokens": 30_000},
+        "turn_results": ["第一轮的回答"],
+        "run_t0": rig.clock - 100,
+        "start_ts": rig.clock - 50,
+        "first_output_ts": rig.clock - 90,
+        "current_tool": ["Bash", "make all", rig.clock - 40],
+        "compact_s": 12.0,
+        "compact_n": 1,
+    }
+    record = {
+        "profile": "main",
+        "user_id": USER,
+        "chat_id": CHAT,
+        "is_group": True,
+        "thread_id": "omt_topic",
+        "anchor": "om_a",
+        "card_msg_id": "om_kept",
+        "prompt": "干活",
+        "resume_key": "rk",
+        "runner": {"kind": "claude", "host_dir": "/host/1", "offset": 1},
+        "display": display,
+    }
+    rig.mp.setattr(run_host, "inspect", lambda _d: "running")
+    rig.mp.setattr(run_host, "sweep", lambda keep: [])
+
+    async def after(run):
+        run.start(interactive=True)
+        await run.beat()
+        await run.tool("Bash", command="make all", _cc_call_id="c9", _cc_call_end=True)
+        await run.input.on_turn_result("第二轮的回答")
+        return "第二轮的回答"
+
+    rig.scripts.append(after)
+    await rig.dispatcher.adopt_handoff(hot_restart.write_handoff([record]))
+    await rig.settle()
+
+
+@case
+async def restart_gate_when_auto_resume_is_off(rig):
+    rig.mp.setenv("CC_LARK_RESUME_AFTER_RESTART", "0")
+    rig.mp.setattr(rig.dispatcher, "_restart_in_progress", True)
+    await rig.play(text="赶上重启的消息")
 
 
 @case

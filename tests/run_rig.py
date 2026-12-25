@@ -389,6 +389,9 @@ class Rig:
         for key in LIVE_SETTINGS:
             mp.delenv(key, raising=False)
         mp.setenv("QUOTA_NOTIFY_OPEN_ID", OWNER)
+        mp.setenv("CALLBACK_PORT", "9981")
+        mp.setenv("CC_LARK_CONTROL_PORT", "9982")
+        mp.setenv("CC_LARK_CONTROL_TOKEN", "token")
         mp.setenv("CLAUDE_RUNNER", "print")
         mp.setenv("LARK_CARD_HEADER", "1")
 
@@ -423,6 +426,8 @@ class Rig:
             asked = {k: kw.get(k) for k in ("session_id", "model", "permission_mode")}
             asked["effort"] = kw.get("effort") or kw.get("reasoning_effort")
             asked["ask_user"] = kw.get("on_ask_user") is not None
+            asked["system_prompt"] = bool(kw.get("append_system_prompt"))
+            asked["env"] = {k: v for k, v in sorted((kw.get("extra_env") or {}).items()) if k.startswith("CC_LARK_")}
             if kw.get("adopt"):
                 asked["adopt"] = kw["adopt"]
             self.note(f"起 {name}", lines(kw["message"]), asked)

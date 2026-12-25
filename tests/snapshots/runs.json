@@ -73,9 +73,25 @@
     {
      "ask_user": false,
      "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user1",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user1",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
      "model": "opus[1m]",
      "permission_mode": "bypassPermissions",
-     "session_id": null
+     "session_id": null,
+     "system_prompt": true
     }
    ],
    [
@@ -260,9 +276,25 @@
     {
      "ask_user": false,
      "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user1",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user1",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
      "model": "opus[1m]",
      "permission_mode": "bypassPermissions",
-     "session_id": null
+     "session_id": null,
+     "system_prompt": true
     }
    ],
    [
@@ -367,9 +399,18 @@
     {
      "ask_user": false,
      "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user1",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_IS_GROUP": "0",
+      "CC_LARK_MESSAGE_ID": "om_user1",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_USER_ID": "ou_user"
+     },
      "model": "opus[1m]",
      "permission_mode": "bypassPermissions",
-     "session_id": null
+     "session_id": null,
+     "system_prompt": true
     }
    ],
    [
@@ -474,9 +515,25 @@
     {
      "ask_user": false,
      "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user1",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user1",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "",
+      "CC_LARK_USER_ID": "ou_user"
+     },
      "model": "opus[1m]",
      "permission_mode": "bypassPermissions",
-     "session_id": null
+     "session_id": null,
+     "system_prompt": true
     }
    ],
    [
@@ -581,9 +638,25 @@
     {
      "ask_user": false,
      "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user1",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user1",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
      "model": "opus[1m]",
      "permission_mode": "bypassPermissions",
-     "session_id": null
+     "session_id": null,
+     "system_prompt": true
     }
    ],
    [
@@ -672,9 +745,25 @@
     {
      "ask_user": false,
      "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user1",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user1",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
      "model": "opus[1m]",
      "permission_mode": "bypassPermissions",
-     "session_id": null
+     "session_id": null,
+     "system_prompt": true
     }
    ],
    [
@@ -842,9 +931,25 @@
     {
      "ask_user": false,
      "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user1",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user1",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
      "model": "opus[1m]",
      "permission_mode": "bypassPermissions",
-     "session_id": null
+     "session_id": null,
+     "system_prompt": true
     }
    ],
    [
@@ -978,9 +1083,25 @@
     {
      "ask_user": false,
      "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user1",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user1",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
      "model": "opus[1m]",
      "permission_mode": "bypassPermissions",
-     "session_id": null
+     "session_id": null,
+     "system_prompt": true
     }
    ],
    [
@@ -1087,9 +1208,25 @@
     {
      "ask_user": false,
      "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user1",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user1",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
      "model": "opus[1m]",
      "permission_mode": "bypassPermissions",
-     "session_id": null
+     "session_id": null,
+     "system_prompt": true
     }
    ],
    [
@@ -1226,9 +1363,25 @@
     {
      "ask_user": false,
      "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user1",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user1",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
      "model": "opus[1m]",
      "permission_mode": "bypassPermissions",
-     "session_id": null
+     "session_id": null,
+     "system_prompt": true
     }
    ],
    [
@@ -1281,9 +1434,25 @@
     {
      "ask_user": false,
      "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user2",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user2",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
      "model": "opus[1m]",
      "permission_mode": "bypassPermissions",
-     "session_id": "sid-new"
+     "session_id": "sid-new",
+     "system_prompt": true
     }
    ],
    [
@@ -1388,9 +1557,25 @@
     {
      "ask_user": false,
      "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user1",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user1",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
      "model": "gpt-6.3-astra",
      "permission_mode": "bypassPermissions",
-     "session_id": null
+     "session_id": null,
+     "system_prompt": true
     }
    ],
    [
@@ -1522,6 +1707,157 @@
    ]
   ]
  },
+ "ok_tool_name_first_then_arguments": {
+  "left": {
+   "active_run": false,
+   "asks": 0,
+   "gate": [
+    0,
+    0
+   ],
+   "lock": false,
+   "pending_start": 0,
+   "resume": []
+  },
+  "runs.jsonl": [
+   {
+    "adopted": false,
+    "cache_read_tokens": null,
+    "cache_write_tokens": null,
+    "chat": "oc_group",
+    "compact_n": 0,
+    "compact_s": 0.0,
+    "context_limit": null,
+    "context_tokens": null,
+    "cost_usd": null,
+    "cron": "",
+    "effort": "",
+    "elapsed_s": 0.0,
+    "error": "TypeError: FakeRun.tool() got multiple values for argument 'name'",
+    "first_output_s": 0.0,
+    "input_tokens": null,
+    "limit_hits": 0,
+    "model": "opus[1m]",
+    "ok": false,
+    "output_tokens": null,
+    "profile": "main",
+    "retries": 0,
+    "runner": "claude",
+    "session": "",
+    "stopped": false,
+    "thread": "omt_topic",
+    "wake": false
+   }
+  ],
+  "session": {
+   "last_seen_message_id": "om_user1",
+   "last_usage": {},
+   "model_override": null,
+   "permission_mode": "bypassPermissions",
+   "session_id": null
+  },
+  "trace": [
+   [
+    "👤",
+    "帮我看看"
+   ],
+   [
+    "reply_card",
+    "om_user1",
+    "（占位卡）"
+   ],
+   [
+    "起 claude",
+    [
+     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user】",
+     "",
+     "帮我看看"
+    ],
+    {
+     "ask_user": false,
+     "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user1",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user1",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
+     "model": "opus[1m]",
+     "permission_mode": "bypassPermissions",
+     "session_id": null,
+     "system_prompt": true
+    }
+   ],
+   [
+    "帧",
+    "om_card1",
+    [
+     "🔧 **执行命令...**",
+     "",
+     "`⏱ 0s · 🔧 Bash 0s`"
+    ],
+    [
+     "== ⏳ 运行中 (blue) #opus[1m]",
+     "摘要| ⏳ 运行中…",
+     "<折叠> 🔍 过程 · 1 步（点开看）",
+     "  md| 🔧 **执行命令...**",
+     "md| <font color='grey'>⏱ 0s · 🔧 Bash 0s</font>",
+     "[⏹ 停止] {\"_cc_uid\": \"ou_user\", \"action\": \"stop_run\", \"cid\": \"oc_group:omt_topic\", \"profile\": \"main\"}"
+    ]
+   ],
+   [
+    "帧",
+    "om_card1",
+    [
+     "🔧 **执行命令：** `ls`",
+     "",
+     "`⏱ 0s · 🔧 Bash ls 0s`"
+    ],
+    [
+     "== ⏳ 运行中 (blue) #opus[1m]",
+     "摘要| ⏳ 运行中…",
+     "<折叠> 🔍 过程 · 1 步（点开看）",
+     "  md| 🔧 **执行命令：** `ls`",
+     "md| <font color='grey'>⏱ 0s · 🔧 Bash ls 0s</font>",
+     "[⏹ 停止] {\"_cc_uid\": \"ou_user\", \"action\": \"stop_run\", \"cid\": \"oc_group:omt_topic\", \"profile\": \"main\"}"
+    ]
+   ],
+   [
+    "update_card_final",
+    "om_card1",
+    [
+     "🔧 **执行命令：** `ls`",
+     "",
+     "---",
+     "",
+     "⚠️ **任务没有执行完，中途报错了**（以上为出错前的进度）",
+     "",
+     "❌ Agent 执行出错：TypeError: FakeRun.tool() got multiple values for argument 'name'"
+    ],
+    [
+     "== ❌ 出错了 · 0s (red) #opus[1m]",
+     "摘要| ❌ ❌ Agent 执行出错：TypeError: FakeRun.tool() got multiple values …",
+     "<折叠> 🔍 出错前的进度 · 1 步（点开看）",
+     "  md| 🔧 **执行命令：** `ls`",
+     "md| ❌ Agent 执行出错：TypeError: FakeRun.tool() got multiple values for argument 'name'"
+    ]
+   ],
+   [
+    "reply_text",
+    "om_user1",
+    "❌ 异常退出"
+   ]
+  ]
+ },
  "live_idle_and_waiting": {
   "left": {
    "active_run": false,
@@ -1591,9 +1927,25 @@
     {
      "ask_user": false,
      "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user1",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user1",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
      "model": "opus[1m]",
      "permission_mode": "bypassPermissions",
-     "session_id": null
+     "session_id": null,
+     "system_prompt": true
     }
    ],
    [
@@ -1807,9 +2159,25 @@
     {
      "ask_user": false,
      "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user1",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user1",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
      "model": "deepseek-v4-flash",
      "permission_mode": "bypassPermissions",
-     "session_id": null
+     "session_id": null,
+     "system_prompt": true
     }
    ],
    [
@@ -1918,9 +2286,25 @@
     {
      "ask_user": false,
      "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user1",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user1",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
      "model": "opus[1m]",
      "permission_mode": "bypassPermissions",
-     "session_id": null
+     "session_id": null,
+     "system_prompt": true
     }
    ],
    [
@@ -2138,9 +2522,25 @@
     {
      "ask_user": false,
      "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user1",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user1",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
      "model": "opus[1m]",
      "permission_mode": "bypassPermissions",
-     "session_id": null
+     "session_id": null,
+     "system_prompt": true
     }
    ],
    [
@@ -2193,9 +2593,25 @@
     {
      "ask_user": false,
      "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user2",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user2",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
      "model": "opus[1m]",
      "permission_mode": "plan",
-     "session_id": "sid-new"
+     "session_id": "sid-new",
+     "system_prompt": true
     }
    ],
    [
@@ -2317,9 +2733,25 @@
     {
      "ask_user": false,
      "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user1",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user1",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
      "model": "opus[1m]",
      "permission_mode": "bypassPermissions",
-     "session_id": null
+     "session_id": null,
+     "system_prompt": true
     }
    ],
    [
@@ -2413,9 +2845,25 @@
     {
      "ask_user": false,
      "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user2",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user2",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
      "model": "opus[1m]",
      "permission_mode": "bypassPermissions",
-     "session_id": "sid-new"
+     "session_id": "sid-new",
+     "system_prompt": true
     }
    ],
    [
@@ -2565,9 +3013,25 @@
     {
      "ask_user": true,
      "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user1",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user1",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
      "model": "opus[1m]",
      "permission_mode": "bypassPermissions",
-     "session_id": null
+     "session_id": null,
+     "system_prompt": true
     }
    ],
    [
@@ -2791,9 +3255,25 @@
     {
      "ask_user": true,
      "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user1",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user1",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
      "model": "opus[1m]",
      "permission_mode": "bypassPermissions",
-     "session_id": null
+     "session_id": null,
+     "system_prompt": true
     }
    ],
    [
@@ -3012,9 +3492,25 @@
     {
      "ask_user": true,
      "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user1",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user1",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
      "model": "opus[1m]",
      "permission_mode": "bypassPermissions",
-     "session_id": null
+     "session_id": null,
+     "system_prompt": true
     }
    ],
    [
@@ -3125,6 +3621,559 @@
    ]
   ]
  },
+ "ask_in_a_private_chat": {
+  "left": {
+   "active_run": false,
+   "asks": 0,
+   "gate": [
+    0,
+    0
+   ],
+   "lock": false,
+   "pending_start": 0,
+   "resume": []
+  },
+  "runs.jsonl": [
+   {
+    "adopted": false,
+    "cache_read_tokens": null,
+    "cache_write_tokens": null,
+    "chat": "ou_user",
+    "compact_n": 0,
+    "compact_s": 0.0,
+    "context_limit": null,
+    "context_tokens": null,
+    "cost_usd": null,
+    "cron": "",
+    "effort": "",
+    "elapsed_s": 0.0,
+    "error": "",
+    "first_output_s": 0.0,
+    "input_tokens": null,
+    "limit_hits": 0,
+    "model": "opus[1m]",
+    "ok": true,
+    "output_tokens": null,
+    "profile": "main",
+    "retries": 0,
+    "runner": "claude",
+    "session": "sid-new",
+    "stopped": false,
+    "thread": "",
+    "wake": false
+   }
+  ],
+  "session": {
+   "last_seen_message_id": "",
+   "last_usage": {},
+   "model_override": null,
+   "permission_mode": "bypassPermissions",
+   "session_id": null
+  },
+  "trace": [
+   [
+    "👤",
+    "部署一下"
+   ],
+   [
+    "send_card_to_user",
+    "ou_user",
+    "（占位卡）"
+   ],
+   [
+    "起 claude",
+    [
+     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user】",
+     "",
+     "部署一下"
+    ],
+    {
+     "ask_user": true,
+     "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user1",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_IS_GROUP": "0",
+      "CC_LARK_MESSAGE_ID": "om_user1",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_USER_ID": "ou_user"
+     },
+     "model": "opus[1m]",
+     "permission_mode": "bypassPermissions",
+     "session_id": null,
+     "system_prompt": true
+    }
+   ],
+   [
+    "send_rich_card_to_user",
+    "ou_user",
+    [
+     "❓ **等你回答**",
+     "",
+     "<text_tag color='orange'>环境</text_tag> **发到哪个环境？**",
+     "",
+     "- 测试",
+     "- 正式"
+    ],
+    [
+     "== ❓ 等你回答 (orange)",
+     "摘要| ❓ 发到哪个环境？",
+     "md| <text_tag color='orange'>环境</text_tag> **发到哪个环境？**",
+     "[测试] {\"_cc_uid\": \"ou_user\", \"action\": \"ask_answer\", \"ask_id\": \"<提问 id>\", \"cid\": \"ou_user\", \"opt\": 0, \"profile\": \"main\"}",
+     "[正式] {\"_cc_uid\": \"ou_user\", \"action\": \"ask_answer\", \"ask_id\": \"<提问 id>\", \"cid\": \"ou_user\", \"opt\": 1, \"profile\": \"main\"}",
+     "[发送] [{\"_cc_uid\": \"ou_user\", \"action\": \"ask_answer\", \"ask_id\": \"<提问 id>\", \"cid\": \"ou_user\", \"form\": 1, \"profile\": \"main\"}]",
+     "md| <font color='grey'>也可以直接在话题里回复 · 30 分钟内有效</font>"
+    ]
+   ],
+   [
+    "帧",
+    "om_card1",
+    [
+     "",
+     "",
+     "❓ **等你回答**（问题在下面那张卡片里，也可以直接在话题里打字回答）",
+     "",
+     "",
+     "",
+     "`⏱ 0s · ❓ 等你回答 0s`"
+    ],
+    [
+     "== ⏳ 运行中 (blue) #opus[1m]",
+     "摘要| ⏳ 运行中…",
+     "md| \n\n❓ **等你回答**（问题在下面那张卡片里，也可以直接在话题里打字回答）\n\n",
+     "md| <font color='grey'>⏱ 0s · ❓ 等你回答 0s</font>",
+     "[⏹ 停止] {\"_cc_uid\": \"ou_user\", \"action\": \"stop_run\", \"cid\": \"ou_user\", \"profile\": \"main\"}"
+    ]
+   ],
+   [
+    "👤",
+    "测试"
+   ],
+   [
+    "reply_text",
+    "om_user2",
+    "✅ 收到，已作为对上面那个问题的回答交给 AI"
+   ],
+   [
+    "update_card",
+    "om_card2",
+    [
+     "✅ **已回答**",
+     "",
+     "**发到哪个环境？**",
+     "→ 测试"
+    ],
+    [
+     "== ✅ 已回答 (green)",
+     "摘要| ✅ 已回答：测试",
+     "md| **发到哪个环境？**\n→ 测试",
+     "md| <font color='grey'>（在话题里打字回答）</font>"
+    ]
+   ],
+   [
+    "帧",
+    "om_card1",
+    [
+     "",
+     "",
+     "❓ **等你回答**（问题在下面那张卡片里，也可以直接在话题里打字回答）",
+     "",
+     "✅ **你的回答：** 测试",
+     "",
+     "",
+     "",
+     "`⏱ 0s`"
+    ],
+    [
+     "== ⏳ 运行中 (blue) #opus[1m]",
+     "摘要| ⏳ 运行中…",
+     "md| \n\n❓ **等你回答**（问题在下面那张卡片里，也可以直接在话题里打字回答）\n\n✅ **你的回答：** 测试\n\n",
+     "md| <font color='grey'>⏱ 0s</font>",
+     "[⏹ 停止] {\"_cc_uid\": \"ou_user\", \"action\": \"stop_run\", \"cid\": \"ou_user\", \"profile\": \"main\"}"
+    ]
+   ],
+   [
+    "后端拿到回答",
+    {
+     "发到哪个环境？": "测试"
+    }
+   ],
+   [
+    "帧",
+    "om_card1",
+    [
+     "",
+     "",
+     "❓ **等你回答**（问题在下面那张卡片里，也可以直接在话题里打字回答）",
+     "",
+     "✅ **你的回答：** 测试",
+     "",
+     "收到",
+     "",
+     "`⏱ 0s`"
+    ],
+    [
+     "== ⏳ 运行中 (blue) #opus[1m]",
+     "摘要| ⏳ 运行中…",
+     "md| \n\n❓ **等你回答**（问题在下面那张卡片里，也可以直接在话题里打字回答）\n\n✅ **你的回答：** 测试\n\n收到",
+     "md| <font color='grey'>⏱ 0s</font>",
+     "[⏹ 停止] {\"_cc_uid\": \"ou_user\", \"action\": \"stop_run\", \"cid\": \"ou_user\", \"profile\": \"main\"}"
+    ]
+   ],
+   [
+    "update_card_final",
+    "om_card1",
+    [
+     "🔍 **过程**",
+     "",
+     "❓ **等你回答**（问题在下面那张卡片里，也可以直接在话题里打字回答）",
+     "",
+     "✅ **你的回答：** 测试",
+     "",
+     "---",
+     "",
+     "📌 **最终结论**",
+     "",
+     "收到"
+    ],
+    [
+     "== ✅ 已完成 · 0s (green) #opus[1m]",
+     "摘要| ✅ 收到",
+     "<折叠> 🔍 过程（点开看）",
+     "  md| ❓ **等你回答**（问题在下面那张卡片里，也可以直接在话题里打字回答）\n\n✅ **你的回答：** 测试",
+     "md| 收到"
+    ]
+   ],
+   [
+    "send_text_to_user",
+    "ou_user",
+    "✅"
+   ]
+  ]
+ },
+ "ask_card_cannot_be_sent": {
+  "left": {
+   "active_run": false,
+   "asks": 0,
+   "gate": [
+    0,
+    0
+   ],
+   "lock": false,
+   "pending_start": 0,
+   "resume": []
+  },
+  "runs.jsonl": [
+   {
+    "adopted": false,
+    "cache_read_tokens": null,
+    "cache_write_tokens": null,
+    "chat": "oc_group",
+    "compact_n": 0,
+    "compact_s": 0.0,
+    "context_limit": null,
+    "context_tokens": null,
+    "cost_usd": null,
+    "cron": "",
+    "effort": "",
+    "elapsed_s": 0.0,
+    "error": "",
+    "first_output_s": 0.0,
+    "input_tokens": null,
+    "limit_hits": 0,
+    "model": "opus[1m]",
+    "ok": true,
+    "output_tokens": null,
+    "profile": "main",
+    "retries": 0,
+    "runner": "claude",
+    "session": "sid-new",
+    "stopped": false,
+    "thread": "omt_topic",
+    "wake": false
+   }
+  ],
+  "session": {
+   "last_seen_message_id": "om_user1",
+   "last_usage": {},
+   "model_override": null,
+   "permission_mode": "bypassPermissions",
+   "session_id": "sid-new"
+  },
+  "trace": [
+   [
+    "👤",
+    "帮我看看"
+   ],
+   [
+    "reply_card",
+    "om_user1",
+    "（占位卡）"
+   ],
+   [
+    "起 claude",
+    [
+     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user】",
+     "",
+     "帮我看看"
+    ],
+    {
+     "ask_user": true,
+     "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user1",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user1",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
+     "model": "opus[1m]",
+     "permission_mode": "bypassPermissions",
+     "session_id": null,
+     "system_prompt": true
+    }
+   ],
+   [
+    "reply_rich_card ✗ 卡片发不出去",
+    "om_user1",
+    [
+     "❓ **等你回答**",
+     "",
+     "<text_tag color='orange'>环境</text_tag> **发到哪个环境？**",
+     "",
+     "- 测试",
+     "- 正式"
+    ],
+    [
+     "== ❓ 等你回答 (orange)",
+     "摘要| ❓ 发到哪个环境？",
+     "md| <text_tag color='orange'>环境</text_tag> **发到哪个环境？**",
+     "[测试] {\"_cc_uid\": \"ou_user\", \"action\": \"ask_answer\", \"ask_id\": \"<提问 id>\", \"cid\": \"oc_group:omt_topic\", \"opt\": 0, \"profile\": \"main\"}",
+     "[正式] {\"_cc_uid\": \"ou_user\", \"action\": \"ask_answer\", \"ask_id\": \"<提问 id>\", \"cid\": \"oc_group:omt_topic\", \"opt\": 1, \"profile\": \"main\"}",
+     "[发送] [{\"_cc_uid\": \"ou_user\", \"action\": \"ask_answer\", \"ask_id\": \"<提问 id>\", \"cid\": \"oc_group:omt_topic\", \"form\": 1, \"profile\": \"main\"}]",
+     "md| <font color='grey'>也可以直接在话题里回复 · 30 分钟内有效</font>"
+    ]
+   ],
+   [
+    "后端拿到回答",
+    null
+   ],
+   [
+    "帧",
+    "om_card1",
+    [
+     "收到",
+     "",
+     "`⏱ 0s`"
+    ],
+    [
+     "== ⏳ 运行中 (blue) #opus[1m]",
+     "摘要| ⏳ 运行中…",
+     "md| 收到",
+     "md| <font color='grey'>⏱ 0s</font>",
+     "[⏹ 停止] {\"_cc_uid\": \"ou_user\", \"action\": \"stop_run\", \"cid\": \"oc_group:omt_topic\", \"profile\": \"main\"}"
+    ]
+   ],
+   [
+    "update_card_final",
+    "om_card1",
+    "收到",
+    [
+     "== ✅ 已完成 · 0s (green) #opus[1m]",
+     "摘要| ✅ 收到",
+     "md| 收到"
+    ]
+   ],
+   [
+    "reply_text",
+    "om_user1",
+    "✅"
+   ]
+  ]
+ },
+ "ask_and_the_task_is_stopped": {
+  "left": {
+   "active_run": false,
+   "asks": 0,
+   "gate": [
+    0,
+    0
+   ],
+   "lock": false,
+   "pending_start": 0,
+   "resume": []
+  },
+  "runs.jsonl": [
+   {
+    "adopted": false,
+    "cache_read_tokens": null,
+    "cache_write_tokens": null,
+    "chat": "oc_group",
+    "compact_n": 0,
+    "compact_s": 0.0,
+    "context_limit": null,
+    "context_tokens": null,
+    "cost_usd": null,
+    "cron": "",
+    "effort": "",
+    "elapsed_s": 0.0,
+    "error": "",
+    "first_output_s": null,
+    "input_tokens": null,
+    "limit_hits": 0,
+    "model": "opus[1m]",
+    "ok": false,
+    "output_tokens": null,
+    "profile": "main",
+    "retries": 0,
+    "runner": "claude",
+    "session": "",
+    "stopped": true,
+    "thread": "omt_topic",
+    "wake": false
+   }
+  ],
+  "session": {
+   "last_seen_message_id": "om_user1",
+   "last_usage": {},
+   "model_override": null,
+   "permission_mode": "bypassPermissions",
+   "session_id": null
+  },
+  "trace": [
+   [
+    "👤",
+    "部署一下"
+   ],
+   [
+    "reply_card",
+    "om_user1",
+    "（占位卡）"
+   ],
+   [
+    "起 claude",
+    [
+     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user】",
+     "",
+     "部署一下"
+    ],
+    {
+     "ask_user": true,
+     "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user1",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user1",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
+     "model": "opus[1m]",
+     "permission_mode": "bypassPermissions",
+     "session_id": null,
+     "system_prompt": true
+    }
+   ],
+   [
+    "reply_rich_card",
+    "om_user1",
+    [
+     "❓ **等你回答**",
+     "",
+     "<text_tag color='orange'>环境</text_tag> **发到哪个环境？**",
+     "",
+     "- 测试",
+     "- 正式"
+    ],
+    [
+     "== ❓ 等你回答 (orange)",
+     "摘要| ❓ 发到哪个环境？",
+     "md| <text_tag color='orange'>环境</text_tag> **发到哪个环境？**",
+     "[测试] {\"_cc_uid\": \"ou_user\", \"action\": \"ask_answer\", \"ask_id\": \"<提问 id>\", \"cid\": \"oc_group:omt_topic\", \"opt\": 0, \"profile\": \"main\"}",
+     "[正式] {\"_cc_uid\": \"ou_user\", \"action\": \"ask_answer\", \"ask_id\": \"<提问 id>\", \"cid\": \"oc_group:omt_topic\", \"opt\": 1, \"profile\": \"main\"}",
+     "[发送] [{\"_cc_uid\": \"ou_user\", \"action\": \"ask_answer\", \"ask_id\": \"<提问 id>\", \"cid\": \"oc_group:omt_topic\", \"form\": 1, \"profile\": \"main\"}]",
+     "md| <font color='grey'>也可以直接在话题里回复 · 30 分钟内有效</font>"
+    ]
+   ],
+   [
+    "帧",
+    "om_card1",
+    [
+     "",
+     "",
+     "❓ **等你回答**（问题在下面那张卡片里，也可以直接在话题里打字回答）",
+     "",
+     "",
+     "",
+     "`⏱ 0s · ❓ 等你回答 0s`"
+    ],
+    [
+     "== ⏳ 运行中 (blue) #opus[1m]",
+     "摘要| ⏳ 运行中…",
+     "md| \n\n❓ **等你回答**（问题在下面那张卡片里，也可以直接在话题里打字回答）\n\n",
+     "md| <font color='grey'>⏱ 0s · ❓ 等你回答 0s</font>",
+     "[⏹ 停止] {\"_cc_uid\": \"ou_user\", \"action\": \"stop_run\", \"cid\": \"oc_group:omt_topic\", \"profile\": \"main\"}"
+    ]
+   ],
+   [
+    "👤",
+    "/stop"
+   ],
+   "进程收到 软中断",
+   [
+    "update_card_final",
+    "om_card1",
+    [
+     "❓ **等你回答**（问题在下面那张卡片里，也可以直接在话题里打字回答）",
+     "",
+     "---",
+     "",
+     "⏹ **任务已被停止**（以上为停止前的进度）"
+    ],
+    [
+     "== ⏹ 已停止 (grey)",
+     "摘要| ⏹ 已停止",
+     "<折叠> 🔍 停止前的进度（点开看）",
+     "  md| ❓ **等你回答**（问题在下面那张卡片里，也可以直接在话题里打字回答）",
+     "md| ⏹ **任务已被停止**"
+    ]
+   ],
+   [
+    "reply_card",
+    "om_user2",
+    "已发送停止请求"
+   ],
+   [
+    "update_card",
+    "om_card2",
+    [
+     "⌛ ~~发到哪个环境？~~",
+     "",
+     "⌛ 任务已经结束，这个问题失效了。"
+    ],
+    [
+     "== ⌛ 已失效 (grey)",
+     "摘要| ⌛ ⌛ 任务已经结束，这个问题失效了。",
+     "md| ~~发到哪个环境？~~\n\n⌛ 任务已经结束，这个问题失效了。"
+    ]
+   ]
+  ]
+ },
  "err_after_some_work": {
   "left": {
    "active_run": false,
@@ -3194,9 +4243,25 @@
     {
      "ask_user": false,
      "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user1",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user1",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
      "model": "opus[1m]",
      "permission_mode": "bypassPermissions",
-     "session_id": null
+     "session_id": null,
+     "system_prompt": true
     }
    ],
    [
@@ -3337,9 +4402,18 @@
     {
      "ask_user": false,
      "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user1",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_IS_GROUP": "0",
+      "CC_LARK_MESSAGE_ID": "om_user1",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_USER_ID": "ou_user"
+     },
      "model": "opus[1m]",
      "permission_mode": "bypassPermissions",
-     "session_id": null
+     "session_id": null,
+     "system_prompt": true
     }
    ],
    [
@@ -3428,9 +4502,25 @@
     {
      "ask_user": false,
      "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user1",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user1",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
      "model": "opus[1m]",
      "permission_mode": "bypassPermissions",
-     "session_id": null
+     "session_id": null,
+     "system_prompt": true
     }
    ],
    [
@@ -3566,9 +4656,25 @@
     {
      "ask_user": false,
      "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user1",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user1",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
      "model": "opus[1m]",
      "permission_mode": "bypassPermissions",
-     "session_id": null
+     "session_id": null,
+     "system_prompt": true
     }
    ],
    [
@@ -3709,9 +4815,25 @@
     {
      "ask_user": false,
      "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user1",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user1",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
      "model": "opus[1m]",
      "permission_mode": "bypassPermissions",
-     "session_id": null
+     "session_id": null,
+     "system_prompt": true
     }
    ],
    [
@@ -3800,9 +4922,25 @@
     {
      "ask_user": false,
      "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user1",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user1",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
      "model": "opus[1m]",
      "permission_mode": "bypassPermissions",
-     "session_id": null
+     "session_id": null,
+     "system_prompt": true
     }
    ],
    [
@@ -3943,9 +5081,25 @@
     {
      "ask_user": false,
      "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user1",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user1",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
      "model": "opus[1m]",
      "permission_mode": "bypassPermissions",
-     "session_id": null
+     "session_id": null,
+     "system_prompt": true
     }
    ],
    [
@@ -4091,9 +5245,25 @@
     {
      "ask_user": false,
      "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user1",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user1",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
      "model": "opus[1m]",
      "permission_mode": "bypassPermissions",
-     "session_id": null
+     "session_id": null,
+     "system_prompt": true
     }
    ],
    [
@@ -4146,9 +5316,25 @@
     {
      "ask_user": false,
      "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user2",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user2",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
      "model": "opus[1m]",
      "permission_mode": "bypassPermissions",
-     "session_id": "sid-new"
+     "session_id": "sid-new",
+     "system_prompt": true
     }
    ],
    [
@@ -4210,9 +5396,25 @@
     {
      "ask_user": false,
      "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user2",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user2",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
      "model": "opus[1m]",
      "permission_mode": "bypassPermissions",
-     "session_id": null
+     "session_id": null,
+     "system_prompt": true
     }
    ],
    [
@@ -4334,9 +5536,25 @@
     {
      "ask_user": false,
      "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user1",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user1",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
      "model": "opus[1m]",
      "permission_mode": "bypassPermissions",
-     "session_id": null
+     "session_id": null,
+     "system_prompt": true
     }
    ],
    [
@@ -4398,9 +5616,25 @@
     {
      "ask_user": false,
      "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user1",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user1",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
      "model": "opus[1m]",
      "permission_mode": "bypassPermissions",
-     "session_id": null
+     "session_id": null,
+     "system_prompt": true
     }
    ],
    [
@@ -4542,9 +5776,25 @@
     {
      "ask_user": false,
      "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user1",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user1",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
      "model": "opus[1m]",
      "permission_mode": "bypassPermissions",
-     "session_id": null
+     "session_id": null,
+     "system_prompt": true
     }
    ],
    [
@@ -4683,9 +5933,25 @@
     {
      "ask_user": false,
      "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user1",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user1",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
      "model": "opus[1m]",
      "permission_mode": "bypassPermissions",
-     "session_id": null
+     "session_id": null,
+     "system_prompt": true
     }
    ],
    [
@@ -4749,9 +6015,25 @@
     {
      "ask_user": false,
      "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user1",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user1",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
      "model": "opus[1m]",
      "permission_mode": "bypassPermissions",
-     "session_id": "sid-cut"
+     "session_id": "sid-cut",
+     "system_prompt": true
     }
    ],
    [
@@ -4784,6 +6066,184 @@
      "<折叠> 🔍 过程 · 1 步（点开看）",
      "  md| 🔧 **执行命令：** `make`",
      "md| 好了。"
+    ]
+   ],
+   [
+    "reply_text",
+    "om_user1",
+    "✅"
+   ]
+  ]
+ },
+ "retry_after_an_answered_interjection": {
+  "left": {
+   "active_run": false,
+   "asks": 0,
+   "gate": [
+    0,
+    0
+   ],
+   "lock": false,
+   "pending_start": 0,
+   "resume": []
+  },
+  "runs.jsonl": [
+   {
+    "adopted": false,
+    "cache_read_tokens": null,
+    "cache_write_tokens": null,
+    "chat": "oc_group",
+    "compact_n": 0,
+    "compact_s": 0.0,
+    "context_limit": null,
+    "context_tokens": null,
+    "cost_usd": null,
+    "cron": "",
+    "effort": "",
+    "elapsed_s": 10.0,
+    "error": "",
+    "first_output_s": 0.0,
+    "input_tokens": null,
+    "limit_hits": 0,
+    "model": "opus[1m]",
+    "ok": true,
+    "output_tokens": null,
+    "profile": "main",
+    "retries": 1,
+    "runner": "claude",
+    "session": "sid-new",
+    "stopped": false,
+    "thread": "omt_topic",
+    "wake": false
+   }
+  ],
+  "session": {
+   "last_seen_message_id": "om_user1",
+   "last_usage": {},
+   "model_override": null,
+   "permission_mode": "bypassPermissions",
+   "session_id": "sid-new"
+  },
+  "trace": [
+   [
+    "👤",
+    "帮我看看"
+   ],
+   [
+    "reply_card",
+    "om_user1",
+    "（占位卡）"
+   ],
+   [
+    "起 claude",
+    [
+     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user】",
+     "",
+     "帮我看看"
+    ],
+    {
+     "ask_user": false,
+     "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user1",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user1",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
+     "model": "opus[1m]",
+     "permission_mode": "bypassPermissions",
+     "session_id": null,
+     "system_prompt": true
+    }
+   ],
+   [
+    "帧",
+    "om_card1",
+    [
+     "第一件做完了",
+     "",
+     "`⏱ 0s`"
+    ],
+    [
+     "== ⏳ 运行中 (blue) #opus[1m]",
+     "摘要| ⏳ 运行中…",
+     "md| 第一件做完了",
+     "md| <font color='grey'>⏱ 0s</font>",
+     "[⏹ 停止] {\"_cc_uid\": \"ou_user\", \"action\": \"stop_run\", \"cid\": \"oc_group:omt_topic\", \"profile\": \"main\"}"
+    ]
+   ],
+   [
+    "update_card",
+    "om_card1",
+    "🔄 上游响应中断，10s 后自动续跑 (1/3)...",
+    [
+     "== ⏳ 运行中 (blue) #opus[1m]",
+     "摘要| ⏳ 运行中…",
+     "md| 🔄 上游响应中断，10s 后自动续跑 (1/3)...",
+     "[⏹ 停止] {\"_cc_uid\": \"ou_user\", \"action\": \"stop_run\", \"cid\": \"oc_group:omt_topic\", \"profile\": \"main\"}"
+    ]
+   ],
+   "等 10 秒",
+   [
+    "起 claude",
+    "继续。上一轮回复在流式返回时被上游中断（API Error：连接中断 / 响应截断），请基于已经完成的工作补全最终回复；不要重复执行上一轮已经做过的写操作 / 命令 / 文件改动。",
+    {
+     "ask_user": false,
+     "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user1",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user1",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
+     "model": "opus[1m]",
+     "permission_mode": "bypassPermissions",
+     "session_id": "sid-cut",
+     "system_prompt": true
+    }
+   ],
+   [
+    "帧",
+    "om_card1",
+    [
+     "都做完了",
+     "",
+     "`⏱ 0s`"
+    ],
+    [
+     "== ⏳ 运行中 (blue) #opus[1m]",
+     "摘要| ⏳ 运行中…",
+     "md| 都做完了",
+     "md| <font color='grey'>⏱ 0s</font>",
+     "[⏹ 停止] {\"_cc_uid\": \"ou_user\", \"action\": \"stop_run\", \"cid\": \"oc_group:omt_topic\", \"profile\": \"main\"}"
+    ]
+   ],
+   [
+    "update_card_final",
+    "om_card1",
+    "都做完了",
+    [
+     "== ✅ 已完成 · 10s (green) #opus[1m]",
+     "摘要| ✅ 都做完了",
+     "md| 都做完了"
     ]
    ],
    [
@@ -4862,9 +6322,25 @@
     {
      "ask_user": false,
      "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user1",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user1",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
      "model": "opus[1m]",
      "permission_mode": "bypassPermissions",
-     "session_id": null
+     "session_id": null,
+     "system_prompt": true
     }
    ],
    [
@@ -4922,9 +6398,25 @@
     {
      "ask_user": false,
      "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user1",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user1",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
      "model": "opus[1m]",
      "permission_mode": "bypassPermissions",
-     "session_id": "sid-cut"
+     "session_id": "sid-cut",
+     "system_prompt": true
     }
    ],
    [
@@ -4982,9 +6474,25 @@
     {
      "ask_user": false,
      "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user1",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user1",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
      "model": "opus[1m]",
      "permission_mode": "bypassPermissions",
-     "session_id": "sid-cut"
+     "session_id": "sid-cut",
+     "system_prompt": true
     }
    ],
    [
@@ -5042,9 +6550,25 @@
     {
      "ask_user": false,
      "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user1",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user1",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
      "model": "opus[1m]",
      "permission_mode": "bypassPermissions",
-     "session_id": "sid-cut"
+     "session_id": "sid-cut",
+     "system_prompt": true
     }
    ],
    [
@@ -5213,9 +6737,25 @@
     {
      "ask_user": false,
      "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user1",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user1",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
      "model": "opus[1m]",
      "permission_mode": "bypassPermissions",
-     "session_id": null
+     "session_id": null,
+     "system_prompt": true
     }
    ],
    [
@@ -5273,9 +6813,25 @@
     {
      "ask_user": false,
      "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user1",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user1",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
      "model": "opus[1m]",
      "permission_mode": "bypassPermissions",
-     "session_id": "sid-cut"
+     "session_id": "sid-cut",
+     "system_prompt": true
     }
    ],
    [
@@ -5335,9 +6891,25 @@
     {
      "ask_user": false,
      "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user2",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user2",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_2",
+      "CC_LARK_USER_ID": "ou_user"
+     },
      "model": "opus[1m]",
      "permission_mode": "bypassPermissions",
-     "session_id": null
+     "session_id": null,
+     "system_prompt": true
     }
    ],
    [
@@ -5476,9 +7048,25 @@
     {
      "ask_user": false,
      "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user1",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user1",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
      "model": "opus[1m]",
      "permission_mode": "bypassPermissions",
-     "session_id": null
+     "session_id": null,
+     "system_prompt": true
     }
    ],
    [
@@ -5499,9 +7087,25 @@
     {
      "ask_user": false,
      "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user1",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user1",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
      "model": "opus[1m]",
      "permission_mode": "bypassPermissions",
-     "session_id": null
+     "session_id": null,
+     "system_prompt": true
     }
    ],
    [
@@ -5606,9 +7210,25 @@
     {
      "ask_user": false,
      "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user1",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user1",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
      "model": "claude-fable-5",
      "permission_mode": "bypassPermissions",
-     "session_id": null
+     "session_id": null,
+     "system_prompt": true
     }
    ],
    [
@@ -5670,9 +7290,25 @@
     {
      "ask_user": false,
      "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user1",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user1",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
      "model": "opus[1m]",
      "permission_mode": "bypassPermissions",
-     "session_id": "sid-flag"
+     "session_id": "sid-flag",
+     "system_prompt": true
     }
    ],
    [
@@ -5783,9 +7419,25 @@
     {
      "ask_user": false,
      "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user1",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user1",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
      "model": "claude-fable-5",
      "permission_mode": "bypassPermissions",
-     "session_id": null
+     "session_id": null,
+     "system_prompt": true
     }
    ],
    [
@@ -5847,9 +7499,25 @@
     {
      "ask_user": false,
      "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user1",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user1",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
      "model": "opus[1m]",
      "permission_mode": "bypassPermissions",
-     "session_id": "sid-flag"
+     "session_id": "sid-flag",
+     "system_prompt": true
     }
    ],
    [
@@ -5990,9 +7658,25 @@
     {
      "ask_user": false,
      "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user1",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user1",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
      "model": "opus[1m]",
      "permission_mode": "bypassPermissions",
-     "session_id": null
+     "session_id": null,
+     "system_prompt": true
     }
    ],
    [
@@ -6074,9 +7758,25 @@
     {
      "ask_user": false,
      "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user1",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user1",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
      "model": "opus[1m]",
      "permission_mode": "bypassPermissions",
-     "session_id": "sid-wall"
+     "session_id": "sid-wall",
+     "system_prompt": true
     }
    ],
    [
@@ -6187,9 +7887,25 @@
     {
      "ask_user": false,
      "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user1",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user1",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
      "model": "opus[1m]",
      "permission_mode": "bypassPermissions",
-     "session_id": null
+     "session_id": null,
+     "system_prompt": true
     }
    ],
    [
@@ -6238,9 +7954,25 @@
     {
      "ask_user": false,
      "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user1",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user1",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
      "model": "opus[1m]",
      "permission_mode": "bypassPermissions",
-     "session_id": null
+     "session_id": null,
+     "system_prompt": true
     }
    ],
    [
@@ -6345,9 +8077,25 @@
     {
      "ask_user": false,
      "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user1",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user1",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
      "model": "opus[1m]",
      "permission_mode": "bypassPermissions",
-     "session_id": null
+     "session_id": null,
+     "system_prompt": true
     }
    ],
    [
@@ -6522,9 +8270,25 @@
     {
      "ask_user": false,
      "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user1",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user1",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
      "model": "opus[1m]",
      "permission_mode": "bypassPermissions",
-     "session_id": null
+     "session_id": null,
+     "system_prompt": true
     }
    ],
    [
@@ -6612,9 +8376,25 @@
     {
      "ask_user": false,
      "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user1",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user1",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
      "model": "opus[1m]",
      "permission_mode": "bypassPermissions",
-     "session_id": "sid-auth"
+     "session_id": "sid-auth",
+     "system_prompt": true
     }
    ],
    [
@@ -6757,9 +8537,25 @@
     {
      "ask_user": false,
      "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user1",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user1",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
      "model": "gpt-6.3-astra",
      "permission_mode": "bypassPermissions",
-     "session_id": null
+     "session_id": null,
+     "system_prompt": true
     }
    ],
    [
@@ -6828,9 +8624,25 @@
     {
      "ask_user": false,
      "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user1",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user1",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
      "model": "gpt-6.3-astra",
      "permission_mode": "bypassPermissions",
-     "session_id": "thread-1"
+     "session_id": "thread-1",
+     "system_prompt": true
     }
    ],
    [
@@ -6938,9 +8750,25 @@
     {
      "ask_user": false,
      "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user1",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user1",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
      "model": "gpt-6.3-astra",
      "permission_mode": "bypassPermissions",
-     "session_id": null
+     "session_id": null,
+     "system_prompt": true
     }
    ],
    [
@@ -6969,9 +8797,25 @@
     {
      "ask_user": false,
      "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user1",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user1",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
      "model": "gpt-5.5",
      "permission_mode": "bypassPermissions",
-     "session_id": null
+     "session_id": null,
+     "system_prompt": true
     }
    ],
    [
@@ -7076,9 +8920,25 @@
     {
      "ask_user": false,
      "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user1",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user1",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
      "model": "gemini-3.8-flash",
      "permission_mode": "bypassPermissions",
-     "session_id": null
+     "session_id": null,
+     "system_prompt": true
     }
    ],
    [
@@ -7279,9 +9139,25 @@
     {
      "ask_user": false,
      "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user1",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user1",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
      "model": "gemini-3.8-flash",
      "permission_mode": "bypassPermissions",
-     "session_id": null
+     "session_id": null,
+     "system_prompt": true
     }
    ],
    [
@@ -7413,9 +9289,25 @@
     {
      "ask_user": false,
      "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user1",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user1",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
      "model": "opus[1m]",
      "permission_mode": "bypassPermissions",
-     "session_id": null
+     "session_id": null,
+     "system_prompt": true
     }
    ],
    [
@@ -7487,6 +9379,14 @@
      "已发送停止请求",
      "",
      "ℹ️ `/stop` 后的文字不会自动执行；如需新任务，请另发一条消息。"
+    ]
+   ],
+   [
+    "停止后卡片内容没再变",
+    [
+     "🔧 **执行命令：** `sleep 999`",
+     "",
+     "做到一半"
     ]
    ]
   ]
@@ -7560,9 +9460,18 @@
     {
      "ask_user": false,
      "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user1",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_IS_GROUP": "0",
+      "CC_LARK_MESSAGE_ID": "om_user1",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_USER_ID": "ou_user"
+     },
      "model": "opus[1m]",
      "permission_mode": "bypassPermissions",
-     "session_id": null
+     "session_id": null,
+     "system_prompt": true
     }
    ],
    [
@@ -7584,6 +9493,10 @@
     "send_card_to_user",
     "ou_user",
     "已发送停止请求"
+   ],
+   [
+    "停止后卡片内容没再变",
+    ""
    ]
   ]
  },
@@ -7656,9 +9569,25 @@
     {
      "ask_user": false,
      "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user1",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user1",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
      "model": "opus[1m]",
      "permission_mode": "bypassPermissions",
-     "session_id": null
+     "session_id": null,
+     "system_prompt": true
     }
    ],
    [
@@ -7748,6 +9677,14 @@
     ]
    ],
    [
+    "停止后卡片内容没再变",
+    [
+     "🔧 **执行命令：** `sleep 999`",
+     "",
+     "做到一半"
+    ]
+   ],
+   [
     "👆",
     {
      "action": "stop_run",
@@ -7832,9 +9769,25 @@
     {
      "ask_user": false,
      "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user1",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user1",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
      "model": "opus[1m]",
      "permission_mode": "bypassPermissions",
-     "session_id": null
+     "session_id": null,
+     "system_prompt": true
     }
    ],
    [
@@ -7986,9 +9939,25 @@
     {
      "ask_user": false,
      "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user1",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user1",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
      "model": "opus[1m]",
      "permission_mode": "bypassPermissions",
-     "session_id": null
+     "session_id": null,
+     "system_prompt": true
     }
    ],
    [
@@ -8147,9 +10116,25 @@
     {
      "ask_user": false,
      "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user1",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user1",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
      "model": "opus[1m]",
      "permission_mode": "bypassPermissions",
-     "session_id": null
+     "session_id": null,
+     "system_prompt": true
     }
    ],
    [
@@ -8456,9 +10441,25 @@
     {
      "ask_user": false,
      "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user1",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user1",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
      "model": "opus[1m]",
      "permission_mode": "bypassPermissions",
-     "session_id": null
+     "session_id": null,
+     "system_prompt": true
     }
    ],
    [
@@ -8524,6 +10525,14 @@
     ]
    ],
    [
+    "停止后卡片内容没再变",
+    [
+     "🔧 **执行命令：** `sleep 999`",
+     "",
+     "做到一半"
+    ]
+   ],
+   [
     "reply_card",
     "om_user2",
     "（占位卡）"
@@ -8540,9 +10549,25 @@
     {
      "ask_user": false,
      "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user2",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user2",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
      "model": "opus[1m]",
      "permission_mode": "bypassPermissions",
-     "session_id": null
+     "session_id": null,
+     "system_prompt": true
     }
    ],
    [
@@ -8675,9 +10700,25 @@
     {
      "ask_user": false,
      "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user1",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user1",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
      "model": "opus[1m]",
      "permission_mode": "bypassPermissions",
-     "session_id": null
+     "session_id": null,
+     "system_prompt": true
     }
    ],
    [
@@ -8747,9 +10788,25 @@
     {
      "ask_user": false,
      "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user2",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user2",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
      "model": "opus[1m]",
      "permission_mode": "bypassPermissions",
-     "session_id": "sid-new"
+     "session_id": "sid-new",
+     "system_prompt": true
     }
    ],
    [
@@ -8864,9 +10921,25 @@
     {
      "ask_user": false,
      "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user1",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user1",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
      "model": "opus[1m]",
      "permission_mode": "bypassPermissions",
-     "session_id": null
+     "session_id": null,
+     "system_prompt": true
     }
    ],
    [
@@ -9176,9 +11249,25 @@
     {
      "ask_user": false,
      "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user1",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user1",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
      "model": "opus[1m]",
      "permission_mode": "bypassPermissions",
-     "session_id": null
+     "session_id": null,
+     "system_prompt": true
     }
    ],
    [
@@ -9283,9 +11372,25 @@
     {
      "ask_user": false,
      "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user1",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user1",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
      "model": "opus[1m]",
      "permission_mode": "bypassPermissions",
-     "session_id": null
+     "session_id": null,
+     "system_prompt": true
     }
    ],
    [
@@ -9390,9 +11495,25 @@
     {
      "ask_user": false,
      "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user1",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user1",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
      "model": "opus[1m]",
      "permission_mode": "bypassPermissions",
-     "session_id": null
+     "session_id": null,
+     "system_prompt": true
     }
    ],
    [
@@ -9511,9 +11632,25 @@
     {
      "ask_user": false,
      "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user1",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user1",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
      "model": "opus[1m]",
      "permission_mode": "bypassPermissions",
-     "session_id": null
+     "session_id": null,
+     "system_prompt": true
     }
    ],
    [
@@ -9633,9 +11770,25 @@
     {
      "ask_user": false,
      "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user1",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user1",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
      "model": "opus[1m]",
      "permission_mode": "bypassPermissions",
-     "session_id": null
+     "session_id": null,
+     "system_prompt": true
     }
    ],
    [
@@ -9700,6 +11853,14 @@
      "♻️ 服务起来后我会自动接着跑（约 20-30s），不用再发一遍。"
     ],
     []
+   ],
+   [
+    "停止后卡片内容没再变",
+    [
+     "🔧 **执行命令：** `sleep 999`",
+     "",
+     "做到一半"
+    ]
    ],
    [
     "触发重启",
@@ -9795,9 +11956,25 @@
     {
      "ask_user": false,
      "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user1",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user1",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
      "model": "opus[1m]",
      "permission_mode": "bypassPermissions",
-     "session_id": null
+     "session_id": null,
+     "system_prompt": true
     }
    ],
    [
@@ -9974,9 +12151,25 @@
      },
      "ask_user": false,
      "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user1",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user1",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
      "model": "opus[1m]",
      "permission_mode": "bypassPermissions",
-     "session_id": null
+     "session_id": null,
+     "system_prompt": true
     }
    ],
    [
@@ -10042,6 +12235,241 @@
     "reply_text",
     "om_user1",
     "✅"
+   ]
+  ]
+ },
+ "restart_hot_takes_back_every_part_of_the_card": {
+  "left": {
+   "active_run": false,
+   "asks": 0,
+   "gate": [
+    0,
+    0
+   ],
+   "lock": false,
+   "pending_start": 0,
+   "resume": []
+  },
+  "runs.jsonl": [
+   {
+    "adopted": true,
+    "cache_read_tokens": null,
+    "cache_write_tokens": null,
+    "chat": "oc_group",
+    "compact_n": 1,
+    "compact_s": 12.0,
+    "context_limit": null,
+    "context_tokens": 30000,
+    "cost_usd": null,
+    "cron": "",
+    "effort": "",
+    "elapsed_s": 100.0,
+    "error": "",
+    "first_output_s": 10.0,
+    "input_tokens": 30000,
+    "limit_hits": 0,
+    "model": "opus[1m]",
+    "ok": true,
+    "output_tokens": null,
+    "profile": "main",
+    "retries": 0,
+    "runner": "claude",
+    "session": "sid-new",
+    "stopped": false,
+    "thread": "omt_topic",
+    "wake": false
+   }
+  ],
+  "session": {
+   "last_seen_message_id": "",
+   "last_usage": {
+    "input_tokens": 30000
+   },
+   "model_override": null,
+   "permission_mode": "bypassPermissions",
+   "session_id": "sid-new"
+  },
+  "trace": [
+   [
+    "起 claude",
+    [
+     "【本轮 · 消息 id: om_a · 提问者 open_id: ou_user】",
+     "",
+     "干活"
+    ],
+    {
+     "adopt": {
+      "host_dir": "/host/1",
+      "kind": "claude",
+      "offset": 1
+     },
+     "ask_user": false,
+     "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_a",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_a",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
+     "model": "opus[1m]",
+     "permission_mode": "plan",
+     "session_id": null,
+     "system_prompt": true
+    }
+   ],
+   [
+    "帧",
+    "om_kept",
+    [
+     "🔧 **执行命令：** `make`",
+     "",
+     "先问一句",
+     "",
+     "`⏱ 50s · 🔧 Bash make all 40s`"
+    ],
+    [
+     "== ⏳ 运行中 (blue) #opus[1m]",
+     "摘要| ⏳ 运行中…",
+     "<折叠> 🔍 过程 · 1 步（点开看）",
+     "  md| 🔧 **执行命令：** `make all`",
+     "md| 先问一句",
+     "md| <font color='grey'>⏱ 50s · 🔧 Bash make all 40s</font>",
+     "[⏹ 停止] {\"_cc_uid\": \"ou_user\", \"action\": \"stop_run\", \"cid\": \"oc_group:omt_topic\", \"profile\": \"main\"}"
+    ]
+   ],
+   [
+    "帧",
+    "om_kept",
+    [
+     "🔧 **执行命令：** `make all`",
+     "",
+     "先问一句",
+     "",
+     "`⏱ 50s`"
+    ],
+    [
+     "== ⏳ 运行中 (blue) #opus[1m]",
+     "摘要| ⏳ 运行中…",
+     "<折叠> 🔍 过程 · 1 步（点开看）",
+     "  md| 🔧 **执行命令：** `make all`",
+     "md| 先问一句",
+     "md| <font color='grey'>⏱ 50s</font>",
+     "[⏹ 停止] {\"_cc_uid\": \"ou_user\", \"action\": \"stop_run\", \"cid\": \"oc_group:omt_topic\", \"profile\": \"main\"}"
+    ]
+   ],
+   [
+    "update_card_with_buttons",
+    "om_kept",
+    [
+     "🔍 **过程**",
+     "",
+     "先问一句",
+     "",
+     "---",
+     "",
+     "📌 **最终结论**",
+     "",
+     "第一轮的回答",
+     "",
+     "---",
+     "",
+     "📩 **插话的回复**",
+     "",
+     "第二轮的回答",
+     "",
+     "— 📊 上下文 30k / 1M (3.0%)"
+    ],
+    [
+     [
+      "甲方案",
+      {
+       "_cc_uid": "ou_user",
+       "cid": "oc_group:omt_topic",
+       "profile": "main",
+       "reply": "甲"
+      }
+     ],
+     [
+      "乙方案",
+      {
+       "_cc_uid": "ou_user",
+       "cid": "oc_group:omt_topic",
+       "profile": "main",
+       "reply": "乙"
+      }
+     ]
+    ],
+    {
+     "body": [
+      "md| 第一轮的回答\n\n---\n\n📩 **插话的回复**\n\n第二轮的回答",
+      "md| <font color='grey'>— 📊 上下文 30k / 1M (3.0%)</font>"
+     ],
+     "flow": true,
+     "head": [],
+     "lead": [
+      "<折叠> 🔍 过程 · 1 步（点开看）",
+      "  md| 🔧 **执行命令：** `make all`",
+      "  md| 先问一句"
+     ],
+     "summary": "✅ 第一轮的回答"
+    }
+   ],
+   [
+    "reply_text",
+    "om_a",
+    "✅"
+   ],
+   [
+    "reply_text",
+    "om_a",
+    "🚀 已退出规划模式，发送任意消息开始执行。"
+   ]
+  ]
+ },
+ "restart_gate_when_auto_resume_is_off": {
+  "left": {
+   "active_run": false,
+   "asks": 0,
+   "gate": [
+    0,
+    0
+   ],
+   "lock": false,
+   "pending_start": 0,
+   "resume": []
+  },
+  "runs.jsonl": [],
+  "session": {
+   "last_seen_message_id": "om_user1",
+   "last_usage": {},
+   "model_override": null,
+   "permission_mode": "bypassPermissions",
+   "session_id": null
+  },
+  "trace": [
+   [
+    "👤",
+    "赶上重启的消息"
+   ],
+   [
+    "reply_card",
+    "om_user1",
+    "（占位卡）"
+   ],
+   [
+    "update_card_final",
+    "om_card1",
+    "♻️ 服务正在重启，本条任务未执行；服务恢复后请重新发送。",
+    []
    ]
   ]
  },
@@ -10158,9 +12586,25 @@
     {
      "ask_user": false,
      "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user1",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user1",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
      "model": "opus[1m]",
      "permission_mode": "bypassPermissions",
-     "session_id": null
+     "session_id": null,
+     "system_prompt": true
     }
    ],
    [
@@ -10349,9 +12793,25 @@
     {
      "ask_user": false,
      "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user1",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user1",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
      "model": "opus[1m]",
      "permission_mode": "bypassPermissions",
-     "session_id": null
+     "session_id": null,
+     "system_prompt": true
     }
    ],
    [
@@ -10483,9 +12943,25 @@
     {
      "ask_user": false,
      "effort": "high",
+     "env": {
+      "CC_LARK_ANCHOR": "om_post1",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_post1",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_post1",
+      "CC_LARK_USER_ID": "ou_user"
+     },
      "model": "opus[1m]",
      "permission_mode": "bypassPermissions",
-     "session_id": null
+     "session_id": null,
+     "system_prompt": true
     }
    ],
    [
@@ -10537,9 +13013,25 @@
     {
      "ask_user": false,
      "effort": "high",
+     "env": {
+      "CC_LARK_ANCHOR": "om_post2",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_post2",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_post2",
+      "CC_LARK_USER_ID": "ou_user"
+     },
      "model": "opus[1m]",
      "permission_mode": "bypassPermissions",
-     "session_id": null
+     "session_id": null,
+     "system_prompt": true
     }
    ],
    [
@@ -10608,9 +13100,25 @@
     {
      "ask_user": false,
      "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_text6",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_text6",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
      "model": "opus[1m]",
      "permission_mode": "bypassPermissions",
-     "session_id": "sid-parent"
+     "session_id": "sid-parent",
+     "system_prompt": true
     }
    ],
    [
