@@ -287,6 +287,7 @@ async def test_chat_default_cwd_does_not_override_persisted():
         store1._data = {}
         store1._save()
         await store1.set_cwd("user_1", "oc_spx", "/custom")
+        store1._save()
 
         # Second pass: now map says oc_spx -> /work/spx. Persisted /custom wins.
         store2 = SessionStore(default_cwd="/fallback", chat_default_cwd={"oc_spx": "/work/spx"})
@@ -367,6 +368,7 @@ async def test_user_default_cwd_migrates_pre_existing_session():
         await store1.on_agent_response("ou_charlie", "ou_charlie", "old-sess-1", "hi")
         # Charlie also moved one group chat to a custom dir via /ws — must be left alone.
         await store1.set_cwd("ou_charlie", "oc_team", "/custom/dir")
+        store1._save()
 
         # After: mapping added + restart (new store loads persisted data).
         store2 = SessionStore(

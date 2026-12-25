@@ -72,6 +72,7 @@ async def test_stale_threads_archived_on_load_and_restored_on_access(tmp_path, m
     cur = await store.get_current_raw("ou_a", OLD)
     assert cur["session_id"] == "sid-old"
     await store.set_last_seen("ou_a", OLD, "om_1")
+    store._save()
 
     # 取回后随主文件保存，带上活跃时间，下次启动不会再被归档
     main = json.loads((tmp_path / "sessions-t.json").read_text())

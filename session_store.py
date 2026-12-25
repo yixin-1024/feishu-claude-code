@@ -10,6 +10,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+import weakref
 from collections.abc import Callable
 from datetime import datetime, timedelta
 
@@ -24,6 +25,7 @@ from bot_config import (
     SWITCHABLE_RUNNERS,
     THREAD_SHARED_SESSION,
 )
+from session_journal import SNAPSHOT_KEY, SessionJournal
 
 # 话题群共享 session 的哨兵用户桶：thread 复合 chat_id（"oc_xxx:omt_yyy"）
 # 在共享模式下统一记到这个桶下，让同一话题里所有人共享同一个 session。
@@ -373,6 +375,11 @@ def _sessions_file_for(profile: str) -> str:
 THREAD_ARCHIVE_DAYS = int(os.getenv("CC_LARK_THREAD_ARCHIVE_DAYS", "30") or "30")
 
 
+# 改一个会话只追加一行日志（见 session_journal），主文件隔这么久才整份写一次。
+# 0 = 每次改动都整份重写（老行为）。
+CHECKPOINT_SEC = float(os.getenv("CC_LARK_SESSION_CHECKPOINT_SEC", "300") or "300")
+
+
 def _archive_file_for(sessions_file: str) -> str:
     base, ext = os.path.splitext(sessions_file)
     return f"{base}.archive{ext or '.json'}"
@@ -484,6 +491,20 @@ def _thread_last_active(entry: dict) -> str:
     return ts
 
 
+_STORES: "weakref.WeakSet[SessionStore]" = weakref.WeakSet()
+
+
+def flush_all() -> None:
+    """热重启换代码前：每个 bot 把欠着的整份写盘补上。
+
+    不补也不丢（新进程会从日志重放），补上是为了换成不认识日志的老版本时也能读到最新的。"""
+    for store in list(_STORES):
+        try:
+            store.flush()
+        except Exception as e:
+            print(f"[session] {store.profile} 重启前保存失败（改动在日志里，启动时补）: {e}", flush=True)
+
+
 class Session:
     def __init__(
         self,
@@ -551,11 +572,20 @@ class SessionStore:
         self._sessions_file = _sessions_file_for(profile)
         self._archive_file = _archive_file_for(self._sessions_file)
         self._save_lock = asyncio.Lock()  # 保护 _save() 的全局锁
+        self._journal = SessionJournal(self._sessions_file)
+        # 整份写盘可能同时有两份在路上（线程里那份 + 换代码前 flush 的那份）：按序号只许新的盖旧的
+        self._write_lock = threading.Lock()
+        self._written_seq = 0
+        self._checkpoint_timer: asyncio.TimerHandle | None = None
+        self._checkpoint_loop: asyncio.AbstractEventLoop | None = None
         # 跑 _save_async 的那个事件循环，别的线程要保存时排到它上面去（save_threadsafe）
         self._loop: asyncio.AbstractEventLoop | None = None
-        for _f in (self._sessions_file, self._archive_file):
+        for _f in (self._sessions_file, self._archive_file, self._journal.path):
             _sweep_stale_tmp(_f)
         self._data: dict = self._load()
+        replayed = self._journal.replay(self._data, lambda uid: self._data.setdefault(uid, {}))
+        if replayed:
+            print(f"[session] {profile} 从日志补回 {replayed} 次改动（上次没来得及整份写盘）", flush=True)
         if SHARED_THREAD_UID in self._data:
             self._data[SHARED_THREAD_UID] = self._wrap_thread_bucket(self._data[SHARED_THREAD_UID])
         self._dedup_all_histories()
@@ -563,6 +593,7 @@ class SessionStore:
             self.archive_stale_threads()
         except Exception as e:
             print(f"[session] {profile} 话题归档失败（不影响运行）: {e}", flush=True)
+        _STORES.add(self)
 
     def _load(self) -> dict:
         # 优先读 profile 专属文件
@@ -620,17 +651,74 @@ class SessionStore:
     def _touch_thread(self, chat_data: dict) -> None:
         chat_data["last_active_at"] = datetime.now().isoformat(timespec="seconds")
 
-    def _save(self):
+    def _snapshot(self) -> tuple[str, int]:
+        """整份序列化，返回（内容, 序号）。要在改数据的那个线程里调。"""
+        seq = self._journal.next_seq()
         # 紧凑格式：11MB 的文件 indent=2 序列化 350ms，紧凑 100ms
-        _write_atomic(self._sessions_file, _dump_compact(self._data))
+        return _dump_compact({**self._data, SNAPSHOT_KEY: {"seq": seq}}), seq
+
+    def _write_snapshot(self, payload: str, seq: int) -> None:
+        with self._write_lock:
+            if seq <= self._written_seq:
+                return  # 更新的一份已经落盘了
+            _write_atomic(self._sessions_file, payload)
+            self._written_seq = seq
+        self._journal.trim(seq, _write_atomic)
+
+    def _save(self):
+        self._write_snapshot(*self._snapshot())
 
     async def _save_async(self):
-        """异步保存：序列化在事件循环里做（数据同时在被改，不能拿到线程里遍历），
+        """整份保存：序列化在事件循环里做（数据同时在被改，不能拿到线程里遍历），
         写盘放到线程里，不让慢盘卡住所有 bot。"""
         self._loop = asyncio.get_running_loop()
         async with self._save_lock:
-            payload = _dump_compact(self._data)
-            await asyncio.to_thread(_write_atomic, self._sessions_file, payload)
+            if self._checkpoint_timer is not None:
+                self._checkpoint_timer.cancel()  # 欠着的改动这一份都带上了
+                self._checkpoint_timer = None
+            await asyncio.to_thread(self._write_snapshot, *self._snapshot())
+
+    async def _save_chat(self, user_id: str, chat_id: str) -> None:
+        """只改了一个会话时用：返回时这个会话已经在磁盘上（日志里），整份的稍后再写。
+
+        别的改动（摘要、工作空间、跨会话的搬动）日志里表达不了，用 _save_async。"""
+        uid = self._effective_uid(user_id, chat_id)
+        chat_key = self._normalize_chat_key(uid, chat_id)
+        if CHECKPOINT_SEC <= 0:
+            await self._save_async()
+            return
+        try:
+            self._journal.append(uid, chat_key, self._data[uid][chat_key])
+        except OSError as e:
+            print(f"[session] {self.profile} 日志写不进，改为整份保存: {e}", flush=True)
+            await self._save_async()
+            return
+        self._arm_checkpoint()
+
+    def _arm_checkpoint(self) -> None:
+        loop = asyncio.get_running_loop()
+        self._loop = loop
+        if self._checkpoint_timer is not None and self._checkpoint_loop is loop:
+            return
+        self._checkpoint_loop = loop
+        self._checkpoint_timer = loop.call_later(CHECKPOINT_SEC, self._checkpoint_due)
+
+    def _checkpoint_due(self) -> None:
+        self._checkpoint_timer = None
+        spawn(self._checkpoint(), name=f"session-checkpoint-{self.profile}")
+
+    async def _checkpoint(self) -> None:
+        try:
+            await self._save_async()
+        except OSError as e:
+            # 改动都还在日志里，没丢；过一会儿再整份写
+            print(f"[session] {self.profile} 整份保存失败，稍后再试: {e}", flush=True)
+            self._arm_checkpoint()
+
+    def flush(self) -> None:
+        """有没写进主文件的改动就现在整份写掉（同步）。换代码之前用。"""
+        if self._journal.pending(self._written_seq):
+            self._save()
 
     def save_threadsafe(self, timeout: float = 30.0) -> None:
         """给事件循环之外的线程用（后台摘要线程）。
@@ -892,14 +980,17 @@ class SessionStore:
         user = self._user(user_id)
         chat_key = self._normalize_chat_key(user_id, chat_id)
         changed = False
+        whole = False  # 动到了这个会话以外的数据：只记这一个会话不够，要整份存
 
         if chat_key not in user:
             # 兼容旧结构：首次访问私聊时把顶层 current/history 迁入 private。
             if chat_key == "private" and isinstance(user.get("current"), dict):
+                whole = True
                 user[chat_key] = {"current": user.pop("current"), "history": user.pop("history", [])}
             else:
                 # 共享话题桶首次访问：先尝试收养旧的按用户分桶数据（无缝续 session）
                 adopted = self._adopt_thread_data(chat_key) if user_id == SHARED_THREAD_UID else None
+                whole = adopted is not None  # 摘要也跟着搬了
                 user[chat_key] = adopted or {
                     "current": self._default_current(chat_key=chat_key, user_id=user_id),
                     "history": [],
@@ -921,8 +1012,10 @@ class SessionStore:
             chat_data["history"] = []
             changed = True
 
-        if changed:
+        if whole:
             await self._save_async()
+        elif changed:
+            await self._save_chat(user_id, chat_id)
 
         return chat_data
 
@@ -1082,7 +1175,7 @@ class SessionStore:
                         cur["cwd"] = bound["cwd"]
                     if not cur.get("preview"):
                         cur["preview"] = (bound.get("preview") or "")[:40]
-                    await self._save_async()
+                    await self._save_chat(user_id, chat_id)
                     # 交接给 cc-lark 后，停掉镜像对该 session 的跟踪，避免重复卡片
                     _release_mirror_session(bound["session_id"], thread_id)
             except Exception:
@@ -1133,7 +1226,7 @@ class SessionStore:
             cur["last_usage"] = usage
         if not cur.get("preview"):
             cur["preview"] = _clean_preview(first_message)[:40]
-        await self._save_async()
+        await self._save_chat(user_id, chat_id)
 
     async def on_agent_response(
         self, user_id: str, chat_id: str, new_session_id: str, first_message: str, usage: dict | None = None
@@ -1186,7 +1279,7 @@ class SessionStore:
             "last_seen_message_id": "",
             "last_usage": {},
         }
-        await self._save_async()
+        await self._save_chat(user_id, chat_id)
         return old_title
 
     async def reset_current_to_defaults(self, user_id: str, chat_id: str) -> str:
@@ -1215,7 +1308,7 @@ class SessionStore:
 
         chat_key = self._normalize_chat_key(user_id, chat_id)
         chat_data["current"] = self._default_current(chat_key=chat_key, user_id=user_id)
-        await self._save_async()
+        await self._save_chat(user_id, chat_id)
         return old_title
 
     async def set_model(self, user_id: str, chat_id: str, model: str):
@@ -1245,7 +1338,7 @@ class SessionStore:
         cur["preview"] = ""
         cur["last_usage"] = {}
         cur["started_at"] = datetime.now().isoformat()
-        await self._save_async()
+        await self._save_chat(user_id, chat_id)
 
     async def set_model_override(self, user_id: str, chat_id: str, model: str):
         """仅改 model_override、不动 session（safeguards 自动降级续跑用；
@@ -1259,14 +1352,14 @@ class SessionStore:
             if not is_model_compatible_with_runner(model, active_runner):
                 model = ""
         cur["model_override"] = model or None
-        await self._save_async()
+        await self._save_chat(user_id, chat_id)
 
     async def set_effort(self, user_id: str, chat_id: str, effort: str):
         """Set a per-conversation reasoning-effort override without changing session."""
         chat_data = await self._ensure_chat_data(user_id, chat_id)
         value = (effort or "").strip().lower()
         chat_data["current"]["effort_override"] = value or None
-        await self._save_async()
+        await self._save_chat(user_id, chat_id)
 
     async def set_runner(self, user_id: str, chat_id: str, runner: str, model: str = ""):
         """Set agent runner for a specific chat and start a fresh session."""
@@ -1319,20 +1412,20 @@ class SessionStore:
         cur["preview"] = ""
         cur["last_usage"] = {}
         cur["started_at"] = datetime.now().isoformat()
-        await self._save_async()
+        await self._save_chat(user_id, chat_id)
 
     async def set_cwd(self, user_id: str, chat_id: str, cwd: str, workspace_name: str | None = None):
         """Set working directory for a specific chat"""
         chat_data = await self._ensure_chat_data(user_id, chat_id)
         chat_data["current"]["cwd"] = cwd
         chat_data["current"]["workspace"] = workspace_name or ""
-        await self._save_async()
+        await self._save_chat(user_id, chat_id)
 
     async def set_permission_mode(self, user_id: str, chat_id: str, mode: str):
         """Set permission mode for a specific chat"""
         chat_data = await self._ensure_chat_data(user_id, chat_id)
         chat_data["current"]["permission_mode"] = mode
-        await self._save_async()
+        await self._save_chat(user_id, chat_id)
 
     async def resume_session(self, user_id: str, chat_id: str, index_or_id: str) -> tuple[str | None, str]:
         """按序号（1-based）或 session_id 恢复 session，返回 (session_id, old_title)"""
@@ -1394,7 +1487,7 @@ class SessionStore:
         cur["session_id"] = session_id
         cur["preview"] = original_preview
         cur["started_at"] = original_started or datetime.now().isoformat()
-        await self._save_async()
+        await self._save_chat(user_id, chat_id)
         return session_id, old_title
 
     async def list_sessions(self, user_id: str, chat_id: str) -> list:
@@ -1479,7 +1572,7 @@ class SessionStore:
             cur["model_override"] = model
         # preview 留空，等飞书第一条消息时再更新
         cur["preview"] = ""
-        await self._save_async()
+        await self._save_chat(user_id, chat_id)
         return {"old_session_id": old_sid or "", "old_summary": old_summary}
 
     def find_primary_user(self) -> str | None:
@@ -1506,7 +1599,7 @@ class SessionStore:
         chat_data = await self._ensure_chat_data(user_id, chat_id)
         chat_data["current"]["last_seen_message_id"] = message_id
         self._touch_thread(chat_data)
-        await self._save_async()
+        await self._save_chat(user_id, chat_id)
 
     async def get_current_raw(self, user_id: str, chat_id: str | None = None) -> dict:
         """Get raw current session data for a specific chat"""
@@ -1551,4 +1644,4 @@ class SessionStore:
         """记在 current 里：/new 换会话时 current 整个换掉，新会话会重新拿到全部记录。"""
         chat_data = await self._ensure_chat_data(user_id, chat_id)
         chat_data["current"]["peer_seen"] = dict(seen)
-        await self._save_async()
+        await self._save_chat(user_id, chat_id)

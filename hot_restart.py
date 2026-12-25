@@ -25,6 +25,8 @@ import sys
 import threading
 import time
 
+import session_store
+
 ENV_HANDOFF = "CC_LARK_HOT_HANDOFF"
 
 # 预检要能 import 的模块：主程序 + 改得最多的几个。import 不应有副作用（不连 WS、不起调度）。
@@ -146,6 +148,7 @@ def exec_self(path: str) -> None:
     if os.getenv("PYTEST_CURRENT_TEST"):
         # 测试里绝不能真 execve：会把 pytest 自己换掉、从头再跑一遍（死循环）
         raise RuntimeError("exec_self called under pytest")
+    session_store.flush_all()
     os.environ[ENV_HANDOFF] = path
     for stream in (sys.stdout, sys.stderr):
         try:

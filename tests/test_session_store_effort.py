@@ -77,6 +77,7 @@ async def test_legacy_current_lazily_migrates_effort_without_losing_session():
     assert session.effort is None
     assert session.session_id == "sid-legacy"
     assert (await reloaded.get_current_raw(user_id, chat_id))["effort_override"] is None
+    reloaded._save()
     with open(reloaded._sessions_file, encoding="utf-8") as f:
         persisted = json.load(f)
     assert persisted[user_id][chat_id]["current"]["effort_override"] is None
