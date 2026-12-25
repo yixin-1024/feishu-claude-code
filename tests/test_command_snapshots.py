@@ -192,6 +192,7 @@ def _cases():
         ("switch-fable-nopool", "/switch fable:home", {}),
         ("switch-no-accounts", "/switch", {"accounts": False}),
         ("switch-agy-save", "/switch save me --force", {"runner": "agy"}),
+        ("switch-agy-save-reserved", "/switch save List --force", {"runner": "agy"}),
         ("switch-agy-remove", "/switch remove", {"runner": "agy"}),
         ("switch-agy-remove-name", "/switch rm g2", {"runner": "agy"}),
         ("switch-agy-logout", "/switch logout", {"runner": "agy"}),

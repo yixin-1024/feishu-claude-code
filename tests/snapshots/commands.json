@@ -8265,6 +8265,9 @@
  "switch-agy-save": {
   "reply": "✅ 已保存 agy 账号：saved me guard=False\n之后 `/switch <名字>` 即可切回来。"
  },
+ "switch-agy-save-reserved": {
+  "reply": "❌ `List` 是保留字，换个名字"
+ },
  "switch-bad": {
   "reply": "❌ Claude Code 账户切换失败：no such account: nope\n可用账户：`work`、`home`、`dead`、`full`"
  },

@@ -2,6 +2,10 @@
 
 from command_handlers import card_buttons
 
+# `/switch` 在 agy runner 下的保留子命令（不能当账号名用）：存成这些名字的快照切不过去，
+# `/switch list` 只会列账号。和 handle_agy_switch 认的子命令一致。
+_AGY_SWITCH_SUBCMDS = {"save", "logout", "remove", "rm", "list", "ls"}
+
 
 def agy_switch_buttons(chat_id: str, *, for_usage: bool = False, include_accounts: bool = True) -> list[dict]:
     """agy 账号切换按钮——`/accounts`、`/switch` 选择卡、`/usage` 底部共用。
@@ -116,6 +120,8 @@ def _save_agy_account(args: str) -> str:
     parts = args.split()
     force = "--force" in parts
     names = [p for p in parts if not p.startswith("--")]
+    if names and names[0].lower() in _AGY_SWITCH_SUBCMDS:
+        return f"❌ `{names[0]}` 是保留字，换个名字"
     try:
         from agy_account_switcher import save_current_account
 
