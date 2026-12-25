@@ -4,6 +4,7 @@ from unittest.mock import MagicMock, mock_open, patch
 import pytest
 
 import commands
+from command_handlers import supervisor
 
 
 def _systemd_properties(*, pid="4242", active="active", restart="always"):
@@ -15,12 +16,12 @@ def _systemd_properties(*, pid="4242", active="active", restart="always"):
 def test_systemd_unit_detects_current_restartable_service():
     cgroup = "0::/system.slice/cc-lark.service\n"
     with (
-        patch.object(commands.sys, "platform", "linux"),
+        patch.object(supervisor.sys, "platform", "linux"),
         patch("builtins.open", mock_open(read_data=cgroup)),
-        patch.object(commands.os, "getpid", return_value=4242),
-        patch.object(commands.subprocess, "run", return_value=_systemd_properties()) as run,
+        patch.object(supervisor.os, "getpid", return_value=4242),
+        patch.object(supervisor.subprocess, "run", return_value=_systemd_properties()) as run,
     ):
-        assert commands._systemd_unit() == "cc-lark.service"
+        assert supervisor._systemd_unit() == "cc-lark.service"
 
     run.assert_called_once_with(
         [
@@ -47,57 +48,57 @@ def test_systemd_unit_detects_current_restartable_service():
 )
 def test_systemd_unit_rejects_unsafe_service(pid, active, restart):
     with (
-        patch.object(commands.sys, "platform", "linux"),
+        patch.object(supervisor.sys, "platform", "linux"),
         patch("builtins.open", mock_open(read_data="0::/system.slice/cc-lark.service\n")),
-        patch.object(commands.os, "getpid", return_value=4242),
+        patch.object(supervisor.os, "getpid", return_value=4242),
         patch.object(
-            commands.subprocess, "run", return_value=_systemd_properties(pid=pid, active=active, restart=restart)
+            supervisor.subprocess, "run", return_value=_systemd_properties(pid=pid, active=active, restart=restart)
         ),
     ):
-        assert commands._systemd_unit() is None
+        assert supervisor._systemd_unit() is None
 
 
 def test_systemd_unit_rejects_missing_cgroup_or_failed_probe():
     with (
-        patch.object(commands.sys, "platform", "linux"),
+        patch.object(supervisor.sys, "platform", "linux"),
         patch("builtins.open", mock_open(read_data="0::/user.slice/session.scope\n")),
-        patch.object(commands.subprocess, "run") as run,
+        patch.object(supervisor.subprocess, "run") as run,
     ):
-        assert commands._systemd_unit() is None
+        assert supervisor._systemd_unit() is None
         run.assert_not_called()
 
     with (
-        patch.object(commands.sys, "platform", "linux"),
+        patch.object(supervisor.sys, "platform", "linux"),
         patch("builtins.open", mock_open(read_data="0::/system.slice/cc-lark.service\n")),
-        patch.object(commands.subprocess, "run", side_effect=subprocess.TimeoutExpired("systemctl", 5)),
+        patch.object(supervisor.subprocess, "run", side_effect=subprocess.TimeoutExpired("systemctl", 5)),
     ):
-        assert commands._systemd_unit() is None
+        assert supervisor._systemd_unit() is None
 
 
 def test_restart_strategy_prefers_systemd_before_app():
     with (
-        patch.object(commands, "_launchd_target", return_value=None),
-        patch.object(commands, "_systemd_unit", return_value="cc-lark.service"),
-        patch.object(commands.os.path, "isdir", return_value=True),
+        patch.object(supervisor, "_launchd_target", return_value=None),
+        patch.object(supervisor, "_systemd_unit", return_value="cc-lark.service"),
+        patch.object(supervisor.os.path, "isdir", return_value=True),
     ):
-        assert commands.restart_strategy() == "systemd"
+        assert supervisor.restart_strategy() == "systemd"
 
 
 def test_trigger_restart_exits_for_verified_systemd_without_shelling_out():
     loop = MagicMock()
     with (
-        patch.object(commands, "_launchd_target", return_value=None),
-        patch.object(commands, "_systemd_unit", return_value="cc-lark.service"),
-        patch.object(commands.asyncio, "get_event_loop", return_value=loop),
-        patch.object(commands.subprocess, "Popen") as popen,
+        patch.object(supervisor, "_launchd_target", return_value=None),
+        patch.object(supervisor, "_systemd_unit", return_value="cc-lark.service"),
+        patch.object(supervisor.asyncio, "get_event_loop", return_value=loop),
+        patch.object(supervisor.subprocess, "Popen") as popen,
     ):
-        commands._trigger_restart()
+        supervisor.trigger_restart()
 
     popen.assert_not_called()
     loop.call_later.assert_called_once()
     delay, callback = loop.call_later.call_args.args
     assert delay == 1.0
-    with patch.object(commands.os, "_exit") as exit_process:
+    with patch.object(supervisor.os, "_exit") as exit_process:
         callback()
     exit_process.assert_called_once_with(0)
 
@@ -105,21 +106,21 @@ def test_trigger_restart_exits_for_verified_systemd_without_shelling_out():
 def test_trigger_restart_refuses_bare_process():
     loop = MagicMock()
     with (
-        patch.object(commands, "_launchd_target", return_value=None),
-        patch.object(commands, "_systemd_unit", return_value=None),
-        patch.object(commands.os.path, "isdir", return_value=False),
-        patch.object(commands.asyncio, "get_event_loop", return_value=loop),
-        patch.object(commands.subprocess, "Popen") as popen,
+        patch.object(supervisor, "_launchd_target", return_value=None),
+        patch.object(supervisor, "_systemd_unit", return_value=None),
+        patch.object(supervisor.os.path, "isdir", return_value=False),
+        patch.object(supervisor.asyncio, "get_event_loop", return_value=loop),
+        patch.object(supervisor.subprocess, "Popen") as popen,
     ):
         with pytest.raises(RuntimeError, match="no supported supervisor"):
-            commands._trigger_restart()
+            supervisor.trigger_restart()
 
     popen.assert_not_called()
     loop.call_later.assert_not_called()
 
 
 async def test_restart_command_defers_to_safe_dispatcher_orchestration():
-    with patch.object(commands, "_trigger_restart") as trigger:
+    with patch.object(supervisor, "trigger_restart") as trigger:
         reply = await commands.handle_command("restart", "", "ou_user", "oc_chat", MagicMock())
 
     trigger.assert_not_called()

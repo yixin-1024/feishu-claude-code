@@ -2,9 +2,8 @@ from types import SimpleNamespace
 
 import pytest
 
-import commands
 import session_store as session_store_module
-from command_handlers import claude_usage
+from command_handlers import claude_usage, sessions
 from commands import handle_command
 from session_store import SessionStore
 
@@ -92,7 +91,7 @@ async def test_status_for_opencode_does_not_probe_claude_quota(opencode_store, m
 
 @pytest.mark.asyncio
 async def test_resume_lists_and_restores_opencode_sessions(opencode_store, monkeypatch):
-    monkeypatch.setattr(commands, "scan_cli_sessions", lambda _limit: [])
+    monkeypatch.setattr(sessions, "scan_cli_sessions", lambda _limit: [])
 
     await opencode_store.on_agent_response("user_1", "oc_hermes", "ses_one", "first message")
     await opencode_store.new_session("user_1", "oc_hermes")

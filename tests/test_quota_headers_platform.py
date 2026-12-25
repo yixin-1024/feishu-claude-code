@@ -14,7 +14,6 @@ import urllib.error
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import account_switcher
-import commands
 from command_handlers import claude_usage
 
 _BLOB = json.dumps({"claudeAiOauth": {"accessToken": "sk-ant-oat01-test"}})
@@ -41,7 +40,7 @@ def _headers_response(monkeypatch, headers: dict):
 
 
 def test_linux_reaches_api_instead_of_refusing(monkeypatch):
-    monkeypatch.setattr(commands.sys, "platform", "linux")
+    monkeypatch.setattr(sys, "platform", "linux")
     monkeypatch.setenv("CC_LARK_CRED_BACKEND", "file")
     _stub_creds(monkeypatch, _BLOB)
     _headers_response(

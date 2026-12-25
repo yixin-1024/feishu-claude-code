@@ -158,7 +158,7 @@ PI_GEMINI_MODELS: dict[str, tuple[str, tuple[float, float, float], int, bool]] =
     "gemini-4-argon": ("Gemini 4 Argon", (2.0, 10.0, 0.1), 32_768, False),
 }
 
-# 给 /model 用的静态清单（别名, 显示名）；别名在 commands.MODEL_ALIASES 里解析
+# 给 /model 用的静态清单（别名, 显示名）；别名在 command_handlers/model_aliases.py 里解析
 PI_MODEL_BUTTONS: list[tuple[str, str]] = [
     ("pi-neon", "✴️ Gemini 4 Neon"),
     ("pi-hydrogen", "💧 Gemini 4 Hydrogen"),

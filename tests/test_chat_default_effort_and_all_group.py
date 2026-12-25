@@ -15,7 +15,7 @@ import commands
 import group_allowlist
 import server_stats
 from bot_config import _load_profile
-from command_handlers import claude_usage
+from command_handlers import claude_usage, default_settings, overview
 from session_store import SessionStore
 
 GROUP = "oc_cclark"
@@ -72,8 +72,8 @@ def _all(bot, args, chat=TOPIC, user=ADMIN):
 
 
 def _rows(out):
-    model = [b for b in out["buttons"] if b["value"]["cmd"].startswith(commands.ALL_MODEL_PREFIX)]
-    effort = [b for b in out["buttons"] if b["value"]["cmd"].startswith(commands.ALL_EFFORT_PREFIX)]
+    model = [b for b in out["buttons"] if b["value"]["cmd"].startswith(default_settings.ALL_MODEL_PREFIX)]
+    effort = [b for b in out["buttons"] if b["value"]["cmd"].startswith(default_settings.ALL_EFFORT_PREFIX)]
     return model, effort
 
 
@@ -95,8 +95,8 @@ def test_group_card_shows_group_rows_following_global(env):
 def test_dm_card_still_shows_global_rows(env):
     bot = _Bot()
     model, effort = _rows(_all(bot, "", chat=ADMIN))
-    assert {b["group"] for b in model} == {commands.GLOBAL_MODEL_LABEL}
-    assert {b["group"] for b in effort} == {commands.GLOBAL_EFFORT_LABEL}
+    assert {b["group"] for b in model} == {default_settings.GLOBAL_MODEL_LABEL}
+    assert {b["group"] for b in effort} == {default_settings.GLOBAL_EFFORT_LABEL}
     assert "跟随全局" not in [b["text"] for b in model + effort]
 
 
@@ -187,7 +187,7 @@ def test_group_unknown_value(env):
 
 def test_global_change_does_not_touch_group_setting(env, monkeypatch):
     bot = _Bot()
-    monkeypatch.setattr(commands, "_registered_bots", lambda b: [bot])
+    monkeypatch.setattr(default_settings, "_registered_bots", lambda b: [bot])
     _all(bot, "model sonnet")  # 本群
     _all(bot, "model fable", chat=ADMIN)  # 私聊 → 全局
     assert bot.store.default_model == "fable[1m]"
@@ -198,9 +198,9 @@ def test_global_change_does_not_touch_group_setting(env, monkeypatch):
 
 
 def test_toasts_for_follow_global():
-    assert commands.run_cmd_toast("/all model global") == "正在把默认模型改成跟随全局…"
-    assert commands.run_cmd_toast("/all effort global") == "正在把默认推理强度改成跟随全局…"
-    assert commands.run_cmd_toast("/all effort max") == "正在把默认推理强度改成 Max…"
+    assert overview.run_cmd_toast("/all model global") == "正在把默认模型改成跟随全局…"
+    assert overview.run_cmd_toast("/all effort global") == "正在把默认推理强度改成跟随全局…"
+    assert overview.run_cmd_toast("/all effort max") == "正在把默认推理强度改成 Max…"
 
 
 # ── 配置 / 存储 ──────────────────────────────────────────────

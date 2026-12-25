@@ -444,26 +444,26 @@ def test_parse_usage_screen():
 
 
 def test_usage_lines_render_remaining_credits(monkeypatch):
-    import commands
+    from command_handlers import usage_pages
 
     monkeypatch.setattr(
         kiro_runner,
         "fetch_kiro_plan_usage",
         lambda *a, **k: {"plan": "KIRO PRO", "resets": "2026-11-01", "plan_credits": (12.5, 1000.0)},
     )
-    lines = commands._kiro_plan_lines(None)
+    lines = usage_pages._kiro_plan_lines(None)
     assert lines[0] == "**订阅额度** — KIRO PRO（2026-11-01 重置）"
     assert "已用 12.5 / 1000，剩 987.5" in lines
 
 
 def test_usage_lines_report_failure(monkeypatch):
-    import commands
+    from command_handlers import usage_pages
 
     def boom(*a, **k):
         raise RuntimeError("no panel")
 
     monkeypatch.setattr(kiro_runner, "fetch_kiro_plan_usage", boom)
-    assert "读取失败" in commands._kiro_plan_lines(None)[0]
+    assert "读取失败" in usage_pages._kiro_plan_lines(None)[0]
 
 
 def test_tool_display_extracts_operations_path_and_images():

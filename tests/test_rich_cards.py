@@ -15,13 +15,12 @@ import pytest
 import ask_user
 import card_ui
 import claude_runner
-import commands
 import dispatcher
 import feishu_client
 from bot_config import Profile
 from bot_instance import BotInstance
 from card_security import verify_action_value
-from command_handlers import model_panel
+from command_handlers import crons, model_panel, session_status
 
 # ── card_ui ──────────────────────────────────────────────────────────
 
@@ -605,7 +604,7 @@ def test_current_option_cmd_matches_alias_or_exact():
 
 
 def test_cron_overview_requires_group():
-    assert "按群归属" in commands.cron_overview("ou_dm_user")
+    assert "按群归属" in crons.cron_overview("ou_dm_user")
 
 
 def test_cron_overview_lists_tasks_with_buttons(monkeypatch):
@@ -619,7 +618,7 @@ def test_cron_overview_lists_tasks_with_buttons(monkeypatch):
     monkeypatch.setattr(
         cron_store, "list_paused", lambda chat: [{"name": "agent_cron_2", "cron": "0 18 * * *", "title": "晚报"}]
     )
-    reply = commands.cron_overview("oc_1:omt_1")
+    reply = crons.cron_overview("oc_1:omt_1")
     assert "1 个在跑，1 个暂停" in reply["text"]
     # 文字版（给 AI / 快照）保留原始 cron 和任务名
     assert "`0 9 * * mon-fri`" in reply["text"] and "agent_cron_2" in reply["text"]
@@ -654,7 +653,7 @@ def test_cron_overview_shows_one_off_task_as_single_run(monkeypatch):
         "list_crons",
         lambda chat: {"ok": True, "jobs": [{"name": "agent_cron_9", "next_run": "2026-12-27 10:00:00+08:00"}]},
     )
-    reply = commands.cron_overview("oc_1:omt_1")
+    reply = crons.cron_overview("oc_1:omt_1")
     metas = [e["text"]["content"] for e in reply["body"] if e["tag"] == "div"]
     assert metas[0] == "只跑一次 · 12-27 10:00"
 
@@ -678,7 +677,7 @@ def test_cron_overview_shows_one_off_task_as_single_run(monkeypatch):
     ],
 )
 def test_cron_human(expr, human):
-    assert commands.cron_human(expr) == human
+    assert crons.cron_human(expr) == human
 
 
 def test_status_card_elements_kpis_and_details():
@@ -692,7 +691,9 @@ def test_status_card_elements_kpis_and_details():
         "上下文: `70k / 1M (7.0%)`",
         "Claude 配额: `5h 12.0% · 7d 75.5%` （5h 重置 1h2m 后）",
     ]
-    els = commands._status_card_elements(lines, model="claude-opus-5-5[1m]", context_line="上下文: `70k / 1M (7.0%)`")
+    els = session_status._status_card_elements(
+        lines, model="claude-opus-5-5[1m]", context_line="上下文: `70k / 1M (7.0%)`"
+    )
     kpi = els[1]
     titles = [c["elements"][0]["content"] for c in kpi["columns"]]
     vals = [c["elements"][1]["content"] for c in kpi["columns"]]
@@ -713,7 +714,7 @@ def test_status_card_falls_back_to_runner_tile():
         "模型: `x`",
         "上下文: `1k / 200k (0.5%)`",
     ]
-    els = commands._status_card_elements(lines, model="x", context_line="上下文: `1k / 200k (0.5%)`")
+    els = session_status._status_card_elements(lines, model="x", context_line="上下文: `1k / 200k (0.5%)`")
     titles = [c["elements"][0]["content"] for c in els[1]["columns"]]
     assert any("Runner" in t for t in titles)
 

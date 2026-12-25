@@ -228,9 +228,9 @@ async def test_group_systemd_restart_reports_supervisor_and_triggers(isolated_se
     dispatcher._restart_committed = False
     try:
         with (
-            patch("commands.restart_strategy", return_value="systemd"),
+            patch("command_handlers.supervisor.restart_strategy", return_value="systemd"),
             patch("dispatcher._handle_restart_command", new_callable=AsyncMock, return_value=0),
-            patch("commands._trigger_restart") as trigger,
+            patch("command_handlers.supervisor.trigger_restart") as trigger,
         ):
             await handle_message_async(bot, event)
     finally:

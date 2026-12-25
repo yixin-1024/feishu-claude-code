@@ -716,7 +716,8 @@ async def _handle_restart_request(
     "cold" 直接冷重启；"force" 冷重启且跳过新代码预检。
     """
     global _restart_in_progress, _restart_committed
-    from commands import _trigger_restart, restart_strategy
+    from command_handlers.supervisor import restart_strategy
+    from command_handlers.supervisor import trigger_restart as _trigger_restart
 
     if not user_acl.is_admin(bot.profile, user_id):
         log(bot.profile.name, "restart", "info", f"拒绝非管理员重启 user={user_id[:12]}")
@@ -5213,7 +5214,7 @@ def card_action_ext(
         if not option or option not in opts:
             return "warning", "选项无效，请重新打开菜单"
         submit(handle_menu_command(bot, user_id, chat_id, option, clicked_msg_id))
-        from commands import run_cmd_toast
+        from command_handlers.overview import run_cmd_toast
 
         return "info", run_cmd_toast(option)
 
@@ -5335,7 +5336,7 @@ def on_card_action(bot: BotInstance, data: P2CardActionTrigger) -> P2CardActionT
         resp = P2CardActionTriggerResponse()
         toast = CallBackToast()
         toast.type = "info"
-        from commands import run_cmd_toast
+        from command_handlers.overview import run_cmd_toast
 
         toast.content = run_cmd_toast(cmd_text)
         resp.toast = toast
@@ -5474,7 +5475,7 @@ CRON_RELOAD = None
 async def handle_cron_op(bot: BotInstance, user_id: str, chat_id: str, op: str, name: str, card_msg_id: str) -> None:
     """/cron 卡片上的暂停 / 恢复 / 删除：改完原地把卡片刷新成最新列表。"""
     import cron_store
-    from commands import cron_overview
+    from command_handlers.crons import cron_overview
 
     raw_chat = chat_id.split(":", 1)[0]
     fn = {"pause": cron_store.pause, "resume": cron_store.resume, "cancel": cron_store.cancel}[op]
@@ -5605,7 +5606,7 @@ async def handle_resume_session(bot: BotInstance, user_id: str, chat_id: str, se
 
 
 async def handle_set_mode(bot: BotInstance, user_id: str, chat_id: str, mode: str, card_msg_id: str):
-    from commands import VALID_MODES
+    from command_handlers.sessions import VALID_MODES
 
     await bot.store.set_permission_mode(user_id, chat_id, mode)
     desc = VALID_MODES.get(mode, "")

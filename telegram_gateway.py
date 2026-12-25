@@ -528,7 +528,7 @@ def handle_callback(bot: BotInstance, cq: dict, submit: Callable) -> None:
         cmd_text = value.get("cmd", "")
         if cmd_text:
             submit(dispatcher.handle_menu_command(bot, user_id, chat_id, cmd_text, card_key))
-        from commands import run_cmd_toast
+        from command_handlers.overview import run_cmd_toast
 
         ack(run_cmd_toast(cmd_text))
         return

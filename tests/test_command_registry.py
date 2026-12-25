@@ -1,6 +1,8 @@
 """命令注册表：一条命令的名字 / 权限 / 排队规则 / 帮助文本只在 `@command` 声明一次。"""
 
+import ast
 import re
+from pathlib import Path
 
 import pytest
 
@@ -68,3 +70,33 @@ def test_lock_free_modes():
 
 def test_telegram_menu_only_lists_real_commands():
     assert {name for name, _ in TelegramClient.MENU_COMMANDS} <= registry.all_names()
+
+
+# ── 包的约定 ──────────────────────────────────────────────────────────────
+
+HANDLERS_DIR = Path(commands.__file__).parent / "command_handlers"
+TREES = {path.stem: ast.parse(path.read_text(encoding="utf-8")) for path in HANDLERS_DIR.glob("*.py")}
+
+
+def test_every_module_with_a_command_is_loaded_by_the_entry_point():
+    """漏列的模块不会报错，只是里面的命令悄悄变成「不认识、转发给 agent」。"""
+
+    def has_command(tree):
+        decorators = (d for n in ast.walk(tree) for d in getattr(n, "decorator_list", ()))
+        return any(isinstance(d, ast.Call) and getattr(d.func, "id", "") == "command" for d in decorators)
+
+    listed = {module.__name__.rsplit(".", 1)[-1] for module in commands.COMMAND_MODULES}
+    assert listed == {name for name, tree in TREES.items() if has_command(tree)}
+
+
+def test_modules_call_each_other_through_the_module():
+    """`from command_handlers.x import f` 会留一份旧引用，测试打在 x.f 上的补丁就静默失效。"""
+    copied = [
+        (name, node.module, alias.name)
+        for name, tree in TREES.items()
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ImportFrom) and (node.module or "").startswith("command_handlers.")
+        for alias in node.names
+        if node.module != "command_handlers.registry"
+    ]
+    assert copied == []

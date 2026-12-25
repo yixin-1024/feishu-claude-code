@@ -345,7 +345,7 @@ async def test_acl_via_message_uses_mentions(env_file):
 
 async def test_restart_requires_admin():
     bot = _make_bot(_profile(admin_open_ids={ADMIN}))
-    with patch("commands._trigger_restart") as trig:
+    with patch("command_handlers.supervisor.trigger_restart") as trig:
         await dispatcher.handle_message_async(bot, _event("/restart", ALICE))
     trig.assert_not_called()
     assert not dispatcher._restart_in_progress

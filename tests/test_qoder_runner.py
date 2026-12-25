@@ -559,7 +559,7 @@ def test_screen_text_turns_cursor_moves_into_spaces_and_keeps_last_redraw():
 
 
 def test_usage_lines_render_remaining_credits(monkeypatch):
-    import commands
+    from command_handlers import usage_pages
 
     monkeypatch.setattr(
         qoder_runner,
@@ -572,7 +572,7 @@ def test_usage_lines_render_remaining_credits(monkeypatch):
             "org_package": "N/A",
         },
     )
-    lines = commands._qoder_plan_lines(None)
+    lines = usage_pages._qoder_plan_lines(None)
     assert lines[0] == "**订阅额度** — Pro Trial（2026-10-19 10:36 到期）"
     assert any(l.startswith("套餐 credits 剩余") and "90.0%" in l for l in lines)
     assert "已用 30 / 300，剩 270" in lines
@@ -581,13 +581,13 @@ def test_usage_lines_render_remaining_credits(monkeypatch):
 
 
 def test_usage_lines_report_failure(monkeypatch):
-    import commands
+    from command_handlers import usage_pages
 
     def boom(*a, **k):
         raise RuntimeError("没读到 /usage 面板")
 
     monkeypatch.setattr(qoder_runner, "fetch_qoder_plan_usage", boom)
-    assert "读取失败" in commands._qoder_plan_lines(None)[0]
+    assert "读取失败" in usage_pages._qoder_plan_lines(None)[0]
 
 
 def test_session_file_lookup_includes_qoder_projects(tmp_path, monkeypatch):

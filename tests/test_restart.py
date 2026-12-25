@@ -7,6 +7,7 @@ import pytest
 
 import commands
 import dispatcher
+from command_handlers import supervisor
 
 
 @pytest.fixture(autouse=True)
@@ -46,8 +47,8 @@ async def test_restart_orders_notice_before_drain_before_trigger():
     bot.feishu.send_text_to_user.side_effect = send_text
 
     with (
-        patch.object(commands, "restart_strategy", return_value="launchd"),
-        patch.object(commands, "_trigger_restart", side_effect=lambda: events.append("trigger")),
+        patch.object(supervisor, "restart_strategy", return_value="launchd"),
+        patch.object(supervisor, "trigger_restart", side_effect=lambda: events.append("trigger")),
         patch.object(dispatcher, "_handle_restart_command", side_effect=drain),
     ):
         restarted = await dispatcher._handle_restart_request(bot, "ou_user", False, "om_restart")
@@ -63,8 +64,8 @@ async def test_restart_notice_failure_is_logged_but_restart_continues():
     trigger = MagicMock()
 
     with (
-        patch.object(commands, "restart_strategy", return_value="launchd"),
-        patch.object(commands, "_trigger_restart", trigger),
+        patch.object(supervisor, "restart_strategy", return_value="launchd"),
+        patch.object(supervisor, "trigger_restart", trigger),
         patch.object(dispatcher, "_handle_restart_command", drain),
         patch.object(dispatcher, "log") as log,
     ):
@@ -94,8 +95,8 @@ async def test_group_restart_replies_before_drain():
 
     bot.feishu.reply_text.side_effect = reply_text
     with (
-        patch.object(commands, "restart_strategy", return_value="launchd"),
-        patch.object(commands, "_trigger_restart", side_effect=lambda: events.append("trigger")),
+        patch.object(supervisor, "restart_strategy", return_value="launchd"),
+        patch.object(supervisor, "trigger_restart", side_effect=lambda: events.append("trigger")),
         patch.object(dispatcher, "_handle_restart_command", side_effect=drain),
     ):
         restarted = await dispatcher._handle_restart_request(bot, "ou_user", True, "om_group_restart")
@@ -113,8 +114,8 @@ async def test_restart_notice_timeout_still_drains_and_triggers():
 
     bot.feishu.send_text_to_user.side_effect = never_sends
     with (
-        patch.object(commands, "restart_strategy", return_value="launchd"),
-        patch.object(commands, "_trigger_restart") as trigger,
+        patch.object(supervisor, "restart_strategy", return_value="launchd"),
+        patch.object(supervisor, "trigger_restart") as trigger,
         patch.object(dispatcher, "_handle_restart_command", new_callable=AsyncMock) as drain,
         patch.object(dispatcher, "_RESTART_NOTICE_TIMEOUT_SECONDS", 0.01),
         patch.object(dispatcher, "log") as log,
@@ -134,8 +135,8 @@ async def test_restart_drain_timeout_still_triggers_restart():
         await asyncio.Event().wait()
 
     with (
-        patch.object(commands, "restart_strategy", return_value="launchd"),
-        patch.object(commands, "_trigger_restart") as trigger,
+        patch.object(supervisor, "restart_strategy", return_value="launchd"),
+        patch.object(supervisor, "trigger_restart") as trigger,
         patch.object(dispatcher, "_handle_restart_command", side_effect=never_finishes),
         patch.object(dispatcher, "_RESTART_DRAIN_TIMEOUT_SECONDS", 0.01),
     ):
@@ -171,8 +172,8 @@ async def test_duplicate_restart_only_triggers_once():
     trigger = MagicMock()
 
     with (
-        patch.object(commands, "restart_strategy", return_value="launchd"),
-        patch.object(commands, "_trigger_restart", trigger),
+        patch.object(supervisor, "restart_strategy", return_value="launchd"),
+        patch.object(supervisor, "trigger_restart", trigger),
         patch.object(dispatcher, "_handle_restart_command", drain),
     ):
         assert await dispatcher._handle_restart_request(bot, "ou_user", False, "om_first") is True
@@ -186,8 +187,8 @@ async def test_duplicate_restart_only_triggers_once():
 async def test_bare_process_refuses_restart():
     bot = _bot()
     with (
-        patch.object(commands, "restart_strategy", return_value="bare"),
-        patch.object(commands, "_trigger_restart") as trigger,
+        patch.object(supervisor, "restart_strategy", return_value="bare"),
+        patch.object(supervisor, "trigger_restart") as trigger,
         patch.object(dispatcher, "_handle_restart_command", new_callable=AsyncMock) as drain,
     ):
         restarted = await dispatcher._handle_restart_request(bot, "ou_user", False, "om_restart")
@@ -201,8 +202,8 @@ async def test_bare_process_refuses_restart():
 async def test_trigger_failure_reopens_restart_gate():
     bot = _bot()
     with (
-        patch.object(commands, "restart_strategy", return_value="launchd"),
-        patch.object(commands, "_trigger_restart", side_effect=RuntimeError("kickstart failed")),
+        patch.object(supervisor, "restart_strategy", return_value="launchd"),
+        patch.object(supervisor, "trigger_restart", side_effect=RuntimeError("kickstart failed")),
         patch.object(dispatcher, "_handle_restart_command", new_callable=AsyncMock),
     ):
         restarted = await dispatcher._handle_restart_request(bot, "ou_user", False, "om_restart")
@@ -224,7 +225,7 @@ async def test_cancelled_restart_probe_reopens_restart_gate():
 
     with (
         patch.object(dispatcher.asyncio, "to_thread", new=slow_probe),
-        patch.object(commands, "_trigger_restart") as trigger,
+        patch.object(supervisor, "trigger_restart") as trigger,
         patch.object(dispatcher, "_handle_restart_command", new_callable=AsyncMock) as drain,
     ):
         restart_task = asyncio.create_task(dispatcher._handle_restart_request(bot, "ou_user", False, "om_restart"))
@@ -378,8 +379,8 @@ async def test_cancelled_restart_probe_does_not_swallow_existing_run_result():
 
     with (
         patch.object(dispatcher, "run_agent", side_effect=runner_finishes_during_probe),
-        patch.object(commands, "restart_strategy", side_effect=slow_bare_probe),
-        patch.object(commands, "_trigger_restart") as trigger,
+        patch.object(supervisor, "restart_strategy", side_effect=slow_bare_probe),
+        patch.object(supervisor, "trigger_restart") as trigger,
     ):
         display_task = asyncio.create_task(
             dispatcher._run_and_display(bot, "ou_user", "ou_user", False, "do work", "om_card", session, "om_anchor")
@@ -407,7 +408,7 @@ async def test_cancelled_restart_probe_does_not_swallow_existing_run_result():
 
 
 async def test_commands_restart_fallback_never_triggers_directly():
-    with patch.object(commands, "_trigger_restart") as trigger:
+    with patch.object(supervisor, "trigger_restart") as trigger:
         reply = await commands.handle_command("restart", "", "ou_user", "chat", MagicMock())
 
     trigger.assert_not_called()

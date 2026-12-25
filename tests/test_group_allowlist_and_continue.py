@@ -6,10 +6,10 @@ import stat
 
 import pytest
 
-import commands
 import dispatcher
 import group_allowlist
 import task_routes
+from command_handlers import access
 
 
 class _Profile:
@@ -70,20 +70,20 @@ def test_add_chat_updates_memory_even_without_env(tmp_path):
 
 
 def test_group_add_command_still_works(env_file, tmp_path, monkeypatch):
-    monkeypatch.setattr(commands, "REPO_ROOT", str(tmp_path))
+    monkeypatch.setattr(group_allowlist, "REPO_ROOT", str(tmp_path))
     workdir = tmp_path / "ws"
     workdir.mkdir()
     bot = type("Bot", (), {"profile": _Profile()})()
-    out = asyncio.run(commands._handle_group_command(f"add oc_new {workdir}", bot))
+    out = asyncio.run(access._handle_group_command(f"add oc_new {workdir}", bot))
     assert out.startswith("✅") and ".env 已更新" in out
     assert "oc_new" in bot.profile.allowed_group_chat_ids
     assert bot.profile.chat_default_cwd["oc_new"] == str(workdir)
     text = env_file.read_text(encoding="utf-8")
     assert "MAIN_ALLOWED_GROUP_CHAT_IDS=oc_a,oc_new" in text
     assert f"MAIN_CHAT_CWD_oc_new={workdir}" in text
-    out = asyncio.run(commands._handle_group_command("add oc_bad=1", bot))
+    out = asyncio.run(access._handle_group_command("add oc_bad=1", bot))
     assert out.startswith("⚠️")
-    assert asyncio.run(commands._handle_group_command("add nope", bot)).startswith("⚠️")
+    assert asyncio.run(access._handle_group_command("add nope", bot)).startswith("⚠️")
 
 
 def test_live_group_cwd_reaches_session_store_even_when_mapping_started_empty():

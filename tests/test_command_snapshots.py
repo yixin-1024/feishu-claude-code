@@ -36,7 +36,7 @@ import server_stats
 import session_store
 import user_acl
 from bot_config import Profile
-from command_handlers import quick_switch, registry
+from command_handlers import quick_switch, registry, system
 from run_control import RUN_GATE
 
 SNAPSHOT_FILE = Path(__file__).parent / "snapshots" / "commands.json"
@@ -530,9 +530,8 @@ def _files(mp, tmp, opt):
     mp.setattr(group_allowlist, "REPO_ROOT", str(tmp))
     mp.setenv("CC_LARK_TASKS_YAML", str(tmp / "tasks.yaml"))
     mp.setattr(cron_store, "_paused_dir", lambda: str(paused))
-    # commands 自己在 import 时算好的两个路径
-    mp.setattr(commands, "PLUGINS_DIR", str(home / ".claude" / "plugins"))
-    mp.setattr(commands, "REPO_ROOT", str(tmp))
+    # import 时就按真 HOME 算好的路径
+    mp.setattr(system, "PLUGINS_DIR", str(home / ".claude" / "plugins"))
 
 
 def _environment(mp, tmp, opt):

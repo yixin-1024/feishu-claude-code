@@ -19,9 +19,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import account_switcher as accs
 import claude_runner
-import commands
 import dispatcher
-from command_handlers import claude_accounts, claude_usage
+from command_handlers import claude_accounts, claude_usage, overview
 
 KEY = "CLAUDE_CODE_OAUTH_TOKEN"
 TOK = {n: f"sk-ant-oat01-{n}" for n in ("a", "b", "c")}
@@ -351,7 +350,7 @@ def test_fable_target_without_pool_is_refused(monkeypatch):
 
 
 def test_all_card_buttons_and_toast_for_fable_tier():
-    btns = commands._all_buttons(
+    btns = overview._all_buttons(
         [
             {
                 "text": "温泉",
@@ -363,8 +362,8 @@ def test_all_card_buttons_and_toast_for_fable_tier():
     )
     assert btns[0]["value"]["cmd"] == "/all switch fable:温泉"
     assert btns[0]["group"] == "**Fable 用哪个号**"
-    assert commands.run_cmd_toast("/all switch fable:温泉") == "正在切换到 温泉（Fable 用）…"
-    assert commands.run_cmd_toast("/all switch P1") == "正在切换到 P1…"
+    assert overview.run_cmd_toast("/all switch fable:温泉") == "正在切换到 温泉（Fable 用）…"
+    assert overview.run_cmd_toast("/all switch P1") == "正在切换到 P1…"
 
 
 def test_picker_shows_both_tiers():

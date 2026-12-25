@@ -23,10 +23,13 @@ from command_handlers import (
     claude_accounts,
     claude_usage,
     codex_accounts,
+    default_settings,
     effort_levels,
     help_page,
+    overview,
     quota_format,
     registry,
+    usage_pages,
 )
 from feishu_client import FeishuClient
 
@@ -286,23 +289,16 @@ def test_all_switch_routes_agy(monkeypatch):
     monkeypatch.setattr(agy_accounts, "switch_agy_account", lambda name: switched.append(name) or "✅ ok")
     monkeypatch.setattr(claude_accounts, "switch_claude_account", lambda name: (_ for _ in ()).throw(AssertionError))
 
-    async def fake_usage(cmd, args, user_id, chat_id, store, bot=None):
-        assert cmd == "usage"
+    async def fake_usage(ctx):
+        assert (ctx.name, ctx.args) == ("usage", "")
         return {
             "text": "📈 **Antigravity CLI 用量**",
-            "buttons": [{"text": "acct", "value": {"action": "switch_usage", "name": "acct", "cid": chat_id}}],
+            "buttons": [{"text": "acct", "value": {"action": "switch_usage", "name": "acct", "cid": ctx.chat_id}}],
         }
 
-    real = commands.handle_command
-
-    async def route(cmd, args, user_id, chat_id, store, bot=None):
-        if cmd == "usage":
-            return await fake_usage(cmd, args, user_id, chat_id, store, bot)
-        return await real(cmd, args, user_id, chat_id, store, bot=bot)
-
-    monkeypatch.setattr(commands, "handle_command", route)
+    monkeypatch.setattr(usage_pages, "handle_usage", fake_usage)
     monkeypatch.setattr(server_stats, "get_report", lambda compact=False: "server")
-    out = asyncio.run(route("all", "switch acct", "ou_user", "oc_chat", _Store("agy")))
+    out = asyncio.run(commands.handle_command("all", "switch acct", "ou_user", "oc_chat", _Store("agy")))
     assert switched == ["acct"]
     # 没有刷新按钮的 /usage 也会补一个 /all 刷新
     assert [b["value"]["cmd"] for b in out["buttons"]] == ["/all switch acct", "/all"]
@@ -319,10 +315,10 @@ def test_all_registration_and_toast():
     assert "all" in registry.all_names()
     assert commands.is_lock_free_command("all", "")
     assert not commands.is_lock_free_command("all", "switch token2")
-    assert commands.run_cmd_toast("/all") == "正在刷新…"
-    assert commands.run_cmd_toast("/all switch token2") == "正在切换到 token2…"
-    assert commands.run_cmd_toast("/usage") == "正在刷新用量…"
-    assert commands.run_cmd_toast("/server") == "/server"
+    assert overview.run_cmd_toast("/all") == "正在刷新…"
+    assert overview.run_cmd_toast("/all switch token2") == "正在切换到 token2…"
+    assert overview.run_cmd_toast("/usage") == "正在刷新用量…"
+    assert overview.run_cmd_toast("/server") == "/server"
     assert "`/all`" in help_page.render()
 
 
@@ -415,14 +411,14 @@ def _model_env(monkeypatch, tmp_path, bots):
     monkeypatch.setenv("PROFILES", ",".join(b.profile.name for b in bots))
     for key in ("MAIN_DEFAULT_MODEL", "RESEARCH_DEFAULT_MODEL", "DEFAULT_MODEL"):
         monkeypatch.delenv(key, raising=False)
-    monkeypatch.setattr(commands, "_registered_bots", lambda bot: bots)
+    monkeypatch.setattr(default_settings, "_registered_bots", lambda bot: bots)
     monkeypatch.setattr(claude_usage, "get_usage", lambda chat_id, compact=False: _usage_reply(chat_id))
     monkeypatch.setattr(server_stats, "get_report", lambda compact=False: "server")
     return env
 
 
 def _model_buttons(out):
-    return [b for b in out["buttons"] if b["value"]["cmd"].startswith(commands.ALL_MODEL_PREFIX)]
+    return [b for b in out["buttons"] if b["value"]["cmd"].startswith(default_settings.ALL_MODEL_PREFIX)]
 
 
 def test_all_shows_global_model_row_for_admin(monkeypatch, tmp_path):
@@ -431,7 +427,7 @@ def test_all_shows_global_model_row_for_admin(monkeypatch, tmp_path):
     out = asyncio.run(commands.handle_command("all", "", "ou_admin", "ou_admin", main.store, bot=main))
     row = _model_buttons(out)
     assert [b["text"] for b in row] == ["Fable", "● Opus", "Sonnet", "Haiku"]
-    assert {b["group"] for b in row} == {commands.GLOBAL_MODEL_LABEL}
+    assert {b["group"] for b in row} == {default_settings.GLOBAL_MODEL_LABEL}
     # 用量那排还在前面，不受影响
     assert [b["value"]["cmd"] for b in out["buttons"][:3]] == ["/all switch token1", "/all switch token2", "/all"]
 
@@ -502,7 +498,7 @@ def test_all_model_row_shows_unlisted_current_model(monkeypatch, tmp_path):
 
 
 def test_all_model_toast():
-    assert commands.run_cmd_toast("/all model fable") == "正在把默认模型改成 Fable…"
+    assert overview.run_cmd_toast("/all model fable") == "正在把默认模型改成 Fable…"
 
 
 def test_session_store_set_default_model_applies_to_sessions_without_override(tmp_path, monkeypatch):
@@ -559,7 +555,7 @@ def test_card_groups_buttons_under_label(monkeypatch):
 
 
 def _effort_buttons(out):
-    return [b for b in out["buttons"] if b["value"]["cmd"].startswith(commands.ALL_EFFORT_PREFIX)]
+    return [b for b in out["buttons"] if b["value"]["cmd"].startswith(default_settings.ALL_EFFORT_PREFIX)]
 
 
 def test_all_shows_effort_row_after_model_row(monkeypatch, tmp_path):
@@ -569,7 +565,7 @@ def test_all_shows_effort_row_after_model_row(monkeypatch, tmp_path):
     out = asyncio.run(commands.handle_command("all", "", "ou_admin", "ou_admin", main.store, bot=main))
     row = _effort_buttons(out)
     assert [b["text"] for b in row] == ["Low", "Medium", "High", "● XHigh", "Max"]
-    assert {b["group"] for b in row} == {commands.GLOBAL_EFFORT_LABEL}
+    assert {b["group"] for b in row} == {default_settings.GLOBAL_EFFORT_LABEL}
     cmds = [b["value"]["cmd"] for b in out["buttons"]]
     assert cmds.index("/all effort low") > cmds.index("/all model haiku")
 
@@ -638,7 +634,7 @@ def test_all_effort_warns_bot_with_own_env_file(monkeypatch, tmp_path):
 
 
 def test_all_effort_toast():
-    assert commands.run_cmd_toast("/all effort xhigh") == "正在把默认推理强度改成 XHigh…"
+    assert overview.run_cmd_toast("/all effort xhigh") == "正在把默认推理强度改成 XHigh…"
 
 
 # ── codex runner 的 /all：只剩账号 + 切换（用户 2026-12-17「简单点」）──────────
@@ -709,9 +705,9 @@ def test_codex_left_line_tighter_window_and_errors():
             "limit_reached": False,
         },
     }
-    line = commands._codex_left_line(row)
+    line = overview._codex_left_line(row)
     assert "剩 **20%**" in line and line.endswith("(2天0小时后)")
     walled = {"name": "b", "active": True, "usage": {"ok": True, "used": 100.0, "limit_reached": True}}
-    assert commands._codex_left_line(walled) == "● `b` 剩 **0%** · ⛔ 已撞墙"
+    assert overview._codex_left_line(walled) == "● `b` 剩 **0%** · ⛔ 已撞墙"
     bad = {"name": "c", "active": False, "usage": {"ok": False, "error": "HTTP 500"}}
-    assert commands._codex_left_line(bad) == "`c` ⚠️ 查不到：HTTP 500"
+    assert overview._codex_left_line(bad) == "`c` ⚠️ 查不到：HTTP 500"
