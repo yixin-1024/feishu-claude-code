@@ -353,7 +353,7 @@ def test_codex_hook_flags(ws, monkeypatch):
 def test_codex_process_env(ws, monkeypatch):
     for k in [k for k in os.environ if k.startswith("CC_LARK_")]:
         monkeypatch.delenv(k)
-    assert wi.codex_process_env({"CC_LARK_PROFILE": "fscodex"}) is None
+    assert "CC_LARK_CHAT_ID" not in wi.codex_process_env({"CC_LARK_PROFILE": "fscodex", "CC_LARK_CHAT_ID": CHAT})
     env = wi.codex_process_env(
         {
             "CC_LARK_ISOLATED_ROOT": ws,

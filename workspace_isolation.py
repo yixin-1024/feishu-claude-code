@@ -28,6 +28,8 @@ import os
 import shlex
 import sys
 
+from child_env import child_env
+
 MARKER = ".cc-lark-isolated"
 _REPO_DIR = os.path.dirname(os.path.abspath(__file__))
 GUARD_SCRIPT = os.path.join(_REPO_DIR, "isolation_guard.py")
@@ -213,14 +215,13 @@ def codex_hook_flags(extra_env: dict | None) -> tuple[list[str], list[str]]:
     return ["--dangerously-bypass-hook-trust"], ["-c", f"hooks.PreToolUse={hooks}"]
 
 
-def codex_process_env(extra_env: dict | None) -> dict | None:
-    """隔离模式下给 codex 进程的 env：在本进程 env 上补工作区根 / lark profile / 群号，
-    系统级钩子靠它们查 lark-cli 的 profile 和群号。不在隔离模式返回 None（照旧继承）。"""
+def codex_process_env(extra_env: dict | None) -> dict[str, str]:
+    """给 codex 进程的 env。隔离模式下再补工作区根 / lark profile / 群号：
+    系统级钩子靠它们查 lark-cli 的 profile 和群号。"""
     env = extra_env or {}
-    root = (env.get("CC_LARK_ISOLATED_ROOT") or "").strip()
-    if not root:
-        return None
-    out = dict(os.environ)
+    out = child_env()
+    if not (env.get("CC_LARK_ISOLATED_ROOT") or "").strip():
+        return out
     for key in ("CC_LARK_ISOLATED_ROOT", "CC_LARK_ISOLATED_CLAUDE_HOME", "CC_LARK_CLI_PROFILE", "CC_LARK_CHAT_ID"):
         if env.get(key):
             out[key] = str(env[key])

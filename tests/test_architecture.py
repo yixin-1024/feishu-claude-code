@@ -20,8 +20,9 @@ PACKAGES = ("command_handlers", "external_watcher")  # external_watcher 待删�
 # 从下到上。新模块要登记到其中一层
 LAYERS: dict[str, set[str]] = {
     "基础": {
-        *("agent_alias", "ask_user", "auto_continue", "bg_tasks", "card_reader", "card_ui", "claude_config_file"),
-        *("claude_context", "codex_cli", "cron_store", "cwd_moves", "display_pages", "feishu_post", "handover_store"),
+        *("agent_alias", "ask_user", "auto_continue", "bg_tasks", "card_reader", "card_ui", "child_env"),
+        *("claude_config_file", "claude_context", "codex_cli", "cron_store", "cwd_moves", "display_pages"),
+        *("feishu_post", "handover_store"),
         *("hot_restart", "isolation_guard", "lark_keepalive", "lark_md", "lark_slim", "log_util", "model_aliases"),
         *("outbox", "passthrough", "pending_start", "proc_children", "process_exit", "quota_format", "resume_store"),
         *("run_host", "runner_errors", "server_stats", "session_branch", "session_journal", "task_results"),

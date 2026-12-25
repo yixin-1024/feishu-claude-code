@@ -74,6 +74,7 @@ from auto_continue import (
     split_sentinel,
 )
 from bot_config import PERMISSION_MODE, resolve_claude_wall_clock_limit
+from child_env import child_env
 from claude_runner import _fire_callback, _has_children
 from model_aliases import MODEL_ALIASES
 from runner_errors import is_fatal_error_text
@@ -305,7 +306,7 @@ def agy_model_choices(
         ttl = _AGY_MODELS_TTL if hit[1] else _AGY_MODELS_FAIL_TTL
         if now - hit[0] < ttl:
             return hit[1]
-    env = dict(os.environ)
+    env = child_env()
     env.pop("BASH_ENV", None)
     if home:
         env["HOME"] = home
@@ -988,7 +989,7 @@ async def _run_agy_once(  # noqa: C901
     # -p 吃紧随其后的那个 token，所以 prompt 必须是最后一段
     cmd += ["-p", prompt]
 
-    env = os.environ.copy()
+    env = child_env()
     # 别让 bot spawn 出来的 agent 被 session-mirror hook 镜像回 Lark
     env["CC_LARK_MIRROR_OFF"] = "1"
     # profile 指定了自己的 HOME：agy 用那里的登录，它起的 bash 由 BASH_ENV 还原真 HOME。

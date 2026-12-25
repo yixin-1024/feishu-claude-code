@@ -35,6 +35,7 @@ import uuid
 from collections.abc import Callable
 
 from bot_config import PERMISSION_MODE, resolve_claude_wall_clock_limit
+from child_env import child_env
 from claude_runner import _extract_text_content, _fire_callback, _has_children
 from runner_errors import is_fatal_error_text
 
@@ -213,7 +214,7 @@ async def run_grok(  # noqa: C901
         if max_turns > 0:
             cmd += ["--max-turns", str(max_turns)]
 
-        env = os.environ.copy()
+        env = child_env()
         # 别让 bot spawn 出来的 agent 被 session-mirror hook 镜像回 Lark
         env["CC_LARK_MIRROR_OFF"] = "1"
         if grok_home:

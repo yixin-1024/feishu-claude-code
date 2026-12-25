@@ -50,6 +50,7 @@ import uuid
 from collections.abc import Callable
 
 from bot_config import resolve_claude_wall_clock_limit
+from child_env import child_env
 from claude_context import build_claude_context_brief, link_claude_skills
 from claude_runner import _fire_callback, _has_children, cc_lark_mcp_config
 from runner_errors import is_fatal_error_text
@@ -189,7 +190,7 @@ def list_kiro_models(kiro_bin: str | None = None, timeout: float = 30.0) -> list
             capture_output=True,
             text=True,
             timeout=timeout,
-            env=dict(os.environ, CC_LARK_MIRROR_OFF="1"),
+            env=dict(child_env(), CC_LARK_MIRROR_OFF="1"),
             check=False,
         )
         models = json.loads(out.stdout or "{}").get("models") or []
@@ -257,7 +258,7 @@ def fetch_kiro_plan_usage(kiro_bin: str | None = None, timeout: float = 40.0) ->
         stdout=slave,
         stderr=slave,
         cwd=KIRO_USAGE_CWD,
-        env=dict(os.environ, TERM="xterm-256color", CC_LARK_MIRROR_OFF="1"),
+        env=dict(child_env(), TERM="xterm-256color", CC_LARK_MIRROR_OFF="1"),
         start_new_session=True,
         close_fds=True,
     )
@@ -522,7 +523,7 @@ async def run_kiro(  # noqa: C901
         if resolved_effort:
             cmd += ["--effort", resolved_effort]
 
-        env = os.environ.copy()
+        env = child_env()
         env["CC_LARK_MIRROR_OFF"] = "1"
         if extra_env:
             env.update({k: str(v) for k, v in extra_env.items() if v is not None})

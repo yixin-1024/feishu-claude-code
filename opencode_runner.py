@@ -23,6 +23,8 @@ import signal
 from collections.abc import Callable
 from typing import Any
 
+from child_env import child_env
+
 IDLE_TIMEOUT = 3600
 DEFAULT_API_KEY_ENV = "GOOGLE_GENERATIVE_AI_API_KEY"
 DEFAULT_PROVIDER = "google"
@@ -152,9 +154,9 @@ async def run_opencode(  # noqa: C901
         cmd.append("--dangerously-skip-permissions")
     cmd.append(prompt)
 
-    child_env = dict(os.environ)
+    env = child_env()
     if api_key:
-        child_env[(api_key_env or DEFAULT_API_KEY_ENV)] = api_key
+        env[(api_key_env or DEFAULT_API_KEY_ENV)] = api_key
 
     proc = await asyncio.create_subprocess_exec(
         *cmd,
@@ -162,7 +164,7 @@ async def run_opencode(  # noqa: C901
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
         cwd=cwd or os.path.expanduser("~"),
-        env=child_env,
+        env=env,
         start_new_session=True,
         limit=10 * 1024 * 1024,
     )

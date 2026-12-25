@@ -26,6 +26,7 @@ import codex_app_server
 import codex_quota
 import process_exit
 from auto_continue import CONTINUE_NUDGE, CONTINUE_SYSTEM_HINT, DONE_SENTINEL
+from child_env import child_env
 from codex_cli import clean_stderr, resolve_codex_bin
 from workspace_isolation import codex_hook_flags, codex_process_env
 
@@ -493,7 +494,7 @@ async def _run_codex_once(  # noqa: C901
         cwd=cwd or os.path.expanduser("~"),
         start_new_session=True,
         limit=10 * 1024 * 1024,
-        env=codex_process_env(extra_env),  # 独立空间：给系统级拦截钩子带上 profile / 群号；否则 None=继承
+        env=codex_process_env(extra_env),  # 独立空间还要给系统级拦截钩子带上 profile / 群号
     )
     await _fire_callback(on_process_start, proc)
 
@@ -827,14 +828,12 @@ async def _run_codex_app_server(
 async def _spawn_app_server(cmd: list[str], cwd: str | None, env: dict | None = None):
     """起 codex app-server：默认经托管壳（热重启时不停，见 run_host.py），壳起不来就直接起。
 
-    env：None = 继承本进程 env（独立空间会传带隔离变量的一份，见 codex_process_env）。"""
+    env：见 workspace_isolation.codex_process_env。"""
     import run_host
 
     if run_host.enabled("codex"):
         try:
-            return await run_host.spawn(
-                cmd, cwd=cwd or os.path.expanduser("~"), env=env or os.environ.copy(), kind="codex"
-            )
+            return await run_host.spawn(cmd, cwd=cwd or os.path.expanduser("~"), env=env or child_env(), kind="codex")
         except Exception as e:
             print(f"[codex_runner] 托管壳没起来，直接起进程: {type(e).__name__}: {e}", file=sys.stderr, flush=True)
     return await codex_app_server.spawn_app_server(cmd, cwd, env)

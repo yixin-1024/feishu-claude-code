@@ -55,6 +55,7 @@ from collections.abc import Callable
 from datetime import datetime
 
 from bot_config import PERMISSION_MODE, resolve_claude_wall_clock_limit
+from child_env import child_env
 from claude_context import build_claude_context_brief, link_claude_skills
 from claude_runner import _extract_text_content, _fire_callback, _has_children, cc_lark_mcp_config
 from model_aliases import register_live_models
@@ -178,7 +179,7 @@ def _fetch_qoder_models(
     cmd = [resolve_qoder_bin(qoder_bin), "--list-models"]
     if config_dir:
         cmd += ["--config-dir", os.path.expanduser(config_dir)]
-    env = dict(os.environ, CC_LARK_MIRROR_OFF="1", NO_COLOR="1")
+    env = dict(child_env(), CC_LARK_MIRROR_OFF="1", NO_COLOR="1")
     if api_key:
         env["QODER_PERSONAL_ACCESS_TOKEN"] = api_key
     try:
@@ -417,7 +418,7 @@ def fetch_qoder_plan_usage(
     cmd = [resolve_qoder_bin(qoder_bin)]
     if config_dir:
         cmd += ["--config-dir", os.path.expanduser(config_dir)]
-    env = dict(os.environ, TERM="xterm-256color", COLUMNS="140", LINES="50", CC_LARK_MIRROR_OFF="1")
+    env = dict(child_env(), TERM="xterm-256color", COLUMNS="140", LINES="50", CC_LARK_MIRROR_OFF="1")
     if api_key:
         env["QODER_PERSONAL_ACCESS_TOKEN"] = api_key
     master, slave = pty.openpty()
@@ -621,7 +622,7 @@ async def run_qoder(  # noqa: C901
         if config_dir:
             cmd += ["--config-dir", os.path.expanduser(config_dir)]
 
-        env = os.environ.copy()
+        env = child_env()
         # 别让 bot spawn 出来的 agent 被 session-mirror hook 镜像回 Lark
         env["CC_LARK_MIRROR_OFF"] = "1"
         if api_key:

@@ -46,6 +46,7 @@ import sys
 from collections.abc import Callable
 
 from bot_config import PERMISSION_MODE, resolve_claude_wall_clock_limit
+from child_env import child_env
 from claude_runner import _fire_callback
 from runner_errors import is_fatal_error_text
 
@@ -266,7 +267,7 @@ async def run_maka(
         if full_access:
             cmd += ["--yolo"]
 
-        env = os.environ.copy()
+        env = child_env()
         env["CC_LARK_MIRROR_OFF"] = "1"
         if api_key:
             env[(api_key_env or "DEEPSEEK_API_KEY").strip() or "DEEPSEEK_API_KEY"] = api_key

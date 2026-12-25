@@ -28,6 +28,8 @@ import signal
 from collections.abc import Callable
 from typing import Any
 
+from child_env import child_env
+
 IDLE_TIMEOUT = 600  # mimo 首轮要做 sqlite 迁移 + 中转延迟，给比 opencode 更宽的无输出窗口
 DEFAULT_PROVIDER = "quotio"
 CONFIG_PATH = os.path.expanduser("~/.config/mimocode/mimocode.json")
@@ -218,7 +220,7 @@ async def run_mimo(  # noqa: C901
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
         cwd=cwd or os.path.expanduser("~"),
-        env=dict(os.environ),
+        env=child_env(),
         start_new_session=True,
         limit=10 * 1024 * 1024,
     )

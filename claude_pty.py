@@ -40,6 +40,7 @@ from bot_config import (
     PERMISSION_MODE,
     resolve_claude_wall_clock_limit,
 )
+from child_env import child_env
 from claude_config_file import update_config
 from passthrough import is_builtin_passthrough as _is_builtin_passthrough
 from proc_children import has_children as _has_children
@@ -909,7 +910,7 @@ async def run_claude(  # noqa: C901
         is_builtin_slash = _is_builtin_passthrough(message)
 
         try:
-            env = os.environ.copy()
+            env = child_env()
             env.pop("CLAUDECODE", None)
             # session-mirror 自我排除：bot spawn 的 claude 不镜像。见 claude_session_mirror.py。
             env["CC_LARK_MIRROR_OFF"] = "1"

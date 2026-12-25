@@ -73,7 +73,7 @@ CC_LARK_PI_CLAUDE_CONTEXT=0 关掉。
 on_text_chunk 上卡片，不进返回的正文。CC_LARK_PI_SHOW_THINKING=0 关掉。
 
 环境变量：bot 进程自己的密钥（各 bot 的 APP_SECRET、Claude 登录 token、对外接口密钥）不传给 pi，
-它跑的多是第三方托管的模型，一条 `env` 就会把这些发出去（_scrub_host_secrets）。模型要用的
+它跑的多是第三方托管的模型，一条 `env` 就会把这些发出去（child_env.py；登录 token 只有 pi 剔）。模型要用的
 key 照传。
 
 计费：走 Gemini API key。每条 assistant 消息自带 usage + cost（美元，pi 按
@@ -102,6 +102,7 @@ from bot_config import (
     pi_local_ref,
     resolve_claude_wall_clock_limit,
 )
+from child_env import child_env
 from claude_context import CLAUDE_SKILLS_DIR, build_claude_context_brief
 from claude_runner import COMPACTING_LABEL, _fire_callback, _has_children, cc_lark_mcp_config
 from pi_rpc import FIRST_PROMPT_ID, STATE_ID, PiRunInput
@@ -116,9 +117,6 @@ _EXIT_GRACE = 10
 
 _TRANSPORTS = ("rpc", "json")
 DEFAULT_TRANSPORT = "rpc"
-
-# bot 进程自己的密钥，pi 用不着（见模块说明「环境变量」）
-_HOST_SECRET_RE = re.compile(r"(?:^|_)APP_SECRET$|^CLAUDE_CODE_OAUTH_TOKEN$|^CC_LARK_API_SECRET_")
 
 # pi 打不开会话文件时的报错（都是还没开跑就退出，换新会话重来是安全的）
 _SESSION_OPEN_ERRORS = (
@@ -567,12 +565,6 @@ def pi_transport(profile_name: str | None = None) -> str:
     return val if val in _TRANSPORTS else DEFAULT_TRANSPORT
 
 
-def _scrub_host_secrets(env: dict) -> dict:
-    for key in [k for k in env if _HOST_SECRET_RE.search(k)]:
-        env.pop(key, None)
-    return env
-
-
 def _usable_session_file(path: str, cwd: str | None) -> str | None:
     """开跑前确认 pi 打得开这个会话文件；打不开的返回 None（换新会话）。
 
@@ -879,7 +871,7 @@ async def run_pi(  # noqa: C901
             "bypasspermissions",
             "bypass_permissions",
         )
-        env = os.environ.copy()
+        env = child_env()
         env["CC_LARK_MIRROR_OFF"] = "1"
         env.setdefault("PI_SKIP_VERSION_CHECK", "1")
         env.setdefault("PI_TELEMETRY", "0")
@@ -917,7 +909,8 @@ async def run_pi(  # noqa: C901
         if os.path.isfile(EXTENSION_PATH):
             cmd += ["-e", EXTENSION_PATH]
         cmd += _skill_args(cwd, claude_home)
-        return cmd, _scrub_host_secrets(env)
+        env.pop("CLAUDE_CODE_OAUTH_TOKEN", None)
+        return cmd, env
 
     async def _run_once(session_file: str | None) -> tuple[str, str | None, int | None, str]:  # noqa: C901
         if adopt:

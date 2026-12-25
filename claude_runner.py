@@ -35,6 +35,7 @@ from bot_config import (
     PERMISSION_MODE,
     resolve_claude_wall_clock_limit,
 )
+from child_env import child_env
 from proc_children import has_children as _has_children
 from runner_errors import RATE_LIMIT_PATTERNS, is_config_json_error, is_fatal_error_text, is_session_missing_error_text
 from runner_errors import is_safeguards_error_text as is_safeguards_error_text  # dispatcher 还从这里 import
@@ -809,7 +810,7 @@ async def _run_claude_print(  # noqa: C901
             cmd += ["--append-system-prompt", append_system_prompt]
         cmd += _cc_lark_cli_args(extra_env)
 
-        env = os.environ.copy()
+        env = child_env()
         env.pop("CLAUDECODE", None)
         # 让 session-mirror 的 UserPromptSubmit hook 自我排除 bot spawn 的 claude，
         # 否则 bot 自己的会话也会被镜像进 Lark。见 claude_session_mirror.py。
