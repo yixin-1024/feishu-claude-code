@@ -308,6 +308,8 @@ python3 main.py
 
 ## 架构
 
+分层、一条消息怎么走、热重启、加后端 / 加命令要动哪几处，见 [docs/architecture.md](docs/architecture.md)。
+
 ```
 ┌──────────┐  WebSocket  ┌────────────────┐  subprocess  ┌────────────┐
 │ 飞书/Lark │◄───────────►│ feishu-claude  │─────────────►│ claude CLI │
