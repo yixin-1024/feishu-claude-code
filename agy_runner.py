@@ -1591,8 +1591,8 @@ async def run_agy(**kwargs):
             session_id=sess,
             append_system_prompt=sysp,
             sentinel=sentinel,
-            hot_extra=lambda: {
-                "pass_idx": pass_idx,  # noqa: B023 — 只在这一圈里被调用
+            hot_extra=lambda pass_idx=pass_idx, sess=sess, started=started: {
+                "pass_idx": pass_idx,
                 "sess": sess or "",
                 "pass_elapsed": time.monotonic() - started,
             },
