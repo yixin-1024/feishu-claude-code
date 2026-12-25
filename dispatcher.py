@@ -49,6 +49,7 @@ from bot_config import (
     normalize_model_for_runner,
 )
 from bot_instance import BotInstance
+from card_pusher import CardPusher
 from card_security import card_action_allowed, card_context_matches, claim_event, verify_action_value
 from claude_runner import is_safeguards_error_text
 from commands import (
@@ -179,7 +180,7 @@ async def _announce_stopped_run(bot: BotInstance, active_run: ActiveRun):
     else:
         content = "⏹ 已停止当前任务（尚无输出）"
         card = card_ui.card(card_ui.md(content), head=card_ui.header("stopped"), summary="⏹ 已停止")
-    # 抢不到锁也照写：此时 stop_requested 已置位，push() 会自己 return，不存在
+    # 抢不到锁也照写：此时 stop_requested 已置位，card_pusher 不会再发，不存在
     # 被流式帧覆盖的竞态；持锁的那位多半是一次永远回不来的请求。
     locked = await _acquire_card_lock(active_run, _PUSH_TIMEOUT)
     if not locked:
@@ -241,7 +242,7 @@ async def _handle_restart_command(originating_bot: BotInstance, runs: list | Non
     """
     /restart：跨所有 bot 对每个 active run 调 stop_run（terminate PTY → 等子
     进程退出 → on_stopped 改卡片），保证我们的"♻️ 重启"中断消息不被并发的
-    push() 流回覆盖。返回受影响数量。调用方负责回 ack + 触发 detach。
+    流式帧覆盖。返回受影响数量。调用方负责回 ack + 触发 detach。
 
     runs：只中断这些 (bot, run)（热重启时接不了的那部分）；None = 全部。
     """
@@ -1030,9 +1031,6 @@ _NON_STREAMING_LABELS = {"maka": "🌀 无流式输出，整轮跑完才出正�
 # 单帧（含 SDK 内部重试）的硬上限；超时就放弃这一帧并把锁还回去。必须大于
 # 一次 SDK 请求的 timeout，否则正常网络下的慢请求会被误判。
 _PUSH_TIMEOUT = 20.0
-# 连续失败到这个数就静音一段时间，而不是永久关掉本 run 的卡片刷新。
-_PUSH_FAILURE_LIMIT = 3
-_PUSH_MUTE_SECONDS = 30.0
 # /restart 抢卡片锁的上限：重启要快，抢不到就无锁写，别让一个 run 拖住全局。
 _RESTART_CARD_LOCK_TIMEOUT = 1.5
 
@@ -2727,12 +2725,6 @@ async def _execute_run(  # noqa: C901
     ask_options: list[tuple[str, str]] = []
     plan_exited = False
     final_usage: dict = {}
-    last_push_time = 0.0
-    push_failures = 0
-    push_muted_until = 0.0
-    # 卡片被撤回 / 话题被删（230011）：之后的帧、终态卡、回退都不再往这条消息上推
-    card_gone = False
-    _PUSH_INTERVAL = 0.4
     _MAX_STREAM_DISPLAY = 2500
     full_process = (session.runner or "").strip().lower() == "agy"
     # 标题栏模型旁边的推理强度标签；一轮里 effort 不会变，开跑算一次
@@ -2742,10 +2734,6 @@ async def _execute_run(  # noqa: C901
     run_t0 = start_ts  # 整轮起点（start_ts 在重试 / 切模型时会被重置，标题栏的总耗时看这个）
     last_output_ts = start_ts
     first_output_ts = 0.0  # 第一次有输出（工具调用或正文）——runs.jsonl 的首响时间
-    # 2026-08-27 实测：一次 maka 轮次里 runner 已返回、"完成"已落日志，卡片却被心跳
-    # 一路刷到 12 分钟且始终停在流式帧（无终态、无 ✅），/stop 才解开。cancel 路径看不
-    # 出问题，所以这里加一道与取消无关的闸门：收尾一开始就置位，心跳自己退出。
-    run_finished = False
     # (工具名, 主参数短文本, 起始时间)——footer 显示「正在跑什么」
     current_tool: tuple[str, str, float] | None = None
     # 工具都跑完了、模型还没出正文：从这一刻起算「等待模型回复」（codex 会分开报开始 / 结束）
@@ -2791,55 +2779,6 @@ async def _execute_run(  # noqa: C901
         h, m = divmod(m, 60)
         return f"{h}h{m:02d}m"
 
-    async def push(content: str, card: dict | None = None):
-        """推一帧卡片。三条硬约束，缺一个就会出现"任务还在跑、卡片永久定格"：
-
-        1. 拿锁要有上限 —— 上一帧还挂在网络里时，直接跳过这一帧，绝不能把调用方
-           （心跳 / on_text_chunk，后者跑在 runner 的读流循环里）一起堵死。
-        2. 单帧要有上限 —— SDK 侧已配 timeout，这里再兜一层，保证锁一定还得回来。
-        3. 连续失败只"静音"一段时间，不永久关掉 —— 网络抖 10 秒不该让接下来
-           40 分钟的卡片全哑掉（老逻辑 push_failures>=3 后此 run 再不推送）。
-        """
-        nonlocal push_failures, push_muted_until, card_gone
-        if _stopping() or card_gone:
-            return
-        if push_failures >= _PUSH_FAILURE_LIMIT and time.time() < push_muted_until:
-            return
-        try:
-            await asyncio.wait_for(active_run.card_update_lock.acquire(), timeout=_PUSH_TIMEOUT)
-        except TimeoutError:
-            log(bot.profile.name, "stream", "warn", f"push 跳过：上一帧仍未返回（等锁 >{_PUSH_TIMEOUT:.0f}s）")
-            return
-        try:
-            if _stopping():
-                return
-            if card is None:
-                card = _simple_live_card(content, model=session.model or "", effort=card_effort, stop_value=stop_value)
-            await asyncio.wait_for(bot.feishu.update_card(card_msg_id, content, card=card), timeout=_PUSH_TIMEOUT)
-            push_failures = 0
-        except Exception as push_err:
-            if is_message_gone(push_err):
-                card_gone = True
-                log(
-                    bot.profile.name,
-                    "stream",
-                    "info",
-                    "卡片已被撤回 / 话题已删除，本轮不再刷新这张卡（任务照常跑完，结果落 outbox）",
-                )
-                return
-            push_failures += 1
-            if push_failures >= _PUSH_FAILURE_LIMIT:
-                push_muted_until = time.time() + _PUSH_MUTE_SECONDS
-            log(
-                bot.profile.name,
-                "stream",
-                "warn",
-                f"push 失败 ({push_failures}): {_err_desc(push_err)}"
-                + (f"，静音 {_PUSH_MUTE_SECONDS:.0f}s 后重试" if push_failures >= _PUSH_FAILURE_LIMIT else ""),
-            )
-        finally:
-            active_run.card_update_lock.release()
-
     def _stream_text() -> str:
         d = accumulated
         if len(d) > _MAX_STREAM_DISPLAY:
@@ -2863,7 +2802,8 @@ async def _execute_run(  # noqa: C901
             active_run.last_body = body
         return body
 
-    def _build_display() -> str:
+    def _build_display() -> tuple[str, dict]:
+        """卡片当前这一帧：(纯文字版, 富卡片)。"""
         body = _snapshot_body()
         now = time.time()
         footer = [f"⏱ {_fmt_duration(now - start_ts)}"]
@@ -2897,8 +2837,7 @@ async def _execute_run(  # noqa: C901
                 else f"🚦 {label} {_fmt_duration(now - since)}"
             )
         footer_text = " · ".join(footer)
-        nonlocal live_card
-        live_card = _live_run_card(
+        card = _live_run_card(
             tools_short=tool_history,
             tools_full=tool_full,
             body=_stream_text() if accumulated else "",
@@ -2907,23 +2846,47 @@ async def _execute_run(  # noqa: C901
             effort=card_effort,
             stop_value=stop_value,
         )
-        return f"{body}\n\n`{footer_text}`"
+        return f"{body}\n\n`{footer_text}`", card
 
-    # _build_display 顺手拼好的同一帧富卡片（标题栏 / 折叠面板 / 停止按钮）
-    live_card: dict | None = None
+    pusher = CardPusher(
+        name=bot.profile.name,
+        render=_build_display,
+        write=lambda text, card: bot.feishu.update_card(card_msg_id, text, card=card),
+        lock=active_run.card_update_lock,
+        should_stop=_stopping,
+        timeout=_PUSH_TIMEOUT,
+    )
 
-    async def push_live():
-        text = _build_display()
-        await push(text, live_card)
+    async def changed():
+        """卡片内容变了：正文快照当场更新（/stop、重启随时会用到），刷新交给 pusher。
+
+        下面这些回调都跑在 runner 的读流循环里，不能等网络。末尾让出一次事件循环：管道里
+        积压很多时读流一路不挂起，别的协程（推卡片、/stop）会一直轮不到。"""
+        _snapshot_body()
+        pusher.mark()
+        await asyncio.sleep(0)
+
+    async def push_notice(content: str):
+        """两次尝试之间的一句话状态（「🔄 重试中」）。pusher 已经停了，不会和它抢。"""
+        card = _simple_live_card(content, model=session.model or "", effort=card_effort, stop_value=stop_value)
+        await pusher.push_now(content, card)
+
+    def restart_live():
+        """换了进程 / 模型 / 账号接着跑：计时和状态从头来，重新开始刷卡片。"""
+        nonlocal last_output_ts, start_ts, current_tool, pty_warning
+        last_output_ts = start_ts = time.time()
+        current_tool = None
+        pty_warning = None
+        pusher.start()
 
     # 升级前的接管包没有调用 ID，只能认回最后一个仍在计时的工具。
     legacy_row = (
         len(tool_history) - 1 if current_tool and tool_history and "running_tools" not in _adopt_display else None
     )
 
-    async def on_tool_use(name: str, inp: dict):  # noqa: C901
+    async def on_tool_use(name: str, inp: dict):
         nonlocal legacy_row
-        nonlocal accumulated, last_push_time, plan_exited, current_tool, last_output_ts
+        nonlocal accumulated, plan_exited, current_tool, last_output_ts
         nonlocal first_output_ts, tools_done_at
         if _stopping():
             return
@@ -2958,7 +2921,7 @@ async def _execute_run(  # noqa: C901
                     if len(labels) >= 2:
                         ask_options.clear()
                         ask_options.extend((lb[:18], lb) for lb in labels)
-                    await push_live()
+                    await changed()
                     return
             question = inp.get("question", inp.get("text", ""))
             if question:
@@ -2967,7 +2930,7 @@ async def _execute_run(  # noqa: C901
                 if detected:
                     ask_options.clear()
                     ask_options.extend(detected)
-                await push_live()
+                await changed()
                 return
         tool_line = _format_tool(name, inp)
         tool_line_full = _format_tool_full(name, inp)
@@ -3018,15 +2981,10 @@ async def _execute_run(  # noqa: C901
             current_tool = (name, short, now)
             tools_done_at = 0.0
         last_output_ts = now
-        # 快速并发时合并中间帧，首次开工和全部结束仍立即推送。
-        if call_id and running_tools and (end or len(running_tools) > 1) and now - last_push_time < _PUSH_INTERVAL:
-            _snapshot_body()  # 此刻 /stop 或重启也要保留最新一步，只省网络刷新。
-            return
-        await push_live()
-        last_push_time = time.time()
+        await changed()
 
     async def on_text_chunk(chunk: str):
-        nonlocal accumulated, last_push_time, current_tool, last_output_ts
+        nonlocal accumulated, current_tool, last_output_ts
         nonlocal first_output_ts, tools_done_at
         if _stopping():
             return
@@ -3037,20 +2995,7 @@ async def _execute_run(  # noqa: C901
             current_tool = None
         accumulated += chunk
         last_output_ts = time.time()
-        now = time.time()
-        if now - last_push_time >= _PUSH_INTERVAL:
-            await push_live()
-            # 水位线必须取 push **返回后**的时间。取发起前的 now 会让节流在
-            # 「单帧耗时 > _PUSH_INTERVAL」时彻底失效：push 一返回就已经超阈值，
-            # 于是每个 text_delta 都推一整卡。而 on_text_chunk 是在 runner 读
-            # stdout 的循环里被 await 的，一帧就把读流堵住，循环退化成
-            # 「读 1 个 delta → 堵一帧 → 读 1 个 delta」——一个 delta 才 2~3 个字。
-            # 2026-09-14 实测：Lark 整卡 PATCH 稳定 850ms（与正文体积无关）> 0.4s
-            # 阈值，正好踩在这条线上：模型 38 字/秒，卡片只画出 2.3 字/秒，且 reader
-            # 越落越远（90 字的回答滞后 35s），stream-json 在管道里堆积到写阻塞后
-            # 会反过来把模型真拖慢。取返回后的时间 → 帧间隔 = 阈值 + 单帧耗时，
-            # 期间积压的 delta 在下一帧一次性画出。同 on_tool_use / on_status 写法。
-            last_push_time = time.time()
+        await changed()
 
     def on_usage(usage: dict):
         final_usage.update(usage)
@@ -3062,7 +3007,7 @@ async def _execute_run(  # noqa: C901
         return compact_total
 
     async def on_status(level: str, label: str):
-        nonlocal pty_warning, last_push_time, compact_total, compact_count
+        nonlocal pty_warning, compact_total, compact_count
         if _stopping():
             return
         if level == "clear" or not label:
@@ -3084,23 +3029,9 @@ async def _execute_run(  # noqa: C901
                 log(bot.profile.name, "compact", "info", "CLI 开始压缩上下文")
             else:
                 log(bot.profile.name, "pty", "warn", f"PTY 抓到 API 异常: {label}")
-        await push_live()
-        last_push_time = time.time()
+        await changed()
 
-    async def _heartbeat():
-        nonlocal last_push_time
-        try:
-            while True:
-                await asyncio.sleep(1.0)
-                if run_finished or _stopping():
-                    return
-                if time.time() - last_push_time >= 1.5:
-                    await push_live()
-                    last_push_time = time.time()
-        except asyncio.CancelledError:
-            pass
-
-    heartbeat_task = asyncio.create_task(_heartbeat())
+    pusher.start()
 
     # ── 运行中插话（claude print 后端 + CLAUDE_PRINT_STREAM_INPUT / codex app-server / pi rpc）──
     # 一个进程可能跑好几轮（插话没赶上工具间隙 / 被 ! 打断改道），每轮的最终文本都收着，
@@ -3154,13 +3085,12 @@ async def _execute_run(  # noqa: C901
 
     async def _mark_injection(preview: str, steer: bool):
         """在卡片上标出插话的位置（插进正在跑的进程那一刻）。"""
-        nonlocal accumulated, last_push_time
+        nonlocal accumulated
         if _stopping():
             return
         label = "⏹ **打断，改为**" if steer else "📩 **插话**"
         accumulated += f"\n\n{label}：{preview}\n\n"
-        await push_live()
-        last_push_time = time.time()
+        await changed()
 
     active_run.on_inject = _mark_injection
 
@@ -3174,7 +3104,7 @@ async def _execute_run(  # noqa: C901
     )
 
     async def on_ask_user(inp: dict) -> dict | None:
-        nonlocal accumulated, last_output_ts, last_push_time
+        nonlocal accumulated, last_output_ts
         questions = ask_user.normalize_questions(inp)
         if not questions or _stopping():
             return None
@@ -3193,8 +3123,7 @@ async def _execute_run(  # noqa: C901
         active_run.pending_ask = ask.ask_id
         accumulated += "\n\n❓ **等你回答**（问题在下面那张卡片里，也可以直接在话题里打字回答）\n\n"
         last_output_ts = time.time()
-        await push_live()
-        last_push_time = time.time()
+        await changed()
         answers: dict | None = None
         reason = ""
         try:
@@ -3229,17 +3158,15 @@ async def _execute_run(  # noqa: C901
         )
         accumulated += f"✅ **你的回答：** {ask_user.answers_brief(answers, 200)}\n\n"
         last_output_ts = time.time()
-        await push_live()
-        last_push_time = time.time()
+        await changed()
         return answers
 
     async def _mark_note(note: str):
-        nonlocal accumulated, last_push_time
+        nonlocal accumulated
         if _stopping():
             return
         accumulated += f"\n\n{note}\n\n"
-        await push_live()
-        last_push_time = time.time()
+        await changed()
 
     active_run.on_note = _mark_note
 
@@ -3343,13 +3270,9 @@ async def _execute_run(  # noqa: C901
                     success = True
                     break
                 except Exception as e:
-                    # 先杀心跳——无论后续 retry 还是 ❌，都要先让心跳停，再 update_card，
-                    # 否则下一次心跳 push 会把 "🔄 重试中" 或 "❌" 覆盖回"进行中"画面。
-                    heartbeat_task.cancel()
-                    try:
-                        await heartbeat_task
-                    except (asyncio.CancelledError, Exception):
-                        pass
+                    # 先停掉推送——无论后续 retry 还是 ❌，否则下一帧会把 "🔄 重试中" 或 "❌"
+                    # 覆盖回"进行中"画面。
+                    await pusher.stop()
 
                     if active_run.stop_requested:
                         return
@@ -3411,7 +3334,7 @@ async def _execute_run(  # noqa: C901
                         # 清掉被拦那轮流式出来的残片（可能含 CLI 的 "API Error…"
                         # 文本），让降级续跑后的卡片只显示恢复出来的完整回复。
                         accumulated = ""
-                        await push(f"🔄 {notice}")
+                        await push_notice(f"🔄 {notice}")
                         # 卡片会被后续流式内容覆盖，额外发一条独立消息显式告知
                         try:
                             if is_group and notify_msg_id:
@@ -3422,12 +3345,7 @@ async def _execute_run(  # noqa: C901
                             pass
                         if active_run.stop_requested:
                             return
-                        last_output_ts = time.time()
-                        last_push_time = 0.0
-                        start_ts = time.time()
-                        current_tool = None
-                        pty_warning = None
-                        heartbeat_task = asyncio.create_task(_heartbeat())
+                        restart_live()
                         continue
 
                     # ── Claude Max 用量墙 → 紧急切账户 + resume 续跑 ──
@@ -3455,11 +3373,11 @@ async def _execute_run(  # noqa: C901
                         else:
                             auth_switched = True
                         if _account_pool_pinned(bot) and not _env_token_pool_switchable():
-                            await push(
+                            await push_notice(
                                 "🔁 撞到 Claude Max 用量墙；凭证被 env 钉死（账户池不生效），正在探测配额恢复时刻…"
                             )
                         else:
-                            await push(
+                            await push_notice(
                                 "🔁 撞到 Claude Max 用量墙，正在探测其他账户额度…"
                                 if is_rate_limit
                                 else "🔁 当前账户凭证已失效（token 被顶掉 / 吊销），正在探测其他账户…"
@@ -3516,7 +3434,7 @@ async def _execute_run(  # noqa: C901
                             accumulated = ""
                             # 话题里只在运行卡片上闪一下（续跑的输出会盖掉），不另发消息；
                             # 通报私聊 owner 一条，同一次切号的其他任务不重复发。
-                            await push(f"🔄 {notice}")
+                            await push_notice(f"🔄 {notice}")
                             cause = "limit" if is_rate_limit else "auth"
                             dm = notice.replace("本任务", "受影响的任务", 1)
                             await _notify_owner_account_switch(
@@ -3524,12 +3442,7 @@ async def _execute_run(  # noqa: C901
                             )
                             if active_run.stop_requested:
                                 return
-                            last_output_ts = time.time()
-                            last_push_time = 0.0
-                            start_ts = time.time()
-                            current_tool = None
-                            pty_warning = None
-                            heartbeat_task = asyncio.create_task(_heartbeat())
+                            restart_live()
                             continue
                         log(
                             bot.profile.name,
@@ -3588,18 +3501,13 @@ async def _execute_run(  # noqa: C901
                                 "本机所有 codex bot 共用这份登录，一起切过去了。"
                             )
                             accumulated = ""
-                            await push(f"🔄 {notice}")
+                            await push_notice(f"🔄 {notice}")
                             await _notify_owner_account_switch(
                                 bot, f"codex-limit:{src}->{target}", notice.replace("本任务", "受影响的任务", 1)
                             )
                             if active_run.stop_requested:
                                 return
-                            last_output_ts = time.time()
-                            last_push_time = 0.0
-                            start_ts = time.time()
-                            current_tool = None
-                            pty_warning = None
-                            heartbeat_task = asyncio.create_task(_heartbeat())
+                            restart_live()
                             continue
                         log(
                             bot.profile.name,
@@ -3632,7 +3540,7 @@ async def _execute_run(  # noqa: C901
                                 f"本轮自动改用 `{fallback}` 重跑；下一轮仍按原模型试。"
                             )
                             accumulated = ""
-                            await push(f"🔄 {notice}")
+                            await push_notice(f"🔄 {notice}")
                             try:
                                 if is_group and notify_msg_id:
                                     await bot.feishu.reply_text(notify_msg_id, notice)
@@ -3642,12 +3550,7 @@ async def _execute_run(  # noqa: C901
                                 pass
                             if active_run.stop_requested:
                                 return
-                            last_output_ts = time.time()
-                            last_push_time = 0.0
-                            start_ts = time.time()
-                            current_tool = None
-                            pty_warning = None
-                            heartbeat_task = asyncio.create_task(_heartbeat())
+                            restart_live()
                             continue
 
                     if is_stall and stall_count < _stall_max and (resumable or not blacklisted):
@@ -3672,16 +3575,11 @@ async def _execute_run(  # noqa: C901
                         # 清掉被中断那轮流式出来的残片（可能含半截回答或 CLI 的
                         # "API Error…" 文本），让续跑后的卡片只显示恢复出来的完整回复。
                         accumulated = ""
-                        await push(f"🔄 上游响应中断，{cooldown}s 后自动续跑 ({stall_count}/{_stall_max})...")
+                        await push_notice(f"🔄 上游响应中断，{cooldown}s 后自动续跑 ({stall_count}/{_stall_max})...")
                         await asyncio.sleep(cooldown)
                         if active_run.stop_requested:
                             return
-                        last_output_ts = time.time()
-                        last_push_time = 0.0
-                        start_ts = time.time()
-                        current_tool = None
-                        pty_warning = None
-                        heartbeat_task = asyncio.create_task(_heartbeat())
+                        restart_live()
                         continue
 
                     can_retry = is_hung and retry_count < _AUTO_RETRY_MAX and not blacklisted
@@ -3706,7 +3604,7 @@ async def _execute_run(  # noqa: C901
                                 f"清掉 hung session={session.session_id[:8]}，下一轮 fresh",
                             )
                             session.session_id = None
-                        await push(
+                        await push_notice(
                             f"🔄 检测到 client hung，{_COOLDOWN_SECONDS}s 冷却后自动重试 "
                             f"({retry_count}/{_AUTO_RETRY_MAX})..."
                         )
@@ -3714,12 +3612,7 @@ async def _execute_run(  # noqa: C901
                         if active_run.stop_requested:
                             return
                         # 重置心跳计时（否则下一轮一启动就报"无输出 N min"）
-                        last_output_ts = time.time()
-                        last_push_time = 0.0
-                        start_ts = time.time()
-                        current_tool = None
-                        pty_warning = None
-                        heartbeat_task = asyncio.create_task(_heartbeat())
+                        restart_live()
                         continue
 
                     if is_hung and blacklisted and retry_count == 0:
@@ -3738,16 +3631,9 @@ async def _execute_run(  # noqa: C901
                     last_exc = e
                     break
         finally:
-            # 成功/失败路径统一：先等心跳协程完全退出再动最终卡片。只 cancel 不 await
-            # 的话，一个 in-flight 的心跳 push（HTTP 已发出）可能在最终内容之后落地，
-            # 把 ✅/❌ 覆盖回"进行中"画面（错误路径此前修过同款竞态，这里补齐成功路径）。
-            run_finished = True  # 先置闸门，再 cancel：两条路谁先生效都行
-            if not heartbeat_task.done():
-                heartbeat_task.cancel()
-            try:
-                await heartbeat_task
-            except (asyncio.CancelledError, Exception):
-                pass
+            # 成功/失败路径统一：先停掉推送、等在途的那一帧结束，再动最终卡片。不等的话，
+            # 已经发出去的那一帧可能在最终内容之后落地，把 ✅/❌ 覆盖回"进行中"画面。
+            await pusher.stop()
             log(
                 bot.profile.name,
                 "card",
@@ -3995,7 +3881,7 @@ async def _execute_run(  # noqa: C901
             except Exception as e:
                 if _stopping():
                     return
-                if card_gone or is_message_gone(e):
+                if pusher.gone or is_message_gone(e):
                     # 卡片 / 话题被人撤回删除了：用户不想在那儿看到它，别换个地方再发一遍。
                     # 结果照样落 outbox，绝不丢。
                     log(bot.profile.name, "card", "warn", "卡片已被撤回 / 话题已删除，不回退发送，结果落 outbox")

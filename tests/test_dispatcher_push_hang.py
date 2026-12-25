@@ -25,6 +25,7 @@ os.environ.setdefault("FEISHU_APP_SECRET", "test-app-secret")
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+import card_pusher
 import dispatcher
 from bot_config import Profile
 from bot_instance import BotInstance
@@ -32,9 +33,11 @@ from bot_instance import BotInstance
 
 @pytest.fixture(autouse=True)
 def _fast_push(monkeypatch):
-    """把看门狗的秒数压小，别让单测真等 20s / 30s。"""
+    """把看门狗和失败退避的秒数压小，别让单测真等 20s / 30s。"""
     monkeypatch.setattr(dispatcher, "_PUSH_TIMEOUT", 0.2)
-    monkeypatch.setattr(dispatcher, "_PUSH_MUTE_SECONDS", 0.3)
+    monkeypatch.setattr(card_pusher, "MIN_INTERVAL", 0.0)
+    monkeypatch.setattr(card_pusher, "FAIL_BASE", 0.1)
+    monkeypatch.setattr(card_pusher, "HOLD_MAX", 0.2)
 
 
 def _bot() -> BotInstance:
@@ -92,20 +95,20 @@ async def test_hung_patch_does_not_wedge_the_run():
 
     async def fake_run_agent(**kwargs):
         on_tool = kwargs["on_tool_use"]
-        t0 = time.monotonic()
-        await on_tool("Bash", {"command": "echo hi"})  # 撞上死连接的那一帧
-        timings.append(time.monotonic() - t0)
-        t1 = time.monotonic()
-        await on_tool("Read", {"file_path": "/tmp/a"})  # 锁必须已经还回来了
-        timings.append(time.monotonic() - t1)
+        for cmd in ("撞上死连接的那一帧", "挂着的时候又来一个"):
+            t0 = time.monotonic()
+            await on_tool("Bash", {"command": cmd})
+            timings.append(time.monotonic() - t0)
+            await asyncio.sleep(0.05)
+        await asyncio.sleep(0.6)
         return "跑完了", "sid_1", False
 
     await _run(bot, fake_run_agent)
 
-    # 挂住的那一帧被看门狗掐断，读流循环最多被拖 _PUSH_TIMEOUT
-    assert timings[0] < 1.0, f"挂死的 push 把读流循环堵了 {timings[0]:.1f}s"
-    # 后续帧仍然推得出去 —— 证明锁没被永久占住（老代码这里会永久 hang）
+    assert max(timings) < 0.05, f"挂死的 push 把读流循环堵了 {max(timings):.2f}s"
+    # 挂住的那一帧被看门狗掐断，后续帧仍然推得出去，而且带着挂住期间的新内容
     assert len(started) >= 2, "第一帧挂死后卡片再也不更新了"
+    assert "又来一个" in started[1]
     assert not active_run.card_update_lock.locked(), "看门狗超时后没把锁还回来"
 
 
@@ -128,44 +131,31 @@ async def test_stop_card_writes_even_when_lock_is_wedged():
     assert "已经跑了一半" in content, "停止卡应保留停止前的进度"
 
 
-async def test_push_failures_mute_then_recover():
-    """连续失败只静音一段时间，不能像老代码那样永久关掉本 run 的卡片。"""
+async def test_push_failures_back_off_then_recover():
+    """连续失败越隔越久、但不会像老代码那样永久关掉本轮的卡片；恢复后补上欠着的内容。"""
     bot, _ = _bot()
     calls = []
     fail = {"on": True}
 
     async def update_card(message_id, content, **_kw):
-        calls.append(content)
+        calls.append((time.monotonic(), content))
         if fail["on"]:
             raise RuntimeError("boom")
 
     bot.feishu.update_card = update_card
-
-    # ⚠️ 断言必须写在 _run 之外：_run_and_display 用 `except Exception` 包住了
-    # run_agent（重试/降级逻辑），在 fake_run_agent 里 assert 会被它吞掉，测试
-    # 会假绿。这里只记录观测值，跑完再断言。
+    # ⚠️ 断言写在 _run 之外：假 runner 里抛的错会被任务的错误处理接住，用例会假绿。
     seen = {}
 
     async def fake_run_agent(**kwargs):
-        on_tool = kwargs["on_tool_use"]
-        for i in range(dispatcher._PUSH_FAILURE_LIMIT):
-            await on_tool("Bash", {"command": f"c{i}"})
-        seen["at_limit"] = len(calls)
-        await on_tool("Bash", {"command": "muted"})
-        seen["while_muted"] = len(calls)
-
+        await kwargs["on_tool_use"]("Bash", {"command": "失败期间的活"})
+        await asyncio.sleep(0.6)
+        seen["failed"] = len(calls)
         fail["on"] = False
-        await asyncio.sleep(dispatcher._PUSH_MUTE_SECONDS + 0.05)
-        await on_tool("Bash", {"command": "after-mute"})
-        seen["after_mute"] = len(calls)
+        await asyncio.sleep(0.3)  # 没有新事件：欠着的内容自己补上
         return "跑完了", "sid_1", False
 
     await _run(bot, fake_run_agent)
 
-    assert seen["at_limit"] == dispatcher._PUSH_FAILURE_LIMIT, (
-        f"前 {dispatcher._PUSH_FAILURE_LIMIT} 帧都该真的发出去过：{seen}"
-    )
-    assert seen["while_muted"] == seen["at_limit"], "达到失败上限后应当静音，别继续空烧请求"
-    assert seen["after_mute"] == seen["at_limit"] + 1, (
-        f"静音窗口过后必须恢复推送（老代码 push_failures>=3 是永久开关）：{seen}"
-    )
+    assert 3 <= seen["failed"] <= 6, f"0.6s 里该按 0.1 / 0.2 / 0.2… 退避着试：{seen}"
+    assert len(calls) == seen["failed"] + 1, "恢复后补一帧就够，没有新内容不该接着推"
+    assert "失败期间的活" in calls[-1][1]

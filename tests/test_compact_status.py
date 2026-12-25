@@ -343,7 +343,7 @@ def _runs_rows():
         return [json.loads(x) for x in f.read().strip().splitlines()]
 
 
-async def test_card_says_compacting_instead_of_no_output(monkeypatch):
+async def test_card_says_compacting_instead_of_no_output(monkeypatch, next_frame):
     bot = _bot()
     marks = {}
     real_time = time.time
@@ -352,12 +352,15 @@ async def test_card_says_compacting_instead_of_no_output(monkeypatch):
 
     async def fake_run_agent(**kwargs):
         await kwargs["on_status"]("compact", COMPACTING_LABEL)
+        await next_frame()
         marks["start"] = len(_frames(bot))
         skew[0] += 95  # 压了一分半，期间一个字没出
         await kwargs["on_status"]("compact", COMPACTING_LABEL)  # 重复上报不重置计时
         await kwargs["on_tool_use"]("Bash", {"command": "true", "status": "completed"})  # 借它推一帧
+        await next_frame()
         marks["mid"] = len(_frames(bot))
         await kwargs["on_status"]("clear", "")
+        await next_frame()
         marks["end"] = len(_frames(bot))
         await kwargs["on_text_chunk"]("好了")
         return "好了", "sid_1", False
@@ -378,7 +381,7 @@ async def test_card_says_compacting_instead_of_no_output(monkeypatch):
     assert row["ok"] is True
 
 
-async def test_idle_warning_is_hidden_while_compacting(monkeypatch):
+async def test_idle_warning_is_hidden_while_compacting(monkeypatch, next_frame):
     """压缩超过 30 秒：footer 只留压缩计时，不再叠一条「⚠️ 无输出」。"""
     bot = _bot()
     real_time = time.time
@@ -389,9 +392,11 @@ async def test_idle_warning_is_hidden_while_compacting(monkeypatch):
     async def fake_run_agent(**kwargs):
         skew[0] += 40
         await kwargs["on_status"]("warn", "API 过载")  # 对照：别的状态照旧报无输出
+        await next_frame()
         marks["warn"] = len(_frames(bot))
         await kwargs["on_status"]("clear", "")
         await kwargs["on_status"]("compact", COMPACTING_LABEL)
+        await next_frame()
         skew[0] += 40
         await kwargs["on_status"]("clear", "")
         return "好了", "sid_1", False

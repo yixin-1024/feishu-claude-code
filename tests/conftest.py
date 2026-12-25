@@ -133,3 +133,22 @@ def _isolate_sessions(tmp_path, monkeypatch):
     import resume_store as _rs
 
     _rs._ATTEMPTS.clear()
+
+
+@pytest.fixture
+def next_frame(monkeypatch):
+    """等运行中的卡片帧推出去。
+
+    回调只记「有新内容」，帧由 card_pusher 的协程随后推；用例要看某个事件对应的那一帧时，
+    在事件后面 `await next_frame()`。帧间隔压成 0，只靠让出事件循环，不依赖墙上时钟。"""
+    import asyncio
+
+    import card_pusher
+
+    monkeypatch.setattr(card_pusher, "MIN_INTERVAL", 0.0)
+
+    async def settle():
+        for _ in range(50):
+            await asyncio.sleep(0)
+
+    return settle

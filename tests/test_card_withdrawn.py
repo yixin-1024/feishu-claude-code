@@ -211,7 +211,7 @@ def test_is_wake_turn():
     assert not dispatcher._is_wake_turn("", "")
 
 
-async def test_codex_tool_completed_stops_timer_out_of_order():
+async def test_codex_tool_completed_stops_timer_out_of_order(next_frame):
     """codex 分开报开始 / 结束：结束事件不能重新开表；两个工具倒序结束也要都停表。"""
     bot = _bot()
     frames = []
@@ -226,9 +226,9 @@ async def test_codex_tool_completed_stops_timer_out_of_order():
         await tool("bash", {"command": "sleep 1", "status": "in_progress"})
         await tool("bash", {"command": "make test", "status": "in_progress"})
         await tool("bash", {"command": "sleep 1", "status": "completed"})
-        assert "make test" in frames[-1].split("⏱")[-1]  # 另一个还在跑：留着它
+        await next_frame()
         await tool("bash", {"command": "make test", "status": "completed"})
-        assert "🔧" not in frames[-1].split("⏱")[-1]  # 都跑完了：不再计时
+        await next_frame()
         return "done", "sess_1", False
 
     with mock.patch.object(dispatcher, "run_agent", fake_run_agent):
@@ -242,7 +242,10 @@ async def test_codex_tool_completed_stops_timer_out_of_order():
             session=_session(),
             notify_msg_id="msg_1",
         )
-    assert frames
+    # 断言放在外面：假 runner 里抛的错会被任务的错误处理接住，用例照样是绿的
+    one_left, all_done = [f.split("⏱")[-1] for f in frames[-2:]]
+    assert "make test" in one_left  # 另一个还在跑：留着它
+    assert "🔧" not in all_done  # 都跑完了：不再计时
 
 
 async def test_run_metrics_names_the_scheduled_task_once(tmp_path, monkeypatch):
@@ -273,7 +276,7 @@ async def test_run_metrics_names_the_scheduled_task_once(tmp_path, monkeypatch):
     assert first["cron"] == "agent_cron_1_abcd" and second["cron"] == ""
 
 
-async def test_parallel_calls_keep_independent_rows_and_clocks():
+async def test_parallel_calls_keep_independent_rows_and_clocks(next_frame):
     """并发调用可以同参；先结束的工具让出计时器，最后一帧一次性展示全部结果。"""
     bot = _bot()
     run = bot.active_runs.start_run.return_value
@@ -297,6 +300,7 @@ async def test_parallel_calls_keep_independent_rows_and_clocks():
         await event("b", "ERROR")
         await event("c", "DONE")
         await event("a", "DONE")
+        await next_frame()
         return "done", "s", False
 
     with mock.patch.object(dispatcher, "run_agent", fake_run_agent):
@@ -317,7 +321,6 @@ async def test_parallel_calls_keep_independent_rows_and_clocks():
     assert snapshots[5]["current_tool"] is None and snapshots[5]["running_tools"] == []
     for field in ("tool_history", "tool_full"):
         assert [line[0] for line in snapshots[5][field]] == ["✅", "❌", "✅"]
-    assert bot.feishu.update_card.await_count == 2
     frame = bot.feishu.update_card.await_args.args[1]
     assert frame.count("same") == 3 and "_cc_call" not in frame
     assert "🔧" not in frame.split("⏱")[-1]
