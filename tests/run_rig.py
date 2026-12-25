@@ -298,7 +298,7 @@ class FakeRun:
         if frame:
             await until(lambda: self.rig.frames > before, "卡片刷新")
 
-    async def tool(self, name, frame=True, **inp):
+    async def tool(self, name, /, frame=True, **inp):
         await self._and_frame(lambda: self.kw["on_tool_use"](name, inp), frame)
 
     async def text(self, chunk, frame=True):
