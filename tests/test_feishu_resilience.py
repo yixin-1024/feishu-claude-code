@@ -1,4 +1,4 @@
-"""发送韧性单测：outbox 兜底 / 额度码不可重试 / 收尾确认写。
+"""发送韧性单测：outbox 兜底 / 额度码不可重试 / 发送去重。
 
 对应借鉴自上游 fork 的两个改进：
 - #1 outbox：发送彻底失败时结果落 logs/outbox-<label>.md，不丢。
@@ -153,67 +153,6 @@ def test_card_mode(monkeypatch, mode, schema, want):
     monkeypatch.setenv("LARK_CARD_SCHEMA", schema)
     assert fc._card_mode() == want
     assert fc._use_v1_card() is (want == "v1")
-
-
-# ── 收尾确认写：抗飞书 patch 乱序，防计时卡冻结 ─────────────────────
-
-
-async def test_update_card_final_double_writes_v2(monkeypatch):
-    """v2 静态卡收尾必须写两次（首次 + 确认写），确认写稳定压过紧邻的流式 patch。"""
-    client = _make_client()
-    client._FINAL_CONFIRM_DELAY = 0.6
-    calls = []
-
-    async def _fake_update(mid, content):
-        calls.append((mid, content))
-
-    slept = []
-
-    async def _fake_sleep(sec):
-        slept.append(sec)
-
-    monkeypatch.setattr(client, "update_card", _fake_update)
-    monkeypatch.setattr(fc.asyncio, "sleep", _fake_sleep)
-
-    await client.update_card_final("om_1", "✅ 完成态")
-
-    assert calls == [("om_1", "✅ 完成态"), ("om_1", "✅ 完成态")]
-    assert slept == [0.6]  # 两次写之间隔了确认延时
-
-
-async def test_update_card_final_single_write_when_delay_disabled(monkeypatch):
-    """LARK_CARD_FINAL_CONFIRM_DELAY<=0 时退回单次写，不加确认写。"""
-    client = _make_client()
-    client._FINAL_CONFIRM_DELAY = 0
-    calls = []
-
-    async def _fake_update(mid, content):
-        calls.append((mid, content))
-
-    monkeypatch.setattr(client, "update_card", _fake_update)
-    await client.update_card_final("om_1", "final")
-    assert calls == [("om_1", "final")]
-
-
-async def test_update_card_final_confirm_write_failure_swallowed(monkeypatch):
-    """确认写抛异常必须被吞掉——首次已成功，收尾不该因二次写失败而崩。"""
-    client = _make_client()
-    client._FINAL_CONFIRM_DELAY = 0.6
-    n = {"i": 0}
-
-    async def _flaky_update(mid, content):
-        n["i"] += 1
-        if n["i"] == 2:
-            raise RuntimeError("boom on confirm write")
-
-    async def _fake_sleep(sec):
-        pass
-
-    monkeypatch.setattr(client, "update_card", _flaky_update)
-    monkeypatch.setattr(fc.asyncio, "sleep", _fake_sleep)
-
-    await client.update_card_final("om_1", "final")  # 不抛
-    assert n["i"] == 2
 
 
 # ── 发送去重：重试带同一个 id，不会发出两条 ───────────────────────

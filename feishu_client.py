@@ -41,6 +41,7 @@ from lark_oapi.core.enum import AccessTokenType, HttpMethod
 from lark_oapi.core.model import BaseRequest
 
 import outbox
+from card_confirm import ConfirmWrites
 from card_kit import CardKit
 from card_security import sign_action_value
 from lark_md import normalize_lark_md
@@ -573,6 +574,7 @@ class FeishuClient:
         # bot/profile 标识，用于发送彻底失败时落 outbox 文件名
         self.label = label or (app_id[-6:] if app_id else "bot")
         self._bot_open_id: str | None = None
+        self._confirms = ConfirmWrites()
         self._kit = CardKit(lambda: self.client, self.label, MESSAGE_GONE_CODES)
         # interactive 卡片的最终文本快照（message_id → markdown 内容）。
         # thread_context 读历史时本 bot 的卡片优先用它：是没截断的原文，运行中的卡也是最新一帧。
@@ -592,9 +594,7 @@ class FeishuClient:
         # 用它把 sender open_id 显示成"Lu Yixin"而不是"user_8b4782"。
         self._name_cache: dict[str, str] = {}
         self._NAME_CACHE_MAX = 2000
-        # 收尾确认写延时（秒）：v2 静态卡终态 patch 后停一小会儿再补一次同内容，
-        # 抵消飞书对紧邻两次 message patch 偶发乱序/合并导致完成态卡片停在流式快照
-        # （带 `⏱ 计时`）不翻完成态的问题。见 update_card_final。<=0 关闭。
+        # 走 PATCH 的终态卡隔多少秒补一次确认写（见 card_confirm），<=0 关闭
         try:
             self._FINAL_CONFIRM_DELAY = float(os.getenv("LARK_CARD_FINAL_CONFIRM_DELAY", "0.6") or "0.6")
         except ValueError:
@@ -765,6 +765,7 @@ class FeishuClient:
         （_note_card_reject）重新 render 再发；render 要自己过一遍 _fix_card。不兜这一下，收尾卡会
         停在「运行中」的最后一帧（12-21 一张 8 个表格的收尾卡、12-22 一张卡定格 4 分钟）。毛病记在
         这张卡上，之后的更新直接发改好的，不再每次先撞一回。"""
+        await self._confirms.settle(message_id)
         while True:
             try:
                 await self._send_update(message_id, render(), live)
@@ -911,38 +912,30 @@ class FeishuClient:
         """
         if not retry and not _use_v1_card():  # 运行中的帧：这是张任务卡。CardKit 只认 2.0
             self._kit.start(message_id)
-        if card is not None:
-            await self.patch_card(message_id, card, content, retry=retry)
-            return
-        plain = _card_dict(content)
-        await self._write_card(message_id, lambda: _serialize_card(self._fix_card(message_id, plain)), live=not retry)
+        await self._write_card(message_id, self._renderer(message_id, content, card), live=not retry)
         self._remember_card_text(message_id, content)
 
+    def _renderer(self, message_id: str, content: str, card: dict | None):
+        """给 _write_card 用的 render：按这张卡目前记下的毛病拼出卡片 JSON。"""
+        if card is not None:
+            return lambda: self._render_rich(message_id, self._fix_card(message_id, card))
+        plain = _card_dict(content)
+        return lambda: _serialize_card(self._fix_card(message_id, plain))
+
     async def update_card_final(self, message_id: str, content: str, *, card: dict | None = None):
-        """卡片收尾：把内容钉成终态（完成/报错），抗飞书 patch 乱序。
+        """任务卡收尾：写上终态（完成 / 报错 / 停止），保证它不会被更早的帧盖掉。
 
-        背景：v2 静态卡每次更新都是整卡 `apatch`，飞书对同一条消息「紧邻的两次
-        patch」不保证应用顺序，偶发会把收尾这条 patch 排到最后一条流式/心跳 patch
-        之前、或直接合并丢掉。结果：agent 已跑完（甚至已发了独立 ✅），卡片却停在
-        带 `⏱ 2m42s` 计时 footer 的流式快照，不翻成完成态——即本次要修的 bug。
-
-        修法：首次 patch 后停 `_FINAL_CONFIRM_DELAY` 秒再补一次同内容的确认写。
-        此刻心跳已停、本 run 不再有其它 patch，确认写是飞书看到的最后一次写，稳定
-        胜出；这次 patch 事件也顺带逼客户端重渲染（即便首次是纯客户端没刷新也兜住）。
+        走 CardKit 的卡靠序号；退回 PATCH 的卡在后台补一次确认写（见 card_confirm），不耽误返回。
         """
         if not _use_v1_card():
             self._kit.start(message_id)
-        rich = {"card": card} if card is not None else {}
-        await self.update_card(message_id, content, **rich)
-        # 走 CardKit 的卡有序号，旧帧后到会被拒，不用补这一次
-        if self._kit.uses(message_id) or self._FINAL_CONFIRM_DELAY <= 0:
-            return
-        await asyncio.sleep(self._FINAL_CONFIRM_DELAY)
-        try:
-            await self.update_card(message_id, content, **rich)
-        except Exception as e:
-            # 确认写失败不影响主流程：首次 patch 绝大多数情况下已经成功。
-            print(f"[card] 收尾确认写失败（忽略）: {e}", flush=True)
+        await self.update_card(message_id, content, card=card)
+        self._confirm_later(message_id, self._renderer(message_id, content, card))
+
+    def _confirm_later(self, message_id: str, render) -> None:
+        if not self._kit.uses(message_id):
+            write = lambda: self._send_update(message_id, render(), False)  # noqa: E731
+            self._confirms.schedule(message_id, write, self._FINAL_CONFIRM_DELAY)
 
     # ── 富卡片（标题栏 / 折叠面板 / 停止按钮 …）────────────────────
     def _render_rich(self, message_id: str, card: dict) -> str:
@@ -964,10 +957,7 @@ class FeishuClient:
 
         text 是同内容的纯文字版，进文本快照（thread_context 读历史卡片用）。
         """
-        await self._write_card(
-            message_id, lambda: self._render_rich(message_id, self._fix_card(message_id, card)), live=not retry
-        )
-        self._remember_card_text(message_id, text)
+        await self.update_card(message_id, text, card=card, retry=retry)
 
     async def reply_rich_card(self, message_id: str, card: dict, text: str) -> str:
         """回复一条富卡片：先发纯文字占位拿到消息 id，再按这个 id 签名回调值 patch 上去。
@@ -1326,13 +1316,7 @@ class FeishuClient:
 
         await self._write_card(message_id, _render)
         self._remember_card_text(message_id, full_text)
-        # 收尾确认写：这也是一条终态更新（内容 + 按钮），见 update_card_final 的说明。
-        if not self._kit.uses(message_id) and self._FINAL_CONFIRM_DELAY > 0:
-            await asyncio.sleep(self._FINAL_CONFIRM_DELAY)
-            try:
-                await self._write_card(message_id, _render)
-            except Exception as e:
-                print(f"[card] 按钮卡收尾确认写失败（忽略）: {_err_desc(e)}", flush=True)
+        self._confirm_later(message_id, _render)
 
     async def update_card_elements(self, message_id: str, elements: list[dict]):
         """用自定义 elements 列表更新卡片（支持 markdown + button 混排）"""

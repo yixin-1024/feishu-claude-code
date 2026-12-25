@@ -8,6 +8,7 @@
 结论退回纯文本。
 """
 
+import asyncio
 import json
 import os
 import re
@@ -191,6 +192,7 @@ async def test_buttons_card_and_final_confirm_write_also_recover():
     calls, c.client.im.v1.message.apatch = _lark()
     card = _run_card(f'<at user_id="{BAD}">甲</at>', "结论")
     await c.update_card_final("om_1", "text", card=card)
+    await asyncio.sleep(0.05)  # 确认写在后台
     assert len(calls) == 3 and all(BAD not in _md_of(x) for x in calls[1:])
 
 

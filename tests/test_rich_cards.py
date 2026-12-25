@@ -840,6 +840,7 @@ async def test_patch_card_retries_once_with_fewer_tables(capsys):
     )
     c._FINAL_CONFIRM_DELAY = 0.01
     await c.update_card_final("om_1", "text", card=card)
+    await asyncio.sleep(0.05)  # 确认写在后台
     # 被拒那次不原样重试；减完表格一次就过。收尾确认写直接发减过的，不再先撞一回
     assert len(calls) == 3
     assert _n_tables(calls[1]["body"]["elements"][1]["content"]) == 4
