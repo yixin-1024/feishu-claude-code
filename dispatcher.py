@@ -66,7 +66,7 @@ from commands import handle_command, is_lock_free_command, parse_command
 from display_pages import publish_full_display
 from feishu_client import _err_desc, defuse_at_text, is_message_gone, literal_at_text
 from feishu_post import extract_post_image_keys, parse_post_content, strip_lark_mentions
-from lark_prompts import render_lark_prompt
+from lark_prompts import PROMPTS_DIR, render_lark_prompt
 from log_util import log
 from passthrough import is_builtin_passthrough
 from run_control import RUN_GATE, ActiveRun, same_chat, stop_run
@@ -840,7 +840,7 @@ async def _handle_restart_request(
 
 # ── /verify：审计当前 thread ─────────────────────────────────
 
-_VERIFY_TEMPLATE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "prompts", "verify.md")
+_VERIFY_TEMPLATE_PATH = os.path.join(PROMPTS_DIR, "verify.md")
 _verify_template_cache: str | None = None
 
 
@@ -2345,6 +2345,10 @@ async def _hold_for_restart(bot: BotInstance, card_msg_id: str) -> bool:
     return True
 
 
+# 每轮跑完后要做的事 (chat_id, 这轮的最终文本 | None)，由上层登记（派出去的子任务靠它交差）
+_AFTER_RUN: list[Callable[[str, str | None], None]] = []
+
+
 async def _run_and_display(
     bot: BotInstance,
     user_id: str,
@@ -2429,8 +2433,8 @@ async def _run_and_display(
         )
     finally:
         RUN_GATE.release()
-    if _RESTORED_CHILDREN:
-        _finish_restored_child(chat_id, res)
+    for done in _AFTER_RUN:
+        done(chat_id, res)
     return res
 
 
@@ -5883,7 +5887,7 @@ def _dispatch_parents_path() -> str:
     raw = os.getenv("CC_LARK_DISPATCH_PARENTS")
     if raw:
         return os.path.expanduser(raw)
-    return os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "dispatch_parents.json")
+    return os.path.join(os.path.dirname(PROMPTS_DIR), "data", "dispatch_parents.json")
 
 
 def _persist_dispatch_parents() -> None:
@@ -6000,6 +6004,9 @@ def _finish_restored_child(chat_id: str, res) -> None:
         result_text=str(res) if ok else "",
         fail_reason="" if ok else "agent 运行失败或被停止（重启后接上的）",
     )
+
+
+_AFTER_RUN.append(_finish_restored_child)
 
 
 def _schedule_wave_wake(ptid: str) -> None:
