@@ -12,6 +12,7 @@ import time
 from datetime import datetime
 from typing import Optional
 
+from card_reader import card_text, is_loading
 from feishu_client import FeishuClient
 from feishu_post import extract_post_image_keys, parse_post_content, strip_lark_mentions
 
@@ -86,10 +87,9 @@ def _unwrap_card(content: str) -> str:
 async def _fetch_card_texts_as_user(message_ids: list[str], cli_profile: str) -> dict[str, str]:
     """借 owner 的 user 身份把卡片正文捞回来，返回 message_id → 正文。
 
-    bot 身份（tenant token）永远拿不到 interactive 的正文（见 _degraded_card_text），
-    但**用户身份**的 mget 拿得到渲染后的 `<card>…</card>` 全文，表格、markdown 一字
-    不落——用户在客户端看得见的东西，他自己的 token 就读得到。bot 进程里没有 user
-    凭证，所以借 lark-cli 走一趟（凭证在它的 keychain 里）。
+    2026-12-25 起只是兜底：读消息时带 card_msg_content_type，bot 身份自己就读得到正文
+    （见 card_reader）。以前以为读不到，才借 lark-cli 走一趟 user 身份的 mget（凭证在它的
+    keychain 里）。日志「卡片正文补捞: 需要」长期是 0 就可以整段删掉。
 
     尽力而为：lark-cli 不在 / user 授权过期 / 超时 / 消息已删 → 静默返回已拿到的
     部分，caller 对没捞到的退回占位提示。
@@ -156,26 +156,49 @@ async def _fetch_card_texts_as_user(message_ids: list[str], cli_profile: str) ->
     return out
 
 
-def _needs_user_fetch(msg, feishu: Optional["FeishuClient"] = None) -> bool:
-    """这条卡片的正文 bot 身份读不到、缓存里也没有 → 值得借 user 身份补捞。"""
-    if (msg.msg_type or "") != "interactive":
-        return False
-    if not (msg.message_id or ""):
-        return False
-    if feishu is not None and feishu.get_card_text(msg.message_id or ""):
-        return False  # bot 自己发的卡片，缓存里有真身
+def _read_card(msg) -> tuple[str, bool]:
+    """消息里带的卡片正文，和「是不是还没内容的占位卡」。读不出来返回 ("", False)。"""
     try:
-        obj = json.loads(msg.body.content if msg.body else "")
+        text = card_text(json.loads(msg.body.content if msg.body else ""))
     except Exception:
+        return "", False
+    if is_loading(text):
+        return "", True
+    if len(text) > _CARD_FETCH_CHARS:
+        text = text[:_CARD_FETCH_CHARS] + "…（正文过长已截断）"
+    return text, False
+
+
+def _needs_user_fetch(msg, feishu: Optional["FeishuClient"] = None) -> bool:
+    """这条卡片的正文 bot 身份没读到、缓存里也没有 → 值得借 user 身份补捞。"""
+    if (msg.msg_type or "") != "interactive" or not (msg.message_id or ""):
         return False
-    return bool(_degraded_card_text(obj, msg))
+    if feishu is not None and feishu.get_card_text(msg.message_id):
+        return False  # bot 自己发的卡片，缓存里有真身
+    text, loading = _read_card(msg)
+    return not text and not loading
+
+
+async def fetch_unreadable_cards(msgs: list, feishu, cli_profile: str) -> dict[str, str]:
+    """bot 身份没读到正文的卡片，借 user 身份补捞。返回 message_id → 正文，交给 _extract。"""
+    need = [m.message_id for m in msgs if _needs_user_fetch(m, feishu)]
+    direct = sum(
+        1 for m in msgs if (m.msg_type or "") == "interactive" and not feishu.get_card_text(m.message_id or "")
+    ) - len(need)
+    if direct:
+        print(f"[thread] 卡片正文: bot 身份直接读到 {direct} 条", flush=True)
+    if not need:
+        return {}
+    got = await _fetch_card_texts_as_user(need, cli_profile) if cli_profile else {}
+    print(f"[thread] 卡片正文补捞: 需要 {len(need)} 条，捞到 {len(got)} 条", flush=True)
+    return got
 
 
 def _degraded_card_text(obj: dict, msg) -> str:
     """正文取不到的卡片 → 一行痕迹。不是这种退化形态则返回 ""。
 
-    im.v1.message.list 回传 interactive 消息时，正文（markdown、表格、按钮）一律
-    不给，content 退化成 post 式的二维数组：
+    读消息时没带 card_msg_content_type（或者平台不认它）时，interactive 的正文（markdown、
+    表格、按钮）一律不给，content 退化成 post 式的二维数组：
         {"title": null, "elements": [[{"tag":"img","image_key":"img_v3_..."},
                                       {"tag":"text","text":" "}]]}
     那个 image_key 不是卡片截图，是 Lark 的通用占位插图——多条毫不相干的消息共用
@@ -183,9 +206,7 @@ def _degraded_card_text(obj: dict, msg) -> str:
     身份 GET messages/{id}/resources 返回 400 / 234043 Unsupported message type，
     只有 user 身份取得到。
 
-    这行痕迹是最后的兜底：bot 自己发的卡片先靠 get_card_text 缓存还原，缓存没有的
-    再由 _fetch_card_texts_as_user 借 user 身份捞真身，两条都落空才走到这里（用户
-    没授权 lark-cli、或消息已被删）。sender 是自然人时必然是转发进来的——人只能转发
+    这行痕迹是最后的兜底：缓存、bot 身份直接读、借 user 身份补捞三条都落空才走到这里。sender 是自然人时必然是转发进来的——人只能转发
     卡片，发不出卡片。
     """
     elements = obj.get("elements")
@@ -228,10 +249,8 @@ def _extract(msg, feishu: Optional["FeishuClient"] = None, card_texts: dict | No
     从消息体提取纯文本和附件描述。
     attachments: [{"kind": "image"|"file"|"audio"|"media", "key": "...", "name": "..."}]
 
-    feishu: 传入则在 interactive 卡片解析为空 / 仅 loading 时，fallback 到 feishu
-    自己维护的卡片文本 cache（update_card 之后的真实内容）。
-    card_texts: message_id → 正文，_fetch_card_texts_as_user 借 user 身份捞回来的
-    卡片真身；缓存落空时用它兜底。
+    feishu: 传入则本 bot 发过的卡片优先用它维护的文本缓存。
+    card_texts: message_id → 正文，fetch_unreadable_cards 补捞回来的，前两条都落空时用。
     """
     msg_type = msg.msg_type or ""
     body = msg.body
@@ -275,48 +294,15 @@ def _extract(msg, feishu: Optional["FeishuClient"] = None, card_texts: dict | No
         return "[表情]", []
 
     if msg_type == "interactive":
-        # bot 自己发的卡片：解析 card JSON 提取 markdown 正文
-        try:
-            elements = (obj.get("body") or {}).get("elements") or obj.get("elements") or []
-        except Exception:
-            elements = []
-
-        def _walk(els):
-            parts = []
-            for el in els or []:
-                if not isinstance(el, dict):
-                    continue
-                tag = el.get("tag", "")
-                if tag == "markdown":
-                    c = (el.get("content") or "").strip()
-                    if c:
-                        parts.append(c)
-                elif tag == "div":
-                    inner = (el.get("text") or {}).get("content")
-                    if inner:
-                        parts.append(str(inner).strip())
-                elif tag in ("column_set", "column"):
-                    # 递归列布局；按钮文本无视，靠 markdown 拿到主要内容即可
-                    parts.extend(_walk(el.get("columns") or el.get("elements") or []))
-            return parts
-
-        chunks = _walk(elements)
-        text = "\n".join(chunks).strip()
-        # 飞书 im.v1.message.list 返回的 interactive content 是初始快照（多半是
-        # loading 占位），update_card 之后的内容拿不到 → fallback 到 bot 自己维护
-        # 的卡片文本 cache。两边都空才认为这条没内容。
-        if not text or text in ("⏳ 思考中...", "⏳ 思考中"):
-            if feishu is not None:
-                cached = feishu.get_card_text(msg.message_id or "")
-                if cached:
-                    return cached, []
-            # 缓存没有（转发进来的卡片 / bot 重启前的旧卡片）→ 用 user 身份捞回的真身
-            fetched = (card_texts or {}).get(msg.message_id or "")
-            if fetched:
-                return fetched, []
-            # 都落空：留一行痕迹，别让这条消息在上下文里凭空消失。
-            return _degraded_card_text(obj, msg), []
-        return text, []
+        # 本 bot 自己发的先用缓存：那是发送时的原文，没截断
+        cached = feishu.get_card_text(msg.message_id or "") if feishu is not None else ""
+        if cached:
+            return cached, []
+        text, loading = _read_card(msg)
+        if text or loading:
+            return text, []
+        # 都读不到也要留一行痕迹，别让这条消息在上下文里凭空消失
+        return (card_texts or {}).get(msg.message_id or "") or _degraded_card_text(obj, msg) or "[卡片，没有文字]", []
 
     return f"[{msg_type}]", []
 
@@ -381,11 +367,7 @@ async def _render_messages(
     bot_names = _bot_names()
     self_app_id = getattr(feishu, "_app_id", "") or ""
 
-    # 正文读不到的卡片：借 owner 的 user 身份把真身捞回来（一次 mget 批量拿完）
-    need_fetch = [(m.message_id or "") for m in msgs if _needs_user_fetch(m, feishu)]
-    card_texts = await _fetch_card_texts_as_user(need_fetch, cli_profile) if need_fetch and cli_profile else {}
-    if need_fetch:
-        print(f"[thread] 卡片正文补捞: 需要 {len(need_fetch)} 条，捞到 {len(card_texts)} 条", flush=True)
+    card_texts = await fetch_unreadable_cards(msgs, feishu, cli_profile)
 
     # 并发下载所有附件
     download_tasks = []

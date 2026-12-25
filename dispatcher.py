@@ -7108,14 +7108,10 @@ async def read_thread(bot: BotInstance, *, thread_id: str, limit: int = 50) -> d
         msgs = await bot.feishu.list_thread_messages(thread_id, limit=limit)
     except Exception as e:
         return {"ok": False, "error": f"读 thread 失败: {type(e).__name__}: {e}"}
-    from thread_context import _extract, _fetch_card_texts_as_user, _fmt_time, _needs_user_fetch, _sender_label
+    from thread_context import _extract, _fmt_time, _sender_label, fetch_unreadable_cards
 
-    # 子会话的结果几乎全在卡片里，而卡片正文 Lark 不回传：先吃 bot 自己的卡片缓存，
-    # 缓存没有的（重启前发的 / 别的 bot 发的）借 user 身份捞回来，否则这里读到的
-    # 全是占位提示——read_thread 的主用途就是收子会话结果，不能空手而归。
-    need = [(m.message_id or "") for m in msgs if _needs_user_fetch(m, bot.feishu)]
-    cli_profile = bot.profile.lark_cli_profile or bot.profile.name
-    card_texts = await _fetch_card_texts_as_user(need, cli_profile) if need and cli_profile else {}
+    # 子会话的结果几乎全在卡片里，读不到正文就等于空手而归
+    card_texts = await fetch_unreadable_cards(msgs, bot.feishu, bot.profile.lark_cli_profile or bot.profile.name)
     lines: list[str] = []
     for i, m in enumerate(msgs, 1):
         try:

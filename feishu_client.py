@@ -204,6 +204,10 @@ PERMANENT_CODES = frozenset(
 _MESSAGE_LIMIT_DELAYS = (3.0, 8.0, 20.0)
 
 
+# 读消息时带上它，卡片消息才返回正文（发送时的 JSON、更新后的最新内容），见 card_reader
+_CARD_CONTENT = "user_card_content"
+
+
 def _is_table_limit_error(err: BaseException) -> bool:
     import card_ui
 
@@ -557,9 +561,8 @@ class FeishuClient:
         self._streaming_cards: dict[str, dict] = {}
         self._STREAMING_MAX = 200
         # interactive 卡片的最终文本快照（message_id → markdown 内容）。
-        # 飞书 im.v1.message.list 拿到的 interactive content 是初始快照（loading 状态），
-        # update_card 流式 patch 上去的内容拿不到；thread_context 解析历史 bot 卡片时
-        # 会 fallback 到这个 cache。仅内存，重启就丢；只对"刚发完卡片就要审"场景有效。
+        # thread_context 读历史时本 bot 的卡片优先用它：是没截断的原文，运行中的卡也是最新一帧。
+        # 仅内存，重启就丢，丢了照样能从 Lark 读回来（见 card_reader）。
         self._card_text_cache: dict[str, str] = {}
         self._CARD_CACHE_MAX = 500  # 简单上限防止无界增长
         # 被 Lark 以「表格数超限」拒收过的卡片（见 _patch_capping_tables）
@@ -1487,6 +1490,7 @@ class FeishuClient:
                 .container_id(thread_id)
                 .sort_type("ByCreateTimeDesc" if tail else "ByCreateTimeAsc")
                 .page_size(min(50, limit - len(messages)))
+                .card_msg_content_type(_CARD_CONTENT)
             )
             if page_token:
                 builder = builder.page_token(page_token)
@@ -1512,6 +1516,7 @@ class FeishuClient:
             .start_time(str(int(start_time)))
             .sort_type("ByCreateTimeDesc")
             .page_size(min(50, max(1, limit)))
+            .card_msg_content_type(_CARD_CONTENT)
             .build()
         )
         resp = await self._read("list chat messages 失败", self.client.im.v1.message.alist, req)
@@ -1521,7 +1526,7 @@ class FeishuClient:
 
     async def get_message(self, message_id: str):
         """GET /im/v1/messages/{id}，返回 Message 对象；拿不到返回 None。"""
-        req = GetMessageRequest.builder().message_id(message_id).build()
+        req = GetMessageRequest.builder().message_id(message_id).card_msg_content_type(_CARD_CONTENT).build()
         resp = await self._read("get message 失败", self.client.im.v1.message.aget, req)
         items = (resp.data.items or []) if resp.data else []
         return items[0] if items else None
