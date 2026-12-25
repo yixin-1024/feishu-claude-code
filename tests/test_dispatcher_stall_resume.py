@@ -200,6 +200,22 @@ async def test_stall_retries_up_to_budget_then_reports():
     body = final.args[1] if len(final.args) > 1 else final.kwargs.get("content", "")
     assert "自动重试 2 次后仍失败" in body
     assert "上下文已保留" in body
+    assert "配额恢复" not in body
+
+
+async def test_claude_config_error_keeps_original_session_and_requests_resend():
+    bot = _bot()
+    session = _session("sid_previous")
+    run = mock.AsyncMock(side_effect=dispatcher.ClaudeConfigError())
+    await _run(bot, session, run)
+
+    run.assert_awaited_once()
+    assert session.session_id == "sid_previous"
+    bot.store.on_agent_response.assert_not_awaited()
+    body = bot.feishu.update_card_final.await_args.args[1]
+    assert "配置" in body and "重发原消息" in body
+    assert "配额" not in body and "继续" not in body and "ClaudeConfigError" not in body
+    assert "重发原消息" in bot.feishu.reply_text.await_args.args[1]
 
 
 async def test_stall_in_write_op_context_resumes_with_verify_nudge(monkeypatch):

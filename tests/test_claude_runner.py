@@ -14,7 +14,7 @@ os.environ["CLAUDE_RUNNER"] = "print"
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from claude_runner import run_claude
+from claude_runner import ClaudeConfigError, is_fatal_error_text, run_claude
 
 
 class FakeStdin:
@@ -286,6 +286,43 @@ def test_stalled_result_raises_transient_resumable(monkeypatch):
     assert "stalled mid-stream" in str(exc)
     assert getattr(exc, "cc_session_id", None) == "sid_stall"
     assert getattr(exc, "cc_retryable_resume", None) is True
+
+
+@pytest.mark.parametrize("channel", ["errors", "result", "stderr"])
+def test_config_parse_error_drops_startup_session_and_paths(monkeypatch, channel):
+    detail = (
+        "Configuration error in /home/test/.claude.json: JSON Parse error: "
+        "Unable to parse JSON string\nA backup file exists at: /home/test/.claude/backups/backup"
+    )
+    lines = [b'{"type":"system","session_id":"sid_startup"}\n']
+    if channel != "stderr":
+        lines.append(
+            json.dumps(
+                {
+                    "type": "result",
+                    "subtype": "error_during_execution",
+                    "is_error": True,
+                    "session_id": "sid_startup",
+                    channel: [detail] if channel == "errors" else detail,
+                }
+            ).encode()
+            + b"\n"
+        )
+    calls = []
+
+    async def fake_spawn(*args, **kwargs):
+        calls.append(args)
+        return FakeProc(lines, stderr=detail.encode() if channel == "stderr" else b"", returncode=1)
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_spawn)
+    with pytest.raises(ClaudeConfigError) as ei:
+        asyncio.run(run_claude("hi", session_id="sid_previous"))
+
+    assert len(calls) == 1
+    assert ei.value.cc_session_id is None and ei.value.cc_retryable_resume is False
+    assert "/home/test" not in str(ei.value)
+    assert is_fatal_error_text(detail)
+    assert not is_fatal_error_text("JSON Parse error: Unable to parse JSON string")
 
 
 def test_rate_limit_result_raises_non_transient(monkeypatch):

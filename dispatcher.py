@@ -51,7 +51,7 @@ from bot_config import (
 from bot_instance import BotInstance
 from card_pusher import CardPusher
 from card_security import card_action_allowed, card_context_matches, claim_event, verify_action_value
-from claude_runner import is_safeguards_error_text
+from claude_runner import ClaudeConfigError, is_safeguards_error_text
 from command_handlers.quick_switch import (
     EFFORT_SHORTCUTS,
     MODEL_SHORTCUTS,
@@ -3694,7 +3694,7 @@ async def _execute_run(  # noqa: C901
             elif resumable_sid:
                 err_brief += (
                     "\n\n💾 上下文已保留，发『继续』即可接着上次进度跑。"
-                    if incomplete
+                    if incomplete or not _is_rate_limit_error(last_exc)
                     else "\n\n💾 上下文已保留，配额恢复后发『继续』即可接着上次进度跑。"
                 )
             if _is_auth_failure_error(last_exc) and not _account_pool_pinned(bot):
@@ -3774,6 +3774,8 @@ async def _execute_run(  # noqa: C901
                 err_notify = "❌ 异常退出" + (f"（已自动重试 {retry_count} 次）" if retry_count > 0 else "")
                 if incomplete:
                     err_notify = "⚠️ 任务未完成，自动续跑已停止（详情见卡片）"
+                elif isinstance(last_exc, ClaudeConfigError):
+                    err_notify = "❌ Claude 配置解析失败，请在修复后重发原消息。"
                 try:
                     if is_group and notify_msg_id:
                         await bot.feishu.reply_text(notify_msg_id, err_notify)
@@ -4694,7 +4696,7 @@ def _format_run_error(exc: BaseException | None) -> str:
     """
     if exc is None:
         return "（未知错误）"
-    raw = str(exc) if isinstance(exc, IncompleteTaskError) else f"{type(exc).__name__}: {exc}"
+    raw = str(exc) if isinstance(exc, (IncompleteTaskError, ClaudeConfigError)) else f"{type(exc).__name__}: {exc}"
     s = _ANSI_RE.sub("", raw)
     s = s.translate({ord(c): None for c in _CTRL_CHARS})
     s = re.sub(r"[ \t]+", " ", s)
