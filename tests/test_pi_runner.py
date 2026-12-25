@@ -1,4 +1,8 @@
-"""pi_runner：JSON 事件流解析、argv、会话续轮、MCP 扩展注入、出错回显。"""
+"""pi_runner：事件流解析、argv、会话续轮、MCP 扩展注入、出错回显。
+
+这里用假进程喂录好的事件，走一次性的 json 传输（PI_TRANSPORT=json）；两种传输共用同一个
+读流循环。rpc 传输的插话 / 打断 / 停止 / 热重启见 test_pi_rpc.py。
+"""
 
 import asyncio
 import json
@@ -20,6 +24,15 @@ def _no_real_local_providers(monkeypatch):
     for k in list(os.environ):
         if k.startswith("PI_LOCAL_") or k == "PI_GEMINI_BUTTONS":
             monkeypatch.delenv(k, raising=False)
+    monkeypatch.setenv("PI_TRANSPORT", "json")
+
+
+def _write_session(sessions, name, cwd="/tmp"):
+    path = os.path.join(sessions, name)
+    with open(path, "w") as fh:
+        fh.write(json.dumps({"type": "session", "version": 3, "id": SID, "cwd": cwd}) + "\n")
+        fh.write('{"type":"message","id":"a"}\n')
+    return path
 
 
 class FakeStdout:
@@ -230,8 +243,7 @@ def test_no_thread_context_means_no_mcp_but_still_model_table(monkeypatch, sessi
 
 
 def test_resumes_by_session_file(monkeypatch, sessions):
-    path = os.path.join(sessions, f"2026-11-20T07-43-37-101Z_{SID}.jsonl")
-    open(path, "w").close()
+    path = _write_session(sessions, f"2026-11-20T07-43-37-101Z_{SID}.jsonl")
     captured = {}
     _patch_exec(monkeypatch, [FakeProc(STREAM)], captured)
     _, sid, fallback = _run(sessions, session_id=SID)
@@ -248,11 +260,39 @@ def test_missing_session_file_starts_fresh(monkeypatch, sessions):
     assert (sid, fallback) == (SID, True)
 
 
-def test_resume_rejected_by_pi_retries_fresh(monkeypatch, sessions):
+def test_broken_session_file_starts_fresh_instead_of_failing_forever(monkeypatch, sessions):
+    """12-18 实例：会话文件缺了会话头，pi 每次都拒绝打开，那个话题连着 3 条消息都失败。"""
     path = os.path.join(sessions, f"x_{SID}.jsonl")
-    open(path, "w").close()
+    with open(path, "w") as fh:
+        fh.write('{"type":"message","id":"f1e7d674","message":{"role":"toolResult"}}\n')
     captured = {}
-    gone = FakeProc([], returncode=1, stderr=b"No session found matching 'x'")
+    _patch_exec(monkeypatch, [FakeProc(STREAM)], captured)
+    text, _, fallback = _run(sessions, session_id=SID)
+    assert text == "搞定了" and fallback is True
+    assert "--session" not in captured["calls"][0]["cmd"]
+
+
+def test_session_whose_folder_is_gone_moves_to_the_current_one(monkeypatch, sessions, tmp_path):
+    path = _write_session(sessions, f"x_{SID}.jsonl", cwd=str(tmp_path / "deleted-worktree"))
+    captured = {}
+    _patch_exec(monkeypatch, [FakeProc(STREAM)], captured)
+    _, _, fallback = _run(sessions, session_id=SID, cwd=str(tmp_path))
+    cmd = captured["calls"][0]["cmd"]
+    assert cmd[cmd.index("--session") + 1] == path and fallback is False
+    lines = open(path).read().splitlines()
+    assert json.loads(lines[0]) == {"type": "session", "version": 3, "id": SID, "cwd": str(tmp_path)}
+    assert lines[1:] == ['{"type":"message","id":"a"}']
+
+
+@pytest.mark.parametrize("stderr", [
+    b"No session found matching 'x'",
+    b"Error: Session file is not a valid pi session: /x.jsonl",
+    b"Stored session working directory does not exist: /gone",
+])
+def test_resume_rejected_by_pi_retries_fresh(monkeypatch, sessions, stderr):
+    _write_session(sessions, f"x_{SID}.jsonl")
+    captured = {}
+    gone = FakeProc([], returncode=1, stderr=stderr)
     _patch_exec(monkeypatch, [gone, FakeProc(STREAM)], captured)
     text, _, fallback = _run(sessions, session_id=SID)
     assert text == "搞定了" and fallback is True
@@ -784,3 +824,47 @@ def test_output_limit_then_pi_retry_succeeds(monkeypatch, sessions):
                            _end("stop", "完整回答"), STREAM[-1]]
     _patch_exec(monkeypatch, [FakeProc(stream)], {})
     assert _run(sessions) == ("完整回答", SID, False)
+
+
+def test_bot_secrets_stay_out_of_the_child_environment(monkeypatch, sessions):
+    for k in ("MAIN_APP_SECRET", "WUFENG_APP_SECRET", "CLAUDE_CODE_OAUTH_TOKEN", "CC_LARK_API_SECRET_X"):
+        monkeypatch.setenv(k, "s3cret")
+    monkeypatch.setenv("LEBREL_API_KEY", "model-key")
+    captured = {}
+    _patch_exec(monkeypatch, [FakeProc(STREAM)], captured)
+    _run(sessions)
+    env = captured["calls"][0]["env"]
+    assert "s3cret" not in env.values()
+    assert env["LEBREL_API_KEY"] == "model-key"  # 模型要用的 key 照传
+
+
+def test_retry_and_compaction_show_on_the_card(monkeypatch, sessions):
+    stream = STREAM[:1] + [
+        _j({"type": "auto_retry_start", "attempt": 1, "maxAttempts": 3, "errorMessage": "503: overloaded"}),
+        _j({"type": "auto_retry_end", "success": True, "attempt": 1}),
+        _j({"type": "compaction_start", "reason": "threshold"}),
+        _j({"type": "compaction_end", "reason": "threshold", "result": {"usage": _usage(100, 5, cost=0.02)}}),
+    ] + STREAM[1:]
+    _patch_exec(monkeypatch, [FakeProc(stream)], {})
+    seen, usage = [], {}
+    _run(sessions, on_status=lambda *a: seen.append(a), on_usage=usage.update)
+    assert seen == [("warn", "上游出错，重试 1/3：503: overloaded"), ("clear", ""),
+                    ("compact", pi_runner.COMPACTING_LABEL), ("clear", "")]
+    assert usage["_turn_cost_usd"] == pytest.approx(0.0046 + 0.0019 + 0.02)  # 压缩的花费也算
+
+
+def test_session_cost_counts_compactions(sessions):
+    path = _write_session(sessions, f"x_{SID}.jsonl")
+    with open(path, "a") as fh:
+        fh.write(json.dumps({"type": "message", "message": {"role": "assistant", "usage": _usage(1, 1, cost=0.5)}}) + "\n")
+        fh.write(json.dumps({"type": "compaction", "summary": "x", "usage": _usage(1, 1, cost=0.25)}) + "\n")
+    assert pi_runner.session_cost(SID, sessions) == pytest.approx(0.75)
+
+
+def test_transport_switch(monkeypatch):
+    monkeypatch.delenv("PI_TRANSPORT")
+    assert pi_runner.pi_transport("wufeng") == "rpc"
+    monkeypatch.setenv("WUFENG_PI_TRANSPORT", "json")
+    assert pi_runner.pi_transport("wufeng") == "json" and pi_runner.pi_transport("main") == "rpc"
+    monkeypatch.setenv("PI_TRANSPORT", "nonsense")
+    assert pi_runner.pi_transport("main") == "rpc"

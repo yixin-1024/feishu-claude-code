@@ -1,6 +1,6 @@
 """托管壳（run host）：替 bot 托管 runner 子进程，让 bot 重启（热重启 / execve）时任务不停。
 
-为什么要有它：runner 子进程（claude --print / codex app-server / agy）的 stdin、stdout
+为什么要有它：runner 子进程（claude --print / codex app-server / agy / pi --mode rpc）的 stdin、stdout
 原本直接插在 bot 进程身上，bot 一换代码（重启）管道就断，任务只能被杀掉再「继续」重跑。
 现在中间夹一层很小的壳：
 
@@ -19,7 +19,7 @@
   的那几个接口（stdout.readline / readuntil、stdin.write / drain / close、stderr.read、
   wait / returncode / pid / kill / terminate / send_signal），runner 代码基本不用改。
 
-开关：CC_LARK_RUN_HOST=claude,codex,agy（逗号分隔，缺省三家都开；0/off/none 全关）。
+开关：CC_LARK_RUN_HOST=claude,codex,agy,pi（逗号分隔，缺省四家都开；0/off/none 全关）。
 目录：CC_LARK_RUN_HOST_DIR，缺省 <仓库>/data/run_hosts。
 """
 
@@ -295,11 +295,11 @@ def _serve(run_dir: str, spec: dict, ready_fd: int) -> None:
 
 # ── bot 侧客户端 ────────────────────────────────────────────────────────
 
-_KINDS = ("claude", "codex", "agy")
+_KINDS = ("claude", "codex", "agy", "pi")
 
 
 def enabled(kind: str) -> bool:
-    """这一家 runner 要不要走托管壳（CC_LARK_RUN_HOST，缺省三家都开）。"""
+    """这一家 runner 要不要走托管壳（CC_LARK_RUN_HOST，缺省 _KINDS 里的都开）。"""
     if not (sys.platform.startswith("linux") or sys.platform == "darwin"):
         return False
     raw = os.getenv("CC_LARK_RUN_HOST")
@@ -679,12 +679,13 @@ def inspect(run_dir: str) -> str:
     return "running" if _pid_alive(int(info.get("host_pid") or 0)) else "gone"
 
 
-async def attach(run_dir: str, kind: str) -> HostedProcess:
-    """新进程接管：挂回一个已经在跑（或刚跑完）的托管进程，从头读输出。"""
+async def attach(run_dir: str, kind: str, offset: int = 0) -> HostedProcess:
+    """新进程接管：挂回一个已经在跑（或刚跑完）的托管进程。默认从头读输出（靠重放恢复状态）；
+    交接包里自带读流状态的 runner（pi）给 offset，从断点接着读。"""
     info = _read_json(os.path.join(run_dir, _HOST))
     if not info:
         raise HostGoneError(f"{run_dir} 没有 host.json")
-    hp = HostedProcess(run_dir, info, kind)
+    hp = HostedProcess(run_dir, info, kind, offset)
     if hp.returncode is None and hp.has_stdin:
         await hp.connect()
     return hp

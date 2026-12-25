@@ -1,26 +1,34 @@
 """本地调用 pi（earendil-works/pi 的编程 agent，CLI 叫 `pi`）的统一入口。
 
-    pi --mode json --session-dir <PI_SESSION_DIR> [--session <会话文件>]
+    pi --mode rpc --session-dir <PI_SESSION_DIR> [--session <会话文件>]
        --model google/<id> [--thinking <level>] [--tools read,grep,find,ls]
        [--append-system-prompt <临时文件>] -e pi_extensions/cc_lark.ts
        [--skill ~/.claude/skills] [--skill <cwd>/.claude/skills]
-    （prompt 从 stdin 进：管道进来的 stdin 会拼在首条 prompt 前，没有 argv 长度上限）
+    （prompt 走 stdin 上的 `prompt` 命令，没有 argv 长度上限）
+
+传输（12-25 起默认 rpc）：stdin 一直开着收命令，所以能运行中插话、`!` 打断改道、/stop 干净停下，
+再套上托管壳（run_host.py）就能扛过热重启；命令那半边见 pi_rpc.py。PI_TRANSPORT=json（或
+<PROFILE>_PI_TRANSPORT）退回以前的一次性模式：prompt 写完就关 stdin，没有上面这些。
 
 装法：`sudo npm install -g @earendil-works/pi-coding-agent`（1.5.2 起包名从
 @mariozechner 迁到 @earendil-works）。
 
-线格式（JSON 模式，1.5.2 实测）：第一行是会话头 {type:"session", id, cwd}，之后是
+线格式（两种模式的事件一样；JSON 模式第一行多一个会话头 {type:"session", id, cwd}，RPC 模式
+没有，会话 id 靠 get_state 问）：
 agent_start / turn_start / message_start / message_update（assistantMessageEvent 是
 text_delta / thinking_delta / toolcall_* 增量）/ message_end（权威消息：content、usage、
 cost、stopReason、errorMessage）/ tool_execution_start|update|end / turn_end /
 agent_end / agent_settled。stdout 只有 JSONL，告警和日志在 stderr。
-⚠️ 模型出错、中止或截断（stopReason=error/aborted/length）时 JSON 模式退出码仍是 0，要自己看 message_end。
+⚠️ 模型出错、中止或截断（stopReason=error/aborted/length）时退出码仍是 0，要自己看 message_end；RPC 模式被
+SIGTERM 退出码也是 0，所以没等到 agent_settled 就断流一律算进程中途没了。
 
 会话：pi 的会话是一个 jsonl 文件，id 在会话头里。默认按 cwd 分目录存，换了 cwd 再用
 `--session <id>` 会在终端里问「Fork this session into current directory? [y/N]」，
 stdin 不是终端就当 N 直接退出。所以这里用 `--session-dir` 钉一个扁平目录，续轮时按
 id 找到文件、用 `--session <文件路径>` 打开（跨 cwd 也直接续上，实测）。文件不在了
-（换机器 / 被清）就退回新会话。
+（换机器 / 被清）就退回新会话。两种情况 pi 会直接退出、同一个话题从此每条都失败，开跑前先处理
+（_usable_session_file）：会话头坏了 → 当文件不在；会话记的工作目录已经删了 → 把会话头改成
+本轮的目录，上下文照样接上。
 
 模型：**只接 Gemini**（用户 11-20 定：Gemini 4 全家 Neon / Hydrogen / Carbon / Argon +
 3.8 Flash，见 PI_GEMINI_MODELS）。pi 自带的 Google 模型表里只有 Argon 和 3.8 Flash，
@@ -64,6 +72,10 @@ CC_LARK_PI_CLAUDE_CONTEXT=0 关掉。
 现在每段思考结束（thinking_end）时压成一行「💭 …」（最多 THINKING_PREVIEW_CHARS 字）走
 on_text_chunk 上卡片，不进返回的正文。CC_LARK_PI_SHOW_THINKING=0 关掉。
 
+环境变量：bot 进程自己的密钥（各 bot 的 APP_SECRET、Claude 登录 token、对外接口密钥）不传给 pi，
+它跑的多是第三方托管的模型，一条 `env` 就会把这些发出去（_scrub_host_secrets）。模型要用的
+key 照传。
+
 计费：走 Gemini API key。每条 assistant 消息自带 usage + cost（美元，pi 按
 PI_GEMINI_MODELS 里的价目表算，Gemini 4 的价格没有官方页可查，是估算），footer 显示
 上下文占用 + 本轮花费。
@@ -72,6 +84,7 @@ PI_GEMINI_MODELS 里的价目表算，Gemini 4 的价格没有官方页可查，
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import glob
 import json
 import os
@@ -92,15 +105,32 @@ from bot_config import (
 from claude_context import CLAUDE_SKILLS_DIR, build_claude_context_brief
 from workspace_isolation import isolated_root
 from claude_runner import (
+    COMPACTING_LABEL,
     _fire_callback,
     _has_children,
     cc_lark_mcp_config,
     is_fatal_error_text,
 )
+from pi_rpc import FIRST_PROMPT_ID, STATE_ID, PiRunInput
 
 IDLE_TIMEOUT = 600  # 无输出且无子进程 → 视为挂死
 STUCK_CHILD_TIMEOUT = int(os.getenv("STUCK_CHILD_TIMEOUT_SEC", "3600"))
 _CHECK_INTERVAL = 30
+# 收尾后关了 stdin，pi 还要关 MCP 连接（它自己最多等 2.5 秒）；这么久还没退就直接结束它
+_EXIT_GRACE = 10
+
+_TRANSPORTS = ("rpc", "json")
+DEFAULT_TRANSPORT = "rpc"
+
+# bot 进程自己的密钥，pi 用不着（见模块说明「环境变量」）
+_HOST_SECRET_RE = re.compile(r"(?:^|_)APP_SECRET$|^CLAUDE_CODE_OAUTH_TOKEN$|^CC_LARK_API_SECRET_")
+
+# pi 打不开会话文件时的报错（都是还没开跑就退出，换新会话重来是安全的）
+_SESSION_OPEN_ERRORS = (
+    "No session found",
+    "Session file is not a valid pi session",
+    "Stored session working directory does not exist",
+)
 
 # 基础三档；Neon / Hydrogen 多一档 xhigh（见 PI_GEMINI_MODELS）
 PI_EFFORT_LEVELS = ("low", "medium", "high")
@@ -514,6 +544,56 @@ def session_dir() -> str:
     return os.path.expanduser(os.getenv("PI_SESSION_DIR") or DEFAULT_SESSION_DIR)
 
 
+def pi_transport(profile_name: Optional[str] = None) -> str:
+    """<PROFILE>_PI_TRANSPORT 优先，其次 PI_TRANSPORT，默认 rpc。非法值退回默认。"""
+    prof = (profile_name or "").strip().upper()
+    raw = (os.getenv(f"{prof}_PI_TRANSPORT") if prof else None) or os.getenv("PI_TRANSPORT") or ""
+    val = raw.strip().lower()
+    return val if val in _TRANSPORTS else DEFAULT_TRANSPORT
+
+
+def _scrub_host_secrets(env: dict) -> dict:
+    for key in [k for k in env if _HOST_SECRET_RE.search(k)]:
+        env.pop(key, None)
+    return env
+
+
+def _usable_session_file(path: str, cwd: Optional[str]) -> Optional[str]:
+    """开跑前确认 pi 打得开这个会话文件；打不开的返回 None（换新会话）。
+
+    会话头里记的工作目录已经不在了（临时 worktree 用完删了之类）：pi 会拒绝打开，
+    把头里的目录改成本轮的，整段上下文照样接上。"""
+    try:
+        with open(path, "rb") as fh:
+            first = fh.readline()
+        header = json.loads(first)
+    except (OSError, ValueError):
+        header = None
+    if not isinstance(header, dict) or header.get("type") != "session":
+        print(f"[run_pi] 会话文件头坏了，换新会话: {os.path.basename(path)}", flush=True)
+        return None
+    old = header.get("cwd")
+    if not old or os.path.isdir(str(old)):
+        return path
+    header["cwd"] = os.path.abspath(os.path.expanduser(cwd or "~"))
+    tmp = f"{path}.tmp{os.getpid()}"
+    try:
+        with open(path, "rb") as src, open(tmp, "wb") as dst:
+            src.readline()
+            dst.write((json.dumps(header, ensure_ascii=False) + "\n").encode("utf-8"))
+            shutil.copyfileobj(src, dst)
+        os.replace(tmp, path)
+    except OSError as exc:
+        print(f"[run_pi] 改会话工作目录失败，换新会话: {type(exc).__name__}: {exc}", flush=True)
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        return None
+    print(f"[run_pi] 会话原来的目录 {old} 不在了，改到 {header['cwd']} 接着用", flush=True)
+    return path
+
+
 def find_session_file(session_id: Optional[str], sessions: Optional[str] = None) -> Optional[str]:
     """按会话 id 找 pi 的会话文件（`<时间戳>_<id>.jsonl`）；找不到返回 None。"""
     sid = (session_id or "").strip()
@@ -523,8 +603,13 @@ def find_session_file(session_id: Optional[str], sessions: Optional[str] = None)
     return hits[-1] if hits else None
 
 
+def _usage_cost(usage) -> float:
+    cost = ((usage or {}).get("cost") or {}).get("total")
+    return float(cost) if isinstance(cost, (int, float)) else 0.0
+
+
 def session_cost(session_id: Optional[str], sessions: Optional[str] = None) -> Optional[float]:
-    """会话累计花费（美元）：会话文件里每条 assistant 消息的 usage.cost.total 求和。"""
+    """会话累计花费（美元）：每条 assistant 消息 + 每次压缩上下文的 usage.cost.total 求和。"""
     path = find_session_file(session_id, sessions)
     if not path:
         return None
@@ -532,16 +617,17 @@ def session_cost(session_id: Optional[str], sessions: Optional[str] = None) -> O
     try:
         with open(path, encoding="utf-8", errors="replace") as fh:
             for line in fh:
-                if '"assistant"' not in line:
+                if '"assistant"' not in line and '"compaction"' not in line:
                     continue
                 try:
-                    msg = (json.loads(line).get("message") or {})
+                    entry = json.loads(line)
                 except json.JSONDecodeError:
                     continue
+                msg = entry.get("message") or {}
                 if msg.get("role") == "assistant":
-                    cost = ((msg.get("usage") or {}).get("cost") or {}).get("total")
-                    if isinstance(cost, (int, float)):
-                        total += float(cost)
+                    total += _usage_cost(msg.get("usage"))
+                elif entry.get("type") == "compaction":
+                    total += _usage_cost(entry.get("usage"))
     except OSError:
         return None
     return total
@@ -611,7 +697,10 @@ def _skill_args(cwd: Optional[str], claude_home: Optional[str] = None) -> list[s
 
 def _message_text(message: dict) -> str:
     parts = []
-    for block in message.get("content") or []:
+    content = message.get("content")
+    if isinstance(content, str):
+        return content
+    for block in content or []:
         if isinstance(block, dict) and block.get("type") == "text" and isinstance(block.get("text"), str):
             parts.append(block["text"])
     return "".join(parts)
@@ -673,6 +762,59 @@ class _ResumeFailed(Exception):
     pass
 
 
+@dataclasses.dataclass
+class _Progress:
+    """读流时攒下的状态。字段都能直接 JSON 化：热重启时原样交给新进程，从断点接着读，不用重放。"""
+
+    session_id: str = ""
+    text_tail: str = ""              # 已经推给卡片的正文的最后一个字符
+    last_text: str = ""              # 最后一条 assistant 消息的权威正文
+    last_stop: str = ""              # 它的 stopReason（pending = 还在写）
+    text_started: bool = False       # 当前这条消息已经吐过字
+    reported: bool = False           # 最后那条已经作为一段完整回答交给 dispatcher 了
+    thought_shown_last: bool = False  # 上一次推的是「💭」行（自带结尾空行）：紧跟的正文别再补空行
+    settled: bool = False            # pi 说不会再自动往下跑
+    settled_aborted: bool = False
+    error_msg: str = ""
+    start_error: str = ""            # 首条 prompt 就被拒（没配 key 之类）
+    tools: dict = dataclasses.field(default_factory=dict)  # 在跑的工具：call id → [名字, 入参]
+    usage: dict = dataclasses.field(default_factory=dict)
+    turn_tokens: int = 0
+    turn_cost: float = 0.0
+    status: list = dataclasses.field(default_factory=list)  # 卡片上挂着的状态 [level, 文字]
+
+    def add_usage(self, usage: Optional[dict]) -> None:
+        self.turn_tokens += int((usage or {}).get("totalTokens") or 0)
+        self.turn_cost += _usage_cost(usage)
+
+    @classmethod
+    def from_state(cls, state: Optional[dict]) -> "_Progress":
+        known = {f.name for f in dataclasses.fields(cls)}
+        return cls(**{k: v for k, v in (state or {}).items() if k in known})
+
+
+async def _spawn_pi_proc(cmd: list, work_dir: str, env: dict):
+    """起 pi：默认经托管壳（热重启时不停，见 run_host.py），壳起不来就直接起。"""
+    import run_host
+
+    if run_host.enabled("pi"):
+        try:
+            return await run_host.spawn(cmd, cwd=work_dir, env=env, kind="pi")
+        except Exception as e:  # noqa: BLE001 — 托管是增强，失败退回老路
+            print(f"[run_pi] 托管壳没起来，直接起进程: {type(e).__name__}: {e}", flush=True)
+    return await asyncio.create_subprocess_exec(
+        *cmd,
+        stdin=asyncio.subprocess.PIPE,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+        cwd=work_dir,
+        env=env,
+        # agent_end 会把本轮全部消息再吐一遍，长任务一行能到几 MB
+        limit=256 * 1024 * 1024,
+        start_new_session=True,
+    )
+
+
 async def run_pi(
     message: str,
     session_id: Optional[str] = None,
@@ -693,116 +835,148 @@ async def run_pi(
     idle_timeout_sec: int = IDLE_TIMEOUT,
     sessions_dir: Optional[str] = None,
     claude_home: Optional[str] = None,
+    on_input_ready: Optional[Callable[[object], None]] = None,
+    adopt: Optional[dict] = None,
 ) -> tuple[str, Optional[str], bool]:
     """返回 (full_text, session_id, used_fresh_session_fallback)。
 
-    claude_home：从哪套 Claude Code 配置取规则 / 记忆（research 是 ~/.claude-research）。"""
-    del on_status  # 那是 PTY 限流告警通道，pi 的重试只记日志
+    claude_home：从哪套 Claude Code 配置取规则 / 记忆（research 是 ~/.claude-research）。
+    on_input_ready：rpc 传输会回调一个 pi_rpc.PiRunInput（运行中插话 / 打断 / 停止）。
+    adopt：热重启后接管上一个进程留下的托管任务（hot_snapshot 打的包，见 hot_restart.py）。"""
+    import run_host
+
     profile_name = (extra_env or {}).get("CC_LARK_PROFILE")
-    resolved_model = resolve_model(model, profile_name)
-    try:
-        thinking = normalize_thinking(effort, resolved_model)
-    except ValueError:
-        # 派活 / 定时任务可能带别家后端才有的档位（codex 的 ultra）：别为这个整轮失败
-        print(f"[run_pi] 忽略 pi 不认识的推理强度 {effort!r}", flush=True)
-        thinking = None
-    thinking = thinking or default_effort(profile_name, resolved_model)
-    trust_all = bool(dangerously_skip_permissions) or (permission_mode or "").lower() in (
-        "bypasspermissions", "bypass_permissions",
-    )
+    resolved_model = (adopt or {}).get("model") or resolve_model(model, profile_name)
     idle_limit = idle_timeout_sec if idle_timeout_sec > 0 else IDLE_TIMEOUT
     sessions = os.path.expanduser(sessions_dir) if sessions_dir else session_dir()
-    os.makedirs(sessions, exist_ok=True)
+    work_dir = cwd or os.path.expanduser("~")
+    rpc = adopt["run_input"] is not None if adopt else pi_transport(profile_name) == "rpc"
+    tmp_dir = (adopt or {}).get("tmp_dir") or tempfile.mkdtemp(prefix="cc-lark-pi-")
 
-    env = os.environ.copy()
-    env["CC_LARK_MIRROR_OFF"] = "1"
-    env.setdefault("PI_SKIP_VERSION_CHECK", "1")
-    env.setdefault("PI_TELEMETRY", "0")
-    if extra_env:
-        env.update({k: str(v) for k, v in extra_env.items() if v is not None})
-    if agent_dir:
-        env["PI_CODING_AGENT_DIR"] = os.path.expanduser(agent_dir)
-    if not env.get("GEMINI_API_KEY"):
-        src = os.getenv("PI_GEMINI_KEY_FROM", "AGY_API_KEY")
-        if src and env.get(src):
-            env["GEMINI_API_KEY"] = env[src]
-    # 扩展把 Google 的模型表换成 PI_GEMINI_MODELS（只接这几款 Gemini、价格和档位对得上），
-    # 本机配了本地模型再加一个 OpenAI 兼容的 provider
-    env["CC_LARK_PI_PROVIDER"] = json.dumps(provider_configs(), ensure_ascii=False)
-    mcp_cfg = cc_lark_mcp_config(extra_env, log_tag="run_pi")
-    if mcp_cfg:
-        env["CC_LARK_PI_MCP_CONFIG"] = json.dumps(mcp_cfg, ensure_ascii=False)
-    else:
-        env.pop("CC_LARK_PI_MCP_CONFIG", None)
+    def _command() -> tuple[list, dict]:
+        """这一轮的固定部分：命令行（不含 --session）和环境变量。"""
+        try:
+            thinking = normalize_thinking(effort, resolved_model)
+        except ValueError:
+            # 派活 / 定时任务可能带别家后端才有的档位（codex 的 ultra）：别为这个整轮失败
+            print(f"[run_pi] 忽略 pi 不认识的推理强度 {effort!r}", flush=True)
+            thinking = None
+        thinking = thinking or default_effort(profile_name, resolved_model)
+        trust_all = bool(dangerously_skip_permissions) or (permission_mode or "").lower() in (
+            "bypasspermissions", "bypass_permissions",
+        )
+        env = os.environ.copy()
+        env["CC_LARK_MIRROR_OFF"] = "1"
+        env.setdefault("PI_SKIP_VERSION_CHECK", "1")
+        env.setdefault("PI_TELEMETRY", "0")
+        if extra_env:
+            env.update({k: str(v) for k, v in extra_env.items() if v is not None})
+        if agent_dir:
+            env["PI_CODING_AGENT_DIR"] = os.path.expanduser(agent_dir)
+        if not env.get("GEMINI_API_KEY"):
+            src = os.getenv("PI_GEMINI_KEY_FROM", "AGY_API_KEY")
+            if src and env.get(src):
+                env["GEMINI_API_KEY"] = env[src]
+        # 扩展把 Google 的模型表换成 PI_GEMINI_MODELS（只接这几款 Gemini、价格和档位对得上），
+        # 本机配了本地模型再加一个 OpenAI 兼容的 provider
+        env["CC_LARK_PI_PROVIDER"] = json.dumps(provider_configs(), ensure_ascii=False)
+        mcp_cfg = cc_lark_mcp_config(extra_env, log_tag="run_pi")
+        if mcp_cfg:
+            env["CC_LARK_PI_MCP_CONFIG"] = json.dumps(mcp_cfg, ensure_ascii=False)
+        else:
+            env.pop("CC_LARK_PI_MCP_CONFIG", None)
 
-    system_prompt = _with_claude_context(append_system_prompt, cwd, claude_home)
-    tmp_dir = tempfile.mkdtemp(prefix="cc-lark-pi-")
-    prompt_file = ""
-    if system_prompt:
-        prompt_file = os.path.join(tmp_dir, "append_system_prompt.md")
-        fd = os.open(prompt_file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            fh.write(system_prompt)
-
-    async def _run_once(session_file: Optional[str]) -> tuple[str, Optional[str], Optional[int], str]:
-        cmd = [resolve_pi_bin(pi_bin), "--mode", "json", "--session-dir", sessions]
-        if session_file:
-            cmd += ["--session", session_file]
+        cmd = [resolve_pi_bin(pi_bin), "--mode", "rpc" if rpc else "json", "--session-dir", sessions]
         if resolved_model:
             cmd += ["--model", resolved_model]
         if thinking:
             cmd += ["--thinking", thinking]
         if not trust_all:
             cmd += ["--tools", READ_ONLY_TOOLS]
-        if prompt_file:
+        system_prompt = _with_claude_context(append_system_prompt, cwd, claude_home)
+        if system_prompt:
+            prompt_file = os.path.join(tmp_dir, "append_system_prompt.md")
+            fd = os.open(prompt_file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write(system_prompt)
             cmd += ["--append-system-prompt", prompt_file]
         if os.path.isfile(EXTENSION_PATH):
             cmd += ["-e", EXTENSION_PATH]
         cmd += _skill_args(cwd, claude_home)
+        return cmd, _scrub_host_secrets(env)
 
-        proc = await asyncio.create_subprocess_exec(
-            *cmd,
-            stdin=asyncio.subprocess.PIPE,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-            cwd=cwd or os.path.expanduser("~"),
-            env=env,
-            # agent_end 会把本轮全部消息再吐一遍，长任务一行能到几 MB
-            limit=256 * 1024 * 1024,
-            start_new_session=True,
-        )
+    async def _run_once(session_file: Optional[str]) -> tuple[str, Optional[str], Optional[int], str]:
+        if adopt:
+            proc = await run_host.attach(adopt["host_dir"], "pi", offset=int(adopt.get("offset") or 0))
+        else:
+            cmd, env = _command()
+            if session_file:
+                cmd += ["--session", session_file]
+            proc = await _spawn_pi_proc(cmd, work_dir, env)
+        hosted = isinstance(proc, run_host.HostedProcess)
         await _fire_callback(on_process_start, proc)
         stderr_task = asyncio.ensure_future(proc.stderr.read())
-        try:
-            proc.stdin.write(message.encode("utf-8"))
-            await proc.stdin.drain()
-        except (BrokenPipeError, ConnectionResetError):
-            pass
-        finally:
+        st = _Progress.from_state((adopt or {}).get("progress"))
+        run_input: Optional[PiRunInput] = None
+        if rpc:
+            run_input = PiRunInput.from_state(proc, adopt["run_input"]) if adopt else PiRunInput(proc)
+            await _fire_callback(on_input_ready, run_input)
+        if adopt:
+            if st.status:
+                # 重启正好落在压缩 / 重试中途：补报一次，不然卡片只剩「⚠️ 无输出」
+                await _fire_callback(on_status, *st.status)
+            if run_input is not None:
+                run_input.maybe_close()
+        elif run_input is not None:
+            await run_input.start(message)
+        else:
             try:
-                proc.stdin.close()
-            except Exception:  # noqa: BLE001
+                proc.stdin.write(message.encode("utf-8"))
+                await proc.stdin.drain()
+            except (BrokenPipeError, ConnectionResetError):
                 pass
+            finally:
+                try:
+                    proc.stdin.close()
+                except Exception:  # noqa: BLE001
+                    pass
 
-        text_tail = ""
-        last_text = ""
-        last_stop = ""
-        settled_aborted = False
-        new_session_id: Optional[str] = None
-        text_started_in_message = False
         show_thinking = _show_thinking()
-        # 上一次推给卡片的是「💭」行（已自带结尾空行）：紧跟的正文别再补空行
-        thought_shown_last = False
-        tool_args: dict[str, tuple[str, dict]] = {}
-        last_usage: dict = {}
-        turn_tokens = 0
-        turn_cost = 0.0
-        error_msg = ""
         idle_seconds = 0
+        forced_exit = False
         loop = asyncio.get_event_loop()
-        start_time = loop.time()
+        start_time = loop.time() - float((adopt or {}).get("elapsed") or 0)
         wall_clock_limit = resolve_claude_wall_clock_limit(extra_env)
 
+        async def _status(level: str, label: str = "") -> None:
+            st.status = [level, label] if label else []
+            await _fire_callback(on_status, level, label)
+
+        async def _turn_result() -> None:
+            """一段完整的回答说完了（后面可能还有对插话的回复）：交给 dispatcher 单独收着，
+            收尾时一起展示，别让后一段把前一段挤掉。"""
+            if run_input is not None and st.last_stop == "stop" and st.last_text and not st.reported:
+                st.reported = True
+                await _fire_callback(run_input.on_turn_result, st.last_text)
+
+        # 读流循环停在 readline 上（上一行的回调都做完了）才是交接安全点，见 claude_runner
+        at_rest = [False]
+
+        def _hot_snapshot() -> Optional[dict]:
+            if not at_rest[0] or (run_input is not None and run_input.busy):
+                return None
+            return {
+                "kind": "pi", "host_dir": proc.dir, "offset": proc.stdout.offset,
+                "session_id": st.session_id or session_id or "", "model": resolved_model,
+                "elapsed": loop.time() - start_time, "tmp_dir": tmp_dir,
+                "progress": dataclasses.asdict(st),
+                "run_input": run_input.to_state() if run_input is not None else None,
+            }
+
+        if hosted:
+            proc.hot_snapshot = _hot_snapshot
+
+        loop_done = False
         try:
             while True:
                 if wall_clock_limit > 0 and loop.time() - start_time >= wall_clock_limit:
@@ -811,10 +985,22 @@ async def run_pi(
                     raise RuntimeError(
                         f"pi 单轮执行超过 wall-clock 最终上限（{int(wall_clock_limit)}秒），已终止进程。"
                     )
+                # stdin 已经关了：只等它退出
+                leaving = run_input is not None and not run_input.open
                 try:
-                    raw_line = await asyncio.wait_for(proc.stdout.readline(), timeout=_CHECK_INTERVAL)
+                    at_rest[0] = True
+                    try:
+                        raw_line = await asyncio.wait_for(
+                            proc.stdout.readline(), timeout=_EXIT_GRACE if leaving else _CHECK_INTERVAL)
+                    finally:
+                        at_rest[0] = False
                     idle_seconds = 0
                 except asyncio.TimeoutError:
+                    if leaving:
+                        print(f"[run_pi] 收尾 {_EXIT_GRACE} 秒还没退出，直接结束进程", flush=True)
+                        forced_exit = True
+                        proc.kill()
+                        break
                     idle_seconds += _CHECK_INTERVAL
                     has_kids = _has_children(proc.pid)
                     threshold = STUCK_CHILD_TIMEOUT if has_kids else idle_limit
@@ -839,13 +1025,44 @@ async def run_pi(
                     continue
                 etype = data.get("type")
 
-                if etype == "session":
-                    new_session_id = data.get("id") or new_session_id
+                if etype == "session":  # 只有 JSON 模式有
+                    st.session_id = data.get("id") or st.session_id
+
+                elif etype == "response":
+                    rid = data.get("id")
+                    if rid == STATE_ID:
+                        st.session_id = (data.get("data") or {}).get("sessionId") or st.session_id
+                    elif rid == FIRST_PROMPT_ID:
+                        if not data.get("success"):
+                            st.start_error = str(data.get("error") or "prompt 被拒")
+                            run_input.close()
+                        elif (data.get("data") or {}).get("disposition") == "handled":
+                            st.settled = True  # 被扩展命令接走了，不会有 agent_settled
+                            run_input.on_settled()
+                    elif run_input is not None:
+                        run_input.on_response(data)
+
+                elif etype == "extension_ui_request":
+                    if run_input is not None and run_input.answer_dialog(data):
+                        print(f"[run_pi] 扩展弹了对话框（{data.get('method')}），没人能点，已回取消", flush=True)
+
+                elif etype == "extension_error":
+                    print(f"[run_pi] 扩展报错 {data.get('event')}: {str(data.get('error'))[:300]}", flush=True)
+
+                elif etype == "agent_start":
+                    st.settled = False
+                    if run_input is not None:
+                        run_input.on_run_start()
 
                 elif etype == "message_start":
-                    if (data.get("message") or {}).get("role") == "assistant":
-                        text_started_in_message = False
-                        last_stop, last_text, error_msg = "pending", "", ""
+                    msg = data.get("message") or {}
+                    if msg.get("role") == "assistant":
+                        st.text_started = st.reported = False
+                        st.last_stop, st.last_text, st.error_msg = "pending", "", ""
+                    elif msg.get("role") == "user" and run_input is not None:
+                        await _turn_result()  # 插话接在一段完整回答后面
+                        st.last_stop = ""
+                        await run_input.on_user_message(_message_text(msg))
 
                 elif etype == "message_update":
                     ev = data.get("assistantMessageEvent") or {}
@@ -854,20 +1071,20 @@ async def run_pi(
                         if not chunk:
                             continue
                         # 工具调用前后是两条 assistant 消息，中间补个空行，别把两段话粘在一起
-                        if not text_started_in_message and text_tail and text_tail != "\n":
+                        if not st.text_started and st.text_tail and st.text_tail != "\n":
                             chunk = "\n\n" + chunk
-                        text_started_in_message = True
-                        text_tail = chunk[-1]
-                        if thought_shown_last:
+                        st.text_started = True
+                        st.text_tail = chunk[-1]
+                        if st.thought_shown_last:
                             chunk = chunk.lstrip("\n")
-                            thought_shown_last = False
+                            st.thought_shown_last = False
                         await _fire_callback(on_text_chunk, chunk)
                     elif ev.get("type") == "thinking_end" and show_thinking:
                         line = _thinking_line(ev.get("content"))
                         if line:
                             # 只上卡片（成为收尾「🔍 过程」的一部分），不进返回的正文
-                            prefix = "\n\n" if (text_tail and not thought_shown_last) else ""
-                            thought_shown_last = True
+                            prefix = "\n\n" if (st.text_tail and not st.thought_shown_last) else ""
+                            st.thought_shown_last = True
                             await _fire_callback(on_text_chunk, prefix + line + "\n\n")
 
                 elif etype == "message_end":
@@ -875,32 +1092,36 @@ async def run_pi(
                     if msg.get("role") != "assistant":
                         continue
                     # 权威正文只取最后一条，即使为空也不能沿用工具调用前的进度。
-                    last_text = _message_text(msg).strip()
-                    usage = msg.get("usage") or {}
-                    if usage:
-                        last_usage = _context_usage(usage)
-                        turn_tokens += int(usage.get("totalTokens") or 0)
-                        cost = (usage.get("cost") or {}).get("total")
-                        if isinstance(cost, (int, float)):
-                            turn_cost += float(cost)
-                    last_stop = str(msg.get("stopReason") or "")
-                    error_msg = str(msg.get("errorMessage") or "error") if last_stop == "error" else ""
+                    st.last_text = _message_text(msg).strip()
+                    if msg.get("usage"):
+                        st.usage = _context_usage(msg["usage"])
+                        st.add_usage(msg["usage"])
+                    st.last_stop = str(msg.get("stopReason") or "")
+                    st.error_msg = str(msg.get("errorMessage") or "error") if st.last_stop == "error" else ""
 
                 elif etype == "agent_settled":
-                    settled_aborted = bool(data.get("aborted"))
+                    st.settled = True
+                    st.settled_aborted = bool(data.get("aborted"))
+                    await _turn_result()
+                    if run_input is not None:
+                        if st.error_msg:
+                            # 出错收场：没送达的插话留在账上，由 dispatcher 续跑时一起补发
+                            run_input.close()
+                        else:
+                            run_input.on_settled()
 
                 elif etype == "tool_execution_start":
                     name = str(data.get("toolName") or "tool")
                     args = data.get("args") if isinstance(data.get("args"), dict) else {}
                     tid = str(data.get("toolCallId") or "")
-                    tool_args[tid] = (name, args)
+                    st.tools[tid] = [name, args]
                     await _fire_callback(on_tool_use, _tool_name(name), {
                         **args, "_cc_call_id": tid, "_cc_call_end": False,
                     })
 
                 elif etype == "tool_execution_end":
                     tid = str(data.get("toolCallId") or "")
-                    started = tool_args.pop(tid, None)
+                    started = st.tools.pop(tid, None)
                     if started is not None:
                         name, args = started
                         inp = _tool_done_input(name, args, data)
@@ -908,70 +1129,109 @@ async def run_pi(
                         await _fire_callback(on_tool_use, _tool_name(name), inp)
 
                 elif etype == "auto_retry_start":
-                    print(
-                        f"[run_pi] 上游出错自动重试 {data.get('attempt')}/{data.get('maxAttempts')}: "
-                        f"{str(data.get('errorMessage') or '')[:200]}",
-                        flush=True,
-                    )
+                    reason = str(data.get("errorMessage") or "")
+                    count = f"{data.get('attempt')}/{data.get('maxAttempts')}"
+                    print(f"[run_pi] 上游出错自动重试 {count}: {reason[:200]}", flush=True)
+                    await _status("warn", f"上游出错，重试 {count}：{reason[:100]}")
 
-                elif etype == "compaction_end" and data.get("errorMessage"):
-                    print(f"[run_pi] 压缩上下文失败: {str(data.get('errorMessage'))[:200]}", flush=True)
+                elif etype == "auto_retry_end":
+                    await _status("clear")
+
+                elif etype == "compaction_start":
+                    await _status("compact", COMPACTING_LABEL)
+
+                elif etype == "compaction_end":
+                    if data.get("errorMessage"):
+                        print(f"[run_pi] 压缩上下文失败: {str(data.get('errorMessage'))[:200]}", flush=True)
+                    st.add_usage((data.get("result") or {}).get("usage"))
+                    await _status("clear")
+            loop_done = True
         except BaseException:
             stderr_task.cancel()
-            try:
-                if proc.returncode is None:
-                    proc.kill()
-            except ProcessLookupError:
-                pass
             raise
+        finally:
+            if run_input is not None:
+                run_input.close()
+                run_input.fail_waiters()
+            if hosted:
+                # 离开读流循环就不能再被热重启接管了（收尾 / 报错由本进程处理完）
+                proc.hot_snapshot = None
+            if not loop_done:
+                if proc.returncode is None and (run_input is None or not hosted):
+                    try:
+                        proc.kill()
+                    except ProcessLookupError:
+                        pass
+                if hosted:
+                    run_host.cleanup_later(proc)  # rpc：关了 stdin 它会自己中止、存好会话再退
 
         await proc.wait()
+        returncode = 0 if forced_exit else proc.returncode
         stderr_text = (await stderr_task).decode("utf-8", errors="replace").strip()
+        if hosted:
+            proc.cleanup()
         if stderr_text:
             print(f"[run_pi] stderr: {stderr_text[-500:]}", flush=True)
-        if session_file and not new_session_id and "No session found" in stderr_text:
+        sid = st.session_id or None
+        if session_file and not sid and any(e in stderr_text for e in _SESSION_OPEN_ERRORS):
             raise _ResumeFailed(stderr_text[-200:])
 
-        if last_usage:
-            usage_out = dict(last_usage)
+        if st.usage:
+            usage_out = dict(st.usage)
             usage_out["_context_window"] = context_window_for(resolved_model)
-            if turn_tokens:
-                usage_out["_turn_tokens"] = turn_tokens
-            if turn_cost:
-                usage_out["_turn_cost_usd"] = round(turn_cost, 6)
+            if st.turn_tokens:
+                usage_out["_turn_tokens"] = st.turn_tokens
+            if st.turn_cost:
+                usage_out["_turn_cost_usd"] = round(st.turn_cost, 6)
             await _fire_callback(on_usage, usage_out)
 
+        if run_input is not None and run_input.stopped:
+            return st.last_text, sid, 0, stderr_text  # /stop：用户要的就是停，不算出错
+
+        def _failed(text: str) -> RuntimeError:
+            exc = RuntimeError(f"pi 执行出错：{text[:800]}")
+            if sid:
+                exc.cc_session_id = sid
+                exc.cc_retryable_resume = not is_fatal_error_text(text)
+            return exc
+
+        if st.start_error:
+            raise _failed(st.start_error)
+        if run_input is not None and run_input.failed:
+            raise _failed(run_input.failed)
         # Pi 可能在 length 后自动压缩并补答，读完整轮再判断。中止和截断保留
         # 进度与会话，不能按瞬时上游错误重发（工具可能已执行）。
-        if settled_aborted or last_stop == "aborted":
-            raise IncompleteTaskError("Pi 已中止本轮回复。", new_session_id)
-        if last_stop == "length":
-            if last_text and not text_started_in_message:
-                await _fire_callback(on_text_chunk, ("\n\n" if text_tail else "") + last_text)
-            raise IncompleteTaskError("Pi 达到单次输出上限，回复被截断。", new_session_id)
-        if error_msg:
-            exc = RuntimeError(f"pi 执行出错：{error_msg[:800]}")
-            if new_session_id:
-                exc.cc_session_id = new_session_id
-                exc.cc_retryable_resume = not is_fatal_error_text(error_msg)
-            raise exc
-        if proc.returncode not in (0, None):
-            if last_stop or text_tail:
-                raise IncompleteTaskError(f"Pi 异常退出（{proc.returncode}），请核对已执行的步骤。", new_session_id)
-        elif last_stop == "toolUse":
-            raise IncompleteTaskError("Pi 调用工具后没有给出最终回复。", new_session_id)
-        elif last_stop != "stop":
-            raise IncompleteTaskError("未收到 Pi 正常结束回复的信号。", new_session_id)
-        elif not last_text:
-            raise IncompleteTaskError("Pi 最后一条回复没有正文。", new_session_id)
-        return last_text, new_session_id, proc.returncode, stderr_text
+        if st.settled_aborted or st.last_stop == "aborted":
+            raise IncompleteTaskError("Pi 已中止本轮回复。", sid)
+        if st.last_stop == "length":
+            if st.last_text and not st.text_started:
+                await _fire_callback(on_text_chunk, ("\n\n" if st.text_tail else "") + st.last_text)
+            raise IncompleteTaskError("Pi 达到单次输出上限，回复被截断。", sid)
+        if st.error_msg:
+            raise _failed(st.error_msg)
+        if returncode not in (0, None):
+            if st.last_stop or st.text_tail:
+                raise IncompleteTaskError(f"Pi 异常退出（{returncode}），请核对已执行的步骤。", sid)
+        elif st.last_stop == "toolUse":
+            raise IncompleteTaskError("Pi 调用工具后没有给出最终回复。", sid)
+        elif st.last_stop != "stop" or (run_input is not None and not st.settled):
+            # rpc 模式被 SIGTERM 时退出码也是 0，只有 agent_settled 才算真的跑完
+            raise IncompleteTaskError("未收到 Pi 正常结束回复的信号。", sid)
+        elif not st.last_text:
+            raise IncompleteTaskError("Pi 最后一条回复没有正文。", sid)
+        return st.last_text, sid, returncode, stderr_text
 
     used_fresh_session_fallback = False
     try:
-        session_file = find_session_file(session_id, sessions) if session_id else None
-        if session_id and not session_file:
-            print(f"[run_pi] 会话文件不在了，开新会话; sid={session_id}", flush=True)
-            used_fresh_session_fallback = True
+        os.makedirs(sessions, exist_ok=True)
+        session_file = None
+        if session_id and not adopt:
+            session_file = find_session_file(session_id, sessions)
+            if not session_file:
+                print(f"[run_pi] 会话文件不在了，开新会话; sid={session_id}", flush=True)
+            else:
+                session_file = await asyncio.to_thread(_usable_session_file, session_file, work_dir)
+            used_fresh_session_fallback = not session_file
         try:
             final_text, new_session_id, returncode, stderr_text = await _run_once(session_file)
         except _ResumeFailed as exc:

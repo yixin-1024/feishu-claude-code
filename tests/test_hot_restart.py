@@ -136,8 +136,8 @@ def test_run_host_enabled_switch(monkeypatch):
     assert run_host.enabled("claude") and run_host.enabled("agy")
     assert not run_host.enabled("codex")
     monkeypatch.delenv("CC_LARK_RUN_HOST")
-    assert all(run_host.enabled(k) for k in ("claude", "codex", "agy"))
-    assert not run_host.enabled("pi")
+    assert all(run_host.enabled(k) for k in ("claude", "codex", "agy", "pi"))
+    assert not run_host.enabled("grok")
 
 
 # ── hot_restart ──────────────────────────────────────────────────────────
@@ -320,6 +320,9 @@ DRIVER = textwrap.dedent("""
             import codex_runner
             codex_runner._on_rate_limits_pushed = lambda snap: None
             await codex_runner.run_codex(codex_bin=os.environ["FAKE_BIN"], **kw)
+        elif KIND == "pi":
+            import pi_runner
+            await pi_runner.run_pi(pi_bin=os.environ["FAKE_BIN"], model="google/gemini-3.8-flash", **kw)
         else:
             import agy_runner
             for n in ("ensure_model_provider", "ensure_cc_lark_mcp", "ensure_bot_home"):
@@ -333,7 +336,7 @@ DRIVER = textwrap.dedent("""
 
 @pytest.fixture
 def e2e(tmp_path, monkeypatch):
-    monkeypatch.setenv("CC_LARK_RUN_HOST", "claude,codex,agy")
+    monkeypatch.setenv("CC_LARK_RUN_HOST", "claude,codex,agy,pi")
     monkeypatch.setenv("REPO", REPO)
     work = tmp_path / "work"
     work.mkdir()
@@ -447,6 +450,82 @@ async def test_codex_task_survives_hot_restart(e2e, monkeypatch):
     ids = [m["id"] for m in msgs if "id" in m and "method" in m]
     assert len(ids) == len(set(ids))  # 接管后请求 id 接着涨，不撞号
     assert e2e.host_dirs() == []
+
+
+FAKE_PI = textwrap.dedent("""
+    import json, os, sys, threading, time
+    open(os.environ["FAKE_LAUNCH_LOG"], "a").write(json.dumps(sys.argv[1:]) + "\\n")
+    D = float(os.environ.get("FAKE_DELAY", "0.1"))
+    lock, queue = threading.Lock(), []
+    def out(o):
+        with lock:
+            sys.stdout.write(json.dumps(o) + "\\n"); sys.stdout.flush()
+    def say(text, pieces):
+        out({"type": "message_start", "message": {"role": "user", "content": [{"type": "text", "text": text}]}})
+        out({"type": "message_start", "message": {"role": "assistant", "content": []}})
+        for p in pieces:
+            out({"type": "message_update", "assistantMessageEvent": {"type": "text_delta", "delta": p}})
+            time.sleep(D)
+        out({"type": "message_end", "message": {"role": "assistant", "stopReason": "stop",
+             "usage": {"input": 10, "output": 1, "totalTokens": 11, "cost": {"total": 0.01}},
+             "content": [{"type": "text", "text": "".join(pieces)}]}})
+    def run(text):
+        out({"type": "agent_start"})
+        out({"type": "tool_execution_start", "toolCallId": "t1", "toolName": "bash", "args": {"command": "make"}})
+        say(text, [f"p{i} " for i in range(10)])
+        out({"type": "tool_execution_end", "toolCallId": "t1", "toolName": "bash", "result": {}})
+        while queue:
+            t = queue.pop(0); say(t, ["回复:" + t])
+        out({"type": "agent_settled", "aborted": False})
+    for line in sys.stdin:
+        c = json.loads(line)
+        if c["type"] == "get_state":
+            out({"id": c["id"], "type": "response", "command": "get_state", "success": True,
+                 "data": {"sessionId": "pi-sid-1"}})
+        elif c["type"] == "prompt":
+            busy = "streamingBehavior" in c
+            if busy:
+                queue.append(c["message"])
+            else:
+                threading.Thread(target=run, args=(c["message"],), daemon=True).start()
+            out({"id": c["id"], "type": "response", "command": "prompt", "success": True,
+                 "data": {"disposition": "queued" if busy else "started"}})
+        else:
+            out({"id": c.get("id"), "type": "response", "command": c["type"], "success": True})
+""")
+
+
+async def test_pi_task_survives_hot_restart(e2e):
+    """重启前后正文不丢不重、工具收尾对得上、花费接着累计；接管后照样能插话。"""
+    import pi_runner
+
+    fake = _write_exe(e2e.tmp / "fake-pi.py", FAKE_PI)
+    handoff = e2e("pi", fake)
+    runner = handoff["runner"]
+    assert runner["kind"] == "pi" and runner["progress"]["tools"] == {"t1": ["bash", {"command": "make"}]}
+    assert os.path.isdir(runner["tmp_dir"])
+    before, full = "".join(handoff["chunks"]), "".join(f"p{i} " for i in range(10))
+    assert before and before != full
+
+    after, tools, usage, results, sent = [], [], {}, [], []
+
+    def on_input(ri):
+        ri.on_turn_result = results.append
+        sent.append(asyncio.ensure_future(ri.send("接管后的插话")))
+
+    text, sid, fresh = await asyncio.wait_for(pi_runner.run_pi(
+        message="go", cwd=e2e.work, pi_bin=fake, on_text_chunk=after.append,
+        on_tool_use=lambda n, i: tools.append((n, i["_cc_call_id"], i["_cc_call_end"])),
+        on_usage=usage.update, on_input_ready=on_input, adopt=runner), 30)
+
+    assert before + "".join(after) == full + "\n\n回复:接管后的插话"
+    assert sent[0].result()
+    assert results == [full.strip(), "回复:接管后的插话"] and text == results[-1]
+    assert (sid, fresh) == ("pi-sid-1", False)
+    assert tools == [("bash", "t1", True)]
+    assert usage["_turn_cost_usd"] == 0.02
+    assert len(e2e.launches()) == 1
+    assert e2e.host_dirs() == [] and not os.path.exists(runner["tmp_dir"])
 
 
 async def test_agy_task_survives_hot_restart(e2e, monkeypatch):

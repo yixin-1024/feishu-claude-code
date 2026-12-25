@@ -135,15 +135,15 @@ async def run_agent(
 ) -> tuple[str, Optional[str], bool]:
     """wake_context: 本轮 Lark 会话上下文（CC_LARK_* 形态）。
 
-    adopt: 热重启接管（hot_restart.py）：claude / codex / agy 三家各自的交接包，
+    adopt: 热重启接管（hot_restart.py）：claude / codex / agy / pi 四家各自的交接包，
     runner 不再起新进程，挂回原来那个托管进程接着跑。其他后端不会收到它。
 
     on_ask_user: claude print 后端里模型调 AskUserQuestion 时回调（见 ask_user.py），
     拿 AskUserQuestion 的 input、返回 {问题: 答案}，返回 None = 没答上来。其他后端忽略。
 
     Claude/Codex 后端会把它透传给 cc_mcp_server，让 wake/dispatch/cron 能定向到本话题。
-    on_input_ready: claude print 后端（开了 CLAUDE_PRINT_STREAM_INPUT）和 codex app-server
-    传输会回调，拿到的 RunInput 可往运行中的进程补消息 / 打断；其他后端忽略。
+    on_input_ready: claude print 后端（开了 CLAUDE_PRINT_STREAM_INPUT）、codex app-server
+    传输和 pi 的 rpc 传输会回调，拿到的 RunInput 可往运行中的进程补消息 / 打断；其他后端忽略。
     """
     backend = (runner or profile.runner or "claude").strip().lower()
     # 独立空间（工作目录根下有 .cc-lark-isolated）：只许在本目录里干活，见 workspace_isolation.py。
@@ -373,7 +373,7 @@ async def run_agent(
 
     if backend == "pi":
         # pi 没有 --mcp-config：pi_runner 把 cc-lark MCP 配置（CC_LARK_* 显式写进 server env）
-        # 塞进环境变量，由 pi_extensions/cc_lark_mcp.ts 在会话里注册。
+        # 塞进环境变量，由 pi_extensions/cc_lark.ts 在会话里注册。
         pi_env = dict(wake_context or {})
         pi_env["CC_LARK_PROFILE"] = profile.name
         return await run_pi(
@@ -395,6 +395,8 @@ async def run_agent(
             dangerously_skip_permissions=bool(getattr(profile, "pi_dangerous_skip", 1)),
             idle_timeout_sec=int(getattr(profile, "pi_idle_timeout_sec", 600) or 600),
             extra_env=pi_env,
+            on_input_ready=on_input_ready,
+            adopt=adopt,
         )
 
     if backend == "codex":

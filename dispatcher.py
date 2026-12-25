@@ -409,7 +409,7 @@ def _hot_classify(b: BotInstance, run) -> str:
             return "cold"
     if getattr(proc, "returncode", None) is not None:
         return "wait"  # runner 已结束：在发结果 / 等重试，等它收尾或起下一个进程
-    return "cold"      # 没托管的后端（pi 等）
+    return "cold"      # 没托管的后端（grok 等）
 
 
 def _hot_record(b: BotInstance, run) -> Optional[dict]:
@@ -2012,8 +2012,8 @@ async def _reply_queued_notice(bot: BotInstance, message_id: str) -> None:
 
 
 # ── 运行中插话 ────────────────────────────────────────────────────────────
-# 话题里任务在跑时又来一条消息：claude print 后端开了 CLAUDE_PRINT_STREAM_INPUT、或 codex 走
-# app-server 传输（turn/steer）时
+# 话题里任务在跑时又来一条消息：claude print 后端开了 CLAUDE_PRINT_STREAM_INPUT、codex 走
+# app-server 传输（turn/steer）、或 pi 走 rpc 传输（见 pi_rpc.py）时，
 # 直接写进正在跑的进程，不再排队等整个任务结束（实测见 claude_runner.RunInput）。
 _STEER_MARKS = ("!", "！")
 _INJECT_FRAME = (
@@ -3088,7 +3088,7 @@ async def _execute_run(
 
     heartbeat_task = asyncio.create_task(_heartbeat())
 
-    # ── 运行中插话（claude print 后端 + CLAUDE_PRINT_STREAM_INPUT / codex app-server）──
+    # ── 运行中插话（claude print 后端 + CLAUDE_PRINT_STREAM_INPUT / codex app-server / pi rpc）──
     # 一个进程可能跑好几轮（插话没赶上工具间隙 / 被 ! 打断改道），每轮的最终文本都收着，
     # 收尾时一起展示，别让前一轮的完整回答被挤进「过程」区截掉。
     turn_results: list[str] = []
@@ -7131,7 +7131,7 @@ async def steer_or_append_thread(
     busy = running or bot._ensure_chat_lock(chat_id).locked()
     anchor = (run.card_msg_id if run else "") or anchor
 
-    # 目标任务的进程能直接写（claude print + stream 输入）：不杀进程、不排队，直接写进去。
+    # 目标任务的进程能直接写（claude print + stream 输入 / codex app-server / pi rpc）：不杀进程、不排队，直接写进去。
     # steer = 软中断 + now；append = later（当前这一轮做完再执行）。
     run_input = getattr(run, "input", None) if running else None
     if run_input is not None and getattr(run_input, "open", False):

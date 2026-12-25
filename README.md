@@ -423,6 +423,7 @@ python3 main.py
 | `ACCOUNT_SWITCH_ON_LIMIT` | 否 | `1` | 撞 Claude Max 用量墙时一次性紧急切到有余量的 saved 账户并 resume 续跑（不依赖 `ACCOUNT_AUTO_SWITCH`） |
 | `CC_LARK_WAKE_ON_LIMIT` | 否 | `1` | 撞墙且无账户可切时，在本话题排一个到配额重置时刻的自动唤醒（仅话题群） |
 | `CODEX_TRANSPORT` | 否 | `app-server` | Codex 后端怎么调：`app-server` 走 `codex app-server` 的 stdio JSON-RPC（原生 thread resume、`turn/steer` 运行中插话、`turn/interrupt` 停止、额度推送给 codex 额度监控）；`exec` 退回旧的 `codex exec --json`。`<PROFILE>_CODEX_TRANSPORT` 可单独覆盖某个 bot。排障可设 `CODEX_APP_SERVER_TRACE=<文件>` 记下双向帧（含提示词和命令输出，用完关掉） |
+| `PI_TRANSPORT` | 否 | `rpc` | pi 后端怎么调：`rpc` 走 `pi --mode rpc`（运行中插话、`!` 打断、干净停止，热重启时任务不断）；`json` 退回一次性的 `pi --mode json`。`<PROFILE>_PI_TRANSPORT` 可单独覆盖某个 bot |
 | `CODEX_ACCOUNT_SWITCH_ON_LIMIT` | 否 | `1` | codex 撞 ChatGPT 额度墙时，自动换到 `~/.codex/accounts/` 里额度没满的另一个号并续跑本会话（私聊 owner 一次）；`0` 关闭。只存了一个号时什么都不做 |
 | `CODEX_ACCOUNT_SWITCH_COOLDOWN_SEC` | 否 | `10800` | 撞过墙的 codex 号多久内不再当候选（查得到重置时刻时按重置时刻） |
 | `CODEX_MODEL_FALLBACK` | 否 | `gpt-5.5` | codex 模型被当前账户拒绝（400 "model is not supported…"）时本轮改用的模型；空串关闭 |

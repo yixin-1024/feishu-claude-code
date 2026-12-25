@@ -3,7 +3,7 @@
 流程（dispatcher._handle_restart_request 编排）：
 1. 预检：用新代码在子进程里 import 一遍主要模块，起不来就不重启，把报错回给用户。
 2. 托管中的任务（run_host.HostedProcess 且 runner 挂了 hot_snapshot）：打包交接信息；
-   没法接管的（pi 等没托管的后端、还在排队的）照旧走「打断 + 自动续跑」。
+   没法接管的（没托管的后端、还在排队的）照旧走「打断 + 自动续跑」。
 3. 交接信息写进 handoff 文件，`os.execv` 换成新代码——PID 不变，systemd 无感，
    托管壳不是我们的子进程，完全不受影响。
 4. 新进程启动时（main.py，入站通道连上之前）读 handoff，逐个挂回托管进程接着跑、接着刷卡片。
@@ -32,7 +32,7 @@ ENV_HANDOFF = "CC_LARK_HOT_HANDOFF"
 _PREFLIGHT_MODULES = (
     "bot_config", "commands", "dispatcher", "http_server", "runtime", "scheduler",
     "agent_runner", "claude_runner", "codex_runner", "codex_app_server", "agy_runner",
-    "run_host", "hot_restart", "main",
+    "pi_runner", "pi_rpc", "run_host", "hot_restart", "main",
 )
 
 
