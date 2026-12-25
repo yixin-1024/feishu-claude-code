@@ -42,12 +42,7 @@ def test_codex_goes_through_it_too(extra):
     assert "s3cret" not in env.values() and env["PATH"]
 
 
-# dots_runner 等着删；它不起本机 agent，只连远程桌面
-@pytest.mark.parametrize(
-    "path",
-    sorted({*REPO.glob("*_runner.py"), REPO / "claude_pty.py"} - {REPO / "dots_runner.py"}),
-    ids=lambda p: p.stem,
-)
+@pytest.mark.parametrize("path", [*sorted(REPO.glob("*_runner.py")), REPO / "claude_pty.py"], ids=lambda p: p.stem)
 def test_no_runner_copies_the_whole_environment(path):
     text = path.read_text(encoding="utf-8")
     assert not re.search(r"os\.environ\.copy\(\)|dict\(os\.environ|\*\*os\.environ", text), "用 child_env.child_env()"
