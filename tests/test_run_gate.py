@@ -227,6 +227,13 @@ async def _run(bot, chat_id: str):
     )
 
 
+async def _until(pred, timeout=10.0):
+    """等到条件成立：机器忙的时候，睡固定几十毫秒不等于任务已经起来 / 排上队了。"""
+    async with asyncio.timeout(timeout):
+        while not pred():
+            await asyncio.sleep(0.005)
+
+
 def _cards(bot, card_msg_id: str) -> list[str]:
     out = []
     for c in bot.feishu.update_card.await_args_list + bot.feishu.update_card_final.await_args_list:
@@ -251,9 +258,9 @@ async def test_second_run_waits_and_shows_queued_card(monkeypatch):
 
     monkeypatch.setattr(dispatcher, "run_agent", fake_run_agent)
     first = asyncio.create_task(_run(bot, "c1"))
-    await asyncio.sleep(0.05)
+    await _until(lambda: started)
     second = asyncio.create_task(_run(bot, "c2"))
-    await asyncio.sleep(0.05)
+    await _until(lambda: any("排队中" in c for c in _cards(bot, "card_c2")))
 
     assert started == ["干活"], "上限 1，第二个 run 居然也起跑了"
     queued = _cards(bot, "card_c2")
@@ -282,12 +289,13 @@ async def test_stop_while_queued_cancels_before_it_starts(monkeypatch):
 
     monkeypatch.setattr(dispatcher, "run_agent", fake_run_agent)
     first = asyncio.create_task(_run(bot, "c1"))
-    await asyncio.sleep(0.05)
+    await _until(lambda: started)
     second = asyncio.create_task(_run(bot, "c2"))
-    await asyncio.sleep(0.05)
+    await _until(lambda: dispatcher.RUN_GATE.waiting)
 
     assert await stop_run(bot.active_runs, "u1", "c2") is True
-    assert await second is None
+    async with asyncio.timeout(10):
+        assert await second is None
     assert started == ["干活"], "被 /stop 的排队任务不该进 agent"
     cards = _cards(bot, "card_c2")
     assert any("已取消" in c for c in cards), f"取消后没收尾卡片：{cards}"

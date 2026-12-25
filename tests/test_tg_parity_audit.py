@@ -353,9 +353,9 @@ async def test_gate_full_shows_queued_card_then_runs(bot, monkeypatch):
 
     with mock.patch.object(dispatcher, "run_agent", run_agent):
         t1 = asyncio.create_task(_deliver(bot, _msg("@spx_bot 甲", chat=-100123)))
-        await asyncio.sleep(0.05)
+        await _until(lambda: started)
         t2 = asyncio.create_task(_deliver(bot, _msg("@spx_bot 乙", chat=-100999)))
-        await asyncio.sleep(0.08)
+        await _until(lambda: any("排队中" in t for t in bot.feishu._post_sync.texts("editMessageText")))
 
         assert started == ["甲"], f"上限 1，第二个 run 也起跑了：{started}"
         queued = [t for t in bot.feishu._post_sync.texts("editMessageText") if "排队中" in t]
@@ -381,7 +381,7 @@ async def test_gate_timeout_abandons_with_explanation(bot, monkeypatch):
 
     with mock.patch.object(dispatcher, "run_agent", run_agent):
         t1 = asyncio.create_task(_deliver(bot, _msg("@spx_bot 甲", chat=-100123)))
-        await asyncio.sleep(0.05)
+        await _until(lambda: started)
         await _deliver(bot, _msg("@spx_bot 乙", chat=-100999))
         assert started == ["甲"]
         texts = bot.feishu._post_sync.texts("editMessageText")
@@ -404,13 +404,14 @@ async def test_stop_while_queued_cancels_before_start(bot, monkeypatch):
 
     with mock.patch.object(dispatcher, "run_agent", run_agent):
         t1 = asyncio.create_task(_deliver(bot, _msg("@spx_bot 甲", chat=-100123)))
-        await asyncio.sleep(0.05)
+        await _until(lambda: started)
         t2 = asyncio.create_task(_deliver(bot, _msg("@spx_bot 乙", chat=-100999)))
-        await asyncio.sleep(0.08)
+        await _until(lambda: dispatcher.RUN_GATE.waiting)  # /stop 抢在排队之前到的话，t2 会一直等下去
 
         # 排队态也要能被 /stop（走真实的 Telegram 入站路径）
         await _deliver(bot, _cmd("/stop", chat=-100999))
-        await t2
+        async with asyncio.timeout(10):
+            await t2
         assert started == ["甲"], "被 /stop 的排队任务不该进 agent"
         texts = bot.feishu._post_sync.texts("editMessageText")
         # 走真实 /stop 路径时 _announce_stopped_run 先写了停止卡，_abandon_queued_run
