@@ -50,7 +50,7 @@ def env(monkeypatch):
         bot.active_runs.clear_run(user_id, chat_id, kw["active_run"])
         return "好了"
 
-    async def fake_ctx(bot, user_id, chat_id, thread_id, msg, text):
+    async def fake_ctx(bot, user_id, chat_id, thread_id, msg, text, card=None):
         gate = getattr(bot, "ctx_gate", None)
         if gate is not None:
             await gate.wait()
@@ -117,15 +117,16 @@ async def test_wake_still_reading_history_is_not_lost(env):
     old.ctx_gate = asyncio.Event()
     task = asyncio.create_task(dispatcher.wake_thread_announced(old, **WAKE))
     await _spin()
-    old.feishu.reply_card.assert_not_awaited()
+    old.feishu.reply_card.assert_awaited_once()  # 占位卡和拉历史同时进行，这时已经发出去了
 
     dispatcher._save_pending_starts()
     await _die(task)
     (rec,) = resume_store.load_all()
-    assert not rec.get("card_msg_id")
-    new = _bot(card="om_new")
+    assert rec["card_msg_id"] == "om_card"
+    new = _bot(card="om_should_not_be_used")
     await dispatcher.replay_pending_start(new, rec)
-    assert [r.card for r in env.runs] == ["om_new"]
+    assert [r.card for r in env.runs] == ["om_card"]
+    new.feishu.reply_card.assert_not_awaited()
 
 
 async def test_cancelled_restart_lets_the_waiting_task_run_once(env):

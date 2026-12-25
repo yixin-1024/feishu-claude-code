@@ -428,6 +428,18 @@ THREAD_FETCH_LIMIT = 200
 THREAD_FALLBACK_TAIL = 30
 
 
+def _drop_placeholders(msgs: list, feishu) -> list:
+    """去掉还停在「思考中」的占位卡：没有内容可给，还会占名额、让「没有新消息」变成「有 1 条」。
+    本条任务自己的占位卡和拉历史是同时发的，这里就能看到它。"""
+
+    def empty(m) -> bool:
+        if (m.msg_type or "") != "interactive" or feishu.get_card_text(m.message_id or ""):
+            return False
+        return _read_card(m)[1]
+
+    return [m for m in msgs if not empty(m)]
+
+
 async def build_thread_context(
     feishu: FeishuClient, thread_id: str, last_seen_message_id: str, current_message_id: str, cli_profile: str = ""
 ) -> tuple[str, list[str], str | None]:
@@ -486,6 +498,7 @@ async def build_thread_context(
             flush=True,
         )
 
+    unseen = _drop_placeholders(unseen, feishu)
     if not unseen:
         return "", [], None
 
@@ -520,11 +533,11 @@ async def build_chat_context(
     """
     start = int((now if now is not None else time.time()) - CHAT_CONTEXT_WINDOW_SEC)
     try:
-        msgs = await feishu.list_chat_messages(chat_id, start, limit=CHAT_CONTEXT_LIMIT + 1)
+        msgs = await feishu.list_chat_messages(chat_id, start, limit=CHAT_CONTEXT_LIMIT + 2)  # 多拿的是当前这条和占位卡
     except Exception as e:
         print(f"[chat] 拉取群消息失败 chat={chat_id[:12]}...: {e}", flush=True)
         return "", [], str(e)
-    recent = [m for m in msgs if (m.message_id or "") != current_message_id]
+    recent = _drop_placeholders([m for m in msgs if (m.message_id or "") != current_message_id], feishu)
     recent = recent[-CHAT_CONTEXT_LIMIT:]
 
     marks: dict[str, str] = {}

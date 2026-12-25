@@ -36,6 +36,7 @@ import handover_store
 import inbox_watcher
 import pending_start
 import resume_store
+import run_card
 import session_branch
 import task_routes
 import user_acl
@@ -444,17 +445,6 @@ async def replay_pending_start(bot: BotInstance, rec: dict) -> None:
         except Exception as e:
             log(bot.profile.name, "resume", "error", f"接着跑失败: {type(e).__name__}: {e}")
             await notify_resume_skipped(bot, rec, f"出错了（{type(e).__name__}: {e}）")
-
-
-async def _open_run_card(send: Callable) -> str:
-    """发占位卡片。重启后接着跑的任务沿用原来那张，不再多发一张。"""
-    rec = pending_start.current()
-    if rec is not None and rec.get("replay") and rec.get("card_msg_id"):
-        return rec["card_msg_id"]
-    with pending_start.busy():
-        card_msg_id = await send()
-    pending_start.update(card_msg_id=card_msg_id)
-    return card_msg_id
 
 
 def _hot_runs() -> list:
@@ -4072,17 +4062,30 @@ async def _process_message(
     # 消息不再以 /compact 开头，_escape_for_pty 不透传、claude 当普通文本，内置命令
     # 不触发 = 没效果。同时跳过 set_last_seen——这条命令并没有真正"读"话题内容，
     # 把未读上下文留给下一条真实消息。
+    card = None
     if is_builtin_passthrough(text):
         log(tag, "thread", "info", "透传内置命令，跳过话题/群聊上下文注入")
     elif thread_id:
-        text = await _attach_thread_context(bot, user_id, chat_id, thread_id, msg, text)
+        card = run_card.open_early(bot, user_id, is_group, msg.message_id)
+        text = await _attach_thread_context(bot, user_id, chat_id, thread_id, msg, text, card=card)
         if text is None:
             return
     elif is_group:
+        card = run_card.open_early(bot, user_id, is_group, msg.message_id)
         text = await _attach_chat_context(bot, chat_id, msg, text)
 
     await _start_agent_run(
-        bot, user_id, chat_id, is_group, thread_id, msg, text, preview_text, session=session, trinity_ctx=trinity_ctx
+        bot,
+        user_id,
+        chat_id,
+        is_group,
+        thread_id,
+        msg,
+        text,
+        preview_text,
+        session=session,
+        trinity_ctx=trinity_ctx,
+        card=card,
     )
 
 
@@ -4276,9 +4279,17 @@ async def _peer_work_block(bot: BotInstance, user_id: str, chat_id: str) -> str:
 
 
 async def _attach_thread_context(
-    bot: BotInstance, user_id: str, chat_id: str, thread_id: str, msg, text: str
+    bot: BotInstance,
+    user_id: str,
+    chat_id: str,
+    thread_id: str,
+    msg,
+    text: str,
+    *,
+    card: asyncio.Task[str] | None = None,
 ) -> str | None:
     """把上次读到之后的话题消息（含先发的图片 / 文件）拼到 text 前面，并推进 last_seen。
+    card = 已经在发的占位卡（run_card.open_early），不跑时提示写在它上面。
 
     返回拼好的正文；None = 已经回了用户提示（拉历史失败又没有正文），不用再跑。
     """
@@ -4302,10 +4313,7 @@ async def _attach_thread_context(
                 text = f"{hint}\n\n【用户说】\n{text}"
             else:
                 # 只 @ 没正文，本来就指望历史 → 直接回提示，不浪费一次 runner 调用
-                try:
-                    await bot.feishu.reply_card(msg.message_id, content=hint, loading=False)
-                except Exception:
-                    pass
+                await run_card.tell_instead(bot, msg.message_id, card, hint)
                 return None
         else:
             peer_block = await _peer_work_block(bot, user_id, chat_id)
@@ -4382,31 +4390,22 @@ async def _start_agent_run(
     *,
     session=None,
     trinity_ctx: TrinityContext | None = None,
+    card: asyncio.Task[str] | None = None,
 ):
-    """开占位卡片、拼系统提示，交给 _run_and_display 跑。调用方须已持有 per-chat lock。"""
+    """开占位卡片（card = 已经在发的那张）、拼系统提示，交给 _run_and_display 跑。
+    调用方须已持有 per-chat lock。"""
     tag = bot.profile.name
     if session is None:
         session = await bot.store.get_current(user_id, chat_id)
     if not text.strip():
-        try:
-            await bot.feishu.reply_card(
-                msg.message_id,
-                content="ℹ️ 只 @ 了我但没有正文，也读不到前面的消息。请补一句说明你想做什么。",
-                loading=False,
-            )
-        except Exception:
-            pass
+        await run_card.tell_instead(
+            bot, msg.message_id, card, "ℹ️ 只 @ 了我但没有正文，也读不到前面的消息。请补一句说明你想做什么。"
+        )
         return
 
     pending_start.set_prompt(text)
     try:
-        card_msg_id = await _open_run_card(
-            lambda: (
-                bot.feishu.reply_card(msg.message_id, loading=True)
-                if is_group
-                else bot.feishu.send_card_to_user(user_id, loading=True)
-            )
-        )
+        card_msg_id = await (card or run_card.open_for(bot, user_id, is_group, msg.message_id))
     except Exception as e:
         log(tag, "card", "error", f"发送占位卡片失败: {e}")
         if is_group:
@@ -5602,7 +5601,7 @@ async def _button_reply(bot: BotInstance, user_id: str, chat_id: str, is_group: 
         try:
             session = await bot.store.get_current(user_id, chat_id)
             try:
-                card_msg_id = await _open_run_card(
+                card_msg_id = await run_card.open_card(
                     lambda: (
                         bot.feishu.reply_card(clicked_msg_id, loading=True)
                         if is_group and clicked_msg_id
@@ -5816,7 +5815,7 @@ async def _handle_spawn(
             session = await bot.store.get_current(user_id, chat_id)
 
             try:
-                card_msg_id = await _open_run_card(lambda: bot.feishu.reply_card(anchor_message_id, loading=True))
+                card_msg_id = await run_card.open_card(lambda: bot.feishu.reply_card(anchor_message_id, loading=True))
             except Exception as e:
                 log(tag, "spawn", "error", f"占位卡片发送失败: {e}")
                 try:
@@ -7187,7 +7186,7 @@ async def _deliver_followup_inner(
                 pass
         try:
             session = await bot.store.get_current(user_id, chat_id)
-            card_msg_id = await _open_run_card(lambda: bot.feishu.reply_card(anchor_message_id, loading=True))
+            card_msg_id = await run_card.open_card(lambda: bot.feishu.reply_card(anchor_message_id, loading=True))
         except Exception as e:
             log(tag, "steer", "error", f"续跑前置失败: {type(e).__name__}: {e}")
             try:
