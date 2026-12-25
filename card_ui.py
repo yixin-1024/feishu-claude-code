@@ -79,6 +79,11 @@ def summary_text(text: str, limit: int = 60) -> str:
     return ""
 
 
+def with_icon(icon: str, text: str) -> str:
+    """文案自己已经带着这个图标开头，就不再加一个。"""
+    return text if text.startswith(icon) else f"{icon} {text}"
+
+
 def md_chunks(content: str, size: int = MD_CHUNK) -> list[str]:
     """按行把长 markdown 切成不超过 size 的若干段；单行超长就硬切。"""
     if len(content) <= size:

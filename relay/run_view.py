@@ -134,10 +134,10 @@ def final_run_parts(
     body = card_ui.md(body_md or "（无输出）")
     if footer_md:
         body.append(card_ui.note(footer_md))
-    prefix = {"done": "✅ ", "error": "❌ ", "incomplete": "⚠️ ", "stopped": "⏹ "}.get(status, "")
+    icon = {"done": "✅", "error": "❌", "incomplete": "⚠️", "stopped": "⏹"}[status]
     return {
         "head": card_ui.header(status, title, tags=_header_tags(model, effort)),
-        "summary": prefix + (card_ui.summary_text(body_md) or card_ui.STATUS_STYLES[status][1]),
+        "summary": card_ui.with_icon(icon, card_ui.summary_text(body_md) or card_ui.STATUS_STYLES[status][1]),
         "lead": _process_panel(panel_title, tools_full, process_text),
         "body": body,
     }

@@ -330,5 +330,7 @@ def answered_card(ask: PendingAsk, answers: dict) -> tuple[dict, str]:
 def expired_card(ask: PendingAsk, reason: str) -> tuple[dict, str]:
     lines = [f"~~{q['question']}~~" for q in ask.questions]
     text = "\n".join(lines) + f"\n\n{reason}"
-    card = card_ui.card(card_ui.md(text), head=card_ui.header("expired", force=True), summary="⌛ " + reason[:40])
+    card = card_ui.card(
+        card_ui.md(text), head=card_ui.header("expired", force=True), summary=card_ui.with_icon("⌛", reason[:40])
+    )
     return card, "⌛ " + text

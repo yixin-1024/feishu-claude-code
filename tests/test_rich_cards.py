@@ -874,3 +874,18 @@ async def test_other_card_errors_still_propagate():
     with pytest.raises(feishu_client.FeishuApiError):
         await c.patch_card("om_1", card_ui.card(card_ui.md("hi")), "hi")
     assert c.client.im.v1.message.apatch.await_count == 1
+
+
+@pytest.mark.parametrize(
+    ("status", "body", "summary"),
+    [
+        ("error", "❌ Agent 执行出错：炸了", "❌ Agent 执行出错：炸了"),
+        ("incomplete", "⚠️ 任务未完成：没做完", "⚠️ 任务未完成：没做完"),
+        ("done", "改好了", "✅ 改好了"),
+        ("done", "", "✅ 已完成"),
+    ],
+)
+def test_final_summary_has_one_status_icon(status, body, summary):
+    """会话列表里那一行预览以前是「❌ ❌ Agent 执行出错」：正文自己带了图标，拼摘要时又加一个。"""
+    parts = run_view.final_run_parts(status=status, elapsed=1, model="", tools_full=[], process_text="", body_md=body)
+    assert parts["summary"] == summary

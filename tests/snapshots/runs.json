@@ -1845,7 +1845,7 @@
     ],
     [
      "== ❌ 出错了 · 0s (red) #opus[1m]",
-     "摘要| ❌ ❌ Agent 执行出错：TypeError: FakeRun.tool() got multiple values …",
+     "摘要| ❌ Agent 执行出错：TypeError: FakeRun.tool() got multiple values …",
      "<折叠> 🔍 出错前的进度 · 1 步（点开看）",
      "  md| 🔧 **执行命令：** `ls`",
      "md| ❌ Agent 执行出错：TypeError: FakeRun.tool() got multiple values for argument 'name'"
@@ -3564,7 +3564,7 @@
     ],
     [
      "== ⌛ 已失效 (grey)",
-     "摘要| ⌛ ⌛ 0 分钟没人回答，AI 先把问题写进回复里了。",
+     "摘要| ⌛ 0 分钟没人回答，AI 先把问题写进回复里了。",
      "md| ~~发到哪个环境？~~\n\n⌛ 0 分钟没人回答，AI 先把问题写进回复里了。"
     ]
    ],
@@ -4168,7 +4168,7 @@
     ],
     [
      "== ⌛ 已失效 (grey)",
-     "摘要| ⌛ ⌛ 任务已经结束，这个问题失效了。",
+     "摘要| ⌛ 任务已经结束，这个问题失效了。",
      "md| ~~发到哪个环境？~~\n\n⌛ 任务已经结束，这个问题失效了。"
     ]
    ]
@@ -4319,7 +4319,7 @@
     ],
     [
      "== ❌ 出错了 · 0s (red) #opus[1m]",
-     "摘要| ❌ ❌ Agent 执行出错：RuntimeError: exit code 1: boom",
+     "摘要| ❌ Agent 执行出错：RuntimeError: exit code 1: boom",
      "<折叠> 🔍 出错前的进度 · 1 步（点开看）",
      "  md| 🔧 **执行命令：** `make test`",
      "  md| 跑到一半",
@@ -4422,7 +4422,7 @@
     "❌ Agent 执行出错：RuntimeError: 起不来",
     [
      "== ❌ 出错了 · 0s (red) #opus[1m]",
-     "摘要| ❌ ❌ Agent 执行出错：RuntimeError: 起不来",
+     "摘要| ❌ Agent 执行出错：RuntimeError: 起不来",
      "md| ❌ Agent 执行出错：RuntimeError: 起不来"
     ]
    ],
@@ -4574,7 +4574,7 @@
     ],
     [
      "== ❌ 出错了 · 1h00m (red) #opus[1m]",
-     "摘要| ❌ ❌ Agent 执行出错：RuntimeError: ⏱ 超过 3600s 没有任何输出，已强制结束",
+     "摘要| ❌ Agent 执行出错：RuntimeError: ⏱ 超过 3600s 没有任何输出，已强制结束",
      "<折叠> 🔍 出错前的进度 · 1 步（点开看）",
      "  md| 🔧 **执行命令：** `tail -f x.log`",
      "md| ❌ Agent 执行出错：RuntimeError: ⏱ 超过 3600s 没有任何输出，已强制结束\n\n💾 上下文已保留，发『继续』即可接着上次进度跑。"
@@ -4732,7 +4732,7 @@
     ],
     [
      "== ⚠️ 没跑完 · 0s (orange) #opus[1m]",
-     "摘要| ⚠️ ⚠️ 任务未完成：自动续跑 3 轮后仍有未完成的步骤",
+     "摘要| ⚠️ 任务未完成：自动续跑 3 轮后仍有未完成的步骤",
      "<折叠> 🔍 已执行的进度 · 1 步（点开看）",
      "  md| 🔧 **执行命令：** `make test`",
      "  md| 跑到一半",
@@ -4842,7 +4842,7 @@
     "❌ Agent 执行出错：Claude Code 无法解析本机配置文件的 JSON，本轮未能启动。请在配置修复后重发原消息。",
     [
      "== ❌ 出错了 · 0s (red) #opus[1m]",
-     "摘要| ❌ ❌ Agent 执行出错：Claude Code 无法解析本机配置文件的 JSON，本轮未能启动。请在配置修复后重发原…",
+     "摘要| ❌ Agent 执行出错：Claude Code 无法解析本机配置文件的 JSON，本轮未能启动。请在配置修复后重发原…",
      "md| ❌ Agent 执行出错：Claude Code 无法解析本机配置文件的 JSON，本轮未能启动。请在配置修复后重发原消息。"
     ]
    ],
@@ -4998,7 +4998,7 @@
     ],
     [
      "== ❌ 出错了 · 0s (red) #opus[1m]",
-     "摘要| ❌ ❌ Agent 执行出错：RuntimeError: This content was flagged for pos…",
+     "摘要| ❌ Agent 执行出错：RuntimeError: This content was flagged for pos…",
      "<折叠> 🔍 出错前的进度 · 1 步（点开看）",
      "  md| 🔧 **执行命令：** `make test`",
      "  md| 跑到一半",
@@ -5135,7 +5135,7 @@
     ],
     [
      "== ❌ 出错了 · 0s (red) #opus[1m]",
-     "摘要| ❌ ❌ Agent 执行出错：RuntimeError: 进程没了",
+     "摘要| ❌ Agent 执行出错：RuntimeError: 进程没了",
      "<折叠> 🔍 出错前的进度（点开看）",
      "  md| 在做",
      "md| ❌ Agent 执行出错：RuntimeError: 进程没了\n\n📭 任务中途补充的这些话还没来得及处理，需要的话请重发：\n- 顺便把 README 也改了"
@@ -5693,7 +5693,7 @@
     ],
     [
      "== ❌ 出错了 · 10s (red) #opus[1m]",
-     "摘要| ❌ ❌ 自动重试 1 次后仍失败：RuntimeError: Claude 客户端疑似 hung：600s 无输出",
+     "摘要| ❌ 自动重试 1 次后仍失败：RuntimeError: Claude 客户端疑似 hung：600s 无输出",
      "<折叠> 🔍 出错前的进度 · 1 步（点开看）",
      "  md| 🔧 **执行命令：** `make test`",
      "  md| 跑到一半跑到一半",
@@ -5850,7 +5850,7 @@
     ],
     [
      "== ❌ 出错了 · 0s (red) #opus[1m]",
-     "摘要| ❌ ❌ Agent 执行出错：RuntimeError: Claude 客户端疑似 hung：600s 无输出",
+     "摘要| ❌ Agent 执行出错：RuntimeError: Claude 客户端疑似 hung：600s 无输出",
      "<折叠> 🔍 出错前的进度 · 1 步（点开看）",
      "  md| 🔧 **执行命令：** `make test`",
      "  md| 跑到一半",
@@ -6626,7 +6626,7 @@
     ],
     [
      "== ❌ 出错了 · 1m40s (red) #opus[1m]",
-     "摘要| ❌ ❌ 自动重试 3 次后仍失败：RuntimeError: API Error: 529 overloaded",
+     "摘要| ❌ 自动重试 3 次后仍失败：RuntimeError: API Error: 529 overloaded",
      "<折叠> 🔍 出错前的进度 · 1 步（点开看）",
      "  md| 🔧 **执行命令：** `make test`",
      "  md| 跑到一半",
@@ -6965,7 +6965,7 @@
     ],
     [
      "== ❌ 出错了 · 0s (red) #opus[1m]",
-     "摘要| ❌ ❌ Agent 执行出错：RuntimeError: API Error: closed",
+     "摘要| ❌ Agent 执行出错：RuntimeError: API Error: closed",
      "<折叠> 🔍 出错前的进度 · 1 步（点开看）",
      "  md| 🔧 **执行命令：** `make test`",
      "  md| 跑到一半",
@@ -7575,7 +7575,7 @@
     ],
     [
      "== ❌ 出错了 · 0s (red) #opus[1m]",
-     "摘要| ❌ ❌ Agent 执行出错：RuntimeError: API Error: safeguards flagged th…",
+     "摘要| ❌ Agent 执行出错：RuntimeError: API Error: safeguards flagged th…",
      "<折叠> 🔍 出错前的进度 · 1 步（点开看）",
      "  md| 🔧 **执行命令：** `make test`",
      "  md| 跑到一半",
@@ -8187,7 +8187,7 @@
     ],
     [
      "== ❌ 出错了 · 0s (red) #opus[1m]",
-     "摘要| ❌ ❌ Agent 执行出错：RuntimeError: Claude Max 用量已达上限：You've hit you…",
+     "摘要| ❌ Agent 执行出错：RuntimeError: Claude Max 用量已达上限：You've hit you…",
      "<折叠> 🔍 出错前的进度 · 1 步（点开看）",
      "  md| 🔧 **执行命令：** `make test`",
      "  md| 跑到一半",
@@ -8454,7 +8454,7 @@
     ],
     [
      "== ❌ 出错了 · 0s (red) #opus[1m]",
-     "摘要| ❌ ❌ Agent 执行出错：RuntimeError: Failed to authenticate: OAuth to…",
+     "摘要| ❌ Agent 执行出错：RuntimeError: Failed to authenticate: OAuth to…",
      "<折叠> 🔍 出错前的进度 · 1 步（点开看）",
      "  md| 🔧 **执行命令：** `make test`",
      "  md| 跑到一半",
@@ -8668,7 +8668,7 @@
     ],
     [
      "== ❌ 出错了 · 0s (red) #gpt-6.3-astra",
-     "摘要| ❌ ❌ Agent 执行出错：RuntimeError: You've hit your usage limit. Upg…",
+     "摘要| ❌ Agent 执行出错：RuntimeError: You've hit your usage limit. Upg…",
      "<折叠> 🔍 出错前的进度 · 1 步（点开看）",
      "  md| 🔧 **执行命令：** `make test`",
      "md| ❌ Agent 执行出错：RuntimeError: You've hit your usage limit. Upgrade to Pro or try again later."
@@ -14238,7 +14238,7 @@
     "❌ Agent 执行出错：RuntimeError: 机器连不上",
     [
      "== ❌ 出错了 · 0s (red) #opus[1m] #high",
-     "摘要| ❌ ❌ Agent 执行出错：RuntimeError: 机器连不上",
+     "摘要| ❌ Agent 执行出错：RuntimeError: 机器连不上",
      "md| ❌ Agent 执行出错：RuntimeError: 机器连不上"
     ]
    ],
