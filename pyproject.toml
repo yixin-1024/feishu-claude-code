@@ -66,3 +66,7 @@ ignore = [
 [tool.ruff.lint.mccabe]
 # 新函数超过这个就该拆。以前的大函数各自带 noqa: C901，拆小后 RUF100 会要求删掉那个 noqa
 max-complexity = 25
+
+[tool.ruff.format]
+# 参数放得下一行就放一行，不因为末尾有逗号就强拆成一行一个
+skip-magic-trailing-comma = true

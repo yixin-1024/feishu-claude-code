@@ -71,28 +71,35 @@ _WS_CATALOG = _workspace_catalog()
 
 # 有工作域表才把 workspace 参数 + 路由说明挂出去；没配置时工具说明与从前逐字一致。
 _WS_DOC = (
-    "WORKSPACE ROUTING (choose the RIGHT Lark group): each configured workspace is one "
-    "project = one Lark group = one working directory. Pass `workspace` to run the "
-    "sub-task in THAT project's group/dir; omit it to keep the task in the CURRENT group. "
-    "**When the user names a project or system, you MUST route to its workspace instead of "
-    "defaulting to the current group** —— 用户说「去 KYT 查一下」「SPX 那边改个接口」就传对应的 "
-    "workspace，别把活留在当前群（当前群往往是另一摊活、另一个目录）。Configured workspaces:\n"
-    + _WS_CATALOG + "\n"
-) if _WS_CATALOG else ""
+    (
+        "WORKSPACE ROUTING (choose the RIGHT Lark group): each configured workspace is one "
+        "project = one Lark group = one working directory. Pass `workspace` to run the "
+        "sub-task in THAT project's group/dir; omit it to keep the task in the CURRENT group. "
+        "**When the user names a project or system, you MUST route to its workspace instead of "
+        "defaulting to the current group** —— 用户说「去 KYT 查一下」「SPX 那边改个接口」就传对应的 "
+        "workspace，别把活留在当前群（当前群往往是另一摊活、另一个目录）。Configured workspaces:\n" + _WS_CATALOG + "\n"
+    )
+    if _WS_CATALOG
+    else ""
+)
 
 # 参数说明里只列名字（各自是干什么的已经在工具 description 的清单里写过一遍了，
 # 再抄一遍纯粹是把同样的几百 token 收两次费）。
 _WS_NAMES = " | ".join(_workspaces.names()) if (_workspaces and _WS_CATALOG) else ""
 
-_WS_PARAM = {
-    "type": "string",
-    "description": (
-        "Optional target WORKSPACE (project) — routes this task to that project's Lark "
-        "group and working directory. Case/spacing-insensitive, aliases accepted (see the "
-        "workspace list in this tool's description). Omit to use the CURRENT group "
-        "(previous behaviour). Configured: " + _WS_NAMES
-    ),
-} if _WS_CATALOG else None
+_WS_PARAM = (
+    {
+        "type": "string",
+        "description": (
+            "Optional target WORKSPACE (project) — routes this task to that project's Lark "
+            "group and working directory. Case/spacing-insensitive, aliases accepted (see the "
+            "workspace list in this tool's description). Omit to use the CURRENT group "
+            "(previous behaviour). Configured: " + _WS_NAMES
+        ),
+    }
+    if _WS_CATALOG
+    else None
+)
 
 SERVER_NAME = "cc-lark"
 SERVER_VERSION = "0.1.0"
@@ -222,7 +229,8 @@ def _urlopen_retry_refused(req, timeout: int):
         except (urllib.error.URLError, ConnectionRefusedError) as e:
             reason = getattr(e, "reason", e)
             refused = isinstance(reason, ConnectionRefusedError) or (
-                isinstance(reason, OSError) and reason.errno == errno.ECONNREFUSED)
+                isinstance(reason, OSError) and reason.errno == errno.ECONNREFUSED
+            )
             if not refused or _time.monotonic() >= deadline:
                 raise
             _time.sleep(delay)
@@ -237,10 +245,7 @@ def _post_json(path: str, payload: dict, timeout: int = 35) -> dict:
     body 不是 JSON / 读不出来也只退化成可读的 ok=false，绝不抛解析异常。
     连不上 / 超时这类真·传输失败仍向上抛，由调用方的 except 兜底。"""
     req = urllib.request.Request(
-        f"{_control_base()}{path}",
-        data=json.dumps(payload).encode("utf-8"),
-        headers=_control_headers(),
-        method="POST",
+        f"{_control_base()}{path}", data=json.dumps(payload).encode("utf-8"), headers=_control_headers(), method="POST"
     )
     try:
         with _urlopen_retry_refused(req, timeout) as resp:
@@ -251,9 +256,7 @@ def _post_json(path: str, payload: dict, timeout: int = 35) -> dict:
 
 def _get_json(path: str, timeout: int = 35) -> dict:
     """GET 一个本机 control 端点（/reload 是 GET）。错误处理同 _post_json。"""
-    req = urllib.request.Request(
-        f"{_control_base()}{path}", headers=_control_headers(), method="GET"
-    )
+    req = urllib.request.Request(f"{_control_base()}{path}", headers=_control_headers(), method="GET")
     try:
         with _urlopen_retry_refused(req, timeout) as resp:
             return _decode_body(path, _read_body(resp))
@@ -326,15 +329,12 @@ CANCEL_WAKE_TOOL = {
         "properties": {
             "thread_id": {
                 "type": "string",
-                "description": (
-                    "Optional Lark thread id (omt_…). Defaults to the current thread."
-                ),
+                "description": ("Optional Lark thread id (omt_…). Defaults to the current thread."),
             },
             "job_id": {
                 "type": "string",
                 "description": (
-                    "Optional specific wake job id (wake-…). If omitted, cancels all pending "
-                    "wakes for the thread."
+                    "Optional specific wake job id (wake-…). If omitted, cancels all pending wakes for the thread."
                 ),
             },
         },
@@ -361,22 +361,22 @@ DISPATCH_TASK_TOOL = {
         "worker has none of your context. HARD LIMIT: the bot enforces a PER-GROUP concurrency "
         f"cap ({_DISPATCH_CAP} on this machine; excess dispatches in the same group are rejected) — dispatch in waves "
         "and wait for the prior wave before launching the next. The recipient is supplied automatically. "
-        + _WS_DOC +
-        "AUTO-REPORT: each sub-agent posts a completion line back to YOUR thread when it "
+        + _WS_DOC
+        + "AUTO-REPORT: each sub-agent posts a completion line back to YOUR thread when it "
         "finishes (even if it crashes), and once the WHOLE wave is done you are automatically "
         "woken with each sub-agent's ACTUAL RESULT inlined in the wake message — so you may "
         "dispatch a wave and simply END THE TURN; you'll be brought back with all results in "
         "hand to aggregate, no read_thread needed (read_thread is only for full detail). "
         "CROSS-AGENT: by default the worker runs the SAME backend as you (e.g. Claude). Pass "
         "`agent` to run the worker on a DIFFERENT agent/backend loaded in this bot — e.g. "
-        "agent=\"gpt\" runs it on the codex(GPT) bot, letting Claude delegate a sub-task to GPT "
-        "(or \"gemini\"/\"mimo\", or an exact profile name). The target agent's bot must be a "
+        'agent="gpt" runs it on the codex(GPT) bot, letting Claude delegate a sub-task to GPT '
+        '(or "gemini"/"mimo", or an exact profile name). The target agent\'s bot must be a '
         "member of this group; if it isn't the dispatch returns a clear error. The auto-report "
         "and wake still come back to YOU regardless of which agent ran the worker. "
         "MODEL/EFFORT: the worker starts a FRESH session and does NOT inherit the /model or "
         "/effort of this thread — it runs on the bot's default model. Pass `model` / `effort` "
-        "to pick per-worker, e.g. model=\"opus\" for the heavy implementation worker and "
-        "model=\"fable\" for a second opinion, or model=\"haiku\" for cheap grunt work."
+        'to pick per-worker, e.g. model="opus" for the heavy implementation worker and '
+        'model="fable" for a second opinion, or model="haiku" for cheap grunt work.'
     ),
     "inputSchema": {
         "type": "object",
@@ -395,8 +395,8 @@ DISPATCH_TASK_TOOL = {
                     "Optional target agent/backend for the worker (CROSS-AGENT dispatch). "
                     "Accepts a family alias — " + _ALIAS_DOC + " — or an exact loaded "
                     "profile name. Omit to run the worker on your own backend (default). "
-                    "When the user names an agent out loud (\"派给 agy\", \"让 GPT 做\", "
-                    "\"用 antigravity\"), pass it here instead of silently falling back to "
+                    'When the user names an agent out loud ("派给 agy", "让 GPT 做", '
+                    '"用 antigravity"), pass it here instead of silently falling back to '
                     "the default."
                 ),
             },
@@ -406,7 +406,7 @@ DISPATCH_TASK_TOOL = {
                     "Optional model for THIS worker — an alias ('fable', 'opus', 'sonnet', "
                     "'haiku', 'opusplan', 'codex', 'gemini', ...) or a full model id. Must "
                     "belong to the target agent's backend (don't pass 'fable' with "
-                    "agent=\"gpt\"). Omit to use that bot's default model."
+                    'agent="gpt"). Omit to use that bot\'s default model.'
                 ),
             },
             "effort": {
@@ -445,8 +445,8 @@ HANDOVER_TOOL = {
         "vs assumed. It is persisted to a file so the successor can re-read it later, and it is "
         "also posted in the new thread so the user can see what was handed over. Keep it "
         "compressed (a briefing, not a context dump) — oversized briefs are rejected. "
-        "CROSS-AGENT: pass `agent` to hand the task to a DIFFERENT backend — e.g. agent=\"gpt\" "
-        "hands it to the codex(GPT) bot, or \"gemini\"/\"mimo\"/an exact profile name. The "
+        'CROSS-AGENT: pass `agent` to hand the task to a DIFFERENT backend — e.g. agent="gpt" '
+        'hands it to the codex(GPT) bot, or "gemini"/"mimo"/an exact profile name. The '
         "target agent's bot must be a member of this group. "
         "After a successful handover: tell the user in one line that the task moved (include the "
         "returned thread_id) and END YOUR TURN — do not keep working on it."
@@ -533,10 +533,7 @@ READ_THREAD_TOOL = {
     "inputSchema": {
         "type": "object",
         "properties": {
-            "thread_id": {
-                "type": "string",
-                "description": "The thread id (omt_…) returned by a prior dispatch_task.",
-            },
+            "thread_id": {"type": "string", "description": "The thread id (omt_…) returned by a prior dispatch_task."},
             "limit": {
                 "type": "integer",
                 "minimum": 1,
@@ -630,7 +627,8 @@ SCHEDULE_CRON_TOOL = {
             "dispatch_task; omit = current group). NOTE: a cron created into another "
             "workspace belongs to THAT group — list_crons / pause / cancel only see the "
             "群 they are called from, so manage it from there. "
-            if _WS_CATALOG else ""
+            if _WS_CATALOG
+            else ""
         )
         + "Because each run is a fresh session it does NOT inherit any /model "
         "or /effort set in this thread — pass `model` / `effort` if the task needs a "
@@ -640,7 +638,10 @@ SCHEDULE_CRON_TOOL = {
     "inputSchema": {
         "type": "object",
         "properties": {
-            "cron": {"type": "string", "description": "5-field cron: 'minute hour dom month dow' (Asia/Shanghai). dow: prefer names (mon, mon-fri); numbers are 0=Mon … 6=Sun, NOT standard crontab."},
+            "cron": {
+                "type": "string",
+                "description": "5-field cron: 'minute hour dom month dow' (Asia/Shanghai). dow: prefer names (mon, mon-fri); numbers are 0=Mon … 6=Sun, NOT standard crontab.",
+            },
             "prompt": {"type": "string", "description": "Self-contained instruction run at each scheduled time."},
             "title": {"type": "string", "description": "Optional short title for the recurring topic."},
             "once": {
@@ -695,11 +696,7 @@ CANCEL_CRON_TOOL = {
         "entry is archived under data/agent_crons/removed/ so it can be restored by hand. "
         "To stop a task only temporarily, use pause_cron instead."
     ),
-    "inputSchema": {
-        "type": "object",
-        "properties": {"name": _NAME_PROP},
-        "required": ["name"],
-    },
+    "inputSchema": {"type": "object", "properties": {"name": _NAME_PROP}, "required": ["name"]},
 }
 
 PAUSE_CRON_TOOL = {
@@ -710,11 +707,7 @@ PAUSE_CRON_TOOL = {
         "Paused tasks are shown by list_crons under a 'paused' section. Only tasks belonging "
         "to THIS chat can be paused."
     ),
-    "inputSchema": {
-        "type": "object",
-        "properties": {"name": _NAME_PROP},
-        "required": ["name"],
-    },
+    "inputSchema": {"type": "object", "properties": {"name": _NAME_PROP}, "required": ["name"]},
 }
 
 RESUME_CRON_TOOL = {
@@ -723,11 +716,7 @@ RESUME_CRON_TOOL = {
         "Re-activate a task previously paused with pause_cron. It starts firing again "
         "immediately (no bot restart), on its original cron schedule."
     ),
-    "inputSchema": {
-        "type": "object",
-        "properties": {"name": _NAME_PROP},
-        "required": ["name"],
-    },
+    "inputSchema": {"type": "object", "properties": {"name": _NAME_PROP}, "required": ["name"]},
 }
 
 UPDATE_CRON_TOOL = {
@@ -744,8 +733,14 @@ UPDATE_CRON_TOOL = {
         "type": "object",
         "properties": {
             "name": _NAME_PROP,
-            "cron": {"type": "string", "description": "New 5-field cron: 'minute hour dom month dow' (Asia/Shanghai). dow: prefer names (mon, mon-fri); numbers are 0=Mon … 6=Sun, NOT standard crontab."},
-            "prompt": {"type": "string", "description": "New self-contained instruction to run at each scheduled time (replaces the old one)."},
+            "cron": {
+                "type": "string",
+                "description": "New 5-field cron: 'minute hour dom month dow' (Asia/Shanghai). dow: prefer names (mon, mon-fri); numbers are 0=Mon … 6=Sun, NOT standard crontab.",
+            },
+            "prompt": {
+                "type": "string",
+                "description": "New self-contained instruction to run at each scheduled time (replaces the old one).",
+            },
             "title": {"type": "string", "description": "New topic title for each run."},
             "model": {
                 "type": "string",
@@ -829,8 +824,7 @@ SET_MODEL_EFFORT_TOOL = {
 TASK_RESULT_TOOL = {
     "name": "get_task_result",
     "description": "Read authoritative running/completed/failed/cancelled status and result of a task dispatched by this caller. Use thread_id from dispatch_task. Does not start or resume any task.",
-    "inputSchema": {"type": "object", "properties": {
-        "thread_id": {"type": "string"}}, "required": ["thread_id"]},
+    "inputSchema": {"type": "object", "properties": {"thread_id": {"type": "string"}}, "required": ["thread_id"]},
 }
 
 # 按闸门装配 tools/list —— 关掉的能力这里就不出现，agent 看都看不到。
@@ -839,8 +833,7 @@ if _ALLOW_WAKE:
     TOOLS.append(WAKE_TOOL)
     TOOLS.append(CANCEL_WAKE_TOOL)
 if _ALLOW_DISPATCH:
-    TOOLS += [DISPATCH_TASK_TOOL, HANDOVER_TOOL, READ_THREAD_TOOL,
-              APPEND_TASK_TOOL, STEER_TASK_TOOL, TASK_RESULT_TOOL]
+    TOOLS += [DISPATCH_TASK_TOOL, HANDOVER_TOOL, READ_THREAD_TOOL, APPEND_TASK_TOOL, STEER_TASK_TOOL, TASK_RESULT_TOOL]
 if _ALLOW_SELF_TUNE:
     TOOLS.append(SET_MODEL_EFFORT_TOOL)
 if _ALLOW_CRON:
@@ -851,6 +844,7 @@ if _ALLOW_CRON:
 
 
 # ── 工具实现 ──────────────────────────────────────────────────
+
 
 def _tool_wake_me_in(args: dict) -> dict:
     """返回 MCP tools/call 的 result（{content:[...], isError?}）。"""
@@ -919,16 +913,9 @@ def _tool_cancel_wake(args: dict) -> dict:
     profile = (os.environ.get("CC_LARK_PROFILE") or "").strip() or None
 
     if not thread_id and not job_id:
-        return _err(
-            "No Lark thread context available. Pass `thread_id` or `job_id` explicitly."
-        )
+        return _err("No Lark thread context available. Pass `thread_id` or `job_id` explicitly.")
 
-    payload = {
-        "profile": profile,
-        "chat_id": chat_id,
-        "thread_id": thread_id,
-        "job_id": job_id,
-    }
+    payload = {"profile": profile, "chat_id": chat_id, "thread_id": thread_id, "job_id": job_id}
     try:
         body = _post_json("/wake/cancel", payload, timeout=10)
     except Exception as e:
@@ -1015,8 +1002,7 @@ def _tool_dispatch_task(args: dict) -> dict:
     user_id = (os.environ.get("CC_LARK_USER_ID") or "").strip()
     if not chat_id and not workspace:
         return _err(
-            "No Lark group context — dispatch_task only works inside a cc-lark group "
-            "session. (CC_LARK_CHAT_ID unset.)"
+            "No Lark group context — dispatch_task only works inside a cc-lark group session. (CC_LARK_CHAT_ID unset.)"
         )
     payload = {
         "profile": profile,
@@ -1036,8 +1022,9 @@ def _tool_dispatch_task(args: dict) -> dict:
         # 语音对讲这类「派完就挂电话」的场景要把它关掉：否则活明明派去了别的工作域，
         # 子任务回报和批次汇总却全灌回发起方的话题里。同 handover 的取舍。
         "parent_thread": "" if _NO_REPORT_BACK else (os.environ.get("CC_LARK_THREAD_ID") or "").strip(),
-        "parent_anchor": "" if _NO_REPORT_BACK else (
-            os.environ.get("CC_LARK_ANCHOR") or os.environ.get("CC_LARK_MESSAGE_ID") or "").strip(),
+        "parent_anchor": ""
+        if _NO_REPORT_BACK
+        else (os.environ.get("CC_LARK_ANCHOR") or os.environ.get("CC_LARK_MESSAGE_ID") or "").strip(),
     }
     try:
         body = _post_json("/dispatch", payload)
@@ -1049,9 +1036,7 @@ def _tool_dispatch_task(args: dict) -> dict:
     agent_note = ""
     if body.get("agent"):
         agent_note = f" on agent {body.get('agent')}[{body.get('agent_runner')}]"
-    agent_note += "".join(
-        f" ({k}={body.get(k)})" for k in ("model", "effort") if body.get(k)
-    )
+    agent_note += "".join(f" ({k}={body.get(k)})" for k in ("model", "effort") if body.get(k))
     stale = _stale_routing_warning(workspace, body)
     where = ""
     if body.get("workspace"):
@@ -1059,34 +1044,40 @@ def _tool_dispatch_task(args: dict) -> dict:
         if body.get("cwd"):
             where += f" ({body['cwd']})"
     result = _ok(
-        stale +
-        f"✅ Dispatched a sub-agent{agent_note}{where} in a new thread. thread_id={body.get('thread_id')} "
+        stale + f"✅ Dispatched a sub-agent{agent_note}{where} in a new thread. thread_id={body.get('thread_id')} "
         f"(active {body.get('active_after')}/{body.get('cap')} in that group). "
         f"It runs autonomously — poll its progress/result later with "
-        f"read_thread(thread_id=\"{body.get('thread_id')}\")."
+        f'read_thread(thread_id="{body.get("thread_id")}").'
     )
-    result["structuredContent"] = {k: body.get(k) for k in (
-        "thread_id", "chat_id", "agent", "workspace", "anchor_message_id")}
+    result["structuredContent"] = {
+        k: body.get(k) for k in ("thread_id", "chat_id", "agent", "workspace", "anchor_message_id")
+    }
     try:
         import task_results
-        available = task_results.get(body.get("thread_id"), profile=profile,
-                                     user_id=user_id).get("status") != "unavailable"
+
+        available = (
+            task_results.get(body.get("thread_id"), profile=profile, user_id=user_id).get("status") != "unavailable"
+        )
     except Exception:
         available = False
     result["structuredContent"]["callback_available"] = available
     if not available:
         result["content"][0]["text"] += (
             "\nCompletion callback is not available for this task. "
-            "Do not promise an automatic voice notification; the cc-lark bot may need /restart.")
+            "Do not promise an automatic voice notification; the cc-lark bot may need /restart."
+        )
     return result
 
 
 def _tool_get_task_result(args: dict) -> dict:
     import task_results
+
     try:
-        record = task_results.get(args.get("thread_id"),
-                                  profile=os.environ.get("CC_LARK_PROFILE", ""),
-                                  user_id=os.environ.get("CC_LARK_USER_ID", ""))
+        record = task_results.get(
+            args.get("thread_id"),
+            profile=os.environ.get("CC_LARK_PROFILE", ""),
+            user_id=os.environ.get("CC_LARK_USER_ID", ""),
+        )
     except (ValueError, PermissionError) as e:
         return _err(str(e))
     except Exception:
@@ -1100,6 +1091,7 @@ def _tool_handover(args: dict) -> dict:
     与 _tool_dispatch_task 的差别在**语义**而非管道：这里不传父上下文（parent_thread /
     parent_anchor），所以 bot 侧不登记回报闭环——接手方对用户负责，不回报移交方。
     """
+
     def _field(name: str):
         # 模型也爱把 completed / remaining 写成 list；原样转给 bot 侧统一归一。
         value = args.get(name)
@@ -1118,8 +1110,7 @@ def _tool_handover(args: dict) -> dict:
     user_id = (os.environ.get("CC_LARK_USER_ID") or "").strip()
     if not chat_id:
         return _err(
-            "No Lark group context — handover only works inside a cc-lark group session. "
-            "(CC_LARK_CHAT_ID unset.)"
+            "No Lark group context — handover only works inside a cc-lark group session. (CC_LARK_CHAT_ID unset.)"
         )
     payload = {
         "profile": profile,
@@ -1194,8 +1185,12 @@ def _post_steer(args: dict, *, stop_first: bool, verb: str) -> dict:
     if not chat_id:
         return _err(f"No Lark group context — {verb} only works inside a cc-lark group session.")
     payload = {
-        "profile": profile, "chat_id": chat_id, "user_id": user_id,
-        "thread_id": thread_id, "instruction": message.strip(), "stop_first": stop_first,
+        "profile": profile,
+        "chat_id": chat_id,
+        "user_id": user_id,
+        "thread_id": thread_id,
+        "instruction": message.strip(),
+        "stop_first": stop_first,
     }
     try:
         body = _post_json("/steer", payload)
@@ -1207,20 +1202,22 @@ def _post_steer(args: dict, *, stop_first: bool, verb: str) -> dict:
     if body.get("injected"):
         # bot 直接写进了正在跑的 claude 进程（运行中插话），没杀进程、没排队
         detail = (
-            "interrupted the running turn and the same process is continuing with the new "
-            "instruction — context intact" if stop_first else
-            "written into the running process; it runs right after the current turn"
+            "interrupted the running turn and the same process is continuing with the new instruction — context intact"
+            if stop_first
+            else "written into the running process; it runs right after the current turn"
         )
     elif stop_first:
-        detail = "stopped its current run and redirected it" if body.get("stopped") else \
-                 "no run was active — it will run the new instruction directly"
+        detail = (
+            "stopped its current run and redirected it"
+            if body.get("stopped")
+            else "no run was active — it will run the new instruction directly"
+        )
     else:
-        detail = "queued after the current run" if body.get("queued") else \
-                 "no run was active — it will run directly"
+        detail = "queued after the current run" if body.get("queued") else "no run was active — it will run directly"
     return _ok(
         f"✅ {verb} delivered to thread {body.get('thread_id') or thread_id} "
         f"by task owner {body.get('agent') or '(unspecified)'} ({detail}). "
-        f"Poll read_thread(thread_id=\"{thread_id}\") to see how it continues."
+        f'Poll read_thread(thread_id="{thread_id}") to see how it continues.'
     )
 
 
@@ -1257,8 +1254,7 @@ def _tool_set_model_effort(args: dict) -> dict:
         "profile": (os.environ.get("CC_LARK_PROFILE") or "").strip(),
         "chat_id": chat_id,
         "thread_id": thread_id,
-        "anchor_message_id": (os.environ.get("CC_LARK_ANCHOR")
-                              or os.environ.get("CC_LARK_MESSAGE_ID") or "").strip(),
+        "anchor_message_id": (os.environ.get("CC_LARK_ANCHOR") or os.environ.get("CC_LARK_MESSAGE_ID") or "").strip(),
         "user_id": (os.environ.get("CC_LARK_USER_ID") or "").strip(),
         "effort": effort,
         "model": model,
@@ -1272,7 +1268,7 @@ def _tool_set_model_effort(args: dict) -> dict:
     if not body.get("ok"):
         return _err(f"Not changed: {body.get('error', 'unknown error')}")
 
-    now = (f"model `{body.get('model_after')}`, effort `{body.get('effort_after')}`")
+    now = f"model `{body.get('model_after')}`, effort `{body.get('effort_after')}`"
     if not body.get("changed"):
         return _ok(
             f"ℹ️ Nothing changed — this thread is already on {now}. No new turn will be "
@@ -1316,10 +1312,14 @@ def _tool_schedule_cron(args: dict) -> dict:
     if not chat_id and not workspace:
         return _err("No Lark group context — schedule_cron only works inside a cc-lark group session.")
     payload = {
-        "profile": profile, "chat_id": chat_id, "user_id": user_id,
+        "profile": profile,
+        "chat_id": chat_id,
+        "user_id": user_id,
         # 空 = 在当前群循环；给了就按路由表改到那个工作域的群（bot 侧权威解析）
         "workspace": workspace,
-        "cron": cron, "prompt": prompt.strip(), "title": (args.get("title") or "").strip(),
+        "cron": cron,
+        "prompt": prompt.strip(),
+        "title": (args.get("title") or "").strip(),
         "model": (args.get("model") or "").strip(),
         "effort": (args.get("effort") or "").strip(),
     }
@@ -1333,31 +1333,25 @@ def _tool_schedule_cron(args: dict) -> dict:
         return _err(f"Failed to reach cc-lark scheduler: {type(e).__name__}: {e}")
     if not body.get("ok"):
         return _err(f"schedule_cron rejected: {body.get('error', 'unknown error')}")
-    over = "".join(
-        f", {k}={body.get(k)}" for k in ("model", "effort") if body.get(k)
-    )
+    over = "".join(f", {k}={body.get(k)}" for k in ("model", "effort") if body.get(k))
     stale = _stale_routing_warning(workspace, body)
     where = f" in workspace «{workspace}»" if workspace else ""
-    hint = (" It belongs to THAT group — list/pause/cancel it from there."
-            if workspace else " Use list_crons to review.")
+    hint = " It belongs to THAT group — list/pause/cancel it from there." if workspace else " Use list_crons to review."
     if once and not body.get("once"):
         # 常驻 bot 还是旧代码（没 /restart）：它不认 once，建出来的是按 cron 重复的任务
         return _ok(
-            stale +
-            f"⚠️ Task created{where}: {body.get('name')} — cron '{body.get('cron')}'{over}, "
+            stale + f"⚠️ Task created{where}: {body.get('name')} — cron '{body.get('cron')}'{over}, "
             f"next run {body.get('next_run')}. BUT the running bot is older than this tool and "
             "ignored `once`: this task is RECURRING. Either cancel_cron it after it has run, "
             "or cancel it now and create it again after the bot has been restarted."
         )
     if once:
         return _ok(
-            stale +
-            f"✅ One-off task created{where}: {body.get('name')} — runs once at "
+            stale + f"✅ One-off task created{where}: {body.get('name')} — runs once at "
             f"{body.get('next_run')}{over}, then deletes itself. It survives restarts.{hint}"
         )
     return _ok(
-        stale +
-        f"✅ Recurring task created{where}: {body.get('name')} — cron '{body.get('cron')}'{over}, "
+        stale + f"✅ Recurring task created{where}: {body.get('name')} — cron '{body.get('cron')}'{over}, "
         f"next run {body.get('next_run')}. It survives restarts.{hint}"
     )
 
@@ -1375,12 +1369,15 @@ def _tool_list_crons(args: dict) -> dict:
     jobs = body.get("jobs", [])
     sections = []
     if jobs:
-        sections.append("Scheduled jobs:\n" + "\n".join(
-            f"- {j.get('name')}　next={j.get('next_run')}"
-            + ("　(agent)" if j.get("agent_created") else "")
-            + ("　(runs once, then deletes itself)" if j.get("once") else "")
-            for j in jobs
-        ))
+        sections.append(
+            "Scheduled jobs:\n"
+            + "\n".join(
+                f"- {j.get('name')}　next={j.get('next_run')}"
+                + ("　(agent)" if j.get("agent_created") else "")
+                + ("　(runs once, then deletes itself)" if j.get("once") else "")
+                for j in jobs
+            )
+        )
     # 暂停中的任务已从 scheduler 摘掉，只有本地 sidecar 知道，得在这边补上。
     paused = []
     if cron_store is not None:
@@ -1389,11 +1386,12 @@ def _tool_list_crons(args: dict) -> dict:
         except Exception as e:
             _log(f"list_paused failed: {type(e).__name__}: {e}")
     if paused:
-        sections.append("Paused (not firing — resume_cron to re-activate):\n" + "\n".join(
-            f"- {p['name']}　cron='{p['cron']}'"
-            + (f"　{p['title']}" if p.get("title") else "")
-            for p in paused
-        ))
+        sections.append(
+            "Paused (not firing — resume_cron to re-activate):\n"
+            + "\n".join(
+                f"- {p['name']}　cron='{p['cron']}'" + (f"　{p['title']}" if p.get("title") else "") for p in paused
+            )
+        )
     if not sections:
         return _ok("No scheduled jobs.")
     return _ok("\n\n".join(sections))
@@ -1454,8 +1452,7 @@ def _tool_resume_cron(args: dict) -> dict:
 
 def _tool_update_cron(args: dict) -> dict:
     # 只把「显式传了的」字段往下送：没传 = 不动，传空串 = 清掉（model/effort）。
-    fields = {k: args[k] for k in ("cron", "prompt", "title", "model", "effort")
-              if isinstance(args.get(k), str)}
+    fields = {k: args[k] for k in ("cron", "prompt", "title", "model", "effort") if isinstance(args.get(k), str)}
     if not fields:
         return _err("Pass at least one of: cron / prompt / title / model / effort.")
     res = _cron_mutate(cron_store.update if cron_store else None, args.get("name"), **fields)
@@ -1493,6 +1490,7 @@ if _ALLOW_CRON:
 
 # ── JSON-RPC over stdio ───────────────────────────────────────
 
+
 def _handle(msg: dict):
     """处理一条 JSON-RPC 消息；返回要回写的 dict，或 None（通知 / 无需回应）。"""
     mid = msg.get("id")
@@ -1505,11 +1503,14 @@ def _handle(msg: dict):
 
     if method == "initialize":
         proto = params.get("protocolVersion") or DEFAULT_PROTOCOL
-        return _result(mid, {
-            "protocolVersion": proto,
-            "capabilities": {"tools": {"listChanged": False}},
-            "serverInfo": {"name": SERVER_NAME, "version": SERVER_VERSION},
-        })
+        return _result(
+            mid,
+            {
+                "protocolVersion": proto,
+                "capabilities": {"tools": {"listChanged": False}},
+                "serverInfo": {"name": SERVER_NAME, "version": SERVER_VERSION},
+            },
+        )
 
     if method == "ping":
         return _result(mid, {})
@@ -1587,7 +1588,7 @@ def _write_framed_message(out: dict) -> None:
 
 
 def main() -> None:
-    _log(f"start (callback={_control_base()} thread={os.environ.get('CC_LARK_THREAD_ID','-')[:14]})")
+    _log(f"start (callback={_control_base()} thread={os.environ.get('CC_LARK_THREAD_ID', '-')[:14]})")
     while True:
         try:
             msg = _read_framed_message()

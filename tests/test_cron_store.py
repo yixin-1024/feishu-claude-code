@@ -1,6 +1,5 @@
 """cron_store 的删/停/改：重点验「只动目标那几行、其余字节原样」和「跨群一律拒绝」。"""
 
-
 import pytest
 
 import cron_store
@@ -62,6 +61,7 @@ def ok_reload():
 
 # ── 切块 / 字段 ────────────────────────────────────────────────
 
+
 def test_split_join_is_byte_identical():
     preamble, blocks = cron_store.split_entries(YAML)
     assert [cron_store.field_value(b, "name") for b in blocks] == ["keep_me", "target", "not_mine"]
@@ -75,12 +75,15 @@ def test_block_comment_is_not_parsed_as_field():
     assert cron_store.field_value(target, "cron") == "50 13 * * 0"
 
 
-@pytest.mark.parametrize("raw,expected", [
-    ('key: plain value', "plain value"),
-    ('key: "0 9 * * *"', "0 9 * * *"),
-    ("key: 'it''s here'", "it's here"),
-    ('key: bare # trailing comment', "bare"),
-])
+@pytest.mark.parametrize(
+    "raw,expected",
+    [
+        ("key: plain value", "plain value"),
+        ('key: "0 9 * * *"', "0 9 * * *"),
+        ("key: 'it''s here'", "it's here"),
+        ("key: bare # trailing comment", "bare"),
+    ],
+)
 def test_scalar_parsing(raw, expected):
     assert cron_store.field_value([f"- {raw}"], "key") == expected
 
@@ -94,6 +97,7 @@ def test_emit_roundtrips_awkward_values():
 
 
 # ── 归属校验 ──────────────────────────────────────────────────
+
 
 def test_unexpanded_env_chat_id_is_never_in_scope():
     _, blocks = cron_store.split_entries(YAML)
@@ -109,6 +113,7 @@ def test_expanded_env_chat_id_is_in_scope(monkeypatch):
 
 
 # ── cancel ────────────────────────────────────────────────────
+
 
 def test_cancel_removes_only_target_and_keeps_everything_else(repo):
     res = cron_store.cancel("target", chat_id=CHAT, reload_fn=ok_reload)
@@ -143,6 +148,7 @@ def test_cancel_unknown_name(repo):
 
 
 # ── pause / resume ────────────────────────────────────────────
+
 
 def test_pause_then_resume_roundtrip(repo):
     before = _yaml(repo)
@@ -183,6 +189,7 @@ def test_resume_unknown(repo):
 
 # ── update ────────────────────────────────────────────────────
 
+
 def test_update_cron_touches_exactly_one_line(repo):
     before = _yaml(repo).split("\n")
     res = cron_store.update("target", chat_id=CHAT, reload_fn=ok_reload, cron="0 9 * * 1")
@@ -222,11 +229,11 @@ def test_update_rolls_back_when_scheduler_rejects(repo):
 
     def rejecting_reload():
         calls.append(1)
-        return {"ok": True, "removed": [], "added": [],
-                "errors": ["target: cron 非法 Wrong number of fields"]}
+        return {"ok": True, "removed": [], "added": [], "errors": ["target: cron 非法 Wrong number of fields"]}
 
-    res = cron_store.update("target", chat_id=CHAT, reload_fn=rejecting_reload,
-                            cron="not a cron", prompt="不该留下的 prompt")
+    res = cron_store.update(
+        "target", chat_id=CHAT, reload_fn=rejecting_reload, cron="not a cron", prompt="不该留下的 prompt"
+    )
     assert not res["ok"] and "已回滚" in res["error"]
     assert _yaml(repo) == before
     assert (repo / "data" / "agent_crons" / "target.md").read_text(encoding="utf-8") == before_prompt
@@ -235,8 +242,7 @@ def test_update_rolls_back_when_scheduler_rejects(repo):
 
 def test_update_ignores_unrelated_task_errors(repo):
     def noisy_reload():
-        return {"ok": True, "removed": [], "added": [],
-                "errors": ["some_other_task: profile 'x' 未加载"]}
+        return {"ok": True, "removed": [], "added": [], "errors": ["some_other_task: profile 'x' 未加载"]}
 
     res = cron_store.update("target", chat_id=CHAT, reload_fn=noisy_reload, title="新标题")
     assert res["ok"]

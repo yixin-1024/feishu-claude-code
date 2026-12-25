@@ -115,7 +115,7 @@ def test_first_turn_streams_tools_usage_and_final(fake):
 def test_resume_uses_native_thread_and_excludes_turns(fake):
     codex_bin, read_log = fake({"turns": [{"fixture": "turn_resume_recall.json"}]})
     text, thread_id, fresh = _run(
-        message="what was the secret word?", session_id="exec-made-thread-id", codex_bin=codex_bin,
+        message="what was the secret word?", session_id="exec-made-thread-id", codex_bin=codex_bin
     )
     assert text == "The secret word was MAGENTA-42.\nPINEAPPLE"
     assert thread_id == "exec-made-thread-id" and fresh is False
@@ -126,10 +126,9 @@ def test_resume_uses_native_thread_and_excludes_turns(fake):
 
 
 def test_resume_of_missing_thread_starts_fresh_and_says_so(fake):
-    codex_bin, read_log = fake({
-        "resume_error": "no rollout found for thread id gone",
-        "turns": [{"fixture": "turn_resume_recall.json"}],
-    })
+    codex_bin, read_log = fake(
+        {"resume_error": "no rollout found for thread id gone", "turns": [{"fixture": "turn_resume_recall.json"}]}
+    )
     _, thread_id, fresh = _run(message="hi", session_id="gone", codex_bin=codex_bin)
     assert fresh is True
     assert thread_id == "019a0000-0000-7000-8000-00000000cafe"
@@ -137,8 +136,9 @@ def test_resume_of_missing_thread_starts_fresh_and_says_so(fake):
 
 
 def test_stop_interrupts_turn_and_process_exits(fake):
-    frames = json.load(open(os.path.join(os.path.dirname(FAKE), "fixtures", "codex_app_server",
-                                         "turn_long_command.json")))
+    frames = json.load(
+        open(os.path.join(os.path.dirname(FAKE), "fixtures", "codex_app_server", "turn_long_command.json"))
+    )
     # long_command 停在命令开始；只有 interrupt 能结束这个 turn
     codex_bin, read_log = fake({"turns": [{"frames": frames + [{"__wait__": "interrupt"}]}]})
     inputs, procs = [], []
@@ -151,8 +151,11 @@ def test_stop_interrupts_turn_and_process_exits(fake):
             stoppers.append(asyncio.create_task(inputs[0].stop()))
 
     text, _, _ = _run(
-        message="sleep 60", codex_bin=codex_bin,
-        on_input_ready=inputs.append, on_tool_use=on_tool, on_process_start=procs.append,
+        message="sleep 60",
+        codex_bin=codex_bin,
+        on_input_ready=inputs.append,
+        on_tool_use=on_tool,
+        on_process_start=procs.append,
     )
     assert "I’ll run the command" in text or text == ""
     assert inputs[0].stopped and not inputs[0].open
@@ -161,13 +164,22 @@ def test_stop_interrupts_turn_and_process_exits(fake):
 
 
 def test_inject_mid_turn_uses_turn_steer(fake):
-    frames = json.load(open(os.path.join(os.path.dirname(FAKE), "fixtures", "codex_app_server",
-                                         "turn_long_command.json")))
+    frames = json.load(
+        open(os.path.join(os.path.dirname(FAKE), "fixtures", "codex_app_server", "turn_long_command.json"))
+    )
     finish = [
-        {"method": "item/completed", "params": {"threadId": "$THREAD", "turnId": "$TURN", "item": {
-            "type": "agentMessage", "id": "m-final", "text": "done. BANANA", "phase": "final_answer"}}},
-        {"method": "turn/completed", "params": {"threadId": "$THREAD", "turn": {
-            "id": "$TURN", "items": [], "status": "completed"}}},
+        {
+            "method": "item/completed",
+            "params": {
+                "threadId": "$THREAD",
+                "turnId": "$TURN",
+                "item": {"type": "agentMessage", "id": "m-final", "text": "done. BANANA", "phase": "final_answer"},
+            },
+        },
+        {
+            "method": "turn/completed",
+            "params": {"threadId": "$THREAD", "turn": {"id": "$TURN", "items": [], "status": "completed"}},
+        },
     ]
     codex_bin, read_log = fake({"turns": [{"frames": frames + [{"__wait__": "steer"}] + finish}]})
     inputs, uids, results = [], [], []
@@ -193,13 +205,22 @@ def test_inject_mid_turn_uses_turn_steer(fake):
 
 def test_inject_after_turn_ended_runs_follow_up_turn(fake):
     """steer 被拒（turn 刚好收尾）：同一进程里接着开一个 turn 处理这条插话。"""
-    frames = json.load(open(os.path.join(os.path.dirname(FAKE), "fixtures", "codex_app_server",
-                                         "turn_read_and_run.json")))
+    frames = json.load(
+        open(os.path.join(os.path.dirname(FAKE), "fixtures", "codex_app_server", "turn_read_and_run.json"))
+    )
     follow = [
-        {"method": "item/completed", "params": {"threadId": "$THREAD", "turnId": "$TURN", "item": {
-            "type": "agentMessage", "id": "m2", "text": "follow-up handled", "phase": "final_answer"}}},
-        {"method": "turn/completed", "params": {"threadId": "$THREAD", "turn": {
-            "id": "$TURN", "items": [], "status": "completed"}}},
+        {
+            "method": "item/completed",
+            "params": {
+                "threadId": "$THREAD",
+                "turnId": "$TURN",
+                "item": {"type": "agentMessage", "id": "m2", "text": "follow-up handled", "phase": "final_answer"},
+            },
+        },
+        {
+            "method": "turn/completed",
+            "params": {"threadId": "$THREAD", "turn": {"id": "$TURN", "items": [], "status": "completed"}},
+        },
     ]
     codex_bin, read_log = fake({"reject_steer": True, "turns": [{"frames": frames}, {"frames": follow}]})
     inputs, results, sent = [], [], []
@@ -221,16 +242,24 @@ def test_inject_after_turn_ended_runs_follow_up_turn(fake):
 
 
 def test_bang_steer_interrupts_and_restarts_with_new_instruction(fake):
-    frames = json.load(open(os.path.join(os.path.dirname(FAKE), "fixtures", "codex_app_server",
-                                         "turn_long_command.json")))
+    frames = json.load(
+        open(os.path.join(os.path.dirname(FAKE), "fixtures", "codex_app_server", "turn_long_command.json"))
+    )
     second = [
-        {"method": "item/completed", "params": {"threadId": "$THREAD", "turnId": "$TURN", "item": {
-            "type": "agentMessage", "id": "m3", "text": "switched", "phase": "final_answer"}}},
-        {"method": "turn/completed", "params": {"threadId": "$THREAD", "turn": {
-            "id": "$TURN", "items": [], "status": "completed"}}},
+        {
+            "method": "item/completed",
+            "params": {
+                "threadId": "$THREAD",
+                "turnId": "$TURN",
+                "item": {"type": "agentMessage", "id": "m3", "text": "switched", "phase": "final_answer"},
+            },
+        },
+        {
+            "method": "turn/completed",
+            "params": {"threadId": "$THREAD", "turn": {"id": "$TURN", "items": [], "status": "completed"}},
+        },
     ]
-    codex_bin, read_log = fake({"turns": [{"frames": frames + [{"__wait__": "interrupt"}]},
-                                          {"frames": second}]})
+    codex_bin, read_log = fake({"turns": [{"frames": frames + [{"__wait__": "interrupt"}]}, {"frames": second}]})
     inputs = []
 
     async def on_tool(name, inp):
@@ -238,8 +267,13 @@ def test_bang_steer_interrupts_and_restarts_with_new_instruction(fake):
             await inputs[0].steer("do this instead")
 
     chunks = []
-    text, _, _ = _run(message="sleep", codex_bin=codex_bin, on_input_ready=inputs.append, on_tool_use=on_tool,
-                      on_text_chunk=chunks.append)
+    text, _, _ = _run(
+        message="sleep",
+        codex_bin=codex_bin,
+        on_input_ready=inputs.append,
+        on_tool_use=on_tool,
+        on_text_chunk=chunks.append,
+    )
     assert text == "switched"
     # 新 turn 的正文另起一段（真机上见过 "...output.KIWI" 粘连）
     assert "".join(chunks).endswith("PINEAPPLE\n\nswitched")
@@ -250,25 +284,67 @@ def test_bang_steer_interrupts_and_restarts_with_new_instruction(fake):
 
 
 def test_failed_turn_without_text_raises_codex_error(fake):
-    err = {"message": "You've hit your usage limit. Try again at 3:00 PM.",
-           "codexErrorInfo": "usageLimitExceeded"}
-    codex_bin, _ = fake({"turns": [{"frames": [
-        {"method": "error", "params": {"threadId": "$THREAD", "turnId": "$TURN", "willRetry": False, "error": err}},
-        {"method": "turn/completed", "params": {"threadId": "$THREAD", "turn": {
-            "id": "$TURN", "items": [], "status": "failed", "error": err}}},
-    ]}]})
+    err = {"message": "You've hit your usage limit. Try again at 3:00 PM.", "codexErrorInfo": "usageLimitExceeded"}
+    codex_bin, _ = fake(
+        {
+            "turns": [
+                {
+                    "frames": [
+                        {
+                            "method": "error",
+                            "params": {"threadId": "$THREAD", "turnId": "$TURN", "willRetry": False, "error": err},
+                        },
+                        {
+                            "method": "turn/completed",
+                            "params": {
+                                "threadId": "$THREAD",
+                                "turn": {"id": "$TURN", "items": [], "status": "failed", "error": err},
+                            },
+                        },
+                    ]
+                }
+            ]
+        }
+    )
     with pytest.raises(RuntimeError, match="usage limit"):
         _run(message="hi", codex_bin=codex_bin)
 
 
 def test_failed_turn_with_partial_text_is_incomplete_and_keeps_session(fake):
-    codex_bin, _ = fake({"turns": [{"frames": [
-        {"method": "item/agentMessage/delta", "params": {"threadId": "$THREAD", "turnId": "$TURN",
-                                                          "itemId": "m1", "delta": "working on it"}},
-        {"method": "turn/completed", "params": {"threadId": "$THREAD", "turn": {
-            "id": "$TURN", "items": [], "status": "failed",
-            "error": {"message": "stream disconnected", "codexErrorInfo": {"responseStreamDisconnected": {}}}}}},
-    ]}]})
+    codex_bin, _ = fake(
+        {
+            "turns": [
+                {
+                    "frames": [
+                        {
+                            "method": "item/agentMessage/delta",
+                            "params": {
+                                "threadId": "$THREAD",
+                                "turnId": "$TURN",
+                                "itemId": "m1",
+                                "delta": "working on it",
+                            },
+                        },
+                        {
+                            "method": "turn/completed",
+                            "params": {
+                                "threadId": "$THREAD",
+                                "turn": {
+                                    "id": "$TURN",
+                                    "items": [],
+                                    "status": "failed",
+                                    "error": {
+                                        "message": "stream disconnected",
+                                        "codexErrorInfo": {"responseStreamDisconnected": {}},
+                                    },
+                                },
+                            },
+                        },
+                    ]
+                }
+            ]
+        }
+    )
     with pytest.raises(IncompleteTaskError) as exc:
         _run(message="hi", codex_bin=codex_bin)
     assert "stream disconnected" in str(exc.value)
@@ -276,13 +352,38 @@ def test_failed_turn_with_partial_text_is_incomplete_and_keeps_session(fake):
 
 
 def test_retrying_error_shows_status_then_clears(fake):
-    codex_bin, _ = fake({"turns": [{"frames": [
-        {"method": "error", "params": {"threadId": "$THREAD", "turnId": "$TURN", "willRetry": True,
-                                       "error": {"message": "Reconnecting... 1/5"}}},
-        {"method": "turn/completed", "params": {"threadId": "$THREAD", "turn": {
-            "id": "$TURN", "items": [{"type": "agentMessage", "id": "m", "text": "ok", "phase": "final_answer"}],
-            "status": "completed"}}},
-    ]}]})
+    codex_bin, _ = fake(
+        {
+            "turns": [
+                {
+                    "frames": [
+                        {
+                            "method": "error",
+                            "params": {
+                                "threadId": "$THREAD",
+                                "turnId": "$TURN",
+                                "willRetry": True,
+                                "error": {"message": "Reconnecting... 1/5"},
+                            },
+                        },
+                        {
+                            "method": "turn/completed",
+                            "params": {
+                                "threadId": "$THREAD",
+                                "turn": {
+                                    "id": "$TURN",
+                                    "items": [
+                                        {"type": "agentMessage", "id": "m", "text": "ok", "phase": "final_answer"}
+                                    ],
+                                    "status": "completed",
+                                },
+                            },
+                        },
+                    ]
+                }
+            ]
+        }
+    )
     statuses = []
     text, _, _ = _run(message="hi", codex_bin=codex_bin, on_status=lambda lvl, label: statuses.append((lvl, label)))
     assert text == "ok"  # 流里漏掉的最终消息从 turn/completed 的 items 兜回来
@@ -291,14 +392,40 @@ def test_retrying_error_shows_status_then_clears(fake):
 
 
 def test_approval_requests_are_declined(fake):
-    codex_bin, read_log = fake({"turns": [{"frames": [
-        {"__server_request__": {"method": "item/commandExecution/requestApproval",
-                                "params": {"threadId": "$THREAD", "turnId": "$TURN", "itemId": "c1",
-                                           "command": "rm -rf build"}}},
-        {"method": "turn/completed", "params": {"threadId": "$THREAD", "turn": {
-            "id": "$TURN", "items": [{"type": "agentMessage", "id": "m", "text": "skipped", "phase": "final_answer"}],
-            "status": "completed"}}},
-    ]}]})
+    codex_bin, read_log = fake(
+        {
+            "turns": [
+                {
+                    "frames": [
+                        {
+                            "__server_request__": {
+                                "method": "item/commandExecution/requestApproval",
+                                "params": {
+                                    "threadId": "$THREAD",
+                                    "turnId": "$TURN",
+                                    "itemId": "c1",
+                                    "command": "rm -rf build",
+                                },
+                            }
+                        },
+                        {
+                            "method": "turn/completed",
+                            "params": {
+                                "threadId": "$THREAD",
+                                "turn": {
+                                    "id": "$TURN",
+                                    "items": [
+                                        {"type": "agentMessage", "id": "m", "text": "skipped", "phase": "final_answer"}
+                                    ],
+                                    "status": "completed",
+                                },
+                            },
+                        },
+                    ]
+                }
+            ]
+        }
+    )
     tools = []
     _run(message="hi", codex_bin=codex_bin, on_tool_use=lambda n, i: tools.append((n, i)))
     reply = next(e["msg"] for e in read_log() if e["msg"].get("id") == "srv-1")
@@ -307,30 +434,46 @@ def test_approval_requests_are_declined(fake):
 
 
 def test_process_crash_mid_turn_raises(fake):
-    codex_bin, _ = fake({"turns": [{"frames": [
-        {"method": "item/agentMessage/delta", "params": {"threadId": "$THREAD", "turnId": "$TURN",
-                                                          "itemId": "m1", "delta": "partial"}},
-        {"__exit__": 3},
-    ]}]})
+    codex_bin, _ = fake(
+        {
+            "turns": [
+                {
+                    "frames": [
+                        {
+                            "method": "item/agentMessage/delta",
+                            "params": {"threadId": "$THREAD", "turnId": "$TURN", "itemId": "m1", "delta": "partial"},
+                        },
+                        {"__exit__": 3},
+                    ]
+                }
+            ]
+        }
+    )
     with pytest.raises(RuntimeError, match="意外退出"):
         _run(message="hi", codex_bin=codex_bin)
 
 
 def test_auto_continue_reuses_the_same_process(fake, monkeypatch):
     def turn(text):
-        return {"frames": [
-            {"method": "item/agentMessage/delta", "params": {"threadId": "$THREAD", "turnId": "$TURN",
-                                                              "itemId": "m", "delta": text}},
-            {"method": "turn/completed", "params": {"threadId": "$THREAD", "turn": {
-                "id": "$TURN", "items": [], "status": "completed"}}},
-        ]}
+        return {
+            "frames": [
+                {
+                    "method": "item/agentMessage/delta",
+                    "params": {"threadId": "$THREAD", "turnId": "$TURN", "itemId": "m", "delta": text},
+                },
+                {
+                    "method": "turn/completed",
+                    "params": {"threadId": "$THREAD", "turn": {"id": "$TURN", "items": [], "status": "completed"}},
+                },
+            ]
+        }
 
-    codex_bin, read_log = fake({"turns": [turn("step 1 done, next step 2"),
-                                          turn(f"all done\n{DONE_SENTINEL}")]})
+    codex_bin, read_log = fake({"turns": [turn("step 1 done, next step 2"), turn(f"all done\n{DONE_SENTINEL}")]})
     monkeypatch.setenv("CODEX_AUTO_CONTINUE", "1")
     chunks, procs = [], []
-    text, _, _ = _run(message="long task", codex_bin=codex_bin,
-                      on_text_chunk=chunks.append, on_process_start=procs.append)
+    text, _, _ = _run(
+        message="long task", codex_bin=codex_bin, on_text_chunk=chunks.append, on_process_start=procs.append
+    )
     assert text == "all done"
     assert DONE_SENTINEL not in "".join(chunks)
     assert "自动续跑 · 第 2 轮" in "".join(chunks)
@@ -342,12 +485,32 @@ def test_auto_continue_reuses_the_same_process(fake, monkeypatch):
 
 def test_done_marker_is_stripped_without_auto_continue(fake, monkeypatch):
     # 关掉续跑后老会话仍会惯性吐完成标记：剥掉，但不注入提示、不催第二个 turn
-    codex_bin, read_log = fake({"turns": [{"frames": [
-        {"method": "item/agentMessage/delta", "params": {"threadId": "$THREAD", "turnId": "$TURN",
-                                                          "itemId": "m", "delta": f"half done\n{DONE_SENTINEL}"}},
-        {"method": "turn/completed", "params": {"threadId": "$THREAD", "turn": {
-            "id": "$TURN", "items": [], "status": "completed"}}},
-    ]}]})
+    codex_bin, read_log = fake(
+        {
+            "turns": [
+                {
+                    "frames": [
+                        {
+                            "method": "item/agentMessage/delta",
+                            "params": {
+                                "threadId": "$THREAD",
+                                "turnId": "$TURN",
+                                "itemId": "m",
+                                "delta": f"half done\n{DONE_SENTINEL}",
+                            },
+                        },
+                        {
+                            "method": "turn/completed",
+                            "params": {
+                                "threadId": "$THREAD",
+                                "turn": {"id": "$TURN", "items": [], "status": "completed"},
+                            },
+                        },
+                    ]
+                }
+            ]
+        }
+    )
     monkeypatch.setenv("CODEX_AUTO_CONTINUE", "0")
     chunks = []
     text, _, _ = _run(message="hi", codex_bin=codex_bin, on_text_chunk=chunks.append)
@@ -360,12 +523,27 @@ def test_done_marker_is_stripped_without_auto_continue(fake, monkeypatch):
 
 
 def test_no_marker_without_auto_continue_ends_after_one_turn(fake, monkeypatch):
-    codex_bin, read_log = fake({"turns": [{"frames": [
-        {"method": "item/agentMessage/delta", "params": {"threadId": "$THREAD", "turnId": "$TURN",
-                                                          "itemId": "m", "delta": "step 1 only"}},
-        {"method": "turn/completed", "params": {"threadId": "$THREAD", "turn": {
-            "id": "$TURN", "items": [], "status": "completed"}}},
-    ]}]})
+    codex_bin, read_log = fake(
+        {
+            "turns": [
+                {
+                    "frames": [
+                        {
+                            "method": "item/agentMessage/delta",
+                            "params": {"threadId": "$THREAD", "turnId": "$TURN", "itemId": "m", "delta": "step 1 only"},
+                        },
+                        {
+                            "method": "turn/completed",
+                            "params": {
+                                "threadId": "$THREAD",
+                                "turn": {"id": "$TURN", "items": [], "status": "completed"},
+                            },
+                        },
+                    ]
+                }
+            ]
+        }
+    )
     monkeypatch.setenv("CODEX_AUTO_CONTINUE", "0")
     chunks = []
     text, _, _ = _run(message="hi", codex_bin=codex_bin, on_text_chunk=chunks.append)
@@ -381,21 +559,31 @@ def test_mcp_flags_are_passed_to_app_server(fake, monkeypatch):
     argv = read_log()[0]["argv"]
     assert argv[0] == "app-server"
     assert any(a.startswith("mcp_servers.cc-lark.command=") for a in argv)
-    assert "mcp_servers.cc-lark.env.CC_LARK_THREAD_ID=\"omt_x\"" in argv
+    assert 'mcp_servers.cc-lark.env.CC_LARK_THREAD_ID="omt_x"' in argv
 
 
 def test_dangerous_bypass_maps_to_full_access_and_never(fake):
     codex_bin, read_log = fake({"turns": [{"fixture": "turn_resume_recall.json"}]})
-    _run(message="hi", codex_bin=codex_bin, sandbox_mode="read-only", approval_policy="on-request",
-         dangerous_bypass_level=2)
+    _run(
+        message="hi",
+        codex_bin=codex_bin,
+        sandbox_mode="read-only",
+        approval_policy="on-request",
+        dangerous_bypass_level=2,
+    )
     p = _requests(read_log(), "thread/start")[0]["params"]
     assert (p["sandbox"], p["approvalPolicy"]) == ("danger-full-access", "never")
 
 
 def test_profile_sandbox_and_approval_without_bypass(fake):
     codex_bin, read_log = fake({"turns": [{"fixture": "turn_resume_recall.json"}]})
-    _run(message="hi", codex_bin=codex_bin, sandbox_mode="workspace-write", approval_policy="on-request",
-         dangerous_bypass_level=0)
+    _run(
+        message="hi",
+        codex_bin=codex_bin,
+        sandbox_mode="workspace-write",
+        approval_policy="on-request",
+        dangerous_bypass_level=0,
+    )
     p = _requests(read_log(), "thread/start")[0]["params"]
     assert (p["sandbox"], p["approvalPolicy"]) == ("workspace-write", "on-request")
 
@@ -424,6 +612,7 @@ def test_resolve_codex_bin_finds_chatgpt_bundle(monkeypatch):
 
 def test_sentinel_prefix_is_held_back_while_streaming():
     from codex_app_server import _TurnText
+
     tt = _TurnText(DONE_SENTINEL)
     tt.delta("m", "done\n" + DONE_SENTINEL[:3])
     assert tt.next_chunk() == "done\n"
@@ -465,6 +654,7 @@ def test_trace_records_frames_when_enabled(fake, tmp_path, monkeypatch):
 def test_final_drops_a_mid_turn_progress_message():
     """send_message_to_user_async 的进度消息也标 final_answer：隔着 commentary 就不算结论。"""
     from codex_app_server import _TurnText
+
     tt = _TurnText()
     tt.complete("c1", "先查权限", "commentary")
     tt.complete("p1", "⚠️ 已读到仓位", "final_answer")
@@ -477,6 +667,7 @@ def test_final_drops_a_mid_turn_progress_message():
 
 def test_final_keeps_adjacent_final_answer_messages():
     from codex_app_server import _TurnText
+
     tt = _TurnText()
     tt.complete("c1", "先查权限", "commentary")
     tt.complete("p1", "⚠️ 已读到仓位", "final_answer")

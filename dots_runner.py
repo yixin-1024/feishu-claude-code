@@ -187,8 +187,9 @@ def get_state(profile_name: str) -> dict:
 def render_dot_text(ev: dict) -> str:
     """豆包一条消息的正文；附件没取回来的在末尾注明（取回来的另发成图片/文件消息）。"""
     body = (ev.get("text") or "").strip()
-    fails = [f"📎 {f.get('name') or '附件'}（没能取回：{f.get('error')}）"
-             for f in ev.get("files") or [] if f.get("error")]
+    fails = [
+        f"📎 {f.get('name') or '附件'}（没能取回：{f.get('error')}）" for f in ev.get("files") or [] if f.get("error")
+    ]
     return "\n\n".join(p for p in (body, "\n".join(fails)) if p)
 
 
@@ -310,7 +311,7 @@ async def _send_now(profile_name: str, text: str, files: list[str]) -> str:
         f.write(text or "")
     try:
         res = await run_driver_oneshot(
-            profile_name, "send", DOTS_PROMPT_FILE=prompt_path, DOTS_FILES="\n".join(files or []),
+            profile_name, "send", DOTS_PROMPT_FILE=prompt_path, DOTS_FILES="\n".join(files or [])
         )
     finally:
         try:
@@ -342,11 +343,7 @@ async def forward(bot, prepare, *, user_id: str = "") -> str:
 
 
 async def run_dots(
-    message: str,
-    session_id: str | None = None,
-    profile_name: str = "",
-    wake_context: dict | None = None,
-    **_ignored,
+    message: str, session_id: str | None = None, profile_name: str = "", wake_context: dict | None = None, **_ignored
 ) -> tuple[str, str | None, bool]:
     """程序化入口（cron / 派活 / 话题里的老路径）：只把话递给豆包，回复由转发器发到私聊。
 
@@ -406,17 +403,32 @@ def _lark_client(bot):
 
 
 _IMAGE_MAX = 10 * 1024 * 1024  # Lark 图片上传上限；更大的按文件发
-_FILE_TYPES = {".pdf": "pdf", ".doc": "doc", ".docx": "doc", ".xls": "xls", ".xlsx": "xls",
-               ".ppt": "ppt", ".pptx": "ppt", ".mp4": "mp4", ".opus": "opus"}
+_FILE_TYPES = {
+    ".pdf": "pdf",
+    ".doc": "doc",
+    ".docx": "doc",
+    ".xls": "xls",
+    ".xlsx": "xls",
+    ".ppt": "ppt",
+    ".pptx": "ppt",
+    ".mp4": "mp4",
+    ".opus": "opus",
+}
 
 
 async def _send_msg(bot, open_id: str, msg_type: str, content: dict) -> None:
     from lark_oapi.api.im.v1 import CreateMessageRequest, CreateMessageRequestBody
 
     req = (
-        CreateMessageRequest.builder().receive_id_type("open_id")
-        .request_body(CreateMessageRequestBody.builder().receive_id(open_id)
-                      .msg_type(msg_type).content(json.dumps(content)).build())
+        CreateMessageRequest.builder()
+        .receive_id_type("open_id")
+        .request_body(
+            CreateMessageRequestBody.builder()
+            .receive_id(open_id)
+            .msg_type(msg_type)
+            .content(json.dumps(content))
+            .build()
+        )
         .build()
     )
     resp = await _lark_client(bot).im.v1.message.acreate(req)
@@ -428,8 +440,11 @@ async def _send_image(bot, open_id: str, path: str) -> None:
     from lark_oapi.api.im.v1 import CreateImageRequest, CreateImageRequestBody
 
     with open(path, "rb") as fh:
-        req = CreateImageRequest.builder().request_body(
-            CreateImageRequestBody.builder().image_type("message").image(fh).build()).build()
+        req = (
+            CreateImageRequest.builder()
+            .request_body(CreateImageRequestBody.builder().image_type("message").image(fh).build())
+            .build()
+        )
         resp = await _lark_client(bot).im.v1.image.acreate(req)
     if not resp.success():
         raise DotsError("lark", f"上传图片失败 code={resp.code} {resp.msg}")
@@ -441,9 +456,17 @@ async def _send_file(bot, open_id: str, path: str, name: str) -> None:
 
     ftype = _FILE_TYPES.get(os.path.splitext(name or path)[1].lower(), "stream")
     with open(path, "rb") as fh:
-        req = CreateFileRequest.builder().request_body(
-            CreateFileRequestBody.builder().file_type(ftype).file_name(name or os.path.basename(path))
-            .file(fh).build()).build()
+        req = (
+            CreateFileRequest.builder()
+            .request_body(
+                CreateFileRequestBody.builder()
+                .file_type(ftype)
+                .file_name(name or os.path.basename(path))
+                .file(fh)
+                .build()
+            )
+            .build()
+        )
         resp = await _lark_client(bot).im.v1.file.acreate(req)
     if not resp.success():
         raise DotsError("lark", f"上传文件失败 code={resp.code} {resp.msg}")

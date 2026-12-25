@@ -17,11 +17,21 @@ def test_tools_list_exposes_all_runtime_tools():
 
     tools = resp["result"]["tools"]
     assert [t["name"] for t in tools] == [
-        "wake_me_in", "cancel_wake",
-        "dispatch_task", "handover", "read_thread", "append_to_task", "steer_task", "get_task_result",
+        "wake_me_in",
+        "cancel_wake",
+        "dispatch_task",
+        "handover",
+        "read_thread",
+        "append_to_task",
+        "steer_task",
+        "get_task_result",
         "set_model_effort",
-        "schedule_cron", "list_crons",
-        "cancel_cron", "pause_cron", "resume_cron", "update_cron",
+        "schedule_cron",
+        "list_crons",
+        "cancel_cron",
+        "pause_cron",
+        "resume_cron",
+        "update_cron",
     ]
     wake = tools[0]
     assert wake["inputSchema"]["required"] == ["minutes", "note"]
@@ -158,8 +168,7 @@ def test_append_to_task_posts_steer_without_stop(monkeypatch):
     monkeypatch.setenv("CC_LARK_CHAT_ID", "oc_1")
     monkeypatch.setenv("CC_LARK_USER_ID", "ou_1")
     monkeypatch.setattr(
-        cc_mcp_server.urllib.request, "urlopen",
-        _fake_steer_urlopen(captured, b'{"ok": true, "queued": true}'),
+        cc_mcp_server.urllib.request, "urlopen", _fake_steer_urlopen(captured, b'{"ok": true, "queued": true}')
     )
 
     result = cc_mcp_server._tool_append_to_task({"thread_id": "omt_9", "message": "也顺手加个测试"})
@@ -167,8 +176,12 @@ def test_append_to_task_posts_steer_without_stop(monkeypatch):
     assert result["isError"] is False
     assert captured["url"] == "http://127.0.0.1:9988/steer"
     assert captured["body"] == {
-        "profile": "work", "chat_id": "oc_1", "user_id": "ou_1",
-        "thread_id": "omt_9", "instruction": "也顺手加个测试", "stop_first": False,
+        "profile": "work",
+        "chat_id": "oc_1",
+        "user_id": "ou_1",
+        "thread_id": "omt_9",
+        "instruction": "也顺手加个测试",
+        "stop_first": False,
     }
 
 
@@ -178,9 +191,7 @@ def test_steer_task_posts_steer_with_stop(monkeypatch):
     monkeypatch.setenv("CC_LARK_PROFILE", "work")
     monkeypatch.setenv("CC_LARK_CHAT_ID", "oc_1")
     monkeypatch.setenv("CC_LARK_USER_ID", "ou_1")
-    monkeypatch.setattr(
-        cc_mcp_server.urllib.request, "urlopen", _fake_steer_urlopen(captured),
-    )
+    monkeypatch.setattr(cc_mcp_server.urllib.request, "urlopen", _fake_steer_urlopen(captured))
 
     result = cc_mcp_server._tool_steer_task({"thread_id": "omt_9", "message": "方向错了，改用方案 B"})
 
@@ -214,12 +225,11 @@ def test_write_framed_message_is_newline_delimited(monkeypatch):
 
 def _fake_http_error_urlopen(status: int, body: bytes, captured=None):
     """模拟 bot 侧 _mcp_respond 的行为：ok=false → HTTP 400 + body 里带真实原因。"""
+
     def fake_urlopen(req, timeout=None):
         if captured is not None:
             captured["url"] = req.full_url
-        raise cc_mcp_server.urllib.error.HTTPError(
-            req.full_url, status, "Bad Request", {}, io.BytesIO(body),
-        )
+        raise cc_mcp_server.urllib.error.HTTPError(req.full_url, status, "Bad Request", {}, io.BytesIO(body))
 
     return fake_urlopen
 
@@ -229,7 +239,8 @@ def test_post_json_surfaces_error_body_on_4xx(monkeypatch):
     urllib 默认把 4xx 抛成 HTTPError，调用方只能拿到 'HTTP Error 400: Bad Request'。"""
     monkeypatch.setenv("CC_LARK_CONTROL_PORT", "9988")
     monkeypatch.setattr(
-        cc_mcp_server.urllib.request, "urlopen",
+        cc_mcp_server.urllib.request,
+        "urlopen",
         _fake_http_error_urlopen(400, b'{"ok": false, "error": "\\u5efa\\u8bdd\\u9898\\u5931\\u8d25: 230002"}'),
     )
 
@@ -247,9 +258,10 @@ def test_dispatch_task_reports_real_reason_from_400(monkeypatch):
     monkeypatch.setenv("CC_LARK_CHAT_ID", "oc_1")
     monkeypatch.setenv("CC_LARK_USER_ID", "ou_1")
     monkeypatch.setattr(
-        cc_mcp_server.urllib.request, "urlopen",
+        cc_mcp_server.urllib.request,
+        "urlopen",
         _fake_http_error_urlopen(
-            400, json.dumps({"ok": False, "error": "建话题失败: 230002 Bot/User can NOT be out of the chat"}).encode(),
+            400, json.dumps({"ok": False, "error": "建话题失败: 230002 Bot/User can NOT be out of the chat"}).encode()
         ),
     )
 
@@ -270,7 +282,8 @@ def test_wake_and_cron_tools_also_surface_error_body(monkeypatch):
     monkeypatch.setenv("CC_LARK_ANCHOR", "om_1")
     monkeypatch.setenv("CC_LARK_USER_ID", "ou_1")
     monkeypatch.setattr(
-        cc_mcp_server.urllib.request, "urlopen",
+        cc_mcp_server.urllib.request,
+        "urlopen",
         _fake_http_error_urlopen(400, b'{"ok": false, "error": "profile not loaded"}'),
     )
 
@@ -291,8 +304,7 @@ def test_post_json_tolerates_non_json_error_body(monkeypatch):
     """body 不是 JSON（如反代回的 HTML 502）也不许抛，要压成可读的 ok=false。"""
     monkeypatch.setenv("CC_LARK_CONTROL_PORT", "9988")
     monkeypatch.setattr(
-        cc_mcp_server.urllib.request, "urlopen",
-        _fake_http_error_urlopen(502, b"<html>Bad Gateway</html>"),
+        cc_mcp_server.urllib.request, "urlopen", _fake_http_error_urlopen(502, b"<html>Bad Gateway</html>")
     )
 
     body = cc_mcp_server._post_json("/dispatch", {})
@@ -303,6 +315,7 @@ def test_post_json_tolerates_non_json_error_body(monkeypatch):
 
 def test_post_json_tolerates_unreadable_error_body(monkeypatch):
     """连 body 都读不出来（read 抛）时也必须给出可读结论，不能往上抛。"""
+
     class Boom:
         def read(self):
             raise OSError("socket closed")
@@ -324,6 +337,7 @@ def test_post_json_tolerates_unreadable_error_body(monkeypatch):
 
 def test_post_json_tolerates_non_json_success_body(monkeypatch):
     """200 但 body 不是 JSON：同样压成 ok=false，不抛 JSONDecodeError。"""
+
     class FakeResp:
         def __enter__(self):
             return self
@@ -345,8 +359,10 @@ def test_post_json_tolerates_non_json_success_body(monkeypatch):
 
 # ── schedule_cron 的 once（只跑一次，跑完自动删）──────────────────
 
+
 def _cron_http(monkeypatch, response: dict) -> dict:
     import json as _json
+
     captured: dict = {}
 
     class _Resp:
@@ -373,11 +389,18 @@ def _cron_http(monkeypatch, response: dict) -> dict:
 
 def test_schedule_cron_once_is_offered_and_sent(monkeypatch):
     assert cc_mcp_server.SCHEDULE_CRON_TOOL["inputSchema"]["properties"]["once"]["type"] == "boolean"
-    captured = _cron_http(monkeypatch, {"ok": True, "name": "agent_cron_1", "cron": "0 10 27 12 *",
-                                        "next_run": "2026-12-27 10:00:00+08:00", "once": True})
+    captured = _cron_http(
+        monkeypatch,
+        {
+            "ok": True,
+            "name": "agent_cron_1",
+            "cron": "0 10 27 12 *",
+            "next_run": "2026-12-27 10:00:00+08:00",
+            "once": True,
+        },
+    )
 
-    result = cc_mcp_server._tool_schedule_cron(
-        {"cron": "0 10 27 12 *", "prompt": "到点复查", "once": True})
+    result = cc_mcp_server._tool_schedule_cron({"cron": "0 10 27 12 *", "prompt": "到点复查", "once": True})
 
     assert captured["body"]["once"] is True
     text = result["content"][0]["text"]
@@ -386,8 +409,16 @@ def test_schedule_cron_once_is_offered_and_sent(monkeypatch):
 
 
 def test_schedule_cron_recurring_does_not_send_once(monkeypatch):
-    captured = _cron_http(monkeypatch, {"ok": True, "name": "agent_cron_2", "cron": "0 9 * * *",
-                                        "next_run": "2026-12-26 09:00:00+08:00", "once": False})
+    captured = _cron_http(
+        monkeypatch,
+        {
+            "ok": True,
+            "name": "agent_cron_2",
+            "cron": "0 9 * * *",
+            "next_run": "2026-12-26 09:00:00+08:00",
+            "once": False,
+        },
+    )
 
     result = cc_mcp_server._tool_schedule_cron({"cron": "0 9 * * *", "prompt": "日报"})
 
@@ -397,21 +428,28 @@ def test_schedule_cron_recurring_does_not_send_once(monkeypatch):
 
 def test_schedule_cron_once_warns_when_bot_is_older(monkeypatch):
     """常驻 bot 还没重启、不认 once：建出来的是重复任务，必须明说，不能报成一次性。"""
-    _cron_http(monkeypatch, {"ok": True, "name": "agent_cron_3", "cron": "0 10 27 12 *",
-                             "next_run": "2026-12-27 10:00:00+08:00"})
+    _cron_http(
+        monkeypatch,
+        {"ok": True, "name": "agent_cron_3", "cron": "0 10 27 12 *", "next_run": "2026-12-27 10:00:00+08:00"},
+    )
 
-    result = cc_mcp_server._tool_schedule_cron(
-        {"cron": "0 10 27 12 *", "prompt": "到点复查", "once": True})
+    result = cc_mcp_server._tool_schedule_cron({"cron": "0 10 27 12 *", "prompt": "到点复查", "once": True})
 
     text = result["content"][0]["text"]
     assert "RECURRING" in text and "One-off task created" not in text
 
 
 def test_list_crons_marks_one_off_tasks(monkeypatch):
-    _cron_http(monkeypatch, {"ok": True, "jobs": [
-        {"name": "agent_cron_1", "next_run": "2026-12-27 10:00:00+08:00", "agent_created": True, "once": True},
-        {"name": "agent_cron_2", "next_run": "2026-12-26 09:00:00+08:00", "agent_created": True, "once": False},
-    ]})
+    _cron_http(
+        monkeypatch,
+        {
+            "ok": True,
+            "jobs": [
+                {"name": "agent_cron_1", "next_run": "2026-12-27 10:00:00+08:00", "agent_created": True, "once": True},
+                {"name": "agent_cron_2", "next_run": "2026-12-26 09:00:00+08:00", "agent_created": True, "once": False},
+            ],
+        },
+    )
     monkeypatch.setattr(cc_mcp_server, "cron_store", None)
 
     lines = cc_mcp_server._tool_list_crons({})["content"][0]["text"].splitlines()

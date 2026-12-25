@@ -64,8 +64,7 @@ ECHO = textwrap.dedent("""
 
 
 async def test_run_host_survives_detach_and_reattach(tmp_path):
-    hp = await run_host.spawn([sys.executable, "-c", ECHO], cwd=str(tmp_path), env=None,
-                              kind="claude")
+    hp = await run_host.spawn([sys.executable, "-c", ECHO], cwd=str(tmp_path), env=None, kind="claude")
     assert os.getpgid(hp.pid) == hp.pid  # runner 自己是组长（stop_run 按组杀）
     assert await hp.stdout.readline() == b"ready\n"
     hp.stdin.write(b"one\n")
@@ -95,8 +94,9 @@ async def test_run_host_survives_detach_and_reattach(tmp_path):
 
 
 async def test_run_host_killed_shell_reports_sigkill(tmp_path):
-    hp = await run_host.spawn([sys.executable, "-c", "import time; time.sleep(60)"],
-                              cwd=str(tmp_path), env=None, kind="agy", stdin=False)
+    hp = await run_host.spawn(
+        [sys.executable, "-c", "import time; time.sleep(60)"], cwd=str(tmp_path), env=None, kind="agy", stdin=False
+    )
     try:
         assert hp.returncode is None
         os.kill(hp.host_pid, signal.SIGKILL)
@@ -349,9 +349,15 @@ def e2e(tmp_path, monkeypatch):
     def old_bot(kind: str, fake_bin: str, min_chunks: int = 3) -> dict:
         snap = tmp_path / f"snap-{kind}.json"
         env = dict(os.environ, FAKE_BIN=fake_bin)
-        r = subprocess.run([sys.executable, str(driver), kind, str(snap), str(min_chunks)],
-                           env=env, cwd=str(tmp_path), capture_output=True, text=True,
-                           timeout=60, check=False)
+        r = subprocess.run(
+            [sys.executable, str(driver), kind, str(snap), str(min_chunks)],
+            env=env,
+            cwd=str(tmp_path),
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
         assert r.returncode == 0, f"旧 bot 没交接成功 rc={r.returncode}\\n{r.stdout}\\n{r.stderr}"
         return json.loads(snap.read_text())
 
@@ -392,9 +398,12 @@ async def test_claude_task_survives_hot_restart(e2e, monkeypatch, stream_input):
     assert before and before != "".join(f"c{i} " for i in range(10))  # 确实是半路交接
 
     after, procs = [], []
-    text, sid, fresh = await asyncio.wait_for(claude_runner.run_claude(
-        message="go", cwd=e2e.work, on_text_chunk=after.append,
-        on_process_start=procs.append, adopt=runner), 30)
+    text, sid, fresh = await asyncio.wait_for(
+        claude_runner.run_claude(
+            message="go", cwd=e2e.work, on_text_chunk=after.append, on_process_start=procs.append, adopt=runner
+        ),
+        30,
+    )
 
     full = "".join(f"c{i} " for i in range(10))
     assert before + "".join(after) == full  # 卡片文字不丢、不重复
@@ -425,8 +434,8 @@ async def test_codex_task_survives_hot_restart(e2e, monkeypatch):
     fake_server = os.path.join(REPO, "tests", "fake_codex_app_server.py")
     wrapper = e2e.tmp / "codex"
     wrapper.write_text(
-        f'#!/bin/sh\necho \'["codex"]\' >> "$FAKE_LAUNCH_LOG"\n'
-        f'exec "{sys.executable}" -I "{fake_server}" "$@"\n')
+        f'#!/bin/sh\necho \'["codex"]\' >> "$FAKE_LAUNCH_LOG"\nexec "{sys.executable}" -I "{fake_server}" "$@"\n'
+    )
     wrapper.chmod(0o755)
 
     handoff = e2e("codex", str(wrapper))
@@ -437,9 +446,12 @@ async def test_codex_task_survives_hot_restart(e2e, monkeypatch):
     assert before and before != answer
 
     after = []
-    text, thread_id, fresh = await asyncio.wait_for(codex_runner.run_codex(
-        message="go", cwd=e2e.work, codex_bin=str(wrapper), on_text_chunk=after.append,
-        adopt=runner), 30)
+    text, thread_id, fresh = await asyncio.wait_for(
+        codex_runner.run_codex(
+            message="go", cwd=e2e.work, codex_bin=str(wrapper), on_text_chunk=after.append, adopt=runner
+        ),
+        30,
+    )
 
     assert before + "".join(after) == answer
     assert text == answer
@@ -513,10 +525,19 @@ async def test_pi_task_survives_hot_restart(e2e):
         ri.on_turn_result = results.append
         sent.append(asyncio.ensure_future(ri.send("接管后的插话")))
 
-    text, sid, fresh = await asyncio.wait_for(pi_runner.run_pi(
-        message="go", cwd=e2e.work, pi_bin=fake, on_text_chunk=after.append,
-        on_tool_use=lambda n, i: tools.append((n, i["_cc_call_id"], i["_cc_call_end"])),
-        on_usage=usage.update, on_input_ready=on_input, adopt=runner), 30)
+    text, sid, fresh = await asyncio.wait_for(
+        pi_runner.run_pi(
+            message="go",
+            cwd=e2e.work,
+            pi_bin=fake,
+            on_text_chunk=after.append,
+            on_tool_use=lambda n, i: tools.append((n, i["_cc_call_id"], i["_cc_call_end"])),
+            on_usage=usage.update,
+            on_input_ready=on_input,
+            adopt=runner,
+        ),
+        30,
+    )
 
     assert before + "".join(after) == full + "\n\n回复:接管后的插话"
     assert sent[0].result()
@@ -544,9 +565,9 @@ async def test_agy_task_survives_hot_restart(e2e, monkeypatch):
     assert before and before != full
 
     after = []
-    text, sid, _ = await asyncio.wait_for(agy_runner.run_agy(
-        message="go", cwd=e2e.work, agy_bin=fake, on_text_chunk=after.append,
-        adopt=runner), 30)
+    text, sid, _ = await asyncio.wait_for(
+        agy_runner.run_agy(message="go", cwd=e2e.work, agy_bin=fake, on_text_chunk=after.append, adopt=runner), 30
+    )
 
     assert before + "".join(after) == full
     assert text == full.strip() and sid == "agy-conv-1"
@@ -569,9 +590,9 @@ async def test_agy_auto_continue_resumes_at_the_adopted_pass(e2e, monkeypatch):
     assert runner["pass_idx"] == 0
 
     after = []
-    text, _sid, _ = await asyncio.wait_for(agy_runner.run_agy(
-        message="go", cwd=e2e.work, agy_bin=fake, on_text_chunk=after.append,
-        adopt=runner), 30)
+    text, _sid, _ = await asyncio.wait_for(
+        agy_runner.run_agy(message="go", cwd=e2e.work, agy_bin=fake, on_text_chunk=after.append, adopt=runner), 30
+    )
 
     runs = e2e.launches()
     assert len(runs) == 2  # 第 1 轮是旧 bot 起的、被接管跑完；第 2 轮（续跑）新 bot 起
@@ -658,8 +679,11 @@ def _bot_ns(name="main"):
     from run_control import ActiveRunRegistry
 
     bot = SimpleNamespace(
-        profile=SimpleNamespace(name=name), feishu=AsyncMock(),
-        active_runs=ActiveRunRegistry(), chat_locks={}, store=AsyncMock(),
+        profile=SimpleNamespace(name=name),
+        feishu=AsyncMock(),
+        active_runs=ActiveRunRegistry(),
+        chat_locks={},
+        store=AsyncMock(),
     )
     bot.feishu._streaming_cards = {}
     bot.feishu.bot_username = "bot"
@@ -721,7 +745,11 @@ async def test_hot_restart_packs_hot_runs_and_interrupts_the_rest(tmp_path, monk
     assert rec["display"] == {"accumulated": "已经写了一半"}
     assert rec["streaming"] == {"seq": 7}
     assert (rec["user_id"], rec["chat_id"], rec["card_msg_id"], rec["resume_key"]) == (
-        "ou_a", "oc_1:omt_1", "om_card_hot", "rk_hot")
+        "ou_a",
+        "oc_1:omt_1",
+        "om_card_hot",
+        "rk_hot",
+    )
     assert dispatcher._restart_committed is True
 
 
@@ -738,20 +766,28 @@ async def test_adopt_handoff_reattaches_running_tasks(tmp_path, monkeypatch):
     seen = []
     release = asyncio.Event()
 
-    async def fake_run_and_display(b, user_id, chat_id, is_group, prompt, card, session,
-                                   anchor, **kw):
+    async def fake_run_and_display(b, user_id, chat_id, is_group, prompt, card, session, anchor, **kw):
         seen.append((b, user_id, chat_id, is_group, prompt, card, anchor, kw))
         await release.wait()
 
     monkeypatch.setattr(dispatcher, "_run_and_display", fake_run_and_display)
     rec = {
-        "profile": "main", "user_id": "ou_a", "chat_id": "oc_1:omt_1", "is_group": True,
-        "thread_id": "omt_1", "anchor": "om_a", "card_msg_id": "om_card", "prompt": "干活",
-        "resume_key": "rk_1", "runner": {"kind": "claude", "host_dir": live.dir},
-        "display": {}, "streaming": {"seq": 7},
+        "profile": "main",
+        "user_id": "ou_a",
+        "chat_id": "oc_1:omt_1",
+        "is_group": True,
+        "thread_id": "omt_1",
+        "anchor": "om_a",
+        "card_msg_id": "om_card",
+        "prompt": "干活",
+        "resume_key": "rk_1",
+        "runner": {"kind": "claude", "host_dir": live.dir},
+        "display": {},
+        "streaming": {"seq": 7},
     }
-    gone = dict(rec, chat_id="oc_9", resume_key="rk_gone",
-                runner={"kind": "claude", "host_dir": str(tmp_path / "nope")})
+    gone = dict(
+        rec, chat_id="oc_9", resume_key="rk_gone", runner={"kind": "claude", "host_dir": str(tmp_path / "nope")}
+    )
     path = hot_restart.write_handoff([rec, gone], str(tmp_path / "h.json"))
     try:
         adopted = await dispatcher.adopt_handoff(path)
@@ -760,7 +796,13 @@ async def test_adopt_handoff_reattaches_running_tasks(tmp_path, monkeypatch):
         await _until(lambda: seen, 5)
         _b, user_id, chat_id, is_group, prompt, card, anchor, kw = seen[0]
         assert (user_id, chat_id, is_group, prompt, card, anchor) == (
-            "ou_a", "oc_1:omt_1", True, "干活", "om_card", "om_a")
+            "ou_a",
+            "oc_1:omt_1",
+            True,
+            "干活",
+            "om_card",
+            "om_a",
+        )
         assert kw["adopt"] == rec and kw["append_system_prompt"] == "SYS"
         run = bot.active_runs.get_run("ou_a", "oc_1:omt_1")
         assert kw["active_run"] is run and run.adopted
@@ -800,8 +842,9 @@ async def test_adopted_run_continues_the_same_card(monkeypatch):
     from run_control import ActiveRunRegistry
 
     bot = BotInstance.__new__(BotInstance)
-    bot.profile = Profile(name="test", app_id="cli_x", app_secret="s", platform="lark",
-                          domain="open.larksuite.com", default_cwd="/tmp")
+    bot.profile = Profile(
+        name="test", app_id="cli_x", app_secret="s", platform="lark", domain="open.larksuite.com", default_cwd="/tmp"
+    )
     bot.feishu = mock.AsyncMock()
     bot.active_runs = ActiveRunRegistry()
     bot.chat_locks = {}
@@ -810,10 +853,18 @@ async def test_adopted_run_continues_the_same_card(monkeypatch):
     recorded = []
     monkeypatch.setattr(dispatcher, "_record_resume", lambda *a, **k: recorded.append(a))
     runner_pack = {"kind": "claude", "host_dir": "/x", "offset": 1}
-    rec = {"runner": runner_pack, "resume_key": "rk_hot",
-           "display": {"accumulated": "第一段", "tool_history": ["🔧 Bash ls"],
-                       "tool_full": ["Bash ls -la"], "tool_idents": [["Bash", "ls"]],
-                       "run_t0": time.monotonic() - 30, "start_ts": time.time() - 30}}
+    rec = {
+        "runner": runner_pack,
+        "resume_key": "rk_hot",
+        "display": {
+            "accumulated": "第一段",
+            "tool_history": ["🔧 Bash ls"],
+            "tool_full": ["Bash ls -la"],
+            "tool_idents": [["Bash", "ls"]],
+            "run_t0": time.monotonic() - 30,
+            "start_ts": time.time() - 30,
+        },
+    }
     calls = []
 
     async def fake_run_agent(**kwargs):
@@ -824,13 +875,21 @@ async def test_adopted_run_continues_the_same_card(monkeypatch):
         assert run.hot_display()["accumulated"] == "第一段第二段"
         return "第一段第二段", "sid_1", False
 
-    session = mock.Mock(session_id="sid_1", model=None, effort=None, cwd="/tmp",
-                        permission_mode="bypassPermissions", runner="claude")
+    session = mock.Mock(
+        session_id="sid_1", model=None, effort=None, cwd="/tmp", permission_mode="bypassPermissions", runner="claude"
+    )
     with mock.patch.object(dispatcher, "run_agent", fake_run_agent):
         await dispatcher._run_and_display(
-            bot, user_id="u1", chat_id="c1", is_group=False, text="干活",
-            card_msg_id="card_1", session=session, notify_msg_id="m1",
-            adopt=rec, active_run=run,
+            bot,
+            user_id="u1",
+            chat_id="c1",
+            is_group=False,
+            text="干活",
+            card_msg_id="card_1",
+            session=session,
+            notify_msg_id="m1",
+            adopt=rec,
+            active_run=run,
         )
 
     assert calls == [runner_pack]
@@ -857,8 +916,14 @@ async def test_adopted_run_keeps_the_first_output_time(tmp_path, monkeypatch):
 
     async def adopt_once(display):
         bot = BotInstance.__new__(BotInstance)
-        bot.profile = Profile(name="test", app_id="cli_x", app_secret="s", platform="lark",
-                              domain="open.larksuite.com", default_cwd="/tmp")
+        bot.profile = Profile(
+            name="test",
+            app_id="cli_x",
+            app_secret="s",
+            platform="lark",
+            domain="open.larksuite.com",
+            default_cwd="/tmp",
+        )
         bot.feishu = mock.AsyncMock()
         bot.active_runs = ActiveRunRegistry()
         bot.chat_locks = {}
@@ -872,22 +937,33 @@ async def test_adopted_run_keeps_the_first_output_time(tmp_path, monkeypatch):
             seen["after"] = run.hot_display()["first_output_ts"]
             return "完整回答", "sid_1", False
 
-        session = mock.Mock(session_id="sid_1", model=None, effort=None, cwd="/tmp",
-                            permission_mode="bypassPermissions", runner="claude")
-        rec = {"runner": {"kind": "claude", "host_dir": "/x", "offset": 1},
-               "resume_key": "rk_hot", "display": display}
+        session = mock.Mock(
+            session_id="sid_1",
+            model=None,
+            effort=None,
+            cwd="/tmp",
+            permission_mode="bypassPermissions",
+            runner="claude",
+        )
+        rec = {"runner": {"kind": "claude", "host_dir": "/x", "offset": 1}, "resume_key": "rk_hot", "display": display}
         with mock.patch.object(dispatcher, "run_agent", fake_run_agent):
             await dispatcher._run_and_display(
-                bot, user_id="u1", chat_id="c1", is_group=False, text="干活",
-                card_msg_id="card_1", session=session, notify_msg_id="m1",
-                adopt=rec, active_run=run,
+                bot,
+                user_id="u1",
+                chat_id="c1",
+                is_group=False,
+                text="干活",
+                card_msg_id="card_1",
+                session=session,
+                notify_msg_id="m1",
+                adopt=rec,
+                active_run=run,
             )
         return seen, json.loads(log_path.read_text().strip().splitlines()[-1])
 
     t0 = time.time() - 1000
     # 旧进程 6 秒就出字了：交接包带着这个时刻，接管后原样写回下一个交接包，记账也用它
-    seen, row = await adopt_once({"accumulated": "旧进程写的", "run_t0": t0, "start_ts": t0,
-                                  "first_output_ts": t0 + 6})
+    seen, row = await adopt_once({"accumulated": "旧进程写的", "run_t0": t0, "start_ts": t0, "first_output_ts": t0 + 6})
     assert seen == {"before": t0 + 6, "after": t0 + 6}
     assert row["adopted"] is True and row["first_output_s"] == 6.0
     assert row["elapsed_s"] >= 1000

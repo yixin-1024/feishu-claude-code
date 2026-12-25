@@ -100,17 +100,16 @@ def scan_cli_sessions(limit: int = 30) -> list[dict]:
     return sessions
 
 
-
 def _clean_preview(text: str) -> str:
     """清洗 preview 文本，去掉系统注入内容"""
     # 去掉 [环境：...] 前缀
-    text = re.sub(r'^\[环境：[^\]]*\]\s*', '', text)
+    text = re.sub(r"^\[环境：[^\]]*\]\s*", "", text)
     # 去掉 <local-command-caveat>...</local-command-caveat> 及其后的系统文本
-    text = re.sub(r'<local-command-caveat>.*?</local-command-caveat>\s*', '', text, flags=re.DOTALL)
+    text = re.sub(r"<local-command-caveat>.*?</local-command-caveat>\s*", "", text, flags=re.DOTALL)
     # 去掉 <system-reminder>...</system-reminder>
-    text = re.sub(r'<system-reminder>.*?</system-reminder>\s*', '', text, flags=re.DOTALL)
+    text = re.sub(r"<system-reminder>.*?</system-reminder>\s*", "", text, flags=re.DOTALL)
     # 去掉其他 XML-like 系统标签
-    text = re.sub(r'<[a-z_-]+>.*?</[a-z_-]+>\s*', '', text, flags=re.DOTALL)
+    text = re.sub(r"<[a-z_-]+>.*?</[a-z_-]+>\s*", "", text, flags=re.DOTALL)
     return text.strip()
 
 
@@ -142,9 +141,7 @@ def _parse_session_file(fpath: str, session_id: str, mtime: float) -> dict:
                 msg = d.get("message", {})
                 content = msg.get("content", "")
                 if isinstance(content, list):
-                    text = " ".join(
-                        b.get("text", "") for b in content if b.get("type") == "text"
-                    ).strip()
+                    text = " ".join(b.get("text", "") for b in content if b.get("type") == "text").strip()
                 else:
                     text = str(content).strip()
                 if text:
@@ -155,13 +152,8 @@ def _parse_session_file(fpath: str, session_id: str, mtime: float) -> dict:
     except OSError:
         pass
 
-    return {
-        "session_id": session_id,
-        "started_at": started_at,
-        "cwd": cwd,
-        "preview": preview,
-        "source": "terminal",
-    }
+    return {"session_id": session_id, "started_at": started_at, "cwd": cwd, "preview": preview, "source": "terminal"}
+
 
 # qoder 的会话也是 <projects>/<cwd-slug>/<sid>.jsonl，行格式与 Claude 相同（type=user/
 # assistant + message.content）。不一起找的话，后台摘要会把 qoder 会话全标成「已被清理」。
@@ -204,10 +196,7 @@ def _extract_conversation_context(fpath: str, max_chars: int = 2000) -> str:
                 msg = d.get("message", {})
                 content = msg.get("content", "")
                 if isinstance(content, list):
-                    text = " ".join(
-                        b.get("text", "") for b in content
-                        if b.get("type") == "text"
-                    ).strip()
+                    text = " ".join(b.get("text", "") for b in content if b.get("type") == "text").strip()
                 else:
                     text = str(content).strip()
                 if not text:
@@ -256,6 +245,7 @@ def _get_api_token() -> str | None:
     #    user:inference，调 /v1/messages 生成摘要够用。
     try:
         from account_switcher import _load_env_tokens
+
         pool = _load_env_tokens()
         token = pool["tokens"].get(pool["active"])
         if token:
@@ -274,6 +264,7 @@ def _get_api_token() -> str | None:
     # 且不报错（/usage 的同款坑在 89b54bb 修过，这里当时漏了）。
     try:
         from account_switcher import _read_keychain_blob, ensure_keychain_intact
+
         ensure_keychain_intact()  # keychain 被外部进程写丢时自愈
         blob = _read_keychain_blob()
         if not blob:
@@ -296,15 +287,20 @@ def generate_summary(session_id: str, token: str | None = None) -> str:
     if not token:
         return ""
 
-    body = json.dumps({
-        "model": "claude-haiku-4-5-20251001",
-        "max_tokens": 40,
-        "messages": [{"role": "user", "content": (
-            "用10-20个中文字总结这段对话的主题。"
-            "直接返回摘要，不加引号不加标点。\n\n"
-            + context[:2000]
-        )}],
-    }).encode()
+    body = json.dumps(
+        {
+            "model": "claude-haiku-4-5-20251001",
+            "max_tokens": 40,
+            "messages": [
+                {
+                    "role": "user",
+                    "content": (
+                        "用10-20个中文字总结这段对话的主题。直接返回摘要，不加引号不加标点。\n\n" + context[:2000]
+                    ),
+                }
+            ],
+        }
+    ).encode()
 
     req = urllib.request.Request(
         "https://api.anthropic.com/v1/messages",
@@ -353,11 +349,7 @@ def _write_custom_title(session_id: str, title: str):
     except OSError:
         return
     # 追加 custom-title 行
-    entry = json.dumps({
-        "type": "custom-title",
-        "customTitle": title,
-        "sessionId": session_id,
-    }, ensure_ascii=False)
+    entry = json.dumps({"type": "custom-title", "customTitle": title, "sessionId": session_id}, ensure_ascii=False)
     try:
         with open(fpath, "a", encoding="utf-8") as f:
             f.write(entry + "\n")
@@ -474,8 +466,7 @@ class _ArchivedThreadBucket(dict):
         return dict.setdefault(self, key, default)
 
     def __deepcopy__(self, memo):
-        clone = _ArchivedThreadBucket(copy.deepcopy(dict(self), memo),
-                                      archive_path=self._archive_path)
+        clone = _ArchivedThreadBucket(copy.deepcopy(dict(self), memo), archive_path=self._archive_path)
         clone._archive = self._archive
         return clone
 
@@ -538,10 +529,7 @@ class SessionStore:
         """
         os.makedirs(SESSIONS_DIR, exist_ok=True)
         self.profile = profile
-        self._shared_threads = (
-            THREAD_SHARED_SESSION if shared_thread_sessions is None
-            else shared_thread_sessions
-        )
+        self._shared_threads = THREAD_SHARED_SESSION if shared_thread_sessions is None else shared_thread_sessions
         self._default_cwd = default_cwd or DEFAULT_CWD
         self._default_runner = (default_runner or DEFAULT_RUNNER or "claude").strip().lower()
         if self._default_runner not in RUNNERS:
@@ -569,8 +557,7 @@ class SessionStore:
             _sweep_stale_tmp(_f)
         self._data: dict = self._load()
         if SHARED_THREAD_UID in self._data:
-            self._data[SHARED_THREAD_UID] = self._wrap_thread_bucket(
-                self._data[SHARED_THREAD_UID])
+            self._data[SHARED_THREAD_UID] = self._wrap_thread_bucket(self._data[SHARED_THREAD_UID])
         self._dedup_all_histories()
         try:
             self.archive_stale_threads()
@@ -597,11 +584,9 @@ class SessionStore:
     def _wrap_thread_bucket(self, bucket) -> "_ArchivedThreadBucket":
         if isinstance(bucket, _ArchivedThreadBucket):
             return bucket
-        return _ArchivedThreadBucket(bucket if isinstance(bucket, dict) else {},
-                                     archive_path=self._archive_file)
+        return _ArchivedThreadBucket(bucket if isinstance(bucket, dict) else {}, archive_path=self._archive_file)
 
-    def archive_stale_threads(self, days: int | None = None,
-                              now: datetime | None = None) -> int:
+    def archive_stale_threads(self, days: int | None = None, now: datetime | None = None) -> int:
         """把超过 days 天没活跃的话题挪进归档文件，返回挪了几个。先写归档再删主文件
         里的，中途崩了最多两边都有（主文件优先），不会丢。"""
         days = THREAD_ARCHIVE_DAYS if days is None else days
@@ -609,9 +594,11 @@ class SessionStore:
         if days <= 0 or not isinstance(bucket, dict):
             return 0
         cutoff = ((now or datetime.now()) - timedelta(days=days)).isoformat()
-        stale = [k for k, v in dict.items(bucket)
-                 if isinstance(k, str) and ":" in k and isinstance(v, dict)
-                 and _thread_last_active(v) < cutoff]
+        stale = [
+            k
+            for k, v in dict.items(bucket)
+            if isinstance(k, str) and ":" in k and isinstance(v, dict) and _thread_last_active(v) < cutoff
+        ]
         if not stale:
             return 0
         bucket = self._wrap_thread_bucket(bucket)
@@ -623,8 +610,11 @@ class SessionStore:
         for k in stale:
             dict.pop(bucket, k, None)
         self._save()
-        print(f"[session] {self.profile} 归档 {len(stale)} 个超过 {days} 天没动的话题 → "
-              f"{os.path.basename(self._archive_file)}（剩 {len(bucket)} 个）", flush=True)
+        print(
+            f"[session] {self.profile} 归档 {len(stale)} 个超过 {days} 天没动的话题 → "
+            f"{os.path.basename(self._archive_file)}（剩 {len(bucket)} 个）",
+            flush=True,
+        )
         return len(stale)
 
     def _touch_thread(self, chat_data: dict) -> None:
@@ -733,14 +723,10 @@ class SessionStore:
             sids.update(h.get("session_id") for h in adopted.get("history", []))
             picked = {s: src_summaries[s] for s in sids if s and s in src_summaries}
             if picked:
-                self._user(SHARED_THREAD_UID).setdefault(
-                    "summaries", {}
-                ).update(picked)
+                self._user(SHARED_THREAD_UID).setdefault("summaries", {}).update(picked)
         return adopted
 
-    def _default_current(
-        self, chat_key: str | None = None, user_id: str | None = None
-    ) -> dict:
+    def _default_current(self, chat_key: str | None = None, user_id: str | None = None) -> dict:
         # cwd 优先级：按人（USER_CWD）> 按群（CHAT_CWD）> default_cwd。
         # 按人隔离（user_id 命中 _user_default_cwd）优先：私聊 / 非话题群里 user_id 是真实
         # 发送人，命中就落到此人专属目录；话题群共享桶传进来的是哨兵 uid，匹配不到，继续往下。
@@ -779,9 +765,7 @@ class SessionStore:
     def _normalize_chat_key(self, user_id: str, chat_id: str) -> str:
         return "private" if chat_id == user_id else chat_id
 
-    def _ensure_current_defaults(
-        self, current: dict, chat_key: str | None = None, user_id: str | None = None
-    ) -> bool:
+    def _ensure_current_defaults(self, current: dict, chat_key: str | None = None, user_id: str | None = None) -> bool:
         changed = False
         defaults = self._default_current(chat_key=chat_key, user_id=user_id)
         stored_runner = current.get("runner")
@@ -806,6 +790,7 @@ class SessionStore:
         if override:
             try:
                 from bot_config import is_model_compatible_with_runner
+
                 if not is_model_compatible_with_runner(override, active_runner):
                     current["model_override"] = None
                     changed = True
@@ -836,26 +821,31 @@ class SessionStore:
         old_id = cur.get("session_id")
         if old_id:
             history = [h for h in chat_data.get("history", []) if h.get("session_id") != old_id]
-            history.append({
-                "session_id": old_id,
-                "runner": cur.get("runner", self._default_runner),
-                "started_at": cur.get("started_at", ""),
-                "preview": cur.get("preview", ""),
-            })
+            history.append(
+                {
+                    "session_id": old_id,
+                    "runner": cur.get("runner", self._default_runner),
+                    "started_at": cur.get("started_at", ""),
+                    "preview": cur.get("preview", ""),
+                }
+            )
             chat_data["history"] = history[-20:]
             if not self._data.get(user_id, {}).get("summaries", {}).get(old_id):
                 try:
-                    asyncio.get_running_loop().create_task(
-                        self._bg_generate_summary(user_id, old_id)
-                    )
+                    asyncio.get_running_loop().create_task(self._bg_generate_summary(user_id, old_id))
                 except RuntimeError:
                     pass  # 没有事件循环（同步调用/测试）：摘要以后由批量补摘要兜底
         chat_data["current"] = self._default_current(chat_key=chat_key, user_id=user_id)
         try:
             from log_util import log
-            log(self.profile, "session", "info",
+
+            log(
+                self.profile,
+                "session",
+                "info",
                 f"USER_CWD 迁移 user={user_id[:12]} chat={chat_key[:24]} "
-                f"old_session={str(old_id)[:13]} cwd {self._default_cwd} -> {user_cwd}")
+                f"old_session={str(old_id)[:13]} cwd {self._default_cwd} -> {user_cwd}",
+            )
         except Exception:
             pass
         return True
@@ -880,14 +870,19 @@ class SessionStore:
         if not target or not old or old == target:
             return False
         import cwd_moves
+
         if not cwd_moves.is_move(old, target):
             return False
         cur["cwd"] = target
         try:
             from log_util import log
-            log(self.profile, "session", "info",
-                f"工作目录搬家 chat={chat_key[:40]} session={str(cur.get('session_id'))[:13]} "
-                f"cwd {old} -> {target}")
+
+            log(
+                self.profile,
+                "session",
+                "info",
+                f"工作目录搬家 chat={chat_key[:40]} session={str(cur.get('session_id'))[:13]} cwd {old} -> {target}",
+            )
         except Exception:
             pass
         return True
@@ -901,16 +896,10 @@ class SessionStore:
         if chat_key not in user:
             # 兼容旧结构：首次访问私聊时把顶层 current/history 迁入 private。
             if chat_key == "private" and isinstance(user.get("current"), dict):
-                user[chat_key] = {
-                    "current": user.pop("current"),
-                    "history": user.pop("history", []),
-                }
+                user[chat_key] = {"current": user.pop("current"), "history": user.pop("history", [])}
             else:
                 # 共享话题桶首次访问：先尝试收养旧的按用户分桶数据（无缝续 session）
-                adopted = (
-                    self._adopt_thread_data(chat_key)
-                    if user_id == SHARED_THREAD_UID else None
-                )
+                adopted = self._adopt_thread_data(chat_key) if user_id == SHARED_THREAD_UID else None
                 user[chat_key] = adopted or {
                     "current": self._default_current(chat_key=chat_key, user_id=user_id),
                     "history": [],
@@ -919,9 +908,7 @@ class SessionStore:
 
         chat_data = user[chat_key]
         if self._ensure_current_defaults(
-            chat_data.setdefault(
-                "current", self._default_current(chat_key=chat_key, user_id=user_id)
-            ),
+            chat_data.setdefault("current", self._default_current(chat_key=chat_key, user_id=user_id)),
             chat_key=chat_key,
             user_id=user_id,
         ):
@@ -945,9 +932,13 @@ class SessionStore:
         Never adopt another user's bucket or create a default session during routing.
         Multiple non-shared owners are ambiguous and must not be guessed.
         """
-        owners = [uid for uid, data in self._data.items()
-                  if isinstance(data, dict) and isinstance(data.get(chat_id), dict)
-                  and isinstance(data[chat_id].get("current"), dict)]
+        owners = [
+            uid
+            for uid, data in self._data.items()
+            if isinstance(data, dict)
+            and isinstance(data.get(chat_id), dict)
+            and isinstance(data[chat_id].get("current"), dict)
+        ]
         if self._shared_threads and owners:
             return self.find_primary_user() or None
         if len(owners) == 1 and owners[0] != SHARED_THREAD_UID:
@@ -978,11 +969,7 @@ class SessionStore:
         sender uid 来查，而共享话题的摘要存在 SHARED_THREAD_UID 下）。"""
         summary = self._user(user_id).get("summaries", {}).get(session_id, "")
         if not summary and self._shared_threads and user_id != SHARED_THREAD_UID:
-            summary = (
-                self._data.get(SHARED_THREAD_UID, {})
-                .get("summaries", {})
-                .get(session_id, "")
-            )
+            summary = self._data.get(SHARED_THREAD_UID, {}).get("summaries", {}).get(session_id, "")
         return summary
 
     def get_all_unsummarized(self) -> list[tuple[str, str]]:
@@ -1047,6 +1034,7 @@ class SessionStore:
             if model:
                 try:
                     from bot_config import is_model_compatible_with_runner, normalize_model
+
                     if is_model_compatible_with_runner(model, runner or self._default_runner):
                         return normalize_model(model) or self._default_model
                 except Exception:
@@ -1075,6 +1063,7 @@ class SessionStore:
             return None
         value = (self._chat_value(self._chat_default_effort, chat_id) or "").strip().lower()
         from bot_config import CLAUDE_EFFORT_LEVELS
+
         return value if value in CLAUDE_EFFORT_LEVELS else None
 
     async def get_current(self, user_id: str, chat_id: str) -> Session:
@@ -1101,26 +1090,18 @@ class SessionStore:
         return Session(
             session_id=cur.get("session_id"),
             # 没有显式 override 就用群级默认 / profile 默认（实时取，配置变了即生效）
-            model=cur.get("model_override") or self.default_model_for(
-                chat_id, cur.get("runner", self._default_runner)
-            ),
+            model=cur.get("model_override") or self.default_model_for(chat_id, cur.get("runner", self._default_runner)),
             cwd=cur.get("cwd", self._default_cwd),
             permission_mode=cur.get("permission_mode", PERMISSION_MODE),
             workspace=cur.get("workspace", ""),
             runner=cur.get("runner", self._default_runner),
             # 没有 /effort 覆盖就用群级默认（实时取）；都没有是 None，runner 再落到全局
-            effort=cur.get("effort_override") or self.default_effort_for(
-                chat_id, cur.get("runner", self._default_runner)
-            ),
+            effort=cur.get("effort_override")
+            or self.default_effort_for(chat_id, cur.get("runner", self._default_runner)),
         )
 
     async def on_claude_response(
-        self,
-        user_id: str,
-        chat_id: str,
-        new_session_id: str,
-        first_message: str,
-        usage: dict | None = None,
+        self, user_id: str, chat_id: str, new_session_id: str, first_message: str, usage: dict | None = None
     ):
         """Claude 回复后用返回的 session_id 更新状态"""
         user_id = self._effective_uid(user_id, chat_id)
@@ -1132,12 +1113,14 @@ class SessionStore:
         if old_id and old_id != new_session_id:
             # 归档旧 session（先去重，避免同一 session_id 重复出现）
             chat_data["history"] = [h for h in chat_data["history"] if h["session_id"] != old_id]
-            chat_data["history"].append({
-                "session_id": old_id,
-                "runner": cur.get("runner", self._default_runner),
-                "started_at": cur.get("started_at", ""),
-                "preview": cur.get("preview", ""),
-            })
+            chat_data["history"].append(
+                {
+                    "session_id": old_id,
+                    "runner": cur.get("runner", self._default_runner),
+                    "started_at": cur.get("started_at", ""),
+                    "preview": cur.get("preview", ""),
+                }
+            )
             chat_data["history"] = chat_data["history"][-20:]
             cur["started_at"] = datetime.now().isoformat()
             # 异步生成摘要，不阻塞消息流
@@ -1153,12 +1136,7 @@ class SessionStore:
         await self._save_async()
 
     async def on_agent_response(
-        self,
-        user_id: str,
-        chat_id: str,
-        new_session_id: str,
-        first_message: str,
-        usage: dict | None = None,
+        self, user_id: str, chat_id: str, new_session_id: str, first_message: str, usage: dict | None = None
     ):
         """Agent 回复后用返回的 session/thread id 更新状态。"""
         await self.on_claude_response(user_id, chat_id, new_session_id, first_message, usage=usage)
@@ -1174,12 +1152,14 @@ class SessionStore:
             old_id = cur["session_id"]
             # Archive current session (dedup first)
             chat_data["history"] = [h for h in chat_data.get("history", []) if h["session_id"] != old_id]
-            chat_data["history"].append({
-                "session_id": old_id,
-                "runner": cur.get("runner", self._default_runner),
-                "started_at": cur.get("started_at", ""),
-                "preview": cur.get("preview", ""),
-            })
+            chat_data["history"].append(
+                {
+                    "session_id": old_id,
+                    "runner": cur.get("runner", self._default_runner),
+                    "started_at": cur.get("started_at", ""),
+                    "preview": cur.get("preview", ""),
+                }
+            )
             chat_data["history"] = chat_data["history"][-20:]
 
             # 摘要：有缓存就用，没有就后台生成（不阻塞 /new 响应）
@@ -1218,15 +1198,15 @@ class SessionStore:
 
         if cur.get("session_id"):
             old_id = cur["session_id"]
-            chat_data["history"] = [
-                h for h in chat_data.get("history", []) if h["session_id"] != old_id
-            ]
-            chat_data["history"].append({
-                "session_id": old_id,
-                "runner": cur.get("runner", self._default_runner),
-                "started_at": cur.get("started_at", ""),
-                "preview": cur.get("preview", ""),
-            })
+            chat_data["history"] = [h for h in chat_data.get("history", []) if h["session_id"] != old_id]
+            chat_data["history"].append(
+                {
+                    "session_id": old_id,
+                    "runner": cur.get("runner", self._default_runner),
+                    "started_at": cur.get("started_at", ""),
+                    "preview": cur.get("preview", ""),
+                }
+            )
             chat_data["history"] = chat_data["history"][-20:]
             summaries = self._data[user_id].get("summaries", {})
             old_title = summaries.get(old_id, "")
@@ -1243,20 +1223,21 @@ class SessionStore:
         chat_data = await self._ensure_chat_data(user_id, chat_id)
         cur = chat_data["current"]
         if cur.get("session_id"):
-            chat_data["history"] = [
-                h for h in chat_data.get("history", []) if h["session_id"] != cur["session_id"]
-            ]
-            chat_data["history"].append({
-                "session_id": cur["session_id"],
-                "runner": cur.get("runner", self._default_runner),
-                "started_at": cur.get("started_at", ""),
-                "preview": cur.get("preview", ""),
-            })
+            chat_data["history"] = [h for h in chat_data.get("history", []) if h["session_id"] != cur["session_id"]]
+            chat_data["history"].append(
+                {
+                    "session_id": cur["session_id"],
+                    "runner": cur.get("runner", self._default_runner),
+                    "started_at": cur.get("started_at", ""),
+                    "preview": cur.get("preview", ""),
+                }
+            )
             chat_data["history"] = chat_data["history"][-20:]
         # model 为空 → 清除 override，回落 profile 默认
         active_runner = cur.get("runner", self._default_runner)
         if model:
             from bot_config import is_model_compatible_with_runner
+
             if not is_model_compatible_with_runner(model, active_runner):
                 model = ""
         cur["model_override"] = model or None
@@ -1274,6 +1255,7 @@ class SessionStore:
         active_runner = cur.get("runner", self._default_runner)
         if model:
             from bot_config import is_model_compatible_with_runner
+
             if not is_model_compatible_with_runner(model, active_runner):
                 model = ""
         cur["model_override"] = model or None
@@ -1311,15 +1293,15 @@ class SessionStore:
         cur = chat_data["current"]
         runner_changed = cur.get("runner", self._default_runner) != normalized
         if cur.get("session_id"):
-            chat_data["history"] = [
-                h for h in chat_data.get("history", []) if h["session_id"] != cur["session_id"]
-            ]
-            chat_data["history"].append({
-                "session_id": cur["session_id"],
-                "runner": cur.get("runner", self._default_runner),
-                "started_at": cur.get("started_at", ""),
-                "preview": cur.get("preview", ""),
-            })
+            chat_data["history"] = [h for h in chat_data.get("history", []) if h["session_id"] != cur["session_id"]]
+            chat_data["history"].append(
+                {
+                    "session_id": cur["session_id"],
+                    "runner": cur.get("runner", self._default_runner),
+                    "started_at": cur.get("started_at", ""),
+                    "preview": cur.get("preview", ""),
+                }
+            )
             chat_data["history"] = chat_data["history"][-20:]
         cur["runner"] = normalized
         # 切到 profile 默认之外、且不用专门 bot 的后端（pi）才钉住；切回默认就恢复「跟随配置」
@@ -1380,12 +1362,14 @@ class SessionStore:
         old_title = ""
         if old_id and old_id != session_id:
             chat_data["history"] = [h for h in chat_data["history"] if h["session_id"] != old_id]
-            chat_data["history"].append({
-                "session_id": old_id,
-                "runner": cur.get("runner", self._default_runner),
-                "started_at": cur.get("started_at", ""),
-                "preview": cur.get("preview", ""),
-            })
+            chat_data["history"].append(
+                {
+                    "session_id": old_id,
+                    "runner": cur.get("runner", self._default_runner),
+                    "started_at": cur.get("started_at", ""),
+                    "preview": cur.get("preview", ""),
+                }
+            )
             chat_data["history"] = chat_data["history"][-20:]
             # 获取摘要：优先缓存，否则生成
             summaries = self._data[user_id].get("summaries", {})
@@ -1460,8 +1444,7 @@ class SessionStore:
         return path
 
     async def handover_session(
-        self, user_id: str, chat_id: str, session_id: str,
-        cwd: str = "", model: str = "",
+        self, user_id: str, chat_id: str, session_id: str, cwd: str = "", model: str = ""
     ) -> dict:
         """CLI handover: 将指定 session_id 设为当前会话。
         返回 {"old_session_id", "old_summary"} 供通知使用。"""
@@ -1474,12 +1457,14 @@ class SessionStore:
         if old_sid and old_sid != session_id:
             # 归档当前会话
             chat_data["history"] = [h for h in chat_data["history"] if h["session_id"] != old_sid]
-            chat_data["history"].append({
-                "session_id": old_sid,
-                "runner": cur.get("runner", self._default_runner),
-                "started_at": cur.get("started_at", ""),
-                "preview": cur.get("preview", ""),
-            })
+            chat_data["history"].append(
+                {
+                    "session_id": old_sid,
+                    "runner": cur.get("runner", self._default_runner),
+                    "started_at": cur.get("started_at", ""),
+                    "preview": cur.get("preview", ""),
+                }
+            )
             chat_data["history"] = chat_data["history"][-20:]
             summaries = self._data[user_id].get("summaries", {})
             old_summary = summaries.get(old_sid, "")
@@ -1542,16 +1527,12 @@ class SessionStore:
         out: list[dict] = []
         seen: set = set()
         # 共享话题桶优先；关了共享（THREAD_SHARED_SESSION=0）时话题数据在各发送人桶里
-        buckets = [self._data.get(SHARED_THREAD_UID)] + [
-            v for k, v in self._data.items() if k != SHARED_THREAD_UID
-        ]
+        buckets = [self._data.get(SHARED_THREAD_UID)] + [v for k, v in self._data.items() if k != SHARED_THREAD_UID]
         for bucket in buckets:
             chat = bucket.get(chat_id) if isinstance(bucket, dict) else None
             if not isinstance(chat, dict):
                 continue
-            entries = [(chat.get("current"), True)] + [
-                (h, False) for h in reversed(chat.get("history") or [])
-            ]
+            entries = [(chat.get("current"), True)] + [(h, False) for h in reversed(chat.get("history") or [])]
             for entry, is_current in entries:
                 sid = entry.get("session_id") if isinstance(entry, dict) else None
                 if not sid or sid in seen:

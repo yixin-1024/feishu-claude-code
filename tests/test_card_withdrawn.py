@@ -24,8 +24,7 @@ from feishu_client import FeishuApiError, is_message_gone
 def _bot() -> BotInstance:
     bot = BotInstance.__new__(BotInstance)
     bot.profile = Profile(
-        name="test", app_id="cli_x", app_secret="s",
-        platform="lark", domain="open.larksuite.com", default_cwd="/tmp",
+        name="test", app_id="cli_x", app_secret="s", platform="lark", domain="open.larksuite.com", default_cwd="/tmp"
     )
     bot.feishu = mock.AsyncMock()
     bot.feishu.save_outbox = mock.Mock(return_value="/tmp/outbox-test.md")
@@ -40,8 +39,7 @@ def _bot() -> BotInstance:
 
 def _session():
     return mock.Mock(
-        session_id=None, model="opus[1m]", effort=None, cwd="/tmp",
-        permission_mode="bypassPermissions", runner="claude",
+        session_id=None, model="opus[1m]", effort=None, cwd="/tmp", permission_mode="bypassPermissions", runner="claude"
     )
 
 
@@ -67,8 +65,14 @@ async def test_withdrawn_card_stops_pushing_and_does_not_fallback():
 
     with mock.patch.object(dispatcher, "run_agent", fake_run_agent):
         await dispatcher._run_and_display(
-            bot, user_id="u1", chat_id="c1", is_group=True, text="hi",
-            card_msg_id="card_1", session=_session(), notify_msg_id="msg_1",
+            bot,
+            user_id="u1",
+            chat_id="c1",
+            is_group=True,
+            text="hi",
+            card_msg_id="card_1",
+            session=_session(),
+            notify_msg_id="msg_1",
         )
 
     # 第一次撞 230011 之后不再推（以前是静音 N 秒后接着推）
@@ -90,8 +94,14 @@ async def test_card_failure_falls_back_to_plain_text_reply():
 
     with mock.patch.object(dispatcher, "run_agent", fake_run_agent):
         await dispatcher._run_and_display(
-            bot, user_id="u1", chat_id="c1", is_group=True, text="hi",
-            card_msg_id="card_1", session=_session(), notify_msg_id="msg_1",
+            bot,
+            user_id="u1",
+            chat_id="c1",
+            is_group=True,
+            text="hi",
+            card_msg_id="card_1",
+            session=_session(),
+            notify_msg_id="msg_1",
         )
 
     bot.feishu.reply_card.assert_not_awaited()
@@ -102,20 +112,26 @@ async def test_card_failure_falls_back_to_plain_text_reply():
 
 async def test_run_metrics_line_written(tmp_path, monkeypatch):
     import json
+
     log_path = tmp_path / "runs.jsonl"
     monkeypatch.setenv("CC_LARK_RUNS_LOG", str(log_path))
     bot = _bot()
 
     async def fake_run_agent(**kwargs):
         await kwargs["on_text_chunk"]("hi")
-        kwargs["on_usage"]({"input_tokens": 10, "output_tokens": 5,
-                            "cache_read_input_tokens": 1000})
+        kwargs["on_usage"]({"input_tokens": 10, "output_tokens": 5, "cache_read_input_tokens": 1000})
         return "最终答案", "sess_1", False
 
     with mock.patch.object(dispatcher, "run_agent", fake_run_agent):
         await dispatcher._run_and_display(
-            bot, user_id="u1", chat_id="oc_c:omt_t", is_group=True, text="hi",
-            card_msg_id="card_1", session=_session(), notify_msg_id="msg_1",
+            bot,
+            user_id="u1",
+            chat_id="oc_c:omt_t",
+            is_group=True,
+            text="hi",
+            card_msg_id="card_1",
+            session=_session(),
+            notify_msg_id="msg_1",
         )
     rec = json.loads(log_path.read_text().strip().splitlines()[-1])
     assert rec["profile"] == "test" and rec["chat"] == "oc_c" and rec["thread"] == "omt_t"
@@ -126,8 +142,14 @@ async def test_run_metrics_line_written(tmp_path, monkeypatch):
     monkeypatch.setenv("CC_LARK_RUNS_LOG", "")
     with mock.patch.object(dispatcher, "run_agent", fake_run_agent):
         await dispatcher._run_and_display(
-            bot, user_id="u1", chat_id="oc_c:omt_t", is_group=True, text="hi",
-            card_msg_id="card_1", session=_session(), notify_msg_id="msg_1",
+            bot,
+            user_id="u1",
+            chat_id="oc_c:omt_t",
+            is_group=True,
+            text="hi",
+            card_msg_id="card_1",
+            session=_session(),
+            notify_msg_id="msg_1",
         )
     assert len(log_path.read_text().strip().splitlines()) == 1
 
@@ -137,6 +159,7 @@ async def test_run_metrics_records_wake_session_and_default_effort(tmp_path, mon
     text 前面拼了话题上下文，标记排在 200 字之后；话题第一轮的 session、没钉过的 effort
     也都记成了空串。"""
     import json
+
     log_path = tmp_path / "runs.jsonl"
     monkeypatch.setenv("CC_LARK_RUNS_LOG", str(log_path))
     bot = _bot()
@@ -146,32 +169,44 @@ async def test_run_metrics_records_wake_session_and_default_effort(tmp_path, mon
         return "最终答案", "sess_new_1", False
 
     wake_msg = "[⏰ 自动唤醒] 你在大约 30 分钟前给自己排了这次唤醒。\n你当时留下的待办：看 CI"
-    with mock.patch.object(dispatcher, "run_agent", fake_run_agent), \
-            mock.patch.object(dispatcher, "_card_effort", return_value="xhigh"):
+    with (
+        mock.patch.object(dispatcher, "run_agent", fake_run_agent),
+        mock.patch.object(dispatcher, "_card_effort", return_value="xhigh"),
+    ):
         await dispatcher._run_and_display(
-            bot, user_id="u1", chat_id="oc_c:omt_t", is_group=True,
+            bot,
+            user_id="u1",
+            chat_id="oc_c:omt_t",
+            is_group=True,
             text="【话题里之前的消息】\n" + "x" * 3000 + "\n\n" + wake_msg,
-            card_msg_id="card_1", session=_session(), notify_msg_id="msg_1",
+            card_msg_id="card_1",
+            session=_session(),
+            notify_msg_id="msg_1",
             preview_text=wake_msg,
         )
         # 普通一轮：话题历史里带着上一次的唤醒消息，不能算成唤醒
         await dispatcher._run_and_display(
-            bot, user_id="u1", chat_id="oc_c:omt_t", is_group=True,
+            bot,
+            user_id="u1",
+            chat_id="oc_c:omt_t",
+            is_group=True,
             text=wake_msg + "\n\n【用户说】\n结果怎么样",
-            card_msg_id="card_1", session=_session(), notify_msg_id="msg_1",
+            card_msg_id="card_1",
+            session=_session(),
+            notify_msg_id="msg_1",
             preview_text="结果怎么样",
         )
     wake_rec, user_rec = [json.loads(x) for x in log_path.read_text().strip().splitlines()]
     assert wake_rec["wake"] is True
     assert wake_rec["session"] == "sess_new_1"  # session 对象上还是 None，记跑完拿到的
-    assert wake_rec["effort"] == "xhigh"        # 话题没钉 effort，记实际跑的默认档
+    assert wake_rec["effort"] == "xhigh"  # 话题没钉 effort，记实际跑的默认档
     assert user_rec["wake"] is False
 
 
 def test_is_wake_turn():
     mark = "[⏰ 自动唤醒] 你在大约 5 分钟前给自己排了这次唤醒。"
-    assert dispatcher._is_wake_turn("上下文" * 500 + mark, mark[:40])   # 进程内唤醒只给前 40 字
-    assert dispatcher._is_wake_turn(mark)                               # 没有 preview 时看 text 开头
+    assert dispatcher._is_wake_turn("上下文" * 500 + mark, mark[:40])  # 进程内唤醒只给前 40 字
+    assert dispatcher._is_wake_turn(mark)  # 没有 preview 时看 text 开头
     assert not dispatcher._is_wake_turn(mark + "\n【用户说】继续", "继续")
     assert not dispatcher._is_wake_turn("", "")
 
@@ -191,15 +226,21 @@ async def test_codex_tool_completed_stops_timer_out_of_order():
         await tool("bash", {"command": "sleep 1", "status": "in_progress"})
         await tool("bash", {"command": "make test", "status": "in_progress"})
         await tool("bash", {"command": "sleep 1", "status": "completed"})
-        assert "make test" in frames[-1].split("⏱")[-1]     # 另一个还在跑：留着它
+        assert "make test" in frames[-1].split("⏱")[-1]  # 另一个还在跑：留着它
         await tool("bash", {"command": "make test", "status": "completed"})
-        assert "🔧" not in frames[-1].split("⏱")[-1]         # 都跑完了：不再计时
+        assert "🔧" not in frames[-1].split("⏱")[-1]  # 都跑完了：不再计时
         return "done", "sess_1", False
 
     with mock.patch.object(dispatcher, "run_agent", fake_run_agent):
         await dispatcher._run_and_display(
-            bot, user_id="u1", chat_id="c1", is_group=True, text="hi",
-            card_msg_id="card_1", session=_session(), notify_msg_id="msg_1",
+            bot,
+            user_id="u1",
+            chat_id="c1",
+            is_group=True,
+            text="hi",
+            card_msg_id="card_1",
+            session=_session(),
+            notify_msg_id="msg_1",
         )
     assert frames
 
@@ -207,6 +248,7 @@ async def test_codex_tool_completed_stops_timer_out_of_order():
 async def test_run_metrics_names_the_scheduled_task_once(tmp_path, monkeypatch):
     """定时任务开出来的话题：第一轮记上是哪条任务（按任务算成本用），后面有人接着聊的不算。"""
     import json
+
     log_path = tmp_path / "runs.jsonl"
     monkeypatch.setenv("CC_LARK_RUNS_LOG", str(log_path))
     monkeypatch.setattr(dispatcher, "_RUN_CRON", {"oc_c:omt_t": "agent_cron_1_abcd"})
@@ -218,8 +260,14 @@ async def test_run_metrics_names_the_scheduled_task_once(tmp_path, monkeypatch):
     for _ in range(2):
         with mock.patch.object(dispatcher, "run_agent", fake_run_agent):
             await dispatcher._run_and_display(
-                bot, user_id="u1", chat_id="oc_c:omt_t", is_group=True, text="hi",
-                card_msg_id="card_1", session=_session(), notify_msg_id="msg_1",
+                bot,
+                user_id="u1",
+                chat_id="oc_c:omt_t",
+                is_group=True,
+                text="hi",
+                card_msg_id="card_1",
+                session=_session(),
+                notify_msg_id="msg_1",
             )
     first, second = [json.loads(ln) for ln in log_path.read_text().strip().splitlines()]
     assert first["cron"] == "agent_cron_1_abcd" and second["cron"] == ""
@@ -253,8 +301,14 @@ async def test_parallel_calls_keep_independent_rows_and_clocks():
 
     with mock.patch.object(dispatcher, "run_agent", fake_run_agent):
         await dispatcher._run_and_display(
-            bot, user_id="u1", chat_id="c1", is_group=True, text="hi",
-            card_msg_id="card_1", session=session, notify_msg_id="msg_1",
+            bot,
+            user_id="u1",
+            chat_id="c1",
+            is_group=True,
+            text="hi",
+            card_msg_id="card_1",
+            session=session,
+            notify_msg_id="msg_1",
         )
     assert len(snapshots) == 6
     assert stop_bodies[3].count("same") == 3 and "❌" in stop_bodies[3]
@@ -282,12 +336,16 @@ async def _check_tool_adoption(legacy):
     session = _session()
     session.runner = "codex"
     run = bot.active_runs.start_run.return_value
-    handoff = {"runner": {"kind": "codex", "offset": 7}, "display": {
-        "tool_history": ["first", "second"], "tool_full": ["first", "second"],
-        "tool_idents": [["bash", "first"], ["bash", "second"]],
-        "running_tools": [["c1", 0, 100.0], ["c2", 1, 200.0]],
-        "current_tool": ["bash", "second", 200.0],
-    }}
+    handoff = {
+        "runner": {"kind": "codex", "offset": 7},
+        "display": {
+            "tool_history": ["first", "second"],
+            "tool_full": ["first", "second"],
+            "tool_idents": [["bash", "first"], ["bash", "second"]],
+            "running_tools": [["c1", 0, 100.0], ["c2", 1, 200.0]],
+            "current_tool": ["bash", "second", 200.0],
+        },
+    }
     snapshots = []
     if legacy:
         del handoff["display"]["running_tools"]
@@ -298,16 +356,24 @@ async def _check_tool_adoption(legacy):
         if not legacy:
             events.append(("c1", "first"))
         for tid, command in events:
-            await kwargs["on_tool_use"]("bash", {
-                "command": command, "status": "completed", "_cc_call_id": tid, "_cc_call_end": True,
-            })
+            await kwargs["on_tool_use"](
+                "bash", {"command": command, "status": "completed", "_cc_call_id": tid, "_cc_call_end": True}
+            )
             snapshots.append(run.hot_display())
         return "done", "s", False
 
     with mock.patch.object(dispatcher, "run_agent", fake_run_agent):
         await dispatcher._run_and_display(
-            bot, user_id="u1", chat_id="c1", is_group=False, text="hi", session=session,
-            card_msg_id="card_1", notify_msg_id="msg_1", adopt=handoff, active_run=run,
+            bot,
+            user_id="u1",
+            chat_id="c1",
+            is_group=False,
+            text="hi",
+            session=session,
+            card_msg_id="card_1",
+            notify_msg_id="msg_1",
+            adopt=handoff,
+            active_run=run,
         )
     if legacy:
         assert snapshots[0]["current_tool"] is None
@@ -336,8 +402,14 @@ async def test_interrupt_does_not_carry_unfinished_tool_clock_to_next_turn():
 
     with mock.patch.object(dispatcher, "run_agent", fake_run_agent):
         await dispatcher._run_and_display(
-            bot, user_id="u1", chat_id="c1", is_group=True, text="hi",
-            card_msg_id="card_1", session=session, notify_msg_id="msg_1",
+            bot,
+            user_id="u1",
+            chat_id="c1",
+            is_group=True,
+            text="hi",
+            card_msg_id="card_1",
+            session=session,
+            notify_msg_id="msg_1",
         )
     assert snapshots[0]["current_tool"] is None
     assert snapshots[0]["running_tools"] == []

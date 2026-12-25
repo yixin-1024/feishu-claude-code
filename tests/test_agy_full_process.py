@@ -17,7 +17,7 @@ def unlabel(text):
     return re.sub(r"^\*\*（完整记录 \d+/\d+）\*\*\n\n", "", text)
 
 
-@pytest.mark.parametrize("text", ["", "短回复", "中文😀\\\"\n" * 10000, "x" * 60000])
+@pytest.mark.parametrize("text", ["", "短回复", '中文😀\\"\n' * 10000, "x" * 60000])
 @pytest.mark.parametrize("mode", ["v1", "v2", "cardkit"])
 def test_pages_are_lossless_and_fit_serialized_card_budget(text, mode, monkeypatch):
     monkeypatch.setenv("LARK_CARD_MODE", mode)
@@ -28,8 +28,7 @@ def test_pages_are_lossless_and_fit_serialized_card_budget(text, mode, monkeypat
         assert len(payload.encode()) < 28000
 
 
-async def exercise(monkeypatch, process, result="最终完成。", *, runner="agy", error=False,
-                   fail_delivery=False):
+async def exercise(monkeypatch, process, result="最终完成。", *, runner="agy", error=False, fail_delivery=False):
     client = AsyncMock()
     client.reply_card.return_value = "continuation"
     client.save_outbox = Mock(return_value="saved")
@@ -37,12 +36,23 @@ async def exercise(monkeypatch, process, result="最终完成。", *, runner="ag
         client.reply_card.side_effect = RuntimeError("delivery failed")
     active = Mock(stop_requested=False, last_body="")
     active.card_update_lock = asyncio.Lock()
-    bot = Mock(profile=Profile(name="test", app_id="x", app_secret="s",
-                              platform="lark", domain="open.larksuite.com", default_cwd="/tmp"),
-               feishu=client, store=AsyncMock(), active_runs=MagicMock())
+    bot = Mock(
+        profile=Profile(
+            name="test", app_id="x", app_secret="s", platform="lark", domain="open.larksuite.com", default_cwd="/tmp"
+        ),
+        feishu=client,
+        store=AsyncMock(),
+        active_runs=MagicMock(),
+    )
     bot.active_runs.start_run.return_value = active
-    session = Mock(session_id=None, model="gemini-3.8-flash", effort=None,
-                   cwd="/tmp", permission_mode="bypassPermissions", runner=runner)
+    session = Mock(
+        session_id=None,
+        model="gemini-3.8-flash",
+        effort=None,
+        cwd="/tmp",
+        permission_mode="bypassPermissions",
+        runner=runner,
+    )
 
     async def run(**kwargs):
         await kwargs["on_text_chunk"](process)
@@ -53,8 +63,15 @@ async def exercise(monkeypatch, process, result="最终完成。", *, runner="ag
 
     monkeypatch.setattr(dispatcher, "run_agent", run)
     await dispatcher._run_and_display(
-        bot, user_id="u", chat_id="c", is_group=True, text="测试",
-        card_msg_id="original", session=session, notify_msg_id="anchor")
+        bot,
+        user_id="u",
+        chat_id="c",
+        is_group=True,
+        text="测试",
+        card_msg_id="original",
+        session=session,
+        notify_msg_id="anchor",
+    )
     return client
 
 
@@ -122,13 +139,15 @@ async def test_private_pages_and_stop_guard():
         stopped = True
 
     client.finalize_streaming_card.side_effect = stop_after_first
-    ok = await publish_full_display(client, "内容" * 10000, card_id="original",
-                                    reply_to=None, user_id="u", stopped=lambda: stopped)
+    ok = await publish_full_display(
+        client, "内容" * 10000, card_id="original", reply_to=None, user_id="u", stopped=lambda: stopped
+    )
     assert not ok
     client.send_card_to_user.assert_not_awaited()
     client.finalize_streaming_card.side_effect = None
-    ok = await publish_full_display(client, "内容" * 10000, card_id="original",
-                                    reply_to=None, user_id="u", stopped=lambda: False)
+    ok = await publish_full_display(
+        client, "内容" * 10000, card_id="original", reply_to=None, user_id="u", stopped=lambda: False
+    )
     assert ok
     assert client.send_card_to_user.await_count > 0
     client.reply_card.assert_not_awaited()

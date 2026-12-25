@@ -86,9 +86,7 @@ def store_path() -> str:
     override = (os.getenv("CC_LARK_RESUME_STORE") or "").strip()
     if override:
         return override
-    return os.path.join(
-        os.path.dirname(os.path.abspath(__file__)), "data", "pending_resumes.json"
-    )
+    return os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "pending_resumes.json")
 
 
 def make_key(profile: str, user_id: str, chat_id: str) -> str:
@@ -157,7 +155,7 @@ def record(
         "thread_id": thread_id or "",
         "anchor": anchor or "",
         "card_msg_id": card_msg_id or "",
-        "prompt": (prompt or "")[:_FULL_PROMPT_LIMIT if reason == "queued" else _PROMPT_LIMIT],
+        "prompt": (prompt or "")[: _FULL_PROMPT_LIMIT if reason == "queued" else _PROMPT_LIMIT],
         "preview": (preview or "")[:200],
         "progress": "",
         "reason": reason,
@@ -181,9 +179,14 @@ def record_pending(recs: list[dict]) -> list[str]:
     for r in recs:
         key = f"{make_key(r['profile'], r['user_id'], r['chat_id'])}::pending::{uuid.uuid4().hex[:8]}"
         out[key] = {
-            **r, "key": key, "reason": "pending",
+            **r,
+            "key": key,
+            "reason": "pending",
             "prompt": (r.get("prompt") or "")[:_FULL_PROMPT_LIMIT],
-            "progress": "", "started_at": now, "interrupted_at": now, "attempt": 0,
+            "progress": "",
+            "started_at": now,
+            "interrupted_at": now,
+            "attempt": 0,
         }
     _write(lambda data: data.update(out))
     return list(out)

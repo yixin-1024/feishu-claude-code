@@ -37,10 +37,10 @@ class _Server:
     def __init__(self):
         self.conns = 0
         self.requests: list[tuple[int, str, str, dict]] = []  # (第几条连接, 方法, 路径, 头)
-        self.drop_once: set[str] = set()       # 这些路径第一次来时：收下请求，不回就关连接
-        self.drop_second_on_conn = False       # 每条连接的第 2 个请求：不回就关连接
-        self.close_idle_after: float = 0.0     # 回完后空闲这么久就由服务端关连接
-        self.drop_all = False                  # 所有请求：收下，不回就关连接
+        self.drop_once: set[str] = set()  # 这些路径第一次来时：收下请求，不回就关连接
+        self.drop_second_on_conn = False  # 每条连接的第 2 个请求：不回就关连接
+        self.close_idle_after: float = 0.0  # 回完后空闲这么久就由服务端关连接
+        self.drop_all = False  # 所有请求：收下，不回就关连接
         self._server = None
         self._tasks: set = set()
 
@@ -69,8 +69,7 @@ class _Server:
             while True:
                 try:
                     if self.close_idle_after and served:
-                        head = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"),
-                                                      self.close_idle_after)
+                        head = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), self.close_idle_after)
                     else:
                         head = await reader.readuntil(b"\r\n\r\n")
                 except (TimeoutError, asyncio.IncompleteReadError, ConnectionError):
@@ -101,8 +100,14 @@ class _Server:
                     await asyncio.sleep(0.4)
                 extra = b"Set-Cookie: sid=abc123; Path=/\r\n" if path == "/set-cookie" else b""
                 body = b'{"code":0}'
-                writer.write(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n" + extra
-                             + b"Content-Length: " + str(len(body)).encode() + b"\r\n\r\n" + body)
+                writer.write(
+                    b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
+                    + extra
+                    + b"Content-Length: "
+                    + str(len(body)).encode()
+                    + b"\r\n\r\n"
+                    + body
+                )
                 await writer.drain()
         finally:
             writer.close()
@@ -233,7 +238,7 @@ async def test_peer_closing_the_reused_connection_is_resent_on_a_new_one(server,
     server.drop_second_on_conn = True
     await _call(server)
     first = lark_keepalive._client
-    await _call(server, body={"content": "x"}, method=HttpMethod.POST)   # 第 2 个请求被丢，重发成功
+    await _call(server, body={"content": "x"}, method=HttpMethod.POST)  # 第 2 个请求被丢，重发成功
     assert server.conns == 2
     assert [r[0] for r in server.requests] == [1, 1, 2]
     assert ka.stats == {"requests": 3, "clients": 2, "retired": 1, "resent": 1}
@@ -264,7 +269,7 @@ async def test_upload_is_not_resent(server, ka):
     assert server.paths().count("/open-apis/im/v1/files") == 1
     assert ka.stats["resent"] == 0 and ka.stats["retired"] == 1
     server.drop_second_on_conn = False
-    await _call(server)   # 坏掉的客户端已经换掉，后面的请求正常
+    await _call(server)  # 坏掉的客户端已经换掉，后面的请求正常
 
 
 async def test_read_timeout_retires_the_client_but_is_not_resent(server, ka):
@@ -284,7 +289,7 @@ async def test_connect_failure_does_not_retire_the_pool(server, ka):
     await _call(server)
     first = lark_keepalive._client
     dead = Config()
-    dead.domain = "http://127.0.0.1:9"   # discard 端口，没人听
+    dead.domain = "http://127.0.0.1:9"  # discard 端口，没人听
     dead.timeout = 2.0
     with pytest.raises(httpx.ConnectError):
         await Transport.aexecute(dead, _req())
@@ -297,12 +302,12 @@ async def test_retired_client_is_closed_only_after_its_requests_finish(server, k
     """一个请求把客户端搞退役时，同一个客户端上别的请求还在路上：不能被连带掐断。"""
     server.drop_once = {"/open-apis/reset"}
     slow = asyncio.create_task(_call(server, "/slow/a"))
-    await asyncio.sleep(0.1)                       # slow 已经发出去，占着第 1 条连接
+    await asyncio.sleep(0.1)  # slow 已经发出去，占着第 1 条连接
     first = lark_keepalive._client
-    await _call(server, "/open-apis/reset")        # 被丢 → 退役 → 换新客户端重发成功
+    await _call(server, "/open-apis/reset")  # 被丢 → 退役 → 换新客户端重发成功
     assert lark_keepalive._client is not first
     assert not first.is_closed, "还有请求在这个客户端上跑"
-    await slow                                     # 没被掐断
+    await slow  # 没被掐断
     await asyncio.sleep(0.05)
     assert first.is_closed
     assert ka.stats["retired"] == 1 and ka.stats["resent"] == 1
@@ -327,8 +332,9 @@ def test_idle_seconds_default_and_override(monkeypatch):
     assert lark_keepalive.idle_seconds() == 30.0
 
 
-@pytest.mark.parametrize("value,on", [("", True), ("1", True), ("0", False), ("off", False),
-                                      ("false", False), ("no", False)])
+@pytest.mark.parametrize(
+    "value,on", [("", True), ("1", True), ("0", False), ("off", False), ("false", False), ("no", False)]
+)
 def test_enabled_switch(monkeypatch, value, on):
     monkeypatch.setenv("CC_LARK_HTTP_KEEPALIVE", value)
     assert lark_keepalive.enabled() is on

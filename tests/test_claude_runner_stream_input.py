@@ -84,14 +84,24 @@ class FakeProc:
 
 
 def _delta(text):
-    return {"type": "stream_event", "event": {"type": "content_block_delta",
-            "delta": {"type": "text_delta", "text": text}}}
+    return {
+        "type": "stream_event",
+        "event": {"type": "content_block_delta", "delta": {"type": "text_delta", "text": text}},
+    }
 
 
 def _result(text, uuids, queued=0, **extra):
-    return {"type": "result", "subtype": "success", "is_error": False, "session_id": "sid_1",
-            "result": text, "user_message_uuids": uuids, "queued_turn_count": queued,
-            "terminal_reason": "completed", **extra}
+    return {
+        "type": "result",
+        "subtype": "success",
+        "is_error": False,
+        "session_id": "sid_1",
+        "result": text,
+        "user_message_uuids": uuids,
+        "queued_turn_count": queued,
+        "terminal_reason": "completed",
+        **extra,
+    }
 
 
 def _life(uid, state):
@@ -223,9 +233,17 @@ async def test_steer_aborted_turn_is_not_an_error(fake_proc):
     kinds = [(l["type"], l.get("request", {}).get("subtype"), l.get("priority")) for l in fake_proc.stdin.lines[1:]]
     assert kinds == [("control_request", "interrupt", None), ("user", None, "now")]
 
-    fake_proc.stdout.feed({"type": "result", "subtype": "error_during_execution", "is_error": True,
-                           "result": None, "terminal_reason": "aborted_tools",
-                           "user_message_uuids": [first_uid], "queued_turn_count": 0})
+    fake_proc.stdout.feed(
+        {
+            "type": "result",
+            "subtype": "error_during_execution",
+            "is_error": True,
+            "result": None,
+            "terminal_reason": "aborted_tools",
+            "user_message_uuids": [first_uid],
+            "queued_turn_count": 0,
+        }
+    )
     fake_proc.stdout.feed(_life(first_uid, "cancelled"))
     await asyncio.sleep(0.05)
     assert not fake_proc.stdin.closed
@@ -239,10 +257,16 @@ async def test_error_result_raises_and_closes_stdin(fake_proc):
     got = {}
     task = asyncio.create_task(run_claude("x", on_input_ready=lambda h: got.setdefault("i", h)))
     await _wait_for(lambda: "i" in got)
-    fake_proc.stdout.feed({"type": "result", "subtype": "success", "is_error": True,
-                           "session_id": "sid_1",
-                           "result": "API Error: Response stalled mid-stream.",
-                           "terminal_reason": "completed"})
+    fake_proc.stdout.feed(
+        {
+            "type": "result",
+            "subtype": "success",
+            "is_error": True,
+            "session_id": "sid_1",
+            "result": "API Error: Response stalled mid-stream.",
+            "terminal_reason": "completed",
+        }
+    )
     with pytest.raises(RuntimeError) as ei:
         await asyncio.wait_for(task, 2)
     assert getattr(ei.value, "cc_retryable_resume", False) is True
@@ -255,8 +279,9 @@ async def test_idle_after_result_without_signals_closes_stdin(fake_proc, monkeyp
     got = {}
     task = asyncio.create_task(run_claude("x", on_input_ready=lambda h: got.setdefault("i", h)))
     await _wait_for(lambda: "i" in got)
-    fake_proc.stdout.feed({"type": "result", "subtype": "success", "is_error": False,
-                           "session_id": "sid_1", "result": "done"})
+    fake_proc.stdout.feed(
+        {"type": "result", "subtype": "success", "is_error": False, "session_id": "sid_1", "result": "done"}
+    )
     text, _, _ = await asyncio.wait_for(task, 2)
     assert text == "done" and fake_proc.stdin.closed
 
@@ -288,14 +313,23 @@ async def test_soft_stop_never_respawns(monkeypatch):
 
     monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec)
     got = {}
-    task = asyncio.create_task(run_claude(
-        "跑个长任务", session_id="sid_old", on_input_ready=lambda h: got.setdefault("i", h)))
+    task = asyncio.create_task(
+        run_claude("跑个长任务", session_id="sid_old", on_input_ready=lambda h: got.setdefault("i", h))
+    )
     await _wait_for(lambda: "i" in got)
     first_uid = spawned[0].stdin.lines[0]["uuid"]
     await got["i"].stop()
-    spawned[0].stdout.feed({"type": "result", "subtype": "error_during_execution", "is_error": True,
-                            "result": None, "terminal_reason": "aborted_tools",
-                            "user_message_uuids": [first_uid], "queued_turn_count": 0})
+    spawned[0].stdout.feed(
+        {
+            "type": "result",
+            "subtype": "error_during_execution",
+            "is_error": True,
+            "result": None,
+            "terminal_reason": "aborted_tools",
+            "user_message_uuids": [first_uid],
+            "queued_turn_count": 0,
+        }
+    )
     orig_readline = spawned[0].stdout.readline
 
     async def readline_exit1():
@@ -315,13 +349,11 @@ async def test_soft_stop_never_respawns(monkeypatch):
 
 
 def _ctrl_ok(rid, response):
-    return {"type": "control_response",
-            "response": {"subtype": "success", "request_id": rid, "response": response}}
+    return {"type": "control_response", "response": {"subtype": "success", "request_id": rid, "response": response}}
 
 
 def _last_ctrl(proc, subtype):
-    reqs = [l for l in proc.stdin.lines
-            if l.get("type") == "control_request" and l["request"]["subtype"] == subtype]
+    reqs = [l for l in proc.stdin.lines if l.get("type") == "control_request" and l["request"]["subtype"] == subtype]
     return reqs[-1] if reqs else None
 
 
@@ -341,8 +373,9 @@ async def test_side_question_answers_without_touching_the_turn(fake_proc):
     await _wait_for(lambda: _last_ctrl(fake_proc, "side_question"))
     req = _last_ctrl(fake_proc, "side_question")
     assert req["request"]["question"] == "你在干嘛"
-    fake_proc.stdout.feed({"type": "system", "subtype": "control_request_progress",
-                           "request_id": req["request_id"], "status": "started"})
+    fake_proc.stdout.feed(
+        {"type": "system", "subtype": "control_request_progress", "request_id": req["request_id"], "status": "started"}
+    )
     fake_proc.stdout.feed(_ctrl_ok(req["request_id"], {"response": "在跑 sleep", "synthetic": False}))
     assert await asyncio.wait_for(q, 2) == "在跑 sleep"
     # 旁路提问不算一条用户消息，主轮照常收尾

@@ -21,8 +21,12 @@ from dispatcher import extract_chat_info
 
 def _bot(**profile_kw) -> BotInstance:
     profile = Profile(
-        name="tg", app_id="42", app_secret="42:secret", platform="telegram",
-        domain="https://api.telegram.org", default_cwd="/tmp",
+        name="tg",
+        app_id="42",
+        app_secret="42:secret",
+        platform="telegram",
+        domain="https://api.telegram.org",
+        default_cwd="/tmp",
         bot_token="42:secret",
         allowed_open_ids={"777"},
         allowed_group_chat_ids={"-100123"},
@@ -48,6 +52,7 @@ def _msg(**kw) -> dict:
 
 
 # ── 事件形状 ─────────────────────────────────────────────────
+
 
 def test_private_message_maps_to_p2p():
     bot = _bot()
@@ -78,8 +83,7 @@ def test_mention_by_username_is_detected_and_stripped():
     ev = gw.build_event(bot, _msg(text="@spx_bot 帮我看看"))
     mentions = ev.event.message.mentions
     assert [m.id.open_id for m in mentions] == ["42"]
-    assert strip_lark_mentions(ev.event.message.text if False else "@spx_bot 帮我看看",
-                              mentions) == "帮我看看"
+    assert strip_lark_mentions(ev.event.message.text if False else "@spx_bot 帮我看看", mentions) == "帮我看看"
 
 
 def test_mention_matching_is_case_insensitive():
@@ -97,48 +101,37 @@ def test_other_bot_mention_is_not_mine():
 def test_reply_to_bot_counts_as_mention():
     """群里回复 bot 的消息就是在跟它说话，不该还要求再 @ 一次。"""
     bot = _bot()
-    ev = gw.build_event(bot, _msg(
-        text="再详细点",
-        reply_to_message={"message_id": 4, "from": {"id": 42, "is_bot": True}},
-    ))
+    ev = gw.build_event(
+        bot, _msg(text="再详细点", reply_to_message={"message_id": 4, "from": {"id": 42, "is_bot": True}})
+    )
     assert [m.id.open_id for m in ev.event.message.mentions] == ["42"]
     assert ev.event.message.parent_id == "-100123:4"
 
 
 def test_reply_to_human_is_not_mention():
     bot = _bot()
-    ev = gw.build_event(bot, _msg(
-        text="同意",
-        reply_to_message={"message_id": 4, "from": {"id": 888}},
-    ))
+    ev = gw.build_event(bot, _msg(text="同意", reply_to_message={"message_id": 4, "from": {"id": 888}}))
     assert ev.event.message.mentions == []
 
 
 def test_bare_slash_command_implies_mention():
     """命令菜单点出来的就是裸 /cmd，群里不认它等于斜杠命令全废。"""
     bot = _bot()
-    ev = gw.build_event(bot, _msg(
-        text="/usage",
-        entities=[{"type": "bot_command", "offset": 0, "length": 6}],
-    ))
+    ev = gw.build_event(bot, _msg(text="/usage", entities=[{"type": "bot_command", "offset": 0, "length": 6}]))
     assert [m.id.open_id for m in ev.event.message.mentions] == ["42"]
 
 
 def test_slash_command_addressed_to_other_bot_is_ignored():
     bot = _bot()
-    ev = gw.build_event(bot, _msg(
-        text="/usage@other_bot",
-        entities=[{"type": "bot_command", "offset": 0, "length": 16}],
-    ))
+    ev = gw.build_event(
+        bot, _msg(text="/usage@other_bot", entities=[{"type": "bot_command", "offset": 0, "length": 16}])
+    )
     assert ev.event.message.mentions == []
 
 
 def test_slash_command_mention_can_be_disabled():
     bot = _bot(tg_commands_imply_mention=0)
-    ev = gw.build_event(bot, _msg(
-        text="/usage",
-        entities=[{"type": "bot_command", "offset": 0, "length": 6}],
-    ))
+    ev = gw.build_event(bot, _msg(text="/usage", entities=[{"type": "bot_command", "offset": 0, "length": 6}]))
     assert ev.event.message.mentions == []
 
 
@@ -151,12 +144,12 @@ def test_emoji_before_mention_does_not_break_detection():
 
 # ── 各类附件 ─────────────────────────────────────────────────
 
+
 def test_photo_without_caption_becomes_image():
     bot = _bot()
-    ev = gw.build_event(bot, _msg(text=None, photo=[
-        {"file_id": "small", "file_size": 100},
-        {"file_id": "big", "file_size": 900},
-    ]))
+    ev = gw.build_event(
+        bot, _msg(text=None, photo=[{"file_id": "small", "file_size": 100}, {"file_id": "big", "file_size": 900}])
+    )
     assert ev.event.message.message_type == "image"
     assert json.loads(ev.event.message.content)["image_key"] == "big"
 
@@ -164,12 +157,10 @@ def test_photo_without_caption_becomes_image():
 def test_photo_with_caption_becomes_post():
     """带说明的图必须走 post 分支，否则 caption 会被丢掉。"""
     bot = _bot()
-    ev = gw.build_event(bot, _msg(
-        text=None, caption="这个报错什么意思",
-        photo=[{"file_id": "big", "file_size": 900}],
-    ))
+    ev = gw.build_event(bot, _msg(text=None, caption="这个报错什么意思", photo=[{"file_id": "big", "file_size": 900}]))
     assert ev.event.message.message_type == "post"
     from feishu_post import extract_post_image_keys, parse_post_content
+
     # parse_post_content 会把 img 渲染成 [图片] 占位（Lark 口径），文字部分不丢
     assert parse_post_content(ev.event.message.content) == "这个报错什么意思[图片]"
     assert extract_post_image_keys(ev.event.message.content) == ["big"]
@@ -177,8 +168,7 @@ def test_photo_with_caption_becomes_post():
 
 def test_voice_becomes_audio_with_duration_ms():
     bot = _bot()
-    ev = gw.build_event(bot, _msg(
-        text=None, voice={"file_id": "v1", "duration": 7}))
+    ev = gw.build_event(bot, _msg(text=None, voice={"file_id": "v1", "duration": 7}))
     assert ev.event.message.message_type == "audio"
     body = json.loads(ev.event.message.content)
     assert body == {"file_key": "v1", "duration": 7000}
@@ -186,10 +176,7 @@ def test_voice_becomes_audio_with_duration_ms():
 
 def test_document_keeps_name_and_caption():
     bot = _bot()
-    ev = gw.build_event(bot, _msg(
-        text=None, caption="看下这个",
-        document={"file_id": "d1", "file_name": "报告.pdf"},
-    ))
+    ev = gw.build_event(bot, _msg(text=None, caption="看下这个", document={"file_id": "d1", "file_name": "报告.pdf"}))
     assert ev.event.message.message_type == "file"
     body = json.loads(ev.event.message.content)
     assert body["file_name"] == "报告.pdf"
@@ -217,11 +204,11 @@ def test_service_message_is_dropped():
 
 def test_channel_post_is_dropped():
     bot = _bot()
-    assert gw.build_event(bot, _msg(chat={"id": -100, "type": "channel"}, from_=None,
-                                    **{"from": None})) is None
+    assert gw.build_event(bot, _msg(chat={"id": -100, "type": "channel"}, from_=None, **{"from": None})) is None
 
 
 # ── 上下文缓冲 ───────────────────────────────────────────────
+
 
 def test_every_group_message_is_buffered_for_context():
     """没 @ 的闲聊也要记：被 @ 时要把"上次回复之后的新消息"当上下文喂进去。"""
@@ -229,9 +216,7 @@ def test_every_group_message_is_buffered_for_context():
     gw.build_event(bot, _msg(message_id=1, text="我在看支付那块"))
     gw.build_event(bot, _msg(message_id=2, text="@spx_bot 你怎么看"))
     msgs = bot.feishu.buffer.thread_messages("c-100123")
-    assert [json.loads(m.body.content)["text"] for m in msgs] == [
-        "我在看支付那块", "@spx_bot 你怎么看",
-    ]
+    assert [json.loads(m.body.content)["text"] for m in msgs] == ["我在看支付那块", "@spx_bot 你怎么看"]
     assert msgs[0].sender.id == "777"
     assert msgs[0].create_time == "1700000000000"
 
@@ -240,23 +225,31 @@ def test_reply_into_dispatch_child_inherits_its_thread():
     """回复 dispatch 子会话的消息 → 落回子会话自己的 session，不串回群主线。"""
     bot = _bot()
     bot.feishu.buffer.record(
-        message_id="-100123:80", chat_id="-100123", thread_id="t80",
-        user_id="42", is_bot=True, content='{"text": "子会话顶楼"}',
+        message_id="-100123:80",
+        chat_id="-100123",
+        thread_id="t80",
+        user_id="42",
+        is_bot=True,
+        content='{"text": "子会话顶楼"}',
     )
-    ev = gw.build_event(bot, _msg(
-        message_id=81, text="继续",
-        reply_to_message={"message_id": 80, "from": {"id": 42}},
-    ))
+    ev = gw.build_event(bot, _msg(message_id=81, text="继续", reply_to_message={"message_id": 80, "from": {"id": 42}}))
     assert ev.event.message.thread_id == "t80"
 
 
 # ── 白名单 ───────────────────────────────────────────────────
 
+
 def test_empty_allowlist_denies_everything():
     """Telegram bot 用户名是公开的：白名单为空必须是"全拒"而不是"全放"。"""
-    profile = Profile(name="tg", app_id="42", app_secret="s", platform="telegram",
-                      domain="https://api.telegram.org", default_cwd="/tmp",
-                      bot_token="42:s")
+    profile = Profile(
+        name="tg",
+        app_id="42",
+        app_secret="s",
+        platform="telegram",
+        domain="https://api.telegram.org",
+        default_cwd="/tmp",
+        bot_token="42:s",
+    )
     assert gw.acl_reject(profile, "777", "777", False)
 
 
@@ -276,6 +269,7 @@ def test_wildcard_group_allows_any_group():
 
 # ── 按钮回调 ─────────────────────────────────────────────────
 
+
 def _callback(bot, token: str, user_id: str = "777") -> list:
     submitted = []
 
@@ -283,12 +277,16 @@ def _callback(bot, token: str, user_id: str = "777") -> list:
         submitted.append(coro)
         coro.close()
 
-    gw.handle_callback(bot, {
-        "id": "cq1",
-        "data": token,
-        "from": {"id": int(user_id)},
-        "message": {"message_id": 9, "chat": {"id": -100123, "type": "supergroup"}},
-    }, submit)
+    gw.handle_callback(
+        bot,
+        {
+            "id": "cq1",
+            "data": token,
+            "from": {"id": int(user_id)},
+            "message": {"message_id": 9, "chat": {"id": -100123, "type": "supergroup"}},
+        },
+        submit,
+    )
     return submitted
 
 
@@ -301,8 +299,7 @@ def test_expired_button_only_acks():
 def test_button_bound_to_another_user_is_rejected():
     bot = _bot()
     token = bot.feishu._register_callback(
-        {"action": "run_cmd", "cmd": "/new", "profile": "tg", "_cc_uid": "777"},
-        "-100123:9",
+        {"action": "run_cmd", "cmd": "/new", "profile": "tg", "_cc_uid": "777"}, "-100123:9"
     )
     with mock.patch("dispatcher.handle_menu_command") as handler:
         _callback(bot, token, user_id="888")
@@ -312,9 +309,7 @@ def test_button_bound_to_another_user_is_rejected():
 def test_run_cmd_button_goes_to_menu_handler():
     bot = _bot()
     token = bot.feishu._register_callback(
-        {"action": "run_cmd", "cmd": "/new", "cid": "-100123:c-100123",
-         "profile": "tg", "_cc_uid": "777"},
-        "-100123:9",
+        {"action": "run_cmd", "cmd": "/new", "cid": "-100123:c-100123", "profile": "tg", "_cc_uid": "777"}, "-100123:9"
     )
     with mock.patch("dispatcher.handle_menu_command") as handler:
         _callback(bot, token)
@@ -326,8 +321,7 @@ def test_run_cmd_button_goes_to_menu_handler():
 def test_reply_button_goes_to_button_reply_handler():
     bot = _bot()
     token = bot.feishu._register_callback(
-        {"reply": "1", "cid": "-100123:c-100123", "profile": "tg", "_cc_uid": "777"},
-        "-100123:9",
+        {"reply": "1", "cid": "-100123:c-100123", "profile": "tg", "_cc_uid": "777"}, "-100123:9"
     )
     with mock.patch("dispatcher.handle_button_reply") as handler:
         _callback(bot, token)
@@ -336,6 +330,7 @@ def test_reply_button_goes_to_button_reply_handler():
 
 
 # ── 轮询（TgPoller.poll_once，不起线程）─────────────────────
+
 
 class FakeUpdates:
     """按顺序返回预置的 getUpdates 批次，并记录请求参数。"""
@@ -360,17 +355,22 @@ def _poller(bot, batches, started_at=None):
     async def on_message(b, ev):  # pragma: no cover — 只取协程不真跑
         pass
 
-    poller = gw.TgPoller(bot, submit=submit, on_message=on_message,
-                         touch=lambda: None, started_at=started_at)
+    poller = gw.TgPoller(bot, submit=submit, on_message=on_message, touch=lambda: None, started_at=started_at)
     return poller, delivered
 
 
 def test_poll_once_advances_offset_past_handled_updates():
     bot = _bot()
-    poller, delivered = _poller(bot, [[
-        {"update_id": 900, "message": _msg(text="@spx_bot hi")},
-        {"update_id": 901, "message": _msg(message_id=6, text="@spx_bot again")},
-    ]], started_at=1700000000)
+    poller, delivered = _poller(
+        bot,
+        [
+            [
+                {"update_id": 900, "message": _msg(text="@spx_bot hi")},
+                {"update_id": 901, "message": _msg(message_id=6, text="@spx_bot again")},
+            ]
+        ],
+        started_at=1700000000,
+    )
     assert poller.poll_once() == 2
     assert poller.offset == 902
     assert len(delivered) == 2
@@ -387,20 +387,20 @@ def test_poll_once_drops_backlog_from_before_startup():
     fresh = _msg(message_id=8, text="@spx_bot 刚说的")
     fresh["date"] = 1700000000
     poller, delivered = _poller(
-        bot, [[{"update_id": 1, "message": stale}, {"update_id": 2, "message": fresh}]],
-        started_at=1700000000,
+        bot, [[{"update_id": 1, "message": stale}, {"update_id": 2, "message": fresh}]], started_at=1700000000
     )
     poller.poll_once()
-    assert len(delivered) == 1          # 只投了新的那条
-    assert poller.offset == 3           # 老的那条也确认掉，不会反复重投
+    assert len(delivered) == 1  # 只投了新的那条
+    assert poller.offset == 3  # 老的那条也确认掉，不会反复重投
 
 
 def test_poll_once_survives_a_broken_update():
     bot = _bot()
-    poller, delivered = _poller(bot, [[
-        {"update_id": 10, "message": {"garbage": True}},
-        {"update_id": 11, "message": _msg(text="@spx_bot hi")},
-    ]], started_at=1700000000)
+    poller, delivered = _poller(
+        bot,
+        [[{"update_id": 10, "message": {"garbage": True}}, {"update_id": 11, "message": _msg(text="@spx_bot hi")}]],
+        started_at=1700000000,
+    )
     poller.poll_once()
     assert len(delivered) == 1
     assert poller.offset == 12
@@ -409,17 +409,25 @@ def test_poll_once_survives_a_broken_update():
 def test_poll_once_routes_callback_query():
     bot = _bot()
     token = bot.feishu._register_callback(
-        {"action": "run_cmd", "cmd": "/new", "profile": "tg", "_cc_uid": "777"},
-        "-100123:9",
+        {"action": "run_cmd", "cmd": "/new", "profile": "tg", "_cc_uid": "777"}, "-100123:9"
     )
-    poller, _delivered = _poller(bot, [[{
-        "update_id": 20,
-        "callback_query": {
-            "id": "cq", "data": token, "from": {"id": 777},
-            "message": {"message_id": 9,
-                        "chat": {"id": -100123, "type": "supergroup"}},
-        },
-    }]], started_at=1700000000)
+    poller, _delivered = _poller(
+        bot,
+        [
+            [
+                {
+                    "update_id": 20,
+                    "callback_query": {
+                        "id": "cq",
+                        "data": token,
+                        "from": {"id": 777},
+                        "message": {"message_id": 9, "chat": {"id": -100123, "type": "supergroup"}},
+                    },
+                }
+            ]
+        ],
+        started_at=1700000000,
+    )
     with mock.patch("dispatcher.handle_menu_command") as handler:
         poller.poll_once()
     handler.assert_called_once()
@@ -428,33 +436,42 @@ def test_poll_once_routes_callback_query():
 def test_unauthorized_private_user_is_told_their_id_once():
     bot = _bot()
     gw._revealed.clear()
-    dm = _msg(message_id=30, text="hi", chat={"id": 888, "type": "private"},
-              **{"from": {"id": 888, "first_name": "陌生人"}})
-    poller, delivered = _poller(bot, [[{"update_id": 30, "message": dm}],
-                                      [{"update_id": 31, "message": dm}]],
-                                started_at=1700000000)
+    dm = _msg(
+        message_id=30, text="hi", chat={"id": 888, "type": "private"}, **{"from": {"id": 888, "first_name": "陌生人"}}
+    )
+    poller, delivered = _poller(
+        bot, [[{"update_id": 30, "message": dm}], [{"update_id": 31, "message": dm}]], started_at=1700000000
+    )
     poller.poll_once()
-    assert len(delivered) == 1          # 只发了"未授权 + 你的 id"
+    assert len(delivered) == 1  # 只发了"未授权 + 你的 id"
     poller.poll_once()
-    assert len(delivered) == 1          # 同一个人不再重复回
+    assert len(delivered) == 1  # 同一个人不再重复回
 
 
 def test_unauthorized_group_message_stays_silent():
     bot = _bot()
     gw._revealed.clear()
-    poller, delivered = _poller(bot, [[
-        {"update_id": 40, "message": _msg(message_id=40, text="@spx_bot hi",
-                                          chat={"id": -999, "type": "supergroup"})},
-    ]], started_at=1700000000)
+    poller, delivered = _poller(
+        bot,
+        [
+            [
+                {
+                    "update_id": 40,
+                    "message": _msg(message_id=40, text="@spx_bot hi", chat={"id": -999, "type": "supergroup"}),
+                }
+            ]
+        ],
+        started_at=1700000000,
+    )
     poller.poll_once()
     assert delivered == []
 
 
 # ── 相册聚合（一次发多张图 = 一次任务，不是 N 次）───────────
 
+
 def _album_part(mid, gid="G1", caption=None, file_id=None):
-    msg = _msg(message_id=mid, text=None,
-               photo=[{"file_id": file_id or f"f{mid}", "file_size": 900}])
+    msg = _msg(message_id=mid, text=None, photo=[{"file_id": file_id or f"f{mid}", "file_size": 900}])
     msg["media_group_id"] = gid
     if caption:
         msg["caption"] = caption
@@ -471,8 +488,7 @@ def _poller_for(bot):
     async def on_message(b, ev):  # pragma: no cover
         pass
 
-    poller = gw.TgPoller(bot, submit=submit, on_message=on_message,
-                         touch=lambda: None, started_at=1700000000)
+    poller = gw.TgPoller(bot, submit=submit, on_message=on_message, touch=lambda: None, started_at=1700000000)
     return poller, delivered
 
 
@@ -489,6 +505,7 @@ def test_album_is_merged_into_one_event():
     assert len(delivered) == 1
 
     from feishu_post import extract_post_image_keys, parse_post_content
+
     msgs = bot.feishu.buffer.thread_messages("c-100123")
     assert len(msgs) == 1 and msgs[0].msg_type == "post"
     assert "这三张什么意思" in parse_post_content(msgs[0].body.content)
@@ -503,29 +520,36 @@ def test_album_without_caption_still_merges():
     poller.flush_albums(force=True)
     msgs = bot.feishu.buffer.thread_messages("c-100123")
     from feishu_post import extract_post_image_keys
+
     assert extract_post_image_keys(msgs[0].body.content) == ["f111", "f112"]
 
 
 def test_single_photo_is_not_delayed_by_album_logic():
     bot = _bot()
     poller, _delivered = _poller_for(bot)
-    single = _msg(message_id=120, text=None, caption="@spx_bot 看这张",
-                  photo=[{"file_id": "solo", "file_size": 900}])
+    single = _msg(message_id=120, text=None, caption="@spx_bot 看这张", photo=[{"file_id": "solo", "file_size": 900}])
     assert poller.deliver(single) is True
     assert poller.albums_pending() is False
 
 
 # ── 合成 thread 必须带 chat 作用域（否则跨群串上下文）────────
 
+
 def test_forum_topic_thread_is_chat_scoped():
     bot_a = _bot()
-    ev_a = gw.build_event(bot_a, _msg(message_id=201, text="A 群机密",
-                                      is_topic_message=True, message_thread_id=7))
+    ev_a = gw.build_event(bot_a, _msg(message_id=201, text="A 群机密", is_topic_message=True, message_thread_id=7))
     bot_b = _bot()
     bot_b.profile.allowed_group_chat_ids = {"-100999"}
-    ev_b = gw.build_event(bot_b, _msg(message_id=202, text="B 群闲聊",
-                                      chat={"id": -100999, "type": "supergroup"},
-                                      is_topic_message=True, message_thread_id=7))
+    ev_b = gw.build_event(
+        bot_b,
+        _msg(
+            message_id=202,
+            text="B 群闲聊",
+            chat={"id": -100999, "type": "supergroup"},
+            is_topic_message=True,
+            message_thread_id=7,
+        ),
+    )
     assert ev_a.event.message.thread_id == "f-100123#7"
     assert ev_b.event.message.thread_id == "f-100999#7"
     assert ev_a.event.message.thread_id != ev_b.event.message.thread_id
@@ -536,13 +560,16 @@ def test_dispatch_child_thread_is_chat_scoped_and_survives_anchor_eviction():
     bot = _bot()
     # 子会话桶里有消息，但锚点那条记录本身不在（模拟 MAX_PER_THREAD 裁剪）
     bot.feishu.buffer.record(
-        message_id="-100123:301", chat_id="-100123", thread_id="t-100123#300",
-        user_id="42", is_bot=True, content='{"text": "子会话的回复"}',
+        message_id="-100123:301",
+        chat_id="-100123",
+        thread_id="t-100123#300",
+        user_id="42",
+        is_bot=True,
+        content='{"text": "子会话的回复"}',
     )
-    ev = gw.build_event(bot, _msg(
-        message_id=302, text="继续",
-        reply_to_message={"message_id": 300, "from": {"id": 42}},
-    ))
+    ev = gw.build_event(
+        bot, _msg(message_id=302, text="继续", reply_to_message={"message_id": 300, "from": {"id": 42}})
+    )
     assert ev.event.message.thread_id == "t-100123#300"
 
 
@@ -550,17 +577,21 @@ def test_reply_to_a_normal_bot_message_stays_on_the_main_line():
     """回复 bot 在群主线发的普通回答，不该凭空开一条子会话。"""
     bot = _bot()
     bot.feishu.buffer.record(
-        message_id="-100123:310", chat_id="-100123", thread_id="c-100123",
-        user_id="42", is_bot=True, content='{"text": "普通回答"}',
+        message_id="-100123:310",
+        chat_id="-100123",
+        thread_id="c-100123",
+        user_id="42",
+        is_bot=True,
+        content='{"text": "普通回答"}',
     )
-    ev = gw.build_event(bot, _msg(
-        message_id=311, text="再说说",
-        reply_to_message={"message_id": 310, "from": {"id": 42}},
-    ))
+    ev = gw.build_event(
+        bot, _msg(message_id=311, text="再说说", reply_to_message={"message_id": 310, "from": {"id": 42}})
+    )
     assert ev.event.message.thread_id == "c-100123"
 
 
 # ── 其它审计项 ───────────────────────────────────────────────
+
 
 def test_mention_needs_a_left_boundary():
     bot = _bot()
@@ -579,25 +610,26 @@ def test_no_mentions_at_all_before_get_me_succeeds():
 
 def test_photo_without_file_size_picks_the_biggest_by_pixels():
     bot = _bot()
-    ev = gw.build_event(bot, _msg(text=None, photo=[
-        {"file_id": "thumb", "width": 90, "height": 60},
-        {"file_id": "full", "width": 1280, "height": 960},
-    ]))
+    ev = gw.build_event(
+        bot,
+        _msg(
+            text=None,
+            photo=[{"file_id": "thumb", "width": 90, "height": 60}, {"file_id": "full", "width": 1280, "height": 960}],
+        ),
+    )
     assert json.loads(ev.event.message.content)["image_key"] == "full"
 
 
 def test_music_file_goes_to_the_file_branch_not_asr():
     bot = _bot()
-    ev = gw.build_event(bot, _msg(
-        text=None, audio={"file_id": "a1", "file_name": "长录音.m4a", "duration": 600}))
+    ev = gw.build_event(bot, _msg(text=None, audio={"file_id": "a1", "file_name": "长录音.m4a", "duration": 600}))
     assert ev.event.message.message_type == "file"
     assert json.loads(ev.event.message.content)["file_name"] == "长录音.m4a"
 
 
 def test_voice_caption_is_kept():
     bot = _bot()
-    ev = gw.build_event(bot, _msg(
-        text=None, caption="这段是客户原话", voice={"file_id": "v1", "duration": 5}))
+    ev = gw.build_event(bot, _msg(text=None, caption="这段是客户原话", voice={"file_id": "v1", "duration": 5}))
     body = json.loads(ev.event.message.content)
     assert body["caption"] == "这段是客户原话"
 
@@ -606,8 +638,7 @@ def test_group_members_outside_the_allowlist_are_recorded_but_do_not_trigger():
     """群上下文要收全（否则被 @ 时读不到别人说了什么），但只有白名单里的人能触发。"""
     bot = _bot()
     poller, delivered = _poller_for(bot)
-    other = _msg(message_id=401, text="我也遇到这个报错",
-                 **{"from": {"id": 888, "first_name": "Charlie"}})
+    other = _msg(message_id=401, text="我也遇到这个报错", **{"from": {"id": 888, "first_name": "Charlie"}})
     assert poller.deliver(other) is False
     assert delivered == []
     msgs = bot.feishu.buffer.thread_messages("c-100123")
@@ -619,8 +650,12 @@ def test_stranger_dm_is_not_persisted():
     bot = _bot()
     gw._revealed.clear()
     poller, delivered = _poller_for(bot)
-    dm = _msg(message_id=402, text="hello", chat={"id": 999, "type": "private"},
-              **{"from": {"id": 999, "first_name": "陌生人"}})
+    dm = _msg(
+        message_id=402,
+        text="hello",
+        chat={"id": 999, "type": "private"},
+        **{"from": {"id": 999, "first_name": "陌生人"}},
+    )
     assert poller.deliver(dm) is False
     assert bot.feishu.buffer.thread_messages("c999") == []
     assert bot.feishu.buffer.names(["999"]) == {"999": ""}
@@ -629,11 +664,17 @@ def test_stranger_dm_is_not_persisted():
 
 def test_malformed_update_id_does_not_rewind_offset():
     bot = _bot()
-    poller, _ = _poller(bot, [[
-        {"message": _msg(message_id=501, text="@spx_bot a")},        # 没有 update_id
-        {"update_id": "??", "message": _msg(message_id=502, text="@spx_bot b")},
-        {"update_id": 9000, "message": _msg(message_id=503, text="@spx_bot c")},
-    ]], started_at=1700000000)
+    poller, _ = _poller(
+        bot,
+        [
+            [
+                {"message": _msg(message_id=501, text="@spx_bot a")},  # 没有 update_id
+                {"update_id": "??", "message": _msg(message_id=502, text="@spx_bot b")},
+                {"update_id": 9000, "message": _msg(message_id=503, text="@spx_bot c")},
+            ]
+        ],
+        started_at=1700000000,
+    )
     poller.offset = 8000
     poller.poll_once()
     assert poller.offset == 9001, "offset 必须单调不减，且畸形的那条只跳过自己"
@@ -649,19 +690,19 @@ def test_mention_followed_by_chinese_without_space_still_counts():
     ev = gw.build_event(bot, _msg(text="@spx_bot帮我看下这个报错"))
     assert [m.id.open_id for m in ev.event.message.mentions] == ["42"]
     from feishu_post import strip_lark_mentions
-    assert strip_lark_mentions("@spx_bot帮我看下这个报错",
-                               ev.event.message.mentions) == "帮我看下这个报错"
+
+    assert strip_lark_mentions("@spx_bot帮我看下这个报错", ev.event.message.mentions) == "帮我看下这个报错"
 
 
 def test_other_bots_with_a_shared_prefix_are_still_not_me():
     bot = _bot()
-    for text in ("@spx_bot2 hi", "@spx_bot_dev hi", "@spx_botx hi",
-                 "ops@spx_bot.com 发我"):
+    for text in ("@spx_bot2 hi", "@spx_bot_dev hi", "@spx_botx hi", "ops@spx_bot.com 发我"):
         ev = gw.build_event(bot, _msg(text=text))
         assert ev.event.message.mentions == [], text
 
 
 # ── 409 自锁（真机踩过：入站彻底停）────────────────────────
+
 
 class ConflictingUpdates:
     """前 N 次 getUpdates 都回 409，之后正常。记录每次是否要求新连接。"""
@@ -677,9 +718,10 @@ class ConflictingUpdates:
         if self.left > 0:
             self.left -= 1
             raise gw.TelegramApiError(
-                "getUpdates", 409,
-                "Conflict: terminated by other getUpdates request; "
-                "make sure that only one bot instance is running")
+                "getUpdates",
+                409,
+                "Conflict: terminated by other getUpdates request; make sure that only one bot instance is running",
+            )
         return []
 
 
@@ -704,8 +746,8 @@ def test_conflict_drops_the_connection_pool():
     bot.feishu.reset_session = lambda: dropped.append(1)
     poller, _ = _poller_for(bot)
     with pytest.raises(gw.TelegramApiError):
-        poller.poll_once()          # poll_once 只管抛，重试在监督循环里
-    assert dropped == []            # poll_once 自己不丢连接，下面测监督循环
+        poller.poll_once()  # poll_once 只管抛，重试在监督循环里
+    assert dropped == []  # poll_once 自己不丢连接，下面测监督循环
 
 
 def test_supervisor_retries_conflicts_fast_then_escalates(monkeypatch):
@@ -722,11 +764,10 @@ def test_supervisor_retries_conflicts_fast_then_escalates(monkeypatch):
     monkeypatch.setattr(gw, "log", lambda *a: logs.append(a))
 
     started = []
-    monkeypatch.setattr(gw.threading, "Thread",
-                        lambda target, **kw: type("T", (), {
-                            "start": lambda self: started.append(target)})())
-    poller = gw.start_polling(bot, submit=lambda c: c.close(),
-                              on_message=lambda b, e: None, touch=lambda: None)
+    monkeypatch.setattr(
+        gw.threading, "Thread", lambda target, **kw: type("T", (), {"start": lambda self: started.append(target)})()
+    )
+    poller = gw.start_polling(bot, submit=lambda c: c.close(), on_message=lambda b, e: None, touch=lambda: None)
     # 手动跑监督循环几轮：3 次 409 后成功，然后停
     calls = {"n": 0}
     real_poll = poller.poll_once
@@ -755,11 +796,10 @@ def test_many_consecutive_conflicts_escalate_to_backoff(monkeypatch):
     monkeypatch.setattr(gw, "log", lambda tag, area, level, msg: levels.append(level))
 
     started = []
-    monkeypatch.setattr(gw.threading, "Thread",
-                        lambda target, **kw: type("T", (), {
-                            "start": lambda self: started.append(target)})())
-    poller = gw.start_polling(bot, submit=lambda c: c.close(),
-                              on_message=lambda b, e: None, touch=lambda: None)
+    monkeypatch.setattr(
+        gw.threading, "Thread", lambda target, **kw: type("T", (), {"start": lambda self: started.append(target)})()
+    )
+    poller = gw.start_polling(bot, submit=lambda c: c.close(), on_message=lambda b, e: None, touch=lambda: None)
     n = {"i": 0}
     real_poll = poller.poll_once
 
@@ -787,32 +827,27 @@ def test_forum_topic_inherited_on_reply_and_isolated_context():
     chat_info = {"id": -100123, "type": "supergroup", "is_forum": True}
 
     # 1. 话题 7 里的第一条消息
-    ev1 = gw.build_event(bot, _msg(
-        message_id=101, text="打款单 A 讨论",
-        chat=chat_info, message_thread_id=7,
-    ))
+    ev1 = gw.build_event(bot, _msg(message_id=101, text="打款单 A 讨论", chat=chat_info, message_thread_id=7))
     assert ev1.event.message.thread_id == "f-100123#7"
 
     # 2. 话题 7 里用户回复上一条（某些客户端丢失 is_topic_message / message_thread_id）
-    ev2 = gw.build_event(bot, _msg(
-        message_id=102, text="回复打款单 A",
-        chat=chat_info,
-        reply_to_message={"message_id": 101, "from": {"id": 777}},
-    ))
+    ev2 = gw.build_event(
+        bot,
+        _msg(
+            message_id=102,
+            text="回复打款单 A",
+            chat=chat_info,
+            reply_to_message={"message_id": 101, "from": {"id": 777}},
+        ),
+    )
     assert ev2.event.message.thread_id == "f-100123#7", "应继承被回复消息的话题，绝不能塌回 c-100123"
 
     # 3. 话题 8 里的消息
-    ev3 = gw.build_event(bot, _msg(
-        message_id=201, text="打款单 B 讨论",
-        chat=chat_info, message_thread_id=8,
-    ))
+    ev3 = gw.build_event(bot, _msg(message_id=201, text="打款单 B 讨论", chat=chat_info, message_thread_id=8))
     assert ev3.event.message.thread_id == "f-100123#8"
 
     # 4. 群主线（General 话题）里的消息
-    ev_main = gw.build_event(bot, _msg(
-        message_id=301, text="群主线闲聊",
-        chat=chat_info,
-    ))
+    ev_main = gw.build_event(bot, _msg(message_id=301, text="群主线闲聊", chat=chat_info))
     assert ev_main.event.message.thread_id == "c-100123"
 
     # 5. 核实上下文完全隔离：只读本话题里面的上下文
@@ -866,7 +901,6 @@ async def test_outgoing_message_passes_message_thread_id():
     assert captured_payloads[0]["reply_parameters"]["message_id"] == 101
 
 
-
 def test_conflict_switches_to_zero_timeout_reclaim(monkeypatch):
     """连着撞 409 要改用零超时轮询抢槽位。
 
@@ -889,11 +923,10 @@ def test_conflict_switches_to_zero_timeout_reclaim(monkeypatch):
     monkeypatch.setattr(gw, "log", lambda *a: None)
 
     started = []
-    monkeypatch.setattr(gw.threading, "Thread",
-                        lambda target, **kw: type("T", (), {
-                            "start": lambda self: started.append(target)})())
-    poller = gw.start_polling(bot, submit=lambda c: c.close(),
-                              on_message=lambda b, e: None, touch=lambda: None)
+    monkeypatch.setattr(
+        gw.threading, "Thread", lambda target, **kw: type("T", (), {"start": lambda self: started.append(target)})()
+    )
+    poller = gw.start_polling(bot, submit=lambda c: c.close(), on_message=lambda b, e: None, touch=lambda: None)
     n = {"i": 0}
     real = poller.poll_once
 
@@ -924,11 +957,10 @@ def test_conflict_backoff_is_capped_much_lower_than_generic_errors(monkeypatch):
     monkeypatch.setattr(gw, "log", lambda *a: None)
 
     started = []
-    monkeypatch.setattr(gw.threading, "Thread",
-                        lambda target, **kw: type("T", (), {
-                            "start": lambda self: started.append(target)})())
-    poller = gw.start_polling(bot, submit=lambda c: c.close(),
-                              on_message=lambda b, e: None, touch=lambda: None)
+    monkeypatch.setattr(
+        gw.threading, "Thread", lambda target, **kw: type("T", (), {"start": lambda self: started.append(target)})()
+    )
+    poller = gw.start_polling(bot, submit=lambda c: c.close(), on_message=lambda b, e: None, touch=lambda: None)
     n = {"i": 0}
     real = poller.poll_once
 

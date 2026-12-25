@@ -46,15 +46,7 @@ import http_server
 import inbox_watcher
 import runtime
 from bot_instance import BotInstance
-from scheduler import (
-    cancel_wake,
-    fire_task_now,
-    list_crons,
-    list_tasks,
-    reload_tasks,
-    schedule_cron,
-    schedule_wake,
-)
+from scheduler import cancel_wake, fire_task_now, list_crons, list_tasks, reload_tasks, schedule_cron, schedule_wake
 
 # profile_name → BotInstance（跨进程共享，dispatcher / http_server / runtime 都依赖）
 _bots: dict[str, BotInstance] = {}
@@ -73,8 +65,8 @@ def _external_api_deps(bot_loop: asyncio.AbstractEventLoop) -> external_api.Exte
         target_bot = None
         if agent:
             target_bot, err = http_server.resolve_target_agent(
-                _bots, agent, exclude=bot.profile.name,
-                chat_id=(kwargs.get("group_chat_id") or "").strip())
+                _bots, agent, exclude=bot.profile.name, chat_id=(kwargs.get("group_chat_id") or "").strip()
+            )
             if target_bot is None:
                 return {"ok": False, "error": err}
         return await dispatcher.dispatch_task(bot, target_bot=target_bot, **kwargs)
@@ -99,17 +91,20 @@ def _external_api_deps(bot_loop: asyncio.AbstractEventLoop) -> external_api.Exte
 
 def _make_reload_all(ext_cfg_path: str):
     """/reload 一并刷新定时任务和外部触发路由（两份 yaml 都不必重启 bot）。"""
+
     def _reload_all() -> dict:
         result = reload_tasks()
         if ext_cfg_path:
             result["external_api"] = external_api.reload()
         return result
+
     return _reload_all
 
 
 def main():  # noqa: C901
     # 没走 log() 的 print 行（[scheduler/wake] [thread] [retry] …）补上时间戳
     import log_util
+
     log_util.install_stdout_timestamps()
     # 热重启（execve）过来的：上一个镜像留下的子进程现在归我们收尸，最先登记，
     # 免得它们退出后变僵尸（见 hot_restart.reap_inherited_children）。
@@ -125,9 +120,7 @@ def main():  # noqa: C901
         else:
             # Telegram bot 的用户名是公开的，白名单为空时网关一律拒绝（见 acl_reject）
             allow_desc = "⛔ 空=全拒" if p.is_telegram else "⚠️ 所有人"
-        group_desc = (
-            f"{len(p.allowed_group_chat_ids)} 群" if p.allowed_group_chat_ids else "禁用"
-        )
+        group_desc = f"{len(p.allowed_group_chat_ids)} 群" if p.allowed_group_chat_ids else "禁用"
         role_desc = f"role={p.role}" if p.role else "—"
         ident = f"bot_id={p.app_id}" if p.is_telegram else f"app={p.app_id}"
         print(
@@ -167,11 +160,7 @@ def main():  # noqa: C901
     except Exception as e:
         print(f"⚠️ external_triggers.yaml 加载失败，外部触发 API 保持关闭: {e}")
         ext_cfg = external_api.ApiConfig()
-    external_api.configure(
-        config=ext_cfg,
-        deps=_external_api_deps(bot_loop),
-        config_path=ext_cfg_path,
-    )
+    external_api.configure(config=ext_cfg, deps=_external_api_deps(bot_loop), config_path=ext_cfg_path)
 
     http_server.configure(
         bot_loop=bot_loop,
@@ -229,8 +218,10 @@ def main():  # noqa: C901
     print(f"   本机控制面  : http://127.0.0.1:{control_port} (Bearer token)")
     if external_api.is_enabled():
         base = ngrok_url or f"http://localhost:{cb_port}"
-        print(f"   外部触发 API: {base}/api/v1/agent-tasks  "
-              f"（{len(ext_cfg.routes)} route / {len(ext_cfg.clients)} client）")
+        print(
+            f"   外部触发 API: {base}/api/v1/agent-tasks  "
+            f"（{len(ext_cfg.routes)} route / {len(ext_cfg.clients)} client）"
+        )
         for r in ext_cfg.routes.values():
             chat_desc = f"{r.chat_id[:14]}..." if r.chat_id else "-"
             if r.dynamic_chat:
@@ -253,33 +244,31 @@ def main():  # noqa: C901
         if not bot.profile.is_telegram:
             continue
         try:
-            me = asyncio.run_coroutine_threadsafe(
-                bot.feishu.get_me(), bot_loop).result(timeout=20)
-            print(f"   Telegram    : {bot.profile.name} → @{me.get('username', '?')} "
-                  f"(id={me.get('id')})")
+            me = asyncio.run_coroutine_threadsafe(bot.feishu.get_me(), bot_loop).result(timeout=20)
+            print(f"   Telegram    : {bot.profile.name} → @{me.get('username', '?')} (id={me.get('id')})")
             if not bot.feishu.can_read_all_group_messages:
-                print("   ⚠️ privacy mode 开着：群里只能收到「@ bot / 回复 bot / 斜杠命令」，"
-                      "读全群上下文需 BotFather → /setprivacy → Disable")
+                print(
+                    "   ⚠️ privacy mode 开着：群里只能收到「@ bot / 回复 bot / 斜杠命令」，"
+                    "读全群上下文需 BotFather → /setprivacy → Disable"
+                )
             # 顺手把斜杠命令菜单注册上（手机上就有 "/" 菜单可点）。
             # CC_TG_SET_COMMANDS=0 可关（想在 BotFather 里自己维护菜单时）。
-            if os.getenv("CC_TG_SET_COMMANDS", "1").strip().lower() not in (
-                    "0", "false", "no", "off"):
-                asyncio.run_coroutine_threadsafe(
-                    bot.feishu.set_my_commands(), bot_loop).result(timeout=20)
+            if os.getenv("CC_TG_SET_COMMANDS", "1").strip().lower() not in ("0", "false", "no", "off"):
+                asyncio.run_coroutine_threadsafe(bot.feishu.set_my_commands(), bot_loop).result(timeout=20)
         except Exception as e:
             print(f"   ⚠️ Telegram profile {bot.profile.name} getMe 失败: {e}")
         # Telegram 自己没有语音识别：借本进程里任一 Lark profile 的 ASR 通道
         asr_name = os.getenv("CC_TG_ASR_PROFILE", "").strip()
-        asr_bot = _bots.get(asr_name) if asr_name else next(
-            (b for b in _bots.values() if not b.profile.is_telegram), None)
+        asr_bot = (
+            _bots.get(asr_name) if asr_name else next((b for b in _bots.values() if not b.profile.is_telegram), None)
+        )
         if asr_bot is not None and not asr_bot.profile.is_telegram:
             bot.feishu.asr_client = asr_bot.feishu
 
     # 6.9) 热重启接管：在入站通道连上之前把上一个镜像交过来的任务接回去（先占住会话锁
     # 和并发额度，新消息进来时才会正确地排队 / 插话）；顺带清扫没人要的托管目录。
     try:
-        adopted = asyncio.run_coroutine_threadsafe(
-            dispatcher.adopt_handoff(hot_handoff), bot_loop).result(timeout=60)
+        adopted = asyncio.run_coroutine_threadsafe(dispatcher.adopt_handoff(hot_handoff), bot_loop).result(timeout=60)
         if hot_handoff:
             print(f"♻️ 热重启：接回 {len(adopted)} 个任务")
     except Exception as e:
@@ -313,15 +302,14 @@ def main():  # noqa: C901
     ext_cfg_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "external_groups.yaml")
     if os.path.exists(ext_cfg_path):
         from external_watcher.watcher import ExternalWebWatcher
+
         ext_watcher = ExternalWebWatcher(ext_cfg_path)
         asyncio.run_coroutine_threadsafe(ext_watcher.start(), bot_loop)
-
 
     # 8.3) /all 卡自动刷新：只跟 .env 里点了名的人私聊里最后一条 /all（见 all_autorefresh）
     auto_all = all_autorefresh.configured_profiles(_bots)
     if auto_all:
-        asyncio.run_coroutine_threadsafe(
-            all_autorefresh.run_loop(_bots, dispatcher.refresh_all_card), bot_loop)
+        asyncio.run_coroutine_threadsafe(all_autorefresh.run_loop(_bots, dispatcher.refresh_all_card), bot_loop)
         print(f"🔁 /all 卡自动刷新: 每 {all_autorefresh.interval_sec()}s（{', '.join(auto_all)}）")
 
     # 9) Claude Max 用量监控：跨阈值 / 窗口重置时主动给 owner 私聊通报
@@ -348,7 +336,9 @@ def main():  # noqa: C901
     if any(getattr(p, "runner", "") == "claude" for p in config.PROFILES):
         try:
             runtime.start_quota_watcher(
-                notify_profile, notify_open_id, interval,
+                notify_profile,
+                notify_open_id,
+                interval,
                 enable_account_switcher=enable_switch,
                 switcher_cooldown_sec=switch_cooldown,
             )
@@ -369,9 +359,7 @@ def main():  # noqa: C901
         codex_notify_profile = os.getenv("CODEX_QUOTA_NOTIFY_PROFILE") or notify_profile
         codex_notify_open_id = os.getenv("CODEX_QUOTA_NOTIFY_OPEN_ID", "").strip() or notify_open_id
         try:
-            runtime.start_codex_quota_watcher(
-                codex_notify_profile, codex_notify_open_id, codex_interval,
-            )
+            runtime.start_codex_quota_watcher(codex_notify_profile, codex_notify_open_id, codex_interval)
         except Exception as e:
             print(f"⚠️ codex_quota_watcher 启动失败: {e}")
 

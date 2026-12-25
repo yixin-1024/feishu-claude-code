@@ -21,23 +21,13 @@ import group_allowlist
 import user_acl
 from agy_runner import AGY_EFFORT_LEVELS, resolve_agy_bin
 from bg_tasks import spawn
-from bot_config import (
-    CLAUDE_CLI,
-    CLAUDE_EFFORT_LEVELS,
-    CODEX_EFFORT_LEVELS,
-    DEFAULT_CWD,
-    load_claude_extra_env,
-)
+from bot_config import CLAUDE_CLI, CLAUDE_EFFORT_LEVELS, CODEX_EFFORT_LEVELS, DEFAULT_CWD, load_claude_extra_env
 from grok_runner import GROK_EFFORT_LEVELS
 from kiro_runner import KIRO_EFFORT_LEVELS
 from pi_runner import model_buttons as pi_model_buttons
 from qoder_runner import QODER_EFFORT_LEVELS
 from run_control import RUN_GATE
-from session_store import (
-    SessionStore,
-    _find_session_file,
-    scan_cli_sessions,
-)
+from session_store import SessionStore, _find_session_file, scan_cli_sessions
 
 PLUGINS_DIR = os.path.expanduser("~/.claude/plugins")
 
@@ -50,11 +40,7 @@ VALID_MODES = {
     "dontAsk": "全部自动执行（静默）",
 }
 
-MODE_ALIASES = {
-    "bypass": "bypassPermissions",
-    "accept": "acceptEdits",
-    "auto": "bypassPermissions",
-}
+MODE_ALIASES = {"bypass": "bypassPermissions", "accept": "acceptEdits", "auto": "bypassPermissions"}
 
 MODEL_ALIASES = {
     # Claude 系：直接用 CLI 自带的「系列最新」别名（`claude --model` 认
@@ -213,7 +199,7 @@ def resolve_model_alias(name: str, runner: str = "") -> str:
     if resolved is None:
         resolved = raw
     if runner == "agy" and resolved.lower().startswith("google/"):
-        resolved = resolved[len("google/"):]
+        resolved = resolved[len("google/") :]
     return resolved
 
 
@@ -221,11 +207,7 @@ def _profile_default_effort(store: SessionStore, bot, runner: str) -> str | None
     """Return the configured runner default for display; None means CLI default."""
     runner = (runner or "").strip().lower()
     profile = getattr(bot, "profile", None)
-    profile_name = (
-        getattr(profile, "name", "")
-        or getattr(store, "profile", "")
-        or ""
-    ).strip()
+    profile_name = (getattr(profile, "name", "") or getattr(store, "profile", "") or "").strip()
 
     if runner == "codex":
         raw = os.getenv(f"{profile_name.upper()}_CODEX_REASONING_EFFORT") if profile_name else None
@@ -264,10 +246,12 @@ def _profile_default_effort(store: SessionStore, bot, runner: str) -> str | None
 
     if runner == "kiro":
         from kiro_runner import default_effort
+
         return default_effort(profile_name)
 
     if runner == "pi":
         from pi_runner import default_effort as pi_default_effort
+
         return pi_default_effort(profile_name)
 
     return None
@@ -284,8 +268,7 @@ def _default_effort_for(store: SessionStore, bot, runner: str, chat_id: str = ""
     return _profile_default_effort(store, bot, runner), False
 
 
-def _effective_effort_label(store: SessionStore, bot, runner: str, override: str | None,
-                            chat_id: str = "") -> str:
+def _effective_effort_label(store: SessionStore, bot, runner: str, override: str | None, chat_id: str = "") -> str:
     return override or _default_effort_for(store, bot, runner, chat_id)[0] or "CLI 默认"
 
 
@@ -344,6 +327,7 @@ def _codex_model_buttons() -> list[tuple[str, str]]:
 async def _qoder_live_models(bot) -> tuple[str, ...]:
     """这个 bot 的 qodercli 现在能用的模型（实时表，缓存半小时）；拉不到是空表。"""
     from qoder_runner import qoder_models
+
     profile = getattr(bot, "profile", None)
     return await asyncio.to_thread(
         qoder_models,
@@ -373,6 +357,7 @@ async def _agy_live_models(bot) -> tuple[tuple[str, str], ...]:
     if profile is None or os.getenv("CC_LARK_AGY_LIVE_MODELS", "1").strip() == "0":
         return ()
     from agy_runner import agy_model_choices
+
     return await asyncio.to_thread(
         agy_model_choices,
         getattr(profile, "agy_bin", "") or None,
@@ -389,7 +374,7 @@ def _agy_model_cmd(model_id: str) -> str:
     """
     for key, val in MODEL_ALIASES.items():
         if key.startswith("agy-") and val == model_id:
-            short = key[len("agy-"):]
+            short = key[len("agy-") :]
             if model_id.startswith("gemini-") and resolve_model_alias(short, "agy") == model_id:
                 return short
             return key
@@ -405,12 +390,12 @@ def _codex_effort_levels(model: str) -> tuple[str, ...]:
         supported = tuple(
             level.get("effort")
             for level in (levels if isinstance(levels, list) else [])
-            if isinstance(level, dict)
-            and level.get("effort") in CODEX_EFFORT_LEVELS
+            if isinstance(level, dict) and level.get("effort") in CODEX_EFFORT_LEVELS
         )
         if supported:
             return supported
     return CODEX_EFFORT_LEVELS
+
 
 HELP_TEXT = """\
 📖 **可用命令**
@@ -485,6 +470,7 @@ def cron_overview(chat_id: str, headline: str = "") -> "str | dict":
     """/cron：本群的重复定时任务，每个一行，带暂停 / 恢复 / 删除按钮。"""
     import card_ui
     import cron_store
+
     raw_chat = (chat_id or "").split(":", 1)[0]
     if not raw_chat.startswith("oc_"):
         return "⏰ 定时任务是按群归属的，请在群里（或群里的话题里）发 `/cron`。"
@@ -496,6 +482,7 @@ def cron_overview(chat_id: str, headline: str = "") -> "str | dict":
     next_runs: dict[str, str] = {}
     try:
         import scheduler
+
         res = scheduler.list_crons(raw_chat)
         for j in res.get("jobs") or []:
             next_runs[str(j.get("name"))] = j.get("next_run") or ""
@@ -506,12 +493,15 @@ def cron_overview(chat_id: str, headline: str = "") -> "str | dict":
     lines = ([headline, ""] if headline else []) + [head]
     if not active and not paused:
         lines.append("（本群还没有定时任务。让 AI 用 schedule_cron 排一个，或者说「每天 9 点帮我…」）")
-        return {"text": "\n".join(lines), "buttons": [{
-            "text": "🔄 刷新", "value": {"action": "run_cmd", "cmd": "/cron", "cid": chat_id}}]}
+        return {
+            "text": "\n".join(lines),
+            "buttons": [{"text": "🔄 刷新", "value": {"action": "run_cmd", "cmd": "/cron", "cid": chat_id}}],
+        }
 
     def _btn(text, op, name, typ="default", confirm=None):
-        return card_ui.button(text, {"action": "cron_op", "op": op, "name": name, "cid": chat_id},
-                              type=typ, confirm=confirm)
+        return card_ui.button(
+            text, {"action": "cron_op", "op": op, "name": name, "cid": chat_id}, type=typ, confirm=confirm
+        )
 
     els = card_ui.md("\n".join(lines))
     for t in active:
@@ -523,21 +513,39 @@ def cron_overview(chat_id: str, headline: str = "") -> "str | dict":
             bits = ["只跑一次" + (f" · {nxt}" if nxt != "—" else "")] + ([t["model"]] if t["model"] else [])
         else:
             bits = [when] + ([f"下次 {nxt}"] if nxt != "—" else []) + ([t["model"]] if t["model"] else [])
-        lines.append(f"- ▶️ **{title}**　{' · '.join(bits)}　`{t['cron']}`　"
-                     f"<font color='grey'>{t['name']}</font>")
-        els += _cron_item(f"▶️ **{title}**", " · ".join(bits),
-                          [_btn("⏸ 暂停", "pause", t["name"]),
-                           _btn("🗑", "cancel", t["name"], "danger",
-                                ("删除这个定时任务？", f"「{title}」会被删掉（留档可人工找回）。"))])
+        lines.append(f"- ▶️ **{title}**　{' · '.join(bits)}　`{t['cron']}`　<font color='grey'>{t['name']}</font>")
+        els += _cron_item(
+            f"▶️ **{title}**",
+            " · ".join(bits),
+            [
+                _btn("⏸ 暂停", "pause", t["name"]),
+                _btn(
+                    "🗑",
+                    "cancel",
+                    t["name"],
+                    "danger",
+                    ("删除这个定时任务？", f"「{title}」会被删掉（留档可人工找回）。"),
+                ),
+            ],
+        )
     for t in paused:
         title = t["title"] or t["name"]
         when = cron_human(t["cron"])
-        lines.append(f"- ⏸ **{title}**　{when}（已暂停）　`{t['cron']}`　"
-                     f"<font color='grey'>{t['name']}</font>")
-        els += _cron_item(f"⏸ **{title}**", f"{when} · 已暂停",
-                          [_btn("▶️ 恢复", "resume", t["name"], "primary"),
-                           _btn("🗑", "cancel", t["name"], "danger",
-                                ("删除这个定时任务？", f"「{title}」会被删掉（留档可人工找回）。"))])
+        lines.append(f"- ⏸ **{title}**　{when}（已暂停）　`{t['cron']}`　<font color='grey'>{t['name']}</font>")
+        els += _cron_item(
+            f"⏸ **{title}**",
+            f"{when} · 已暂停",
+            [
+                _btn("▶️ 恢复", "resume", t["name"], "primary"),
+                _btn(
+                    "🗑",
+                    "cancel",
+                    t["name"],
+                    "danger",
+                    ("删除这个定时任务？", f"「{title}」会被删掉（留档可人工找回）。"),
+                ),
+            ],
+        )
     els.append(card_ui.note("改时间、改内容直接跟 AI 说；🗑 是删除"))
     return {
         "text": "\n".join(lines),
@@ -597,18 +605,38 @@ def _cron_item(title_md: str, meta: str, buttons: list[dict]) -> list[dict]:
     时间放到整行宽度的第二行：和按钮挤一行的话手机上左边只剩半屏，cron 被折成好几截。
     """
     import card_ui
-    return [{
-        "tag": "column_set", "flex_mode": "none", "horizontal_spacing": "8px",
-        "margin": "8px 0px 0px 0px",
-        "columns": [
-            {"tag": "column", "width": "weighted", "weight": 1, "vertical_align": "center",
-             "elements": [{"tag": "markdown", "content": title_md}]},
-            {"tag": "column", "width": "auto", "vertical_align": "center",
-             "elements": [{"tag": "column_set", "flex_mode": "none", "horizontal_spacing": "4px",
-                           "columns": [{"tag": "column", "width": "auto", "elements": [b]}
-                                       for b in buttons]}]},
-        ],
-    }, card_ui.plain_line(meta, lines=2)]
+
+    return [
+        {
+            "tag": "column_set",
+            "flex_mode": "none",
+            "horizontal_spacing": "8px",
+            "margin": "8px 0px 0px 0px",
+            "columns": [
+                {
+                    "tag": "column",
+                    "width": "weighted",
+                    "weight": 1,
+                    "vertical_align": "center",
+                    "elements": [{"tag": "markdown", "content": title_md}],
+                },
+                {
+                    "tag": "column",
+                    "width": "auto",
+                    "vertical_align": "center",
+                    "elements": [
+                        {
+                            "tag": "column_set",
+                            "flex_mode": "none",
+                            "horizontal_spacing": "4px",
+                            "columns": [{"tag": "column", "width": "auto", "elements": [b]} for b in buttons],
+                        }
+                    ],
+                },
+            ],
+        },
+        card_ui.plain_line(meta, lines=2),
+    ]
 
 
 def _status_card_elements(lines: list[str], *, model: str, context_line: str) -> list[dict]:
@@ -617,6 +645,7 @@ def _status_card_elements(lines: list[str], *, model: str, context_line: str) ->
     细项不用表格：两列表在手机上会把长值（工作目录、并发说明）截成「…」（12-03 截图）。
     """
     import card_ui
+
     kv: dict[str, str] = {}
     rest: list[tuple[str, str]] = []
     for line in lines[1:]:
@@ -632,8 +661,9 @@ def _status_card_elements(lines: list[str], *, model: str, context_line: str) ->
     effort = plain(kv.get("推理强度", "")).split("（")[0].strip()
     pct = re.search(r"\(([\d.]+)%\)", context_line or "") or re.search(r"([\d.]+)%", context_line or "")
     ctx_val = f"{float(pct.group(1)):.0f}%" if pct else "—"
-    ctx_color = ("red" if pct and float(pct.group(1)) >= 80 else
-                 "orange" if pct and float(pct.group(1)) >= 50 else "green")
+    ctx_color = (
+        "red" if pct and float(pct.group(1)) >= 80 else "orange" if pct and float(pct.group(1)) >= 50 else "green"
+    )
     short_model = re.sub(r"^claude-", "", plain(model)) or "—"
     kpis = [("模型", short_model, "", "blue")]
     shown = {"模型", "上下文"}
@@ -647,16 +677,20 @@ def _status_card_elements(lines: list[str], *, model: str, context_line: str) ->
     if q7:
         used = float(q7.group(1))
         q5 = re.search(r"5h ([\d.]+)%", quota)
-        kpis.append(("周额度已用", f"{used:.0f}%", f"5 小时 {float(q5.group(1)):.0f}%" if q5 else "",
-                     "red" if used >= 90 else "orange" if used >= 70 else "green"))
+        kpis.append(
+            (
+                "周额度已用",
+                f"{used:.0f}%",
+                f"5 小时 {float(q5.group(1)):.0f}%" if q5 else "",
+                "red" if used >= 90 else "orange" if used >= 70 else "green",
+            )
+        )
         shown.add("Claude 配额")
     if len(kpis) < 4 and kv.get("Runner"):
         kpis.append(("Runner", plain(kv["Runner"]), "", "default"))
         shown.add("Runner")
-    detail = [f"<font color='grey'>{k}</font>　{v}" if k else v
-              for k, v in rest if k not in shown]
-    return (card_ui.md(lines[0]) + [card_ui.kpi_row(kpis)]
-            + (card_ui.md("\n".join(detail)) if detail else []))
+    detail = [f"<font color='grey'>{k}</font>　{v}" if k else v for k, v in rest if k not in shown]
+    return card_ui.md(lines[0]) + [card_ui.kpi_row(kpis)] + (card_ui.md("\n".join(detail)) if detail else [])
 
 
 def _current_option_cmd(buttons: list[dict], prefix: str, current: str, runner: str = "") -> str:
@@ -668,7 +702,7 @@ def _current_option_cmd(buttons: list[dict], prefix: str, current: str, runner: 
         cmd = str((btn.get("value") or {}).get("cmd") or "")
         if not cmd.startswith(prefix):
             continue
-        arg = cmd[len(prefix):].strip()
+        arg = cmd[len(prefix) :].strip()
         if not arg or arg in ("default",):
             continue
         try:
@@ -725,9 +759,36 @@ MODEL_SHORTCUTS: tuple[str, ...] = tuple(MODEL_SHORTCUT_TARGETS)
 EFFORT_SHORTCUTS: tuple[str, ...] = ("low", "medium", "high", "xhigh", "max")
 
 BOT_COMMANDS = {
-    "help", "h", "new", "clear", "resume", "runner", "model", "effort", "mode", "status", "cd", "ls",
-    "exec", "workspace", "ws", "skills", "mcp", "usage", "accounts", "switch", "stop",
-    "restart", "group", "acl", "defaults", "server", "sys", "all", "cron", "crons",
+    "help",
+    "h",
+    "new",
+    "clear",
+    "resume",
+    "runner",
+    "model",
+    "effort",
+    "mode",
+    "status",
+    "cd",
+    "ls",
+    "exec",
+    "workspace",
+    "ws",
+    "skills",
+    "mcp",
+    "usage",
+    "accounts",
+    "switch",
+    "stop",
+    "restart",
+    "group",
+    "acl",
+    "defaults",
+    "server",
+    "sys",
+    "all",
+    "cron",
+    "crons",
     *MODEL_SHORTCUTS,
     *EFFORT_SHORTCUTS,
 }
@@ -739,19 +800,26 @@ BOT_COMMANDS = {
 #
 # 判定必须保守：只要**可能写 session**（开新会话 / 换 runner / 换模型 / 改 cwd），
 # 就得留在锁里 —— 正在跑的那个 run 结束时会把 session_id 写回 store，并发改写会串台。
-READONLY_COMMANDS = frozenset({
-    "help", "h", "status", "usage", "accounts", "skills", "mcp", "ls",
-})
+READONLY_COMMANDS = frozenset({"help", "h", "status", "usage", "accounts", "skills", "mcp", "ls"})
 
 # 这些只有「不带参数」时是纯展示（列当前值 + 给切换按钮）；一带参数就落库。
 # 按钮点出去走的是 handle_menu_command，本来就在锁外，行为一致。
-READONLY_WHEN_BARE = frozenset({
-    "resume", "workspace", "ws", "model", "runner", "effort", "mode",
-    # `/all switch <token>` 是卡片上的切号按钮，会改本机全局凭证
-    "all",
-    # 裸 /cron 只列本群定时任务；暂停 / 恢复 / 删除走卡片按钮（cron_op）
-    "cron", "crons",
-})
+READONLY_WHEN_BARE = frozenset(
+    {
+        "resume",
+        "workspace",
+        "ws",
+        "model",
+        "runner",
+        "effort",
+        "mode",
+        # `/all switch <token>` 是卡片上的切号按钮，会改本机全局凭证
+        "all",
+        # 裸 /cron 只列本群定时任务；暂停 / 恢复 / 删除走卡片按钮（cron_op）
+        "cron",
+        "crons",
+    }
+)
 
 
 def run_cmd_toast(cmd_text: str) -> str:
@@ -761,10 +829,10 @@ def run_cmd_toast(cmd_text: str) -> str:
     if cmd_text == "/all":
         return "正在刷新…"
     if cmd_text.startswith(ALL_SWITCH_PREFIX):
-        return f"正在切换到 {switch_target_label(cmd_text[len(ALL_SWITCH_PREFIX):])}…"
+        return f"正在切换到 {switch_target_label(cmd_text[len(ALL_SWITCH_PREFIX) :])}…"
     for prefix, what in ((ALL_MODEL_PREFIX, "模型"), (ALL_EFFORT_PREFIX, "推理强度")):
         if cmd_text.startswith(prefix):
-            value = cmd_text[len(prefix):].strip().lower()
+            value = cmd_text[len(prefix) :].strip().lower()
             if value in _FOLLOW_GLOBAL_WORDS:
                 return f"正在把默认{what}改成跟随全局…"
             name = _effort_name(value) if prefix == ALL_EFFORT_PREFIX else value.capitalize()
@@ -784,7 +852,9 @@ REPO_ROOT = os.path.dirname(os.path.abspath(__file__))
 APP_PATH = "/Applications/cc-lark.app"
 
 
-async def _build_session_list(user_id: str, chat_id: str, store: SessionStore, cli_all: list[dict] | None = None) -> list[dict]:
+async def _build_session_list(
+    user_id: str, chat_id: str, store: SessionStore, cli_all: list[dict] | None = None
+) -> list[dict]:
     """构建合并、去重、排序后的 session 列表（不含当前 session）。
     /resume 列表展示和 /resume N 选择都用这一个函数，保证索引一致。"""
     cur_sid = (await store.get_current_raw(user_id, chat_id)).get("session_id")
@@ -793,19 +863,14 @@ async def _build_session_list(user_id: str, chat_id: str, store: SessionStore, c
         cli_all = scan_cli_sessions(30)
     cli_preview_map = {s["session_id"]: s for s in cli_all}
 
-    feishu_sessions = [
-        {**s, "source": "feishu"} for s in await store.list_sessions(user_id, chat_id)
-    ]
+    feishu_sessions = [{**s, "source": "feishu"} for s in await store.list_sessions(user_id, chat_id)]
     for s in feishu_sessions:
         cli_info = cli_preview_map.get(s["session_id"])
         if cli_info and cli_info.get("preview"):
             s["preview"] = cli_info["preview"]
 
     feishu_ids = {s["session_id"] for s in feishu_sessions}
-    cli_sessions = [
-        s for s in cli_all
-        if s["session_id"] not in feishu_ids and len(s.get("preview", "")) > 5
-    ]
+    cli_sessions = [s for s in cli_all if s["session_id"] not in feishu_ids and len(s.get("preview", "")) > 5]
     all_sessions = feishu_sessions + cli_sessions
 
     seen = set()
@@ -882,8 +947,7 @@ async def _format_session_list(user_id: str, chat_id: str, store: SessionStore):
     lines = []
     if cur_sid:
         cli_info = cli_preview_map.get(cur_sid)
-        preview = (cli_info.get("preview") if cli_info and cli_info.get("preview")
-                   else cur.get("preview") or "")
+        preview = cli_info.get("preview") if cli_info and cli_info.get("preview") else cur.get("preview") or ""
         lines.append(f"当前：{_desc(cur_sid, preview)} ({_fmt_time(cur.get('started_at', ''))})")
 
     lines.append(f"共 {len(all_sessions)} 个历史会话")
@@ -895,10 +959,9 @@ async def _format_session_list(user_id: str, chat_id: str, store: SessionStore):
         preview = s.get("preview", "")
         desc = _desc(sid, preview)
         time_str = _fmt_time(s.get("started_at", ""))
-        buttons.append({
-            "text": f"{desc} ({time_str})",
-            "value": {"action": "resume_session", "sid": sid, "cid": chat_id},
-        })
+        buttons.append(
+            {"text": f"{desc} ({time_str})", "value": {"action": "resume_session", "sid": sid, "cid": chat_id}}
+        )
 
     if buttons:
         return {"text": "\n".join(lines), "buttons": buttons}
@@ -946,10 +1009,7 @@ def _list_skills(chat_id: str = ""):
         {"text": f"/{name}", "value": {"action": "reply", "reply": f"/{name}", "cid": chat_id}}
         for name, desc in unique[:15]
     ]
-    return {
-        "text": f"🛠 **可用 Skills** ({len(unique)} 个)",
-        "buttons": buttons,
-    }
+    return {"text": f"🛠 **可用 Skills** ({len(unique)} 个)", "buttons": buttons}
 
 
 def _read_skill_desc(fpath: str) -> str:
@@ -965,7 +1025,7 @@ def _read_skill_desc(fpath: str) -> str:
                 if line == "---" and in_frontmatter:
                     break
                 if in_frontmatter and line.startswith("description:"):
-                    return line[len("description:"):].strip().strip('"')
+                    return line[len("description:") :].strip().strip('"')
     except OSError:
         pass
     return ""
@@ -994,6 +1054,7 @@ def fetch_quota_headers() -> dict:
             ensure_keychain_intact,
             pinned_env_credential,
         )
+
         # 凭证被 env 钉死时 claude CLI 只认 env 那份 token，额度也必须按它探——
         # 否则 /usage、quota 预检都在探 credentials.json 里名义上的号（2026-09-28
         # 财务机实测：账户池清空后 /usage 报 credentials.json 403，实际 env token 正常）
@@ -1006,20 +1067,20 @@ def fetch_quota_headers() -> dict:
             # 残留同 service 名的历史死条目，无 -a 读取会长期命中过期 token → 永远 401
             blob = _read_keychain_blob()
             if not blob:
-                return {"ok": False,
-                        "error": f"读取凭证失败：{credentials_store_label()} 里没有 Claude 凭证，"
-                                 f"先在本机 `claude` 登录一次"}
+                return {
+                    "ok": False,
+                    "error": f"读取凭证失败：{credentials_store_label()} 里没有 Claude 凭证，"
+                    f"先在本机 `claude` 登录一次",
+                }
             creds = json.loads(blob)
             token = creds["claudeAiOauth"]["accessToken"]
             token_src = credentials_store_label()
     except Exception as e:
         return {"ok": False, "error": f"读取凭证失败：{e}"}
 
-    body = json.dumps({
-        "model": "claude-haiku-4-5-20251001",
-        "max_tokens": 1,
-        "messages": [{"role": "user", "content": "hi"}],
-    }).encode()
+    body = json.dumps(
+        {"model": "claude-haiku-4-5-20251001", "max_tokens": 1, "messages": [{"role": "user", "content": "hi"}]}
+    ).encode()
 
     req = urllib.request.Request(
         "https://api.anthropic.com/v1/messages",
@@ -1036,15 +1097,17 @@ def fetch_quota_headers() -> dict:
     http_status = None
     try:
         from account_switcher import urlopen_with_retry
+
         ctx = ssl.create_default_context()
         with urlopen_with_retry(req, context=ctx, timeout=10) as resp:
             headers = dict(resp.headers)
     except urllib.error.HTTPError as e:
         # 401/403 = token 失效，明说要重登，别报成"无用量 headers"误导排障
         if e.code in (401, 403):
-            return {"ok": False,
-                    "error": f"认证失败（HTTP {e.code}）：{token_src} 里的 token "
-                             f"已失效，请重新 `claude /login`"}
+            return {
+                "ok": False,
+                "error": f"认证失败（HTTP {e.code}）：{token_src} 里的 token 已失效，请重新 `claude /login`",
+            }
         http_status = e.code
         headers = dict(e.headers)
     except Exception as e:
@@ -1080,12 +1143,12 @@ def fetch_quota_headers() -> dict:
         if http_status == 429:
             return {"ok": False, "error": "触发限流（HTTP 429），稍后重试"}
         if http_status and http_status >= 500:
-            return {"ok": False,
-                    "error": f"Anthropic 服务暂时不可用（HTTP {http_status}），稍后重试"}
+            return {"ok": False, "error": f"Anthropic 服务暂时不可用（HTTP {http_status}），稍后重试"}
         return {"ok": False, "error": "响应中无用量 headers"}
     # 分模型周额度（Fable 7d 等）不在 headers 里，补一发 OAuth usage 端点
     try:
         from account_switcher import fetch_scoped_weekly_limits
+
         out["scoped7d"] = fetch_scoped_weekly_limits(token)
     except Exception:
         out["scoped7d"] = []
@@ -1171,16 +1234,13 @@ def _quota_line(label: str, used, status=None, reset_ts=None, countdown: bool = 
     return line
 
 
-def _usage_single_account_lines(data: dict, account_label: str | None = None,
-                                countdown: bool = False) -> list[str]:
+def _usage_single_account_lines(data: dict, account_label: str | None = None, countdown: bool = False) -> list[str]:
     """当前账户的额度（共用片段）：周额度一行；还有 5 小时限额的号多一行；分模型周额度
     （Fable）各一行，重置时刻和周额度显示出来一样就不重复写。"""
     r7d = data.get("r7d")
-    lines = [_usage_title(account_label), "",
-             _quota_line("剩余", data.get("u7d"), data.get("s7d"), r7d, countdown)]
+    lines = [_usage_title(account_label), "", _quota_line("剩余", data.get("u7d"), data.get("s7d"), r7d, countdown)]
     if data.get("u5h") is not None or data.get("r5h") is not None:
-        lines.append(_quota_line("5 小时剩余", data.get("u5h"), data.get("s5h"),
-                                 data.get("r5h"), countdown))
+        lines.append(_quota_line("5 小时剩余", data.get("u5h"), data.get("s5h"), data.get("r5h"), countdown))
     for sc in data.get("scoped7d") or []:
         if sc.get("u") is None:
             continue
@@ -1236,6 +1296,7 @@ def _usage_chart(accounts, current: str | None) -> list[dict] | None:
     两种颜色各代表什么只能自己写一行；图的配色钉死，和那行字的颜色对上。
     """
     import card_ui
+
     values = []
     for a in accounts:
         if getattr(a, "probe_error", None) or getattr(a, "u7d", None) is None:
@@ -1248,26 +1309,36 @@ def _usage_chart(accounts, current: str | None) -> list[dict] | None:
         return None
     has_5h = any(v["kind"] == "5 小时剩余" for v in values)
     legend = "<font color='blue'>■</font> 周额度还剩（%）" + (
-        "　<font color='wathet'>■</font> 5 小时额度还剩（%）" if has_5h else "")
-    return [card_ui.chart({
-        "type": "bar",
-        "data": {"values": values},
-        "xField": ["acct", "kind"],
-        "yField": "left",
-        "seriesField": "kind",
-        "color": ["#3370FF", "#7DC3F7"],
-        "axes": [{"orient": "left", "min": 0, "max": 100}],
-        "label": {"visible": True},
-        "legends": {"visible": True, "orient": "bottom"},
-    }, aspect_ratio="16:9" if len(values) > 4 else "2:1"),
-        {"tag": "markdown", "text_size": "notation", "content": legend}]
+        "　<font color='wathet'>■</font> 5 小时额度还剩（%）" if has_5h else ""
+    )
+    return [
+        card_ui.chart(
+            {
+                "type": "bar",
+                "data": {"values": values},
+                "xField": ["acct", "kind"],
+                "yField": "left",
+                "seriesField": "kind",
+                "color": ["#3370FF", "#7DC3F7"],
+                "axes": [{"orient": "left", "min": 0, "max": 100}],
+                "label": {"visible": True},
+                "legends": {"visible": True, "orient": "bottom"},
+            },
+            aspect_ratio="16:9" if len(values) > 4 else "2:1",
+        ),
+        {"tag": "markdown", "text_size": "notation", "content": legend},
+    ]
 
 
 def _account_usage_data(acc) -> dict:
     """Account → _usage_single_account_lines 吃的 dict。"""
     return {
-        "u5h": acc.u5h, "u7d": acc.u7d, "r5h": acc.r5h, "r7d": acc.r7d,
-        "s5h": acc.s5h, "s7d": acc.s7d,
+        "u5h": acc.u5h,
+        "u7d": acc.u7d,
+        "r5h": acc.r5h,
+        "r7d": acc.r7d,
+        "s5h": acc.s5h,
+        "s7d": acc.s7d,
         "scoped7d": getattr(acc, "scoped7d", None) or [],
     }
 
@@ -1288,6 +1359,7 @@ def _get_env_token_usage(chat_id: str | None = None, compact: bool = False) -> "
         probe_env_tokens,
         switch_on_limit_enabled,
     )
+
     active = active_env_token_name(TIER_MAIN)
     fable = active_env_token_name(TIER_FABLE)
     accounts = probe_env_tokens()
@@ -1297,8 +1369,7 @@ def _get_env_token_usage(chat_id: str | None = None, compact: bool = False) -> "
     def _block(name: str, label: str | None) -> list[str]:
         acc = accounts.get(name)
         if acc is not None and not acc.probe_error and acc.u7d is not None:
-            return _usage_single_account_lines(
-                _account_usage_data(acc), account_label=label, countdown=compact)
+            return _usage_single_account_lines(_account_usage_data(acc), account_label=label, countdown=compact)
         err = (acc.probe_error if acc is not None else None) or "未知"
         return [_usage_title(label), "", f"⚠️ 用量获取失败：{err}"]
 
@@ -1354,6 +1425,7 @@ def _get_usage(chat_id: str | None = None, compact: bool = False) -> "str | dict
     """
     try:
         from account_switcher import env_token_names
+
         if env_token_names():
             return _get_env_token_usage(chat_id, compact=compact)
     except Exception:
@@ -1362,6 +1434,7 @@ def _get_usage(chat_id: str | None = None, compact: bool = False) -> "str | dict
     current: str | None = None
     try:
         from account_switcher import current_account_name, evaluate, probe_all
+
         accounts = probe_all()
         current = current_account_name()
         for a in accounts.values():
@@ -1378,26 +1451,20 @@ def _get_usage(chat_id: str | None = None, compact: bool = False) -> "str | dict
             if chat_id:
                 return {
                     "text": err_text,
-                    "buttons": [{
-                        "text": "🔄 刷新",
-                        "value": {"action": "run_cmd", "cmd": "/usage", "cid": chat_id},
-                    }],
+                    "buttons": [{"text": "🔄 刷新", "value": {"action": "run_cmd", "cmd": "/usage", "cid": chat_id}}],
                 }
             return err_text
         try:
             from account_switcher import pinned_env_credential
+
             pinned = bool(pinned_env_credential()[0])
         except Exception:
             pinned = False
-        lines = _usage_single_account_lines(
-            data, account_label=("env-token（钉死）" if pinned else None))
+        lines = _usage_single_account_lines(data, account_label=("env-token（钉死）" if pinned else None))
         if chat_id:
             return {
                 "text": "\n".join(lines),
-                "buttons": [{
-                    "text": "🔄 刷新",
-                    "value": {"action": "run_cmd", "cmd": "/usage", "cid": chat_id},
-                }],
+                "buttons": [{"text": "🔄 刷新", "value": {"action": "run_cmd", "cmd": "/usage", "cid": chat_id}}],
             }
         return "\n".join(lines)
 
@@ -1408,6 +1475,7 @@ def _get_usage(chat_id: str | None = None, compact: bool = False) -> "str | dict
     pinned_acc = None
     try:
         from account_switcher import pinned_env_credential, probe_pinned_env_credential
+
         pin_key, _ = pinned_env_credential()
         if pin_key:
             pinned_acc = probe_pinned_env_credential()
@@ -1425,8 +1493,11 @@ def _get_usage(chat_id: str | None = None, compact: bool = False) -> "str | dict
         )
         lines.append("")
     if cur and not cur.probe_error and cur.u7d is not None:
-        lines.extend(_usage_single_account_lines(
-            _account_usage_data(cur), account_label=("env-token（钉死）" if pin_key else cur.name)))
+        lines.extend(
+            _usage_single_account_lines(
+                _account_usage_data(cur), account_label=("env-token（钉死）" if pin_key else cur.name)
+            )
+        )
     else:
         # current 探测失败 / 没识别 → 直接 fetch keychain 兜底
         data = fetch_quota_headers()
@@ -1477,7 +1548,6 @@ def _get_usage(chat_id: str | None = None, compact: bool = False) -> "str | dict
     return "\n".join(lines)
 
 
-
 # /all 卡片上切号按钮发的命令：`/all switch <名字>`，切完原地重出整张 /all
 ALL_SWITCH_PREFIX = "/all switch "
 
@@ -1510,6 +1580,7 @@ def _registered_bots(bot) -> list:
     """本进程所有 bot（dispatcher 启动时注入的注册表）；拿不到就只有当前这个。"""
     try:
         import dispatcher
+
         bots = list(getattr(dispatcher, "_bots", {}).values())
     except Exception:
         bots = []
@@ -1519,8 +1590,7 @@ def _registered_bots(bot) -> list:
 
 
 def _claude_bots(bot) -> list:
-    return [b for b in _registered_bots(bot)
-            if str(getattr(b.profile, "runner", "")).lower() == "claude"]
+    return [b for b in _registered_bots(bot) if str(getattr(b.profile, "runner", "")).lower() == "claude"]
 
 
 def _global_model_alias(model: str) -> str:
@@ -1692,7 +1762,7 @@ def _global_model_name(bot) -> str:
 def _chat_model_buttons(bot, chat_id: str) -> list[dict]:
     """群里的「本群默认模型」那排：跟随全局 + 四个模型，当前的前面带 ●。"""
     own = (getattr(bot.profile, "chat_default_model", {}) or {}).get(chat_id.split(":", 1)[0])
-    on = (_global_model_alias(own) if own else FOLLOW_GLOBAL)
+    on = _global_model_alias(own) if own else FOLLOW_GLOBAL
     label = f"**本群默认模型**（全局 {_global_model_name(bot)}）"
     if own and not on:
         label += f"：`{own}`"
@@ -1751,6 +1821,7 @@ def _codex_all_view(chat_id: str) -> tuple[str, list[dict]]:
     每个保存的号一行剩余，按钮一个号一个（● 是正在用的）+ 刷新。
     不放上下文 / Runner / 模型 / 服务器状态。"""
     from codex_account_switcher import list_accounts_summary
+
     rows = list_accounts_summary(with_usage=True)
     lines = ["📊 **Codex 账号**", ""]
     lines += [_codex_left_line(r) for r in rows]
@@ -1758,10 +1829,17 @@ def _codex_all_view(chat_id: str) -> tuple[str, list[dict]]:
         lines.append("还没有保存任何 codex 账号：先发 `/switch save` 把当前号存下来")
     elif not any(r.get("active") for r in rows):
         lines.append("⚠️ 当前登录的号没保存，切走就回不来了——先发 `/switch save`")
-    buttons = [{
-        "text": ("● " if r.get("active") else "") + r["name"],
-        "value": {"action": "run_cmd", "cmd": ALL_SWITCH_PREFIX + r["name"], "cid": chat_id},
-    } for r in rows] if len(rows) > 1 else []
+    buttons = (
+        [
+            {
+                "text": ("● " if r.get("active") else "") + r["name"],
+                "value": {"action": "run_cmd", "cmd": ALL_SWITCH_PREFIX + r["name"], "cid": chat_id},
+            }
+            for r in rows
+        ]
+        if len(rows) > 1
+        else []
+    )
     buttons.append({"text": "🔄 刷新", "value": {"action": "run_cmd", "cmd": "/all", "cid": chat_id}})
     return "\n".join(lines), buttons
 
@@ -1783,8 +1861,7 @@ async def _get_all(args: str, user_id: str, chat_id: str, store: SessionStore, b
     headline = ""
     sub = (args or "").split(None, 1)
     if len(sub) == 2 and sub[0].lower() == "switch":
-        switch = {"agy": _switch_agy_account, "codex": _switch_codex_account}.get(
-            runner, _switch_claude_account)
+        switch = {"agy": _switch_agy_account, "codex": _switch_codex_account}.get(runner, _switch_claude_account)
         if runner == "codex" and not _codex_is_admin(bot, user_id):
             result = _CODEX_ADMIN_ONLY
         else:
@@ -1812,8 +1889,10 @@ async def _get_all(args: str, user_id: str, chat_id: str, store: SessionStore, b
         try:
             text, buttons = await asyncio.to_thread(_codex_all_view, chat_id)
         except Exception as e:
-            text, buttons = f"📊 **Codex 账号**\n\n❌ 读取账号失败：{type(e).__name__}", [
-                {"text": "🔄 刷新", "value": {"action": "run_cmd", "cmd": "/all", "cid": chat_id}}]
+            text, buttons = (
+                f"📊 **Codex 账号**\n\n❌ 读取账号失败：{type(e).__name__}",
+                [{"text": "🔄 刷新", "value": {"action": "run_cmd", "cmd": "/all", "cid": chat_id}}],
+            )
         if headline:
             title, _, rest = text.partition("\n")
             text = f"{title}\n\n{headline}\n{rest}"
@@ -1831,8 +1910,7 @@ async def _get_all(args: str, user_id: str, chat_id: str, store: SessionStore, b
             return await asyncio.to_thread(_get_usage, chat_id, True)
         return await handle_command("usage", "", user_id, chat_id, store, bot=bot)
 
-    usage, server = await asyncio.gather(
-        _usage(), asyncio.to_thread(server_stats.get_report, True))
+    usage, server = await asyncio.gather(_usage(), asyncio.to_thread(server_stats.get_report, True))
     if isinstance(usage, dict):
         usage_text, buttons = usage.get("text") or "", usage.get("buttons") or []
     else:
@@ -1850,21 +1928,13 @@ async def _get_all(args: str, user_id: str, chat_id: str, store: SessionStore, b
         else:
             all_buttons += _all_model_buttons(bot, chat_id) + _all_effort_buttons(chat_id)
     now = datetime.now(server_stats._TZ)
-    return {
-        "text": usage_text,
-        "buttons": all_buttons,
-        "after": server,
-        "corner": now.strftime("%m-%d %H:%M:%S 刷新"),
-    }
+    return {"text": usage_text, "buttons": all_buttons, "after": server, "corner": now.strftime("%m-%d %H:%M:%S 刷新")}
 
 
 def _list_mcp() -> str:
     """调用 claude mcp list 获取已配置的 MCP servers"""
     try:
-        result = subprocess.run(
-            [CLAUDE_CLI, "mcp", "list"],
-            capture_output=True, text=True, timeout=10, check=False,
-        )
+        result = subprocess.run([CLAUDE_CLI, "mcp", "list"], capture_output=True, text=True, timeout=10, check=False)
         output = result.stdout.strip()
     except Exception as e:
         return f"❌ 获取 MCP 列表失败：{e}"
@@ -1888,9 +1958,9 @@ def _context_window_for(model: str) -> int:
 
 def _fmt_tokens(n: int) -> str:
     if n >= 1_000_000:
-        return f"{n/1_000_000:.1f}".rstrip("0").rstrip(".") + "M"
+        return f"{n / 1_000_000:.1f}".rstrip("0").rstrip(".") + "M"
     if n >= 1000:
-        return f"{n/1000:.1f}".rstrip("0").rstrip(".") + "k"
+        return f"{n / 1000:.1f}".rstrip("0").rstrip(".") + "k"
     return str(n)
 
 
@@ -1962,7 +2032,9 @@ def _read_last_usage(session_id: str | None, runner: str = "claude") -> dict:
     return {}
 
 
-def _format_context_line(session_id: str | None, model: str, runner: str = "claude", current_usage: dict | None = None) -> str:
+def _format_context_line(
+    session_id: str | None, model: str, runner: str = "claude", current_usage: dict | None = None
+) -> str:
     usage = current_usage or _read_last_usage(session_id, runner=runner)
     if not usage:
         return "上下文: （暂无数据，发一条消息后可见）"
@@ -1990,6 +2062,7 @@ def _fetch_codex_rate_limits(timeout: float = 8.0) -> dict:
     proc = None
     try:
         from codex_runner import resolve_codex_bin
+
         proc = subprocess.Popen(
             [resolve_codex_bin(os.getenv("CODEX_BIN", "").strip() or None), "app-server"],
             stdin=subprocess.PIPE,
@@ -2022,11 +2095,7 @@ def _fetch_codex_rate_limits(timeout: float = 8.0) -> dict:
             return {}
 
         deadline = time.monotonic() + timeout
-        _send({
-            "id": 1,
-            "method": "initialize",
-            "params": {"clientInfo": {"name": "cc-lark", "version": "1"}},
-        })
+        _send({"id": 1, "method": "initialize", "params": {"clientInfo": {"name": "cc-lark", "version": "1"}}})
         initialized = _read_response(1, deadline)
         if not initialized.get("result"):
             return {}
@@ -2139,6 +2208,7 @@ def _get_codex_rate_limits() -> dict:
     if not rate_limits:
         # app-server 传输运行中推送的快照（几分钟内就有一份）比翻 session 文件新
         from codex_quota_watcher import read_pushed_rate_limits
+
         rate_limits = read_pushed_rate_limits()
         if rate_limits:
             rate_limits = {**rate_limits, "_source": "reported"}
@@ -2150,11 +2220,7 @@ def _get_codex_rate_limits() -> dict:
 def _format_codex_rate_line(_session_id: str | None = None) -> str:
     """实时获取 Codex 额度的紧凑一行版（用于 /status）；失败不回退历史快照。"""
     rate_limits = _get_codex_rate_limits()
-    parts = [
-        part
-        for key in ("primary", "secondary")
-        if (part := _format_codex_window(rate_limits.get(key) or {}))
-    ]
+    parts = [part for key in ("primary", "secondary") if (part := _format_codex_window(rate_limits.get(key) or {}))]
     if not parts:
         return "Codex 配额: `实时获取失败，请稍后重试`"
     suffix = "（最近任务上报）" if rate_limits.get("_source") == "reported" else ""
@@ -2217,9 +2283,7 @@ def _agy_oauth_email(home: str = "") -> str:
     JSON 里有 `id_token_email`）；macOS 存在 keychain，归 agy_account_switcher 管。
     读不到返回空串。
     """
-    path = os.path.join(
-        home or os.path.expanduser("~"), ".gemini", "antigravity-cli", "antigravity-oauth-token"
-    )
+    path = os.path.join(home or os.path.expanduser("~"), ".gemini", "antigravity-cli", "antigravity-oauth-token")
     try:
         with open(path, encoding="utf-8") as fh:
             data = json.load(fh)
@@ -2244,14 +2308,18 @@ def _fetch_agy_quota(profile=None) -> list[dict]:
         proc = subprocess.run(
             [
                 resolve_agy_bin(getattr(profile, "agy_bin", "") or None),
-                "--add-dir", tempfile.gettempdir(),
-                "--print-timeout", f"{_AGY_QUOTA_TIMEOUT}s",
-                "-p", "/usage",
+                "--add-dir",
+                tempfile.gettempdir(),
+                "--print-timeout",
+                f"{_AGY_QUOTA_TIMEOUT}s",
+                "-p",
+                "/usage",
             ],
             capture_output=True,
             text=True,
             timeout=_AGY_QUOTA_TIMEOUT + 15,
-            env=env, check=False,
+            env=env,
+            check=False,
         )
     except (OSError, subprocess.SubprocessError):
         return []
@@ -2268,12 +2336,14 @@ def _fetch_agy_quota(profile=None) -> list[dict]:
         if not math.isfinite(pct):
             continue
         pct = max(0.0, min(100.0, pct))
-        rows.append({
-            "group": parts[0],
-            "window": parts[1],
-            "remaining_pct": pct,
-            "resets_at": parts[3] if len(parts) > 3 else "",
-        })
+        rows.append(
+            {
+                "group": parts[0],
+                "window": parts[1],
+                "remaining_pct": pct,
+                "resets_at": parts[3] if len(parts) > 3 else "",
+            }
+        )
     return rows
 
 
@@ -2387,6 +2457,7 @@ def _runner_default_model(bot, runner: str) -> str:
         return "auto"
     if runner == "pi":
         from pi_runner import default_model as pi_default_model
+
         return pi_default_model(getattr(profile, "name", "") if profile else "")
     if runner == "dots":
         return "dots"
@@ -2400,9 +2471,9 @@ def _get_quota_compact() -> str:
         return ""
     parts = []
     if data["u5h"] is not None:
-        parts.append(f"5h {data['u5h']*100:.1f}%")
+        parts.append(f"5h {data['u5h'] * 100:.1f}%")
     if data["u7d"] is not None:
-        parts.append(f"7d {data['u7d']*100:.1f}%")
+        parts.append(f"7d {data['u7d'] * 100:.1f}%")
     tail = ""
     if data["r5h"]:
         try:
@@ -2423,11 +2494,8 @@ def _get_accounts() -> str:
     except Exception as e:
         return f"❌ account_switcher 加载失败：{e}"
     try:
-        from account_switcher import (
-            active_env_token_name,
-            env_token_names,
-            probe_env_tokens,
-        )
+        from account_switcher import active_env_token_name, env_token_names, probe_env_tokens
+
         if env_token_names():
             accounts, current = probe_env_tokens(), active_env_token_name()
         else:
@@ -2444,6 +2512,7 @@ def _claude_switch_rows() -> tuple[list[dict], bool]:
     登记了 env token 池时切的是 token（账户池被 env 钉死、切了也不生效）；
     否则是 ~/.claude/accounts 里的 saved 账户。"""
     from account_switcher import env_token_names, list_accounts_summary, list_env_tokens
+
     if env_token_names():
         return list_env_tokens(), True
     return list_accounts_summary(), False
@@ -2463,7 +2532,7 @@ def _parse_switch_target(raw: str) -> tuple[str, str]:
     text = (raw or "").strip()
     low = text.lower()
     if low.startswith(FABLE_SWITCH_PREFIX):
-        return "fable", text[len(FABLE_SWITCH_PREFIX):].strip()
+        return "fable", text[len(FABLE_SWITCH_PREFIX) :].strip()
     head, _, rest = text.partition(" ")
     if head.lower() == "fable" and rest.strip():
         return "fable", rest.strip()
@@ -2497,8 +2566,10 @@ def _account_switch_buttons(chat_id: str, *, for_usage: bool = False) -> list[di
     # (档位前缀, ● 看哪个字段, 小标题)；不是 token 池就只有一排、不带小标题
     tiers = [("", "active", None)]
     if token_mode and len(rows) > 1:
-        tiers = [("", "active", TOKEN_TIER_GROUPS["main"]),
-                 (FABLE_SWITCH_PREFIX, "fable_active", TOKEN_TIER_GROUPS["fable"])]
+        tiers = [
+            ("", "active", TOKEN_TIER_GROUPS["main"]),
+            (FABLE_SWITCH_PREFIX, "fable_active", TOKEN_TIER_GROUPS["fable"]),
+        ]
 
     def _btn(row: dict, prefix: str, flag: str, group: str | None, value: dict) -> dict:
         b = {"text": ("● " if row.get(flag) else "") + row["name"], "value": value}
@@ -2514,10 +2585,7 @@ def _account_switch_buttons(chat_id: str, *, for_usage: bool = False) -> list[di
                     value = {"action": "switch_usage", "name": prefix + row["name"], "cid": chat_id}
                     buttons.append(_btn(row, prefix, flag, group, value))
         if chat_id:
-            buttons.append({
-                "text": "🔄 刷新",
-                "value": {"action": "run_cmd", "cmd": "/usage", "cid": chat_id},
-            })
+            buttons.append({"text": "🔄 刷新", "value": {"action": "run_cmd", "cmd": "/usage", "cid": chat_id}})
         return buttons
 
     for prefix, flag, group in tiers:
@@ -2539,8 +2607,9 @@ def _get_account_switch_picker(chat_id: str) -> dict | str:
     current = next((row["name"] for row in rows if row.get("active")), None)
     if token_mode:
         fable = next((row["name"] for row in rows if row.get("fable_active")), current)
-        cur_line = (f"当前 token：`{current}`" if fable == current
-                    else f"当前 token：Opus 等用 `{current}`，Fable 用 `{fable}`")
+        cur_line = (
+            f"当前 token：`{current}`" if fable == current else f"当前 token：Opus 等用 `{current}`，Fable 用 `{fable}`"
+        )
         return {
             "text": (
                 "👤 **切换 Claude token**\n"
@@ -2567,6 +2636,7 @@ def _switch_claude_account(name: str) -> str:
     tier, name = _parse_switch_target(name)
     try:
         from account_switcher import env_token_names, switch_env_token
+
         if env_token_names():
             ok, detail = switch_env_token(name, tier)
             if not ok:
@@ -2575,19 +2645,15 @@ def _switch_claude_account(name: str) -> str:
             if detail == "already":
                 return f"✅ 当前已经是 token `{name}`（{who}它）。"
             return (
-                f"✅ 已切换到 token `{name}`（{who}它）。\n"
-                "新启动的 Claude Code 任务会使用它；正在运行的任务不受影响。"
+                f"✅ 已切换到 token `{name}`（{who}它）。\n新启动的 Claude Code 任务会使用它；正在运行的任务不受影响。"
             )
     except Exception as e:
         return f"❌ 切换 token 失败：{e}"
     if tier == "fable":
         return "❌ 只有登记了 token 池（`token-add`）才能给 Fable 单独选号。"
     try:
-        from account_switcher import (
-            list_account_files,
-            manual_switch_hold_seconds,
-            switch_account_manually,
-        )
+        from account_switcher import list_account_files, manual_switch_hold_seconds, switch_account_manually
+
         ok, detail = switch_account_manually(name)
     except Exception as e:
         return f"❌ Claude Code 账户切换失败：{e}"
@@ -2598,10 +2664,7 @@ def _switch_claude_account(name: str) -> str:
         available = []
     available_line = "、".join(f"`{item}`" for item in available) or "（无）"
     if not ok:
-        return (
-            f"❌ Claude Code 账户切换失败：{detail}\n"
-            f"可用账户：{available_line}"
-        )
+        return f"❌ Claude Code 账户切换失败：{detail}\n可用账户：{available_line}"
 
     if detail.startswith("already using "):
         headline = f"✅ 当前已经是 Claude Code 账户 `{name}`。"
@@ -2627,9 +2690,7 @@ def _switch_claude_account(name: str) -> str:
 _AGY_SWITCH_SUBCMDS = {"save", "remove", "rm", "list", "ls", "logout"}
 
 
-def _agy_switch_buttons(
-    chat_id: str, *, for_usage: bool = False, include_accounts: bool = True
-) -> list[dict]:
+def _agy_switch_buttons(chat_id: str, *, for_usage: bool = False, include_accounts: bool = True) -> list[dict]:
     """agy 账号切换按钮——`/accounts`、`/switch` 选择卡、`/usage` 底部共用。
 
     active 账号前缀 `●`。与 Claude 版 `_account_switch_buttons` 同语义：
@@ -2645,6 +2706,7 @@ def _agy_switch_buttons(
     if include_accounts:
         try:
             from agy_account_switcher import list_accounts_summary
+
             rows = list_accounts_summary()
         except Exception:
             rows = []
@@ -2653,23 +2715,14 @@ def _agy_switch_buttons(
         if len(rows) > 1:
             for row in rows:
                 text = ("● " if row.get("active") else "") + row["name"]
-                buttons.append({
-                    "text": text,
-                    "value": {"action": "switch_usage", "name": row["name"], "cid": chat_id},
-                })
+                buttons.append({"text": text, "value": {"action": "switch_usage", "name": row["name"], "cid": chat_id}})
         if chat_id:
-            buttons.append({
-                "text": "🔄 刷新",
-                "value": {"action": "run_cmd", "cmd": "/usage", "cid": chat_id},
-            })
+            buttons.append({"text": "🔄 刷新", "value": {"action": "run_cmd", "cmd": "/usage", "cid": chat_id}})
         return buttons
 
     for row in rows:
         text = ("● " if row.get("active") else "") + row["name"]
-        buttons.append({
-            "text": text,
-            "value": {"action": "run_cmd", "cmd": f"/switch {row['name']}", "cid": chat_id},
-        })
+        buttons.append({"text": text, "value": {"action": "run_cmd", "cmd": f"/switch {row['name']}", "cid": chat_id}})
     return buttons
 
 
@@ -2677,6 +2730,7 @@ def _agy_current_account() -> tuple[str, str]:
     """当前 agy 账号 (快照名, email)。读不到就回 ("", "")——调用方按需降级。"""
     try:
         from agy_account_switcher import current_account_name, current_email
+
         return (current_account_name() or "", current_email() or "")
     except Exception:
         return ("", "")
@@ -2686,6 +2740,7 @@ def _get_agy_accounts(chat_id: str) -> dict | str:
     """渲染 agy 版 `/accounts`：当前账号 + token 到期 + 已存账号列表 + 切换按钮。"""
     try:
         from agy_account_switcher import render_accounts_text
+
         text = render_accounts_text()
     except Exception as e:
         return f"❌ agy_account_switcher 加载失败：{e}"
@@ -2696,10 +2751,8 @@ def _get_agy_accounts(chat_id: str) -> dict | str:
 def _get_agy_switch_picker(chat_id: str) -> dict | str:
     """`/switch` 无参数（agy runner）时的账号选择卡。"""
     try:
-        from agy_account_switcher import (
-            current_email,
-            list_accounts_summary,
-        )
+        from agy_account_switcher import current_email, list_accounts_summary
+
         rows = list_accounts_summary()
         cur_email = current_email()
     except Exception as e:
@@ -2712,8 +2765,7 @@ def _get_agy_switch_picker(chat_id: str) -> dict | str:
         )
     current = next((row["name"] for row in rows if row.get("active")), None)
     current_line = (
-        f"当前账号：`{current}`（{cur_email}）" if current
-        else f"当前账号：`未保存`（{cur_email or '无凭证'}）"
+        f"当前账号：`{current}`（{cur_email}）" if current else f"当前账号：`未保存`（{cur_email or '无凭证'}）"
     )
     return {
         "text": (
@@ -2730,6 +2782,7 @@ def _switch_agy_account(name: str) -> str:
     """执行一次 agy 账号切换。"""
     try:
         from agy_account_switcher import list_account_files, use_account
+
         ok, detail = use_account(name)
     except Exception as e:
         return f"❌ agy 账号切换失败：{e}"
@@ -2752,21 +2805,19 @@ def _save_agy_account(args: str) -> str:
     names = [p for p in parts if not p.startswith("--")]
     try:
         from agy_account_switcher import save_current_account
-        ok, detail = save_current_account(names[0] if names else None,
-                                          guard_email=not force)
+
+        ok, detail = save_current_account(names[0] if names else None, guard_email=not force)
     except Exception as e:
         return f"❌ 保存 agy 账号失败：{e}"
     if not ok:
         return f"❌ 保存 agy 账号失败：{detail}"
-    return (
-        f"✅ 已保存 agy 账号：{detail}\n"
-        "之后 `/switch <名字>` 即可切回来。"
-    )
+    return f"✅ 已保存 agy 账号：{detail}\n之后 `/switch <名字>` 即可切回来。"
 
 
 def _remove_agy_account(name: str) -> str:
     try:
         from agy_account_switcher import remove_account
+
         ok, detail = remove_account(name)
     except Exception as e:
         return f"❌ 删除 agy 账号失败：{e}"
@@ -2778,15 +2829,13 @@ def _logout_agy_account(args: str) -> str:
     force = "--force" in args.split()
     try:
         from agy_account_switcher import logout
+
         ok, detail = logout(require_saved=not force)
     except Exception as e:
         return f"❌ agy 登出失败：{e}"
     if not ok:
         return f"❌ agy 登出失败：{detail}"
-    return (
-        f"✅ {detail}\n"
-        "⚠️ 登录要在本机终端里跑 `agy` 完成（要开浏览器授权），bot 代不了。"
-    )
+    return f"✅ {detail}\n⚠️ 登录要在本机终端里跑 `agy` 完成（要开浏览器授权），bot 代不了。"
 
 
 def _handle_agy_switch(args: str, chat_id: str) -> dict | str:
@@ -2821,9 +2870,7 @@ def _codex_is_admin(bot, user_id: str) -> bool:
     return bot is None or user_acl.is_admin(bot.profile, user_id)
 
 
-def _codex_switch_buttons(
-    chat_id: str, *, for_usage: bool = False, rows: list[dict] | None = None,
-) -> list[dict]:
+def _codex_switch_buttons(chat_id: str, *, for_usage: bool = False, rows: list[dict] | None = None) -> list[dict]:
     """codex 账号按钮——`/accounts`、`/switch` 选择卡、`/usage` 底部共用。
 
     for_usage=False：每个号一个 `/switch <名字>` 按钮 + 「➕ 添加账号」。
@@ -2833,6 +2880,7 @@ def _codex_switch_buttons(
     if rows is None:
         try:
             from codex_account_switcher import list_accounts_summary
+
             rows = list_accounts_summary()
         except Exception:
             rows = []
@@ -2840,24 +2888,25 @@ def _codex_switch_buttons(
     if for_usage:
         if len(rows) > 1:
             for row in rows:
-                buttons.append({
-                    "text": ("● " if row.get("active") else "") + row["name"],
-                    "value": {"action": "switch_usage", "name": row["name"], "cid": chat_id},
-                })
+                buttons.append(
+                    {
+                        "text": ("● " if row.get("active") else "") + row["name"],
+                        "value": {"action": "switch_usage", "name": row["name"], "cid": chat_id},
+                    }
+                )
         if chat_id:
-            buttons.append({"text": "👤 账号",
-                            "value": {"action": "run_cmd", "cmd": "/accounts", "cid": chat_id}})
-            buttons.append({"text": "🔄 刷新",
-                            "value": {"action": "run_cmd", "cmd": "/usage", "cid": chat_id}})
+            buttons.append({"text": "👤 账号", "value": {"action": "run_cmd", "cmd": "/accounts", "cid": chat_id}})
+            buttons.append({"text": "🔄 刷新", "value": {"action": "run_cmd", "cmd": "/usage", "cid": chat_id}})
         return buttons
     for row in rows:
-        buttons.append({
-            "text": ("● " if row.get("active") else "") + row["name"],
-            "value": {"action": "run_cmd", "cmd": f"/switch {row['name']}", "cid": chat_id},
-        })
+        buttons.append(
+            {
+                "text": ("● " if row.get("active") else "") + row["name"],
+                "value": {"action": "run_cmd", "cmd": f"/switch {row['name']}", "cid": chat_id},
+            }
+        )
     if chat_id:
-        buttons.append({"text": "➕ 添加账号",
-                        "value": {"action": "run_cmd", "cmd": "/switch add", "cid": chat_id}})
+        buttons.append({"text": "➕ 添加账号", "value": {"action": "run_cmd", "cmd": "/switch add", "cid": chat_id}})
     return buttons
 
 
@@ -2865,6 +2914,7 @@ def _get_codex_accounts(chat_id: str) -> dict | str:
     """codex 版 `/accounts`：每个号 email（打码）/ 套餐 / 7 天用量 / 重置时间 + 切换按钮。"""
     try:
         from codex_account_switcher import list_accounts_summary, render_accounts_text
+
         text = render_accounts_text(with_usage=True)
         rows = list_accounts_summary()
     except Exception as e:
@@ -2876,21 +2926,15 @@ def _get_codex_accounts(chat_id: str) -> dict | str:
 def _get_codex_switch_picker(chat_id: str) -> dict | str:
     """`/switch` 无参数（codex runner）时的选择卡，不查额度（快）。"""
     try:
-        from codex_account_switcher import (
-            SHARED_NOTE,
-            current_email,
-            list_accounts_summary,
-            mask_email,
-        )
+        from codex_account_switcher import SHARED_NOTE, current_email, list_accounts_summary, mask_email
+
         rows = list_accounts_summary()
         cur_email = mask_email(current_email()) if current_email() else "无"
     except Exception as e:
         return f"❌ 读取 codex 账号失败：{type(e).__name__}"
     current = next((row["name"] for row in rows if row.get("active")), None)
-    current_line = (f"当前账号：`{current}`（{cur_email}）" if current
-                    else f"当前账号：`未保存`（{cur_email}）")
-    hint = ("" if rows else
-            "\n还没有保存任何账号：先 `/switch save` 把当前号存下来，再点「➕ 添加账号」用手机登新号。")
+    current_line = f"当前账号：`{current}`（{cur_email}）" if current else f"当前账号：`未保存`（{cur_email}）"
+    hint = "" if rows else "\n还没有保存任何账号：先 `/switch save` 把当前号存下来，再点「➕ 添加账号」用手机登新号。"
     return {
         "text": (
             "👤 **切换 codex（ChatGPT）账号**\n"
@@ -2904,6 +2948,7 @@ def _get_codex_switch_picker(chat_id: str) -> dict | str:
 def _switch_codex_account(name: str) -> str:
     try:
         from codex_account_switcher import SHARED_NOTE, list_account_files, use_account
+
         ok, detail = use_account(name)
     except Exception as e:
         return f"❌ codex 账号切换失败：{type(e).__name__}"
@@ -2927,6 +2972,7 @@ def _save_codex_account(args: str) -> str:
         return f"❌ `{names[0]}` 是保留字，换个名字"
     try:
         from codex_account_switcher import save_current_account
+
         ok, detail = save_current_account(names[0] if names else None, guard_email=not force)
     except Exception as e:
         return f"❌ 保存 codex 账号失败：{type(e).__name__}"
@@ -2938,6 +2984,7 @@ def _save_codex_account(args: str) -> str:
 def _remove_codex_account(name: str) -> str:
     try:
         from codex_account_switcher import remove_account
+
         ok, detail = remove_account(name)
     except Exception as e:
         return f"❌ 删除 codex 账号失败：{type(e).__name__}"
@@ -2946,6 +2993,7 @@ def _remove_codex_account(name: str) -> str:
 
 def _codex_login_card(info: dict, chat_id: str) -> dict:
     from codex_account_switcher import SHARED_NOTE
+
     exp = datetime.fromtimestamp(float(info.get("expires_at") or 0)).strftime("%H:%M")
     reused = "（上一次发起的登录还在等，沿用同一组码）\n" if info.get("reused") else ""
     text = (
@@ -2959,17 +3007,24 @@ def _codex_login_card(info: dict, chat_id: str) -> dict:
         "⚠️ 这串码只给你自己用，别转发给别人。"
     )
     lid = info.get("id") or ""
-    return {"text": text, "buttons": [
-        {"text": "✅ 我登好了", "value": {"action": "run_cmd", "cmd": f"/switch login-check {lid}", "cid": chat_id}},
-        {"text": "✖ 取消", "value": {"action": "run_cmd", "cmd": f"/switch login-cancel {lid}", "cid": chat_id}},
-    ]}
+    return {
+        "text": text,
+        "buttons": [
+            {
+                "text": "✅ 我登好了",
+                "value": {"action": "run_cmd", "cmd": f"/switch login-check {lid}", "cid": chat_id},
+            },
+            {"text": "✖ 取消", "value": {"action": "run_cmd", "cmd": f"/switch login-cancel {lid}", "cid": chat_id}},
+        ],
+    }
 
 
 def _codex_login_result_text(info: dict) -> str:
     state = info.get("state")
     if state == "saved":
-        return (f"✅ codex 新账号{info.get('result')}\n"
-                f"还没切过去——发 `/switch {info.get('saved_name')}` 或点下面按钮切换。")
+        return (
+            f"✅ codex 新账号{info.get('result')}\n还没切过去——发 `/switch {info.get('saved_name')}` 或点下面按钮切换。"
+        )
     if state == "waiting":
         return "⏳ 还没检测到登录完成。手机上登完、页面显示成功后再点一次「✅ 我登好了」。"
     if state == "cancelled":
@@ -3003,6 +3058,7 @@ async def _start_codex_login(args: str, user_id: str, chat_id: str, bot) -> dict
 
 def _codex_login_check(login_id: str, chat_id: str) -> dict | str:
     import codex_account_switcher as cas
+
     info = cas.login_status(login_id) if login_id else None
     if not info:
         return "❌ 找不到这次登录（bot 可能重启过），发 `/switch add` 重新发起。"
@@ -3039,6 +3095,7 @@ async def _handle_codex_switch(args: str, user_id: str, chat_id: str, bot) -> di
         return await asyncio.to_thread(_codex_login_check, rest, chat_id)
     if head_l == "login-cancel":
         import codex_account_switcher as cas
+
         ok, msg = cas.cancel_login(rest)
         return ("✅ " if ok else "❌ ") + msg
     return await asyncio.to_thread(_switch_codex_account, head)
@@ -3058,10 +3115,7 @@ async def _exec_shell(user_id: str, chat_id: str, store: SessionStore, args: str
 
     try:
         proc = await asyncio.create_subprocess_shell(
-            args,
-            cwd=cwd,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.STDOUT,
+            args, cwd=cwd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT
         )
     except Exception as e:
         return f"❌ 启动失败：{type(e).__name__}: {e}"
@@ -3084,10 +3138,7 @@ async def _exec_shell(user_id: str, chat_id: str, store: SessionStore, args: str
     if not output.strip():
         output = "（无输出）"
 
-    header = [
-        f"💻 `$ {args}`",
-        f"📂 cwd: `{cwd}`",
-    ]
+    header = [f"💻 `$ {args}`", f"📂 cwd: `{cwd}`"]
     if timed_out:
         header.append(f"⏱ 超时（>{_EXEC_TIMEOUT_SEC}s），已终止")
     else:
@@ -3129,11 +3180,7 @@ async def _list_directory(user_id: str, chat_id: str, store: SessionStore, args:
     preview = [item[2] for item in entries[:50]]
     hidden_count = max(0, len(entries) - len(preview))
 
-    lines = [
-        "📁 **目录内容**",
-        f"请求路径：`{display_target}`",
-        f"绝对路径：`{target}`",
-    ]
+    lines = ["📁 **目录内容**", f"请求路径：`{display_target}`", f"绝对路径：`{target}`"]
     if not preview:
         lines.append("（空目录）")
         return "\n".join(lines)
@@ -3159,10 +3206,9 @@ async def _format_workspace_list(user_id: str, chat_id: str, store: SessionStore
     if workspaces:
         for name, _path in workspaces.items():
             marker = " ✓" if name == current_name else ""
-            buttons.append({
-                "text": f"📁 {name}{marker}",
-                "value": {"action": "run_cmd", "cmd": f"/ws use {name}", "cid": chat_id},
-            })
+            buttons.append(
+                {"text": f"📁 {name}{marker}", "value": {"action": "run_cmd", "cmd": f"/ws use {name}", "cid": chat_id}}
+            )
 
     if buttons:
         lines.append(f"已保存 {len(workspaces)} 个，点击切换：")
@@ -3173,12 +3219,7 @@ async def _format_workspace_list(user_id: str, chat_id: str, store: SessionStore
     return "\n".join(lines)
 
 
-async def _handle_workspace_command(
-    args: str,
-    user_id: str,
-    chat_id: str,
-    store: SessionStore,
-) -> str:
+async def _handle_workspace_command(args: str, user_id: str, chat_id: str, store: SessionStore) -> str:
     if not args:
         return await _format_workspace_list(user_id, chat_id, store)
 
@@ -3214,11 +3255,7 @@ async def _handle_workspace_command(
         path = await store.bind_workspace(user_id, chat_id, name)
         if not path:
             return f"❌ 未找到工作空间：`{name}`，先用 `/ws save {name} 路径` 保存。"
-        return (
-            f"✅ 当前群组已绑定工作空间 `{name}`\n"
-            f"工作目录：`{path}`\n"
-            "如需清空旧上下文，可继续发送 `/new`。"
-        )
+        return f"✅ 当前群组已绑定工作空间 `{name}`\n工作目录：`{path}`\n如需清空旧上下文，可继续发送 `/new`。"
 
     if action == "set":
         if len(parts) != 2:
@@ -3239,22 +3276,16 @@ async def _handle_workspace_command(
             return f"❌ 未找到工作空间：`{name}`"
         return f"✅ 已删除工作空间 `{name}`"
 
-    return (
-        f"❌ 未知子命令：`{action}`\n"
-        "可用：`list`、`save`、`use`、`set`、`remove`"
-    )
+    return f"❌ 未知子命令：`{action}`\n可用：`list`、`save`、`use`、`set`、`remove`"
 
 
-def _modify_env_add_chat_to_profile(
-    profile_name: str, chat_id: str, cwd: str | None
-) -> tuple[bool, str]:
+def _modify_env_add_chat_to_profile(profile_name: str, chat_id: str, cwd: str | None) -> tuple[bool, str]:
     """
     把 chat_id 追加到 .env 的 <PREFIX>_ALLOWED_GROUP_CHAT_IDS；
     若 cwd 非空，再追加/覆盖 <PREFIX>_CHAT_CWD_<chat_id>=<cwd>。
     返回 (是否改动, 提示信息)。实现在 group_allowlist（外部 API 加群走同一份）。
     """
-    return group_allowlist.persist_chat_to_env(
-        profile_name, chat_id, cwd, os.path.join(REPO_ROOT, ".env"))
+    return group_allowlist.persist_chat_to_env(profile_name, chat_id, cwd, os.path.join(REPO_ROOT, ".env"))
 
 
 async def _handle_group_command(args: str, bot) -> str:
@@ -3282,12 +3313,9 @@ async def _handle_group_command(args: str, bot) -> str:
         return f"⚠️ chat_id 含非法字符（只允许 `oc_` + 字母数字）: `{chat_id}`"
 
     profile = bot.profile
-    changed, info = group_allowlist.add_chat_to_profile(
-        profile, chat_id, cwd, os.path.join(REPO_ROOT, ".env"))
+    changed, info = group_allowlist.add_chat_to_profile(profile, chat_id, cwd, os.path.join(REPO_ROOT, ".env"))
 
-    lines = [
-        f"✅ 已加白群 `{chat_id}` 到 profile **{profile.name}** —— 实时生效",
-    ]
+    lines = [f"✅ 已加白群 `{chat_id}` 到 profile **{profile.name}** —— 实时生效"]
     if cwd:
         lines.append(f"   默认 cwd: `{cwd}`")
     if changed:
@@ -3320,8 +3348,7 @@ def _launchd_target() -> str | None:
     target = f"gui/{os.getuid()}/{LAUNCHD_LABEL}"
     try:
         r = subprocess.run(
-            ["launchctl", "print", target],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5, check=False,
+            ["launchctl", "print", target], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5, check=False
         )
         return target if r.returncode == 0 else None
     except Exception:
@@ -3365,7 +3392,8 @@ def _systemd_unit() -> str | None:
     try:
         result = subprocess.run(
             [
-                "systemctl", "show",
+                "systemctl",
+                "show",
                 "--property=MainPID",
                 "--property=ActiveState",
                 "--property=Restart",
@@ -3376,7 +3404,8 @@ def _systemd_unit() -> str | None:
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
             text=True,
-            timeout=5, check=False,
+            timeout=5,
+            check=False,
         )
     except Exception:
         return None
@@ -3452,12 +3481,7 @@ def _trigger_restart() -> None:
         # 这里 kill -TERM 只是 wrapper 卡死时的兜底（不 KILL，留 trap 收 ngrok）；
         # 随后 sleep 让 ngrok 远端 endpoint 释放，再全新 open。
         wrapper_pid = os.getppid()
-        script = (
-            f"sleep 2; "
-            f"kill -TERM {int(wrapper_pid)} 2>/dev/null || true; "
-            f"sleep 3; "
-            f"open {quoted_app}"
-        )
+        script = f"sleep 2; kill -TERM {int(wrapper_pid)} 2>/dev/null || true; sleep 3; open {quoted_app}"
         subprocess.Popen(
             ["sh", "-c", script],
             start_new_session=True,
@@ -3477,9 +3501,7 @@ class ModelShortcutUnavailable(RuntimeError):
     message 可直接回给用户。"""
 
 
-async def apply_model_shortcut(
-    cmd: str, user_id: str, chat_id: str, store: SessionStore,
-) -> str:
+async def apply_model_shortcut(cmd: str, user_id: str, chat_id: str, store: SessionStore) -> str:
     """执行 `/opus` `/flash` `/carbon` 等模型快捷指令的「切模型」部分，返回生效的模型串。
 
     只改 model_override、**不动 session**——Claude CLI `--resume`、agy
@@ -3528,6 +3550,7 @@ def _effort_levels_for(runner: str, model: str) -> tuple[tuple[str, ...] | None,
         # Gemini 只有 low/medium/high，Neon / Hydrogen 多一档 xhigh。会话里没 /model 覆盖时
         # 记的是 profile 默认（如 opus[1m]），先换成 pi 实际会跑的模型再看档位。
         from pi_runner import effort_levels_for_model, resolve_model
+
         return effort_levels_for_model(resolve_model(model)), ""
     if runner == "maka":
         # maka 的 --thinking 档位（off 对应 cc-lark 的 none，由 maka_runner 归一）
@@ -3555,9 +3578,7 @@ class EffortShortcutUnavailable(RuntimeError):
     """当前 runner/模型不支持该档位，`/max` 等快捷指令不可用。message 可直接回给用户。"""
 
 
-async def apply_effort_shortcut(
-    cmd: str, user_id: str, chat_id: str, store: SessionStore,
-) -> str:
+async def apply_effort_shortcut(cmd: str, user_id: str, chat_id: str, store: SessionStore) -> str:
     """执行 `/low` … `/max` 的「切推理强度」部分（= `/effort X`），返回生效的档位。
 
     只写 effort_override、不动 session。当前 runner/模型没有这一档（如 agy 只有
@@ -3593,8 +3614,7 @@ _IN_SESSION_MODEL_RUNNERS = frozenset({"claude", "codex", "agy"})
 
 
 async def apply_model_effort(
-    user_id: str, chat_id: str, store: SessionStore, bot=None,
-    *, model: str = "", effort: str = "",
+    user_id: str, chat_id: str, store: SessionStore, bot=None, *, model: str = "", effort: str = ""
 ) -> dict:
     """agent 自己给本话题换模型 / 推理强度的落库部分（MCP set_model_effort 的后端）。
 
@@ -3618,7 +3638,7 @@ async def apply_model_effort(
     effort_before = _effective_effort_label(store, bot, runner, raw.get("effort_override"), chat_id)
 
     # ── 模型 ──
-    new_model: str | None = None   # None=不动；""=清掉覆盖
+    new_model: str | None = None  # None=不动；""=清掉覆盖
     target_model = model_before
     if model_req:
         if model_req.lower() in _SELF_TUNE_DEFAULT_WORDS:
@@ -3626,15 +3646,23 @@ async def apply_model_effort(
             target_model = _session_model(store, {}, chat_id, runner)
         else:
             if runner not in _IN_SESSION_MODEL_RUNNERS:
-                return {"ok": False, "error": (
-                    f"runner `{runner}` 不支持在同一个会话里换模型；"
-                    f"请让用户自己发 `/model {model_req}`（会开新会话）。")}
+                return {
+                    "ok": False,
+                    "error": (
+                        f"runner `{runner}` 不支持在同一个会话里换模型；"
+                        f"请让用户自己发 `/model {model_req}`（会开新会话）。"
+                    ),
+                }
             resolved = resolve_model_alias(model_req, runner)
             from bot_config import is_model_compatible_with_runner
+
             if not is_model_compatible_with_runner(resolved, runner):
-                return {"ok": False, "error": (
-                    f"模型 `{model_req}` 不是当前 runner `{runner}` 能跑的模型"
-                    f"（当前模型 `{model_before}`）。")}
+                return {
+                    "ok": False,
+                    "error": (
+                        f"模型 `{model_req}` 不是当前 runner `{runner}` 能跑的模型（当前模型 `{model_before}`）。"
+                    ),
+                }
             new_model = resolved
             target_model = resolved
 
@@ -3649,9 +3677,12 @@ async def apply_model_effort(
                 return {"ok": False, "error": unsupported.lstrip("❌ℹ️ ")}
             if effort_req not in levels:
                 options = "、".join(f"`{level}`" for level in levels)
-                return {"ok": False, "error": (
-                    f"`{runner}`（模型 `{target_model}`）没有 `{effort_req}` 这一档，"
-                    f"可选：{options}、`default`。")}
+                return {
+                    "ok": False,
+                    "error": (
+                        f"`{runner}`（模型 `{target_model}`）没有 `{effort_req}` 这一档，可选：{options}、`default`。"
+                    ),
+                }
             new_effort = effort_req
 
     if new_model is not None:
@@ -3667,18 +3698,15 @@ async def apply_model_effort(
         "ok": True,
         "changed": (model_after != model_before) or (effort_after != effort_before),
         "runner": runner,
-        "model_before": model_before, "model_after": model_after,
-        "effort_before": effort_before, "effort_after": effort_after,
+        "model_before": model_before,
+        "model_after": model_after,
+        "effort_before": effort_before,
+        "effort_after": effort_after,
     }
 
 
 async def handle_command(  # noqa: C901
-    cmd: str,
-    args: str,
-    user_id: str,
-    chat_id: str,
-    store: SessionStore,
-    bot=None,
+    cmd: str, args: str, user_id: str, chat_id: str, store: SessionStore, bot=None
 ) -> str | None:
     """处理命令，返回回复文本。返回 None 表示不是 bot 命令，应转发给 Claude。"""
 
@@ -3735,9 +3763,7 @@ async def handle_command(  # noqa: C901
         parts.append(f"Runner：**{cur.runner}**")
         parts.append(f"模型：**{cur.model}**")
         if cur.runner in {"claude", "codex"}:
-            parts.append(
-                f"推理强度：**{_effective_effort_label(store, bot, cur.runner, cur.effort)}**"
-            )
+            parts.append(f"推理强度：**{_effective_effort_label(store, bot, cur.runner, cur.effort)}**")
         parts.append(f"当前模式：**{cur.permission_mode}**")
         return {
             "text": "\n".join(parts),
@@ -3755,18 +3781,10 @@ async def handle_command(  # noqa: C901
         lines = ["✅ 已重置为配置默认参数，并开始新 session。"]
         if old_title:
             lines.append(f"上个会话：「{old_title}」")
-        lines.extend([
-            f"Runner: `{cur.runner}`",
-            f"模型: `{cur.model}`",
-        ])
+        lines.extend([f"Runner: `{cur.runner}`", f"模型: `{cur.model}`"])
         if cur.runner in {"claude", "codex"}:
-            lines.append(
-                f"推理强度: `{_effective_effort_label(store, bot, cur.runner, cur.effort)}`"
-            )
-        lines.extend([
-            f"权限模式: `{cur.permission_mode}`",
-            f"工作目录: `{cur.cwd}`",
-        ])
+            lines.append(f"推理强度: `{_effective_effort_label(store, bot, cur.runner, cur.effort)}`")
+        lines.extend([f"权限模式: `{cur.permission_mode}`", f"工作目录: `{cur.cwd}`"])
         return "\n".join(lines)
 
     elif cmd == "resume":
@@ -3832,6 +3850,7 @@ async def handle_command(  # noqa: C901
         if requested in {"pi-agent", "pi-coding-agent", "pi-mono"}:
             requested = "pi"
         from bot_config import RUNNERS
+
         if requested not in RUNNERS:
             return f"❌ 未知 runner：`{args}`\n可选：`codex`、`claude`（Claude Code）、`opencode`、`mimo`（MiMo Code）、`grok`（Grok CLI）、`maka`（Apache Maka）、`agy`（Antigravity CLI）、`qoder`（Qoder CLI）、`kiro`（Kiro CLI）、`pi`（earendil-works/pi）、`dots`（网页版 OpenAI Dots）"
         model = _runner_default_model(bot, requested)
@@ -3854,22 +3873,49 @@ async def handle_command(  # noqa: C901
                 ]
             elif runner == "opencode":
                 buttons = [
-                    {"text": "🚀 Gemini 3.8 Flash", "value": {"action": "run_cmd", "cmd": "/model gemini38", "cid": chat_id}},
-                    {"text": "Gemini 3.7 Flash", "value": {"action": "run_cmd", "cmd": "/model gemini37", "cid": chat_id}},
-                    {"text": "🛠 3.1 Pro CustomTools", "value": {"action": "run_cmd", "cmd": "/model customtools", "cid": chat_id}},
-                    {"text": "💎 Gemini 3.1 Pro", "value": {"action": "run_cmd", "cmd": "/model gemini-pro", "cid": chat_id}},
-                    {"text": "⚡ Gemini 2.5 Flash", "value": {"action": "run_cmd", "cmd": "/model gemini-flash", "cid": chat_id}},
+                    {
+                        "text": "🚀 Gemini 3.8 Flash",
+                        "value": {"action": "run_cmd", "cmd": "/model gemini38", "cid": chat_id},
+                    },
+                    {
+                        "text": "Gemini 3.7 Flash",
+                        "value": {"action": "run_cmd", "cmd": "/model gemini37", "cid": chat_id},
+                    },
+                    {
+                        "text": "🛠 3.1 Pro CustomTools",
+                        "value": {"action": "run_cmd", "cmd": "/model customtools", "cid": chat_id},
+                    },
+                    {
+                        "text": "💎 Gemini 3.1 Pro",
+                        "value": {"action": "run_cmd", "cmd": "/model gemini-pro", "cid": chat_id},
+                    },
+                    {
+                        "text": "⚡ Gemini 2.5 Flash",
+                        "value": {"action": "run_cmd", "cmd": "/model gemini-flash", "cid": chat_id},
+                    },
                 ]
             elif runner == "mimo":
                 buttons = [
                     {"text": "🧠 Opus 4.8", "value": {"action": "run_cmd", "cmd": "/model mimo-opus", "cid": chat_id}},
-                    {"text": "⚡ Sonnet 4.6", "value": {"action": "run_cmd", "cmd": "/model mimo-sonnet", "cid": chat_id}},
+                    {
+                        "text": "⚡ Sonnet 4.6",
+                        "value": {"action": "run_cmd", "cmd": "/model mimo-sonnet", "cid": chat_id},
+                    },
                 ]
             elif runner == "maka":
                 buttons = [
-                    {"text": "🐋 DeepSeek V4 Flash", "value": {"action": "run_cmd", "cmd": "/model maka-deepseek", "cid": chat_id}},
-                    {"text": "🐋 DeepSeek V4 Pro", "value": {"action": "run_cmd", "cmd": "/model maka-deepseek-pro", "cid": chat_id}},
-                    {"text": "🆓 Nemotron 3 Ultra", "value": {"action": "run_cmd", "cmd": "/model maka-free", "cid": chat_id}},
+                    {
+                        "text": "🐋 DeepSeek V4 Flash",
+                        "value": {"action": "run_cmd", "cmd": "/model maka-deepseek", "cid": chat_id},
+                    },
+                    {
+                        "text": "🐋 DeepSeek V4 Pro",
+                        "value": {"action": "run_cmd", "cmd": "/model maka-deepseek-pro", "cid": chat_id},
+                    },
+                    {
+                        "text": "🆓 Nemotron 3 Ultra",
+                        "value": {"action": "run_cmd", "cmd": "/model maka-free", "cid": chat_id},
+                    },
                 ]
             elif runner == "agy":
                 # 两条鉴权通道的模型表不重叠（agy 1.5.9 `agy models` 实测）：
@@ -3882,14 +3928,38 @@ async def handle_command(  # noqa: C901
                 agy_api_key_mode = bool(_agy_api_key_provider(agy_profile)) if agy_profile is not None else True
                 if agy_api_key_mode:
                     buttons = [
-                        {"text": "✴️ Gemini 4 Neon", "value": {"action": "run_cmd", "cmd": "/model neon", "cid": chat_id}},
-                        {"text": "💧 Gemini 4 Hydrogen", "value": {"action": "run_cmd", "cmd": "/model hydrogen", "cid": chat_id}},
-                        {"text": "🪨 Gemini 4 Carbon", "value": {"action": "run_cmd", "cmd": "/model carbon", "cid": chat_id}},
-                        {"text": "🔆 Gemini 4 Argon", "value": {"action": "run_cmd", "cmd": "/model argon", "cid": chat_id}},
-                        {"text": "🚀 Gemini 3.8 Flash", "value": {"action": "run_cmd", "cmd": "/model flash", "cid": chat_id}},
-                        {"text": "Gemini 3.7 Flash", "value": {"action": "run_cmd", "cmd": "/model 37", "cid": chat_id}},
-                        {"text": "Gemini 3.6 Flash", "value": {"action": "run_cmd", "cmd": "/model 36", "cid": chat_id}},
-                        {"text": "💎 Gemini 3.1 Pro", "value": {"action": "run_cmd", "cmd": "/model pro", "cid": chat_id}},
+                        {
+                            "text": "✴️ Gemini 4 Neon",
+                            "value": {"action": "run_cmd", "cmd": "/model neon", "cid": chat_id},
+                        },
+                        {
+                            "text": "💧 Gemini 4 Hydrogen",
+                            "value": {"action": "run_cmd", "cmd": "/model hydrogen", "cid": chat_id},
+                        },
+                        {
+                            "text": "🪨 Gemini 4 Carbon",
+                            "value": {"action": "run_cmd", "cmd": "/model carbon", "cid": chat_id},
+                        },
+                        {
+                            "text": "🔆 Gemini 4 Argon",
+                            "value": {"action": "run_cmd", "cmd": "/model argon", "cid": chat_id},
+                        },
+                        {
+                            "text": "🚀 Gemini 3.8 Flash",
+                            "value": {"action": "run_cmd", "cmd": "/model flash", "cid": chat_id},
+                        },
+                        {
+                            "text": "Gemini 3.7 Flash",
+                            "value": {"action": "run_cmd", "cmd": "/model 37", "cid": chat_id},
+                        },
+                        {
+                            "text": "Gemini 3.6 Flash",
+                            "value": {"action": "run_cmd", "cmd": "/model 36", "cid": chat_id},
+                        },
+                        {
+                            "text": "💎 Gemini 3.1 Pro",
+                            "value": {"action": "run_cmd", "cmd": "/model pro", "cid": chat_id},
+                        },
                     ]
                 elif live_models := await _agy_live_models(bot):
                     # 订阅号的模型表因档而异（付费 Pro 有 Gemini 4），按 `agy models` 实时出
@@ -3904,36 +3974,79 @@ async def handle_command(  # noqa: C901
                     # 拉不到实时表时的兜底（免费/赠送号的那几款）。
                     # 第三方模型保留 agy- 前缀：裸 opus / sonnet 是 Claude 的通用别名
                     buttons = [
-                        {"text": "🚀 Gemini 3.8 Flash", "value": {"action": "run_cmd", "cmd": "/model flash", "cid": chat_id}},
-                        {"text": "🧠 Claude Opus 4.6", "value": {"action": "run_cmd", "cmd": "/model agy-opus", "cid": chat_id}},
-                        {"text": "⚡ Claude Sonnet 4.6", "value": {"action": "run_cmd", "cmd": "/model agy-sonnet", "cid": chat_id}},
-                        {"text": "GPT-OSS 120B", "value": {"action": "run_cmd", "cmd": "/model agy-gpt", "cid": chat_id}},
+                        {
+                            "text": "🚀 Gemini 3.8 Flash",
+                            "value": {"action": "run_cmd", "cmd": "/model flash", "cid": chat_id},
+                        },
+                        {
+                            "text": "🧠 Claude Opus 4.6",
+                            "value": {"action": "run_cmd", "cmd": "/model agy-opus", "cid": chat_id},
+                        },
+                        {
+                            "text": "⚡ Claude Sonnet 4.6",
+                            "value": {"action": "run_cmd", "cmd": "/model agy-sonnet", "cid": chat_id},
+                        },
+                        {
+                            "text": "GPT-OSS 120B",
+                            "value": {"action": "run_cmd", "cmd": "/model agy-gpt", "cid": chat_id},
+                        },
                     ]
             elif runner == "qoder":
                 # 按钮跟着 `qodercli --list-models` 的实时表走（上下架很勤），拉不到才用内置表
                 from qoder_runner import QODER_FALLBACK_MODELS, qoder_model_label
+
                 buttons = [
-                    {"text": qoder_model_label(name), "value": {"action": "run_cmd", "cmd": f"/model {name}", "cid": chat_id}}
+                    {
+                        "text": qoder_model_label(name),
+                        "value": {"action": "run_cmd", "cmd": f"/model {name}", "cid": chat_id},
+                    }
                     for name in (await _qoder_live_models(bot) or QODER_FALLBACK_MODELS)
                 ]
             elif runner == "kiro":
                 buttons = [
                     {"text": "🧭 Auto 1x", "value": {"action": "run_cmd", "cmd": "/model kiro-auto", "cid": chat_id}},
-                    {"text": "🧠 Opus 5.5 2x", "value": {"action": "run_cmd", "cmd": "/model kiro-opus", "cid": chat_id}},
-                    {"text": "⚡ Sonnet 5.5 1.3x", "value": {"action": "run_cmd", "cmd": "/model kiro-sonnet", "cid": chat_id}},
-                    {"text": "🪶 Haiku 4.5 0.4x", "value": {"action": "run_cmd", "cmd": "/model kiro-haiku", "cid": chat_id}},
-                    {"text": "🤖 GPT-5.6 Terra 2.2x", "value": {"action": "run_cmd", "cmd": "/model kiro-gpt", "cid": chat_id}},
-                    {"text": "☀️ GPT-5.6 Sol 4.4x", "value": {"action": "run_cmd", "cmd": "/model kiro-gpt-sol", "cid": chat_id}},
-                    {"text": "🌙 GPT-5.6 Luna 0.6x", "value": {"action": "run_cmd", "cmd": "/model kiro-gpt-luna", "cid": chat_id}},
-                    {"text": "🐋 DeepSeek 3.2 0.25x", "value": {"action": "run_cmd", "cmd": "/model kiro-deepseek", "cid": chat_id}},
-                    {"text": "🇨🇳 Qwen3 Coder 0.05x", "value": {"action": "run_cmd", "cmd": "/model kiro-qwen", "cid": chat_id}},
+                    {
+                        "text": "🧠 Opus 5.5 2x",
+                        "value": {"action": "run_cmd", "cmd": "/model kiro-opus", "cid": chat_id},
+                    },
+                    {
+                        "text": "⚡ Sonnet 5.5 1.3x",
+                        "value": {"action": "run_cmd", "cmd": "/model kiro-sonnet", "cid": chat_id},
+                    },
+                    {
+                        "text": "🪶 Haiku 4.5 0.4x",
+                        "value": {"action": "run_cmd", "cmd": "/model kiro-haiku", "cid": chat_id},
+                    },
+                    {
+                        "text": "🤖 GPT-5.6 Terra 2.2x",
+                        "value": {"action": "run_cmd", "cmd": "/model kiro-gpt", "cid": chat_id},
+                    },
+                    {
+                        "text": "☀️ GPT-5.6 Sol 4.4x",
+                        "value": {"action": "run_cmd", "cmd": "/model kiro-gpt-sol", "cid": chat_id},
+                    },
+                    {
+                        "text": "🌙 GPT-5.6 Luna 0.6x",
+                        "value": {"action": "run_cmd", "cmd": "/model kiro-gpt-luna", "cid": chat_id},
+                    },
+                    {
+                        "text": "🐋 DeepSeek 3.2 0.25x",
+                        "value": {"action": "run_cmd", "cmd": "/model kiro-deepseek", "cid": chat_id},
+                    },
+                    {
+                        "text": "🇨🇳 Qwen3 Coder 0.05x",
+                        "value": {"action": "run_cmd", "cmd": "/model kiro-qwen", "cid": chat_id},
+                    },
                 ]
             elif runner == "pi":
                 # 当前用的那款前面带 ●；收费的本地 provider（Venice / Lebrel）在正文里报余额
                 from pi_runner import local_balance_lines
                 from pi_runner import resolve_model as pi_resolve_model
+
                 try:
-                    pi_current = pi_resolve_model(cur.model, getattr(getattr(bot, "profile", None), "name", None)).lower()
+                    pi_current = pi_resolve_model(
+                        cur.model, getattr(getattr(bot, "profile", None), "name", None)
+                    ).lower()
                 except Exception:
                     pi_current = ""
                 buttons = [
@@ -3953,7 +4066,10 @@ async def handle_command(  # noqa: C901
                 buttons = [
                     {"text": "🤖 GPT-5.4", "value": {"action": "run_cmd", "cmd": "/model wow-gpt", "cid": chat_id}},
                     {"text": "🇨🇳 GLM-5.2", "value": {"action": "run_cmd", "cmd": "/model wow-glm", "cid": chat_id}},
-                    {"text": "🐋 DeepSeek V4", "value": {"action": "run_cmd", "cmd": "/model wow-deepseek", "cid": chat_id}},
+                    {
+                        "text": "🐋 DeepSeek V4",
+                        "value": {"action": "run_cmd", "cmd": "/model wow-deepseek", "cid": chat_id},
+                    },
                     {"text": "🌙 Kimi K2.7", "value": {"action": "run_cmd", "cmd": "/model wow-kimi", "cid": chat_id}},
                 ]
             else:
@@ -3965,7 +4081,9 @@ async def handle_command(  # noqa: C901
                 ]
             # 清除 override、回到 profile 默认（仅在已覆盖时给按钮）
             if overridden:
-                buttons.append({"text": "↩️ 跟随默认", "value": {"action": "run_cmd", "cmd": "/model default", "cid": chat_id}})
+                buttons.append(
+                    {"text": "↩️ 跟随默认", "value": {"action": "run_cmd", "cmd": "/model default", "cid": chat_id}}
+                )
             status = "（本 session 覆盖）" if overridden else "（跟随默认）"
             followed = _session_model(store, {}, chat_id, runner)
             default_line = (
@@ -3973,20 +4091,14 @@ async def handle_command(  # noqa: C901
                 if followed == store.default_model
                 else f"本群默认：**{followed}**（profile 默认 {store.default_model}）"
             )
-            hint = (
-                "\n按钮上是每轮 credits 倍率；◑ 每天 22:00–8:00 打折"
-                if runner == "qoder" else pi_balance_hint
-            )
+            hint = "\n按钮上是每轮 credits 倍率；◑ 每天 22:00–8:00 打折" if runner == "qoder" else pi_balance_hint
             return {
-                "text": (
-                    f"当前 runner：**{runner}**\n"
-                    f"当前模型：**{cur.model}** {status}\n"
-                    f"{default_line}{hint}"
-                ),
+                "text": (f"当前 runner：**{runner}**\n当前模型：**{cur.model}** {status}\n{default_line}{hint}"),
                 "buttons": buttons,
                 # 飞书卡片上收成一个下拉框（当前模型默认选中）；Telegram 仍是一排按钮
                 "select": {
-                    "prefix": "/model ", "placeholder": "切换模型",
+                    "prefix": "/model ",
+                    "placeholder": "切换模型",
                     "initial": _current_option_cmd(buttons, "/model ", cur.model, runner),
                     "keep": ["/model default"],
                 },
@@ -4003,6 +4115,7 @@ async def handle_command(  # noqa: C901
         if (cur.runner or "").lower() == "qoder":
             # 下架的名字 qodercli 不报错、悄悄退回 auto，所以拿实时表先对一遍（顺便纠正大小写）
             from qoder_runner import canonical_qoder_model
+
             available = await _qoder_live_models(bot)
             if available:
                 found = canonical_qoder_model(model, available)
@@ -4013,6 +4126,7 @@ async def handle_command(  # noqa: C901
                     )
                 model = found
         from bot_config import is_model_compatible_with_runner
+
         if not is_model_compatible_with_runner(model, cur.runner):
             return (
                 f"❌ 模型 `{model}` 与当前 runner `{cur.runner}` 不兼容。\n"
@@ -4038,23 +4152,14 @@ async def handle_command(  # noqa: C901
             buttons = [
                 {
                     "text": level.upper() if level in {"xhigh", "max", "ultra"} else level.title(),
-                    "value": {
-                        "action": "run_cmd",
-                        "cmd": f"/effort {level}",
-                        "cid": chat_id,
-                    },
+                    "value": {"action": "run_cmd", "cmd": f"/effort {level}", "cid": chat_id},
                 }
                 for level in levels
             ]
             if overridden:
-                buttons.append({
-                    "text": "↩️ 跟随默认",
-                    "value": {
-                        "action": "run_cmd",
-                        "cmd": "/effort default",
-                        "cid": chat_id,
-                    },
-                })
+                buttons.append(
+                    {"text": "↩️ 跟随默认", "value": {"action": "run_cmd", "cmd": "/effort default", "cid": chat_id}}
+                )
             status = "当前对话覆盖" if overridden else "跟随默认"
             return {
                 "text": (
@@ -4066,7 +4171,8 @@ async def handle_command(  # noqa: C901
                 ),
                 "buttons": buttons,
                 "select": {
-                    "prefix": "/effort ", "placeholder": "切换推理强度",
+                    "prefix": "/effort ",
+                    "placeholder": "切换推理强度",
                     "initial": f"/effort {str(effective).lower()}",
                     "keep": ["/effort default"],
                 },
@@ -4094,24 +4200,17 @@ async def handle_command(  # noqa: C901
         mode = cur.get("permission_mode") or "bypassPermissions"
         runner = str(runner).lower()
         context_line = _format_context_line(
-            cur.get("session_id"),
-            model,
-            runner=runner,
-            current_usage=cur.get("last_usage") or None,
+            cur.get("session_id"), model, runner=runner, current_usage=cur.get("last_usage") or None
         )
         quota_line = (
             await asyncio.to_thread(_format_codex_rate_line, cur.get("session_id"))
             if runner == "codex"
-            else "" if runner in {"opencode", "mimo", "grok", "maka", "agy", "qoder", "kiro", "pi", "dots"}
+            else ""
+            if runner in {"opencode", "mimo", "grok", "maka", "agy", "qoder", "kiro", "pi", "dots"}
             else await asyncio.to_thread(_get_quota_compact)
         )
 
-        lines = [
-            "📊 **当前 Session 状态**",
-            f"Session ID: `{sid}`",
-            f"Runner: `{runner}`",
-            f"模型: `{model}`",
-        ]
+        lines = ["📊 **当前 Session 状态**", f"Session ID: `{sid}`", f"Runner: `{runner}`", f"模型: `{model}`"]
         if runner in {"claude", "codex", "grok", "maka", "agy", "qoder", "kiro", "pi"}:
             effort_override = cur.get("effort_override")
             effort = _effective_effort_label(store, bot, runner, effort_override, chat_id)
@@ -4122,15 +4221,17 @@ async def handle_command(  # noqa: C901
             else:
                 effort_status = "跟随默认"
             lines.append(f"推理强度: `{effort}`（{effort_status}）")
-        lines.extend([
-            f"权限模式: `{mode}`",
-            f"工作空间: `{workspace}`",
-            f"工作目录: `{cwd}`",
-            f"开始时间: {started}",
-            # 全局并发闸门现状（跨所有 profile / 群）：卡在"排队中"时看这行就知道
-            # 是被上限挡住了，还是真在跑。
-            f"全局并发: {RUN_GATE.describe()}",
-        ])
+        lines.extend(
+            [
+                f"权限模式: `{mode}`",
+                f"工作空间: `{workspace}`",
+                f"工作目录: `{cwd}`",
+                f"开始时间: {started}",
+                # 全局并发闸门现状（跨所有 profile / 群）：卡在"排队中"时看这行就知道
+                # 是被上限挡住了，还是真在跑。
+                f"全局并发: {RUN_GATE.describe()}",
+            ]
+        )
         if context_line:
             lines.append(context_line)
         if quota_line:
@@ -4191,23 +4292,20 @@ async def handle_command(  # noqa: C901
         cur = await store.get_current_raw(user_id, chat_id)
         runner = str(cur.get("runner") or getattr(getattr(bot, "profile", None), "runner", "claude")).lower()
 
-        def _wrap_usage_output(text_lines: list[str],
-                              buttons: list[dict] | None = None) -> "str | dict":
+        def _wrap_usage_output(text_lines: list[str], buttons: list[dict] | None = None) -> "str | dict":
             if buttons:
                 return {"text": "\n".join(text_lines), "buttons": buttons}
             if chat_id:
                 return {
                     "text": "\n".join(text_lines),
-                    "buttons": [{
-                        "text": "🔄 刷新",
-                        "value": {"action": "run_cmd", "cmd": "/usage", "cid": chat_id},
-                    }],
+                    "buttons": [{"text": "🔄 刷新", "value": {"action": "run_cmd", "cmd": "/usage", "cid": chat_id}}],
                 }
             return "\n".join(text_lines)
 
         if runner == "dots":
             # Dot 的额度算在 ChatGPT 账号上，这里查不到；顺手做一次连通性体检更有用
             import dots_runner
+
             profile_name = getattr(getattr(bot, "profile", None), "name", "") or ""
             lines = ["🫧 **OpenAI Dots 连接状态**", ""]
             try:
@@ -4223,12 +4321,11 @@ async def handle_command(  # noqa: C901
         if runner == "codex":
             model = _session_model(store, cur, chat_id, runner)
             lines = ["📊 **Codex 用量**", ""]
-            lines.append(_format_context_line(
-                cur.get("session_id"),
-                model,
-                runner="codex",
-                current_usage=cur.get("last_usage") or None,
-            ))
+            lines.append(
+                _format_context_line(
+                    cur.get("session_id"), model, runner="codex", current_usage=cur.get("last_usage") or None
+                )
+            )
             rate_limits = await asyncio.to_thread(_get_codex_rate_limits)
             bar_lines = _codex_usage_bar_lines(rate_limits)
             if bar_lines:
@@ -4241,19 +4338,18 @@ async def handle_command(  # noqa: C901
             codex_rows: list[dict] = []
             try:
                 from codex_account_switcher import SHARED_NOTE, list_accounts_summary, mask_email
+
                 codex_rows = await asyncio.to_thread(list_accounts_summary)
                 active_row = next((r for r in codex_rows if r.get("active")), None)
                 if active_row:
                     lines.append("")
-                    lines.append(f"账号：`{active_row['name']}`（{mask_email(active_row['email'])}）"
-                                 f"· {SHARED_NOTE}")
+                    lines.append(f"账号：`{active_row['name']}`（{mask_email(active_row['email'])}）· {SHARED_NOTE}")
             except Exception:
                 codex_rows = []
             lines.append("")
             lines.append("Runner: `codex`")
             lines.append(f"模型: `{model}`")
-            codex_buttons = (_codex_switch_buttons(chat_id, for_usage=True, rows=codex_rows)
-                             if chat_id else [])
+            codex_buttons = _codex_switch_buttons(chat_id, for_usage=True, rows=codex_rows) if chat_id else []
             if any(b["value"].get("action") == "switch_usage" for b in codex_buttons):
                 lines.append("👇 点按钮切 codex 账号（只影响新任务）")
             return _wrap_usage_output(lines, codex_buttons or None)
@@ -4261,10 +4357,7 @@ async def handle_command(  # noqa: C901
             model = _session_model(store, cur, chat_id, runner)
             lines = ["📈 **opencode 用量**"]
             ctx_line = _format_context_line(
-                cur.get("session_id"),
-                model,
-                runner="opencode",
-                current_usage=cur.get("last_usage") or None,
+                cur.get("session_id"), model, runner="opencode", current_usage=cur.get("last_usage") or None
             )
             if ctx_line:
                 lines.append(ctx_line)
@@ -4275,15 +4368,11 @@ async def handle_command(  # noqa: C901
             model = _session_model(store, cur, chat_id, runner)
             lines = ["📈 **Qoder CLI 用量**"]
             last_usage = cur.get("last_usage") or None
-            ctx_line = _format_context_line(
-                cur.get("session_id"),
-                model,
-                runner="qoder",
-                current_usage=last_usage,
-            )
+            ctx_line = _format_context_line(cur.get("session_id"), model, runner="qoder", current_usage=last_usage)
             if ctx_line:
                 lines.append(ctx_line)
             from qoder_runner import format_credits_suffix
+
             credits = format_credits_suffix(last_usage or {})
             if credits:
                 lines.append(f"上一轮 credits: {credits}")
@@ -4296,12 +4385,7 @@ async def handle_command(  # noqa: C901
             model = _session_model(store, cur, chat_id, runner)
             lines = ["📈 **Kiro CLI 用量**"]
             last_usage = cur.get("last_usage") or None
-            ctx_line = _format_context_line(
-                cur.get("session_id"),
-                model,
-                runner="kiro",
-                current_usage=last_usage,
-            )
+            ctx_line = _format_context_line(cur.get("session_id"), model, runner="kiro", current_usage=last_usage)
             if ctx_line:
                 lines.append(ctx_line)
             turn = (last_usage or {}).get("_turn_credits")
@@ -4314,16 +4398,12 @@ async def handle_command(  # noqa: C901
             return _wrap_usage_output(lines)
         if runner == "pi":
             from pi_runner import format_cost, is_local_model, resolve_model, session_cost
+
             profile_name = getattr(getattr(bot, "profile", None), "name", "") or ""
             model = resolve_model(_session_model(store, cur, chat_id, runner), profile_name)
             lines = ["📈 **pi 用量**"]
             last_usage = cur.get("last_usage") or None
-            ctx_line = _format_context_line(
-                cur.get("session_id"),
-                model,
-                runner="pi",
-                current_usage=last_usage,
-            )
+            ctx_line = _format_context_line(cur.get("session_id"), model, runner="pi", current_usage=last_usage)
             if ctx_line:
                 lines.append(ctx_line)
             # PI_LOCAL_* 也接收费的兼容服务，不能凭注册路径判断是否免费。
@@ -4344,10 +4424,7 @@ async def handle_command(  # noqa: C901
             model = _session_model(store, cur, chat_id, runner)
             lines = ["📈 **Grok CLI 用量**"]
             ctx_line = _format_context_line(
-                cur.get("session_id"),
-                model,
-                runner="grok",
-                current_usage=cur.get("last_usage") or None,
+                cur.get("session_id"), model, runner="grok", current_usage=cur.get("last_usage") or None
             )
             if ctx_line:
                 lines.append(ctx_line)
@@ -4374,10 +4451,7 @@ async def handle_command(  # noqa: C901
                 title += f" — 当前 `{acct_email}`"
             lines = [title]
             ctx_line = _format_context_line(
-                cur.get("session_id"),
-                model,
-                runner="agy",
-                current_usage=cur.get("last_usage") or None,
+                cur.get("session_id"), model, runner="agy", current_usage=cur.get("last_usage") or None
             )
             if ctx_line:
                 lines.append(ctx_line)
@@ -4400,10 +4474,7 @@ async def handle_command(  # noqa: C901
             lines.append(f"模型: `{model}`")
             # 底部账号切换按钮：点击即切本机全局 agy 凭证并原地重渲染 /usage。
             # bot 用自己的 agy_home 时只留刷新按钮，因为全局那份不是它在用的号。
-            buttons = (
-                _agy_switch_buttons(chat_id, for_usage=True, include_accounts=not agy_home)
-                if chat_id else []
-            )
+            buttons = _agy_switch_buttons(chat_id, for_usage=True, include_accounts=not agy_home) if chat_id else []
             if any(b.get("value", {}).get("action") == "switch_usage" for b in buttons):
                 lines.append("")
                 lines.append("👇 点账号按钮切换 Antigravity 账号 · 🔄 刷新用量：")
@@ -4412,10 +4483,7 @@ async def handle_command(  # noqa: C901
             model = _session_model(store, cur, chat_id, runner)
             lines = ["📈 **MiMo Code 用量**"]
             ctx_line = _format_context_line(
-                cur.get("session_id"),
-                model,
-                runner="mimo",
-                current_usage=cur.get("last_usage") or None,
+                cur.get("session_id"), model, runner="mimo", current_usage=cur.get("last_usage") or None
             )
             if ctx_line:
                 lines.append(ctx_line)
@@ -4426,10 +4494,7 @@ async def handle_command(  # noqa: C901
             model = _session_model(store, cur, chat_id, runner)
             lines = ["📈 **Apache Maka 用量**"]
             ctx_line = _format_context_line(
-                cur.get("session_id"),
-                model,
-                runner="maka",
-                current_usage=cur.get("last_usage") or None,
+                cur.get("session_id"), model, runner="maka", current_usage=cur.get("last_usage") or None
             )
             if ctx_line:
                 lines.append(ctx_line)
@@ -4449,15 +4514,13 @@ async def handle_command(  # noqa: C901
 
     elif cmd in ("server", "sys"):
         import server_stats
+
         if not chat_id:
             return await asyncio.to_thread(server_stats.get_report)
         text, elements = await asyncio.to_thread(server_stats.get_report_rich)
         reply = {
             "text": text,
-            "buttons": [{
-                "text": "🔄 刷新",
-                "value": {"action": "run_cmd", "cmd": "/server", "cid": chat_id},
-            }],
+            "buttons": [{"text": "🔄 刷新", "value": {"action": "run_cmd", "cmd": "/server", "cid": chat_id}}],
         }
         if elements:
             reply["body"] = elements  # 卡片上画指标卡 + 表格，text 是文字版
@@ -4465,10 +4528,7 @@ async def handle_command(  # noqa: C901
 
     elif cmd == "accounts":
         cur = await store.get_current(user_id, chat_id)
-        runner = str(
-            getattr(cur, "runner", "")
-            or getattr(getattr(bot, "profile", None), "runner", "claude")
-        ).lower()
+        runner = str(getattr(cur, "runner", "") or getattr(getattr(bot, "profile", None), "runner", "claude")).lower()
         if runner == "agy":
             return await asyncio.to_thread(_get_agy_accounts, chat_id)
         if runner == "codex":
@@ -4477,10 +4537,7 @@ async def handle_command(  # noqa: C901
 
     elif cmd == "switch":
         cur = await store.get_current(user_id, chat_id)
-        runner = str(
-            getattr(cur, "runner", "")
-            or getattr(getattr(bot, "profile", None), "runner", "claude")
-        ).lower()
+        runner = str(getattr(cur, "runner", "") or getattr(getattr(bot, "profile", None), "runner", "claude")).lower()
         # agy 也有多号切换（凭证在 keychain 的 gemini/antigravity 条目里）
         if runner == "agy":
             return await asyncio.to_thread(_handle_agy_switch, args, chat_id)

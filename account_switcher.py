@@ -192,7 +192,7 @@ class Account:
     access_token: str = ""
     expires_at_ms: int = 0  # ~/.claude/accounts/<name>.json 里的 expiresAt
     subscription: str = ""  # e.g. "team" / "max"
-    tier: str = ""          # e.g. "default_claude_max_5x"
+    tier: str = ""  # e.g. "default_claude_max_5x"
     # 探测结果
     u5h: float | None = None
     u7d: float | None = None
@@ -214,8 +214,8 @@ class Account:
 
     @property
     def display(self) -> str:
-        u5 = f"{self.u5h*100:.0f}%" if self.u5h is not None else "?"
-        u7 = f"{self.u7d*100:.0f}%" if self.u7d is not None else "?"
+        u5 = f"{self.u5h * 100:.0f}%" if self.u5h is not None else "?"
+        u7 = f"{self.u7d * 100:.0f}%" if self.u7d is not None else "?"
         return f"{self.name}(5h {u5}/7d {u7})"
 
 
@@ -383,9 +383,11 @@ def _read_keychain_macos() -> str | None:
     for extra in (["-a", user], []):
         try:
             r = subprocess.run(
-                ["security", "find-generic-password",
-                 "-s", _KEYCHAIN_SERVICE, *extra, "-w"],
-                capture_output=True, text=True, timeout=5, check=False,
+                ["security", "find-generic-password", "-s", _KEYCHAIN_SERVICE, *extra, "-w"],
+                capture_output=True,
+                text=True,
+                timeout=5,
+                check=False,
             )
             if r.returncode == 0:
                 return decode_security_stdout(r.stdout)
@@ -455,10 +457,7 @@ def current_account_name() -> str | None:
     # 2) accountUuid 回退（CLI 轮换后指纹全 miss 时兜底，消除「未识别」）
     cur_uuid = _identity_uuid(_read_identity())
     if cur_uuid:
-        matches = [
-            name for name in names
-            if _identity_uuid(_load_account_blob(name) or {}) == cur_uuid
-        ]
+        matches = [name for name in names if _identity_uuid(_load_account_blob(name) or {}) == cur_uuid]
         if len(matches) == 1:
             return matches[0]
         if len(matches) > 1:
@@ -466,8 +465,7 @@ def current_account_name() -> str | None:
             if last in matches:
                 return last
             try:
-                return max(matches, key=lambda n: os.path.getmtime(
-                    os.path.join(ACCOUNTS_DIR, f"{n}.json")))
+                return max(matches, key=lambda n: os.path.getmtime(os.path.join(ACCOUNTS_DIR, f"{n}.json")))
             except OSError:
                 return matches[0]
     return None
@@ -477,11 +475,21 @@ def _write_keychain_macos(blob: str) -> tuple[bool, str]:
     """用 `security add-generic-password -U` 覆写 keychain 凭证项。返回 (ok, msg)。"""
     try:
         r = subprocess.run(
-            ["security", "add-generic-password", "-U",
-             "-s", _KEYCHAIN_SERVICE,
-             "-a", os.environ.get("USER") or os.path.basename(os.path.expanduser("~")),
-             "-w", blob],
-            capture_output=True, text=True, timeout=5, check=False,
+            [
+                "security",
+                "add-generic-password",
+                "-U",
+                "-s",
+                _KEYCHAIN_SERVICE,
+                "-a",
+                os.environ.get("USER") or os.path.basename(os.path.expanduser("~")),
+                "-w",
+                blob,
+            ],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
         )
         if r.returncode != 0:
             return False, (r.stderr or r.stdout or "security add-generic-password failed").strip()
@@ -661,8 +669,7 @@ _REFRESH_LOCKS: dict[str, threading.Lock] = {}
 _REFRESH_LOCKS_GUARD = threading.Lock()
 
 
-def _refresh_account_inplace(name: str, *, force: bool = False,
-                             sync_keychain: bool = False) -> tuple[bool, str]:
+def _refresh_account_inplace(name: str, *, force: bool = False, sync_keychain: bool = False) -> tuple[bool, str]:
     """直接调 platform.claude.com OAuth endpoint 用 refresh_token 续期。
     成功后**原子写回** ~/.claude/accounts/<name>.json（含轮换后的新 refresh_token）。
 
@@ -703,11 +710,9 @@ def _refresh_account_inplace(name: str, *, force: bool = False,
             if exp and exp / 1000 - time.time() > _TOKEN_FRESH_GRACE_SEC:
                 return True, "already refreshed by concurrent probe"
 
-        body = json.dumps({
-            "grant_type": "refresh_token",
-            "refresh_token": old_rt,
-            "client_id": _OAUTH_CLIENT_ID,
-        }).encode()
+        body = json.dumps(
+            {"grant_type": "refresh_token", "refresh_token": old_rt, "client_id": _OAUTH_CLIENT_ID}
+        ).encode()
         req = urllib.request.Request(
             _OAUTH_REFRESH_URL,
             data=body,
@@ -823,11 +828,9 @@ def _probe_one(acc: Account, is_current: bool = False, *, refreshable: bool = Tr
             acc.access_token = refreshed.access_token
             acc.expires_at_ms = refreshed.expires_at_ms
 
-    body = json.dumps({
-        "model": _PROBE_MODEL,
-        "max_tokens": 1,
-        "messages": [{"role": "user", "content": "hi"}],
-    }).encode()
+    body = json.dumps(
+        {"model": _PROBE_MODEL, "max_tokens": 1, "messages": [{"role": "user", "content": "hi"}]}
+    ).encode()
 
     def _send_probe(token: str) -> tuple[dict | None, int | None, str | None]:
         """返回 (headers, http_code_if_error, err_msg_if_other)。"""
@@ -978,24 +981,21 @@ def _scoped_limits_from_usage_endpoint(token: str) -> list[dict]:
                 reset_epoch = int(datetime.fromisoformat(lim["resets_at"]).timestamp())
         except Exception:
             pass
-        out.append({
-            "name": str(name),
-            "u": u,
-            "r": reset_epoch,
-            "sev": lim.get("severity") or "unknown",
-        })
+        out.append({"name": str(name), "u": u, "r": reset_epoch, "sev": lim.get("severity") or "unknown"})
     return out
 
 
 def _scoped_limits_from_probe_headers(token: str) -> list[dict]:
     """发一个 max_tokens=1 的 Fable 请求，读 unified-7d_oi-* headers。
     只要 user:inference，setup-token 也能用。"""
-    body = json.dumps({
-        "model": _SCOPED_PROBE_MODEL,
-        "max_tokens": 1,
-        "system": [{"type": "text", "text": _CLAUDE_CODE_SYSTEM}],
-        "messages": [{"role": "user", "content": "hi"}],
-    }).encode()
+    body = json.dumps(
+        {
+            "model": _SCOPED_PROBE_MODEL,
+            "max_tokens": 1,
+            "system": [{"type": "text", "text": _CLAUDE_CODE_SYSTEM}],
+            "messages": [{"role": "user", "content": "hi"}],
+        }
+    ).encode()
     # 别带 _OAUTH_UA：服务端按 UA 里的 CLI 版本卡新模型（"Claude Code 2.1.150 does not
     # support this model; version 2.1.251 or newer is required"），不带 UA 反而放行
     req = urllib.request.Request(
@@ -1079,14 +1079,13 @@ def fable_quota(acc: Account) -> dict | None:
     return None
 
 
-def evaluate(acc: Account, current_name: str | None, now: float | None = None,
-             *, tier: str = TIER_MAIN) -> None:
+def evaluate(acc: Account, current_name: str | None, now: float | None = None, *, tier: str = TIER_MAIN) -> None:
     """填充 acc.score / acc.usable / acc.reasons / acc.is_current。
 
     tier=TIER_FABLE：按「能不能跑 Fable」算——Fable 同时吃总额度和它自己的周额度，
     Fable 额度见底的号（总额度还剩也没用）不可用，打分按两者里更紧的那个算。"""
     now = now if now is not None else time.time()
-    acc.is_current = (acc.name == current_name)
+    acc.is_current = acc.name == current_name
     acc.reasons = []
 
     # 探测失败 → 不可用。没有 5h headers 不算失败：2026-10-31 起 Ultra（原 Max 20x）
@@ -1103,11 +1102,15 @@ def evaluate(acc: Account, current_name: str | None, now: float | None = None,
     # 硬筛
     if acc.u7d >= _HARD_LIMIT_UTIL:
         acc.usable = False
-        acc.reasons.append(f"7d {acc.u7d*100:.0f}% ≥ {_HARD_LIMIT_UTIL*100:.0f}% hard limit")
+        acc.reasons.append(f"7d {acc.u7d * 100:.0f}% ≥ {_HARD_LIMIT_UTIL * 100:.0f}% hard limit")
     secs_to_5h_reset = max(0, (acc.r5h or 0) - now) if acc.r5h else None
-    if acc.u5h is not None and acc.u5h >= _HARD_LIMIT_UTIL and (secs_to_5h_reset is None or secs_to_5h_reset > _SHORT_RESET_GRACE_SEC):
+    if (
+        acc.u5h is not None
+        and acc.u5h >= _HARD_LIMIT_UTIL
+        and (secs_to_5h_reset is None or secs_to_5h_reset > _SHORT_RESET_GRACE_SEC)
+    ):
         acc.usable = False
-        acc.reasons.append(f"5h {acc.u5h*100:.0f}% ≥ {_HARD_LIMIT_UTIL*100:.0f}% (reset > 5 min)")
+        acc.reasons.append(f"5h {acc.u5h * 100:.0f}% ≥ {_HARD_LIMIT_UTIL * 100:.0f}% (reset > 5 min)")
     if acc.s5h == "blocked":
         acc.usable = False
         acc.reasons.append("5h status=blocked")
@@ -1117,7 +1120,7 @@ def evaluate(acc: Account, current_name: str | None, now: float | None = None,
     fq = fable_quota(acc) if _norm_tier(tier) == TIER_FABLE else None
     if fq is not None:
         if fq.get("u") is not None and fq["u"] >= _HARD_LIMIT_UTIL:
-            acc.reasons.append(f"Fable {fq['u']*100:.0f}% ≥ {_HARD_LIMIT_UTIL*100:.0f}% hard limit")
+            acc.reasons.append(f"Fable {fq['u'] * 100:.0f}% ≥ {_HARD_LIMIT_UTIL * 100:.0f}% hard limit")
         elif str(fq.get("sev") or "") in ("rejected", "blocked"):
             acc.reasons.append(f"Fable status={fq.get('sev')}")
 
@@ -1134,7 +1137,7 @@ def evaluate(acc: Account, current_name: str | None, now: float | None = None,
     # 5h 快重置：把 h5 视为满
     if secs_to_5h_reset is not None and secs_to_5h_reset < _RESET_BONUS_WINDOW_SEC:
         h5 = 1.0
-        acc.reasons.append(f"5h resets in {int(secs_to_5h_reset/60)}m (bonus)")
+        acc.reasons.append(f"5h resets in {int(secs_to_5h_reset / 60)}m (bonus)")
 
     if fq is not None and fq.get("u") is not None:
         h7 = min(h7, 1.0 - fq["u"])
@@ -1144,12 +1147,7 @@ def evaluate(acc: Account, current_name: str | None, now: float | None = None,
     acc.score = score
 
 
-def decide(
-    accounts: dict[str, Account],
-    current_name: str | None,
-    *,
-    now: float | None = None,
-) -> str | None:
+def decide(accounts: dict[str, Account], current_name: str | None, *, now: float | None = None) -> str | None:
     """决策：返回目标账户名 (≠ current_name) 或 None（保持现状）。"""
     if not accounts:
         return None
@@ -1191,8 +1189,7 @@ def _validate_name(name: str) -> str | None:
     return None
 
 
-def save_current_account(name: str, *, overwrite: bool = True,
-                         guard_identity: bool = True) -> tuple[bool, str]:
+def save_current_account(name: str, *, overwrite: bool = True, guard_identity: bool = True) -> tuple[bool, str]:
     """把当前 keychain 凭证 + ~/.claude.json identity 一起 stash 到
     ~/.claude/accounts/<name>.json（schema v2）。
 
@@ -1233,11 +1230,7 @@ def save_current_account(name: str, *, overwrite: bool = True,
 
     payload = {k: v for k, v in kc.items() if k in _KEYCHAIN_TOPLEVEL}
     ident = _read_identity()
-    payload["_meta"] = {
-        "schema_version": _SCHEMA_VERSION,
-        "saved_at": int(time.time()),
-        "identity": ident or None,
-    }
+    payload["_meta"] = {"schema_version": _SCHEMA_VERSION, "saved_at": int(time.time()), "identity": ident or None}
 
     try:
         os.makedirs(ACCOUNTS_DIR, exist_ok=True)
@@ -1358,14 +1351,16 @@ def list_accounts_summary() -> list[dict]:
         blob = _load_account_blob(n) or {}
         oa = (_account_identity(blob) or {}).get("oauthAccount") or {}
         kc = blob.get("claudeAiOauth", {})
-        out.append({
-            "name": n,
-            "active": n == active,
-            "subscription": kc.get("subscriptionType") or "",
-            "tier": kc.get("rateLimitTier") or "",
-            "email": oa.get("emailAddress") or "",
-            "has_identity": bool(_account_identity(blob)),
-        })
+        out.append(
+            {
+                "name": n,
+                "active": n == active,
+                "subscription": kc.get("subscriptionType") or "",
+                "tier": kc.get("rateLimitTier") or "",
+                "email": oa.get("emailAddress") or "",
+                "has_identity": bool(_account_identity(blob)),
+            }
+        )
     return out
 
 
@@ -1393,11 +1388,7 @@ def auto_stash_identity_for_current() -> tuple[str, str | None]:
         return ("noop", None)
     # 写回（保留 keychain blob 原样 + 加 _meta.identity）
     payload = {k: v for k, v in blob.items() if k in _KEYCHAIN_TOPLEVEL}
-    payload["_meta"] = {
-        "schema_version": _SCHEMA_VERSION,
-        "saved_at": int(time.time()),
-        "identity": ident,
-    }
+    payload["_meta"] = {"schema_version": _SCHEMA_VERSION, "saved_at": int(time.time()), "identity": ident}
     path = os.path.join(ACCOUNTS_DIR, f"{name}.json")
     try:
         tmp = path + ".tmp"
@@ -1527,8 +1518,10 @@ def switch_account_manually(name: str) -> tuple[bool, str]:
         if pin_key:
             # 切是切了，但 claude 实际读的是 env 那份 —— 不告诉用户的话，他会以为
             # 自己换了号，卡片也会跟着自报错误的账户名。
-            msg = (f"{msg} ⚠️ 注意：凭证被 {pin_key}（env）钉死，claude 实际仍用 env 那份 token，"
-                   f"切账户池不生效。要真的换号请改 .env 里的 token 或注释掉该行后重启服务")
+            msg = (
+                f"{msg} ⚠️ 注意：凭证被 {pin_key}（env）钉死，claude 实际仍用 env 那份 token，"
+                f"切账户池不生效。要真的换号请改 .env 里的 token 或注释掉该行后重启服务"
+            )
         return True, msg
     finally:
         _ACCOUNT_SWITCH_LOCK.release()
@@ -1632,8 +1625,7 @@ def _load_env_tokens() -> dict:
         d = {}
     raw = d.get("tokens") if isinstance(d, dict) else None
     tokens = {
-        str(k): v.strip() for k, v in (raw.items() if isinstance(raw, dict) else ())
-        if isinstance(v, str) and v.strip()
+        str(k): v.strip() for k, v in (raw.items() if isinstance(raw, dict) else ()) if isinstance(v, str) and v.strip()
     }
     active = str(d.get("active") or "") if isinstance(d, dict) else ""
     if active not in tokens:
@@ -1652,10 +1644,12 @@ def _save_env_tokens(pool: dict) -> None:
     os.fchmod(fd, 0o600)
     active = pool.get("active") or ""
     with os.fdopen(fd, "w", encoding="utf-8") as f:
-        json.dump({"active": active,
-                   "fable_active": pool.get("fable_active") or active,
-                   "tokens": pool.get("tokens") or {}},
-                  f, indent=2, ensure_ascii=False)
+        json.dump(
+            {"active": active, "fable_active": pool.get("fable_active") or active, "tokens": pool.get("tokens") or {}},
+            f,
+            indent=2,
+            ensure_ascii=False,
+        )
     os.replace(tmp, ENV_TOKENS_FILE)
 
 
@@ -1674,8 +1668,12 @@ def list_env_tokens() -> list[dict]:
     active = Opus 等那档选中它，fable_active = Fable 档选中它。"""
     pool = _load_env_tokens()
     return [
-        {"name": n, "active": n == pool["active"], "fable_active": n == pool["fable_active"],
-         "fp": hashlib.sha256(t.encode()).hexdigest()[:8]}
+        {
+            "name": n,
+            "active": n == pool["active"],
+            "fable_active": n == pool["fable_active"],
+            "fp": hashlib.sha256(t.encode()).hexdigest()[:8],
+        }
         for n, t in pool["tokens"].items()
     ]
 
@@ -1687,8 +1685,7 @@ def _effective_claude_model(model: str | None, extra_env: dict | None = None) ->
     m = (extra.get("ANTHROPIC_MODEL") or model or os.environ.get("ANTHROPIC_MODEL") or "").strip()
     if m:
         return m
-    cfg_dir = (extra.get("CLAUDE_CONFIG_DIR") or os.environ.get("CLAUDE_CONFIG_DIR")
-               or os.path.expanduser("~/.claude"))
+    cfg_dir = extra.get("CLAUDE_CONFIG_DIR") or os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude")
     try:
         with open(os.path.join(os.path.expanduser(cfg_dir), "settings.json"), encoding="utf-8") as f:
             return str((json.load(f) or {}).get("model") or "")
@@ -1696,8 +1693,7 @@ def _effective_claude_model(model: str | None, extra_env: dict | None = None) ->
         return ""
 
 
-def route_spawn_credential(model: str | None, extra_env: dict | None = None
-                           ) -> tuple[str, dict | None, str]:
+def route_spawn_credential(model: str | None, extra_env: dict | None = None) -> tuple[str, dict | None, str]:
     """spawn claude 前按模型挑 token → (号名, 给子进程的 extra_env, 档位)。
 
     登记了 token 池时：Fable 模型用 Fable 档选中的 token，其余用 Opus 等那档的，
@@ -1847,8 +1843,7 @@ def probe_env_tokens(parallel: int = 4) -> dict[str, Account]:
     accs = [Account(name=n, access_token=t) for n, t in tokens.items()]
     if not accs:
         return {}
-    with ThreadPoolExecutor(max_workers=min(parallel, len(accs)),
-                            thread_name_prefix="tok-probe") as ex:
+    with ThreadPoolExecutor(max_workers=min(parallel, len(accs)), thread_name_prefix="tok-probe") as ex:
         list(ex.map(_probe_env_token, accs))
     return {a.name: a for a in accs}
 
@@ -1882,12 +1877,11 @@ def _walled_accounts(hit: str | None, exclude: tuple = ()) -> set:
 def _usage_summary(acc: Account | None) -> str:
     if acc is None or acc.u7d is None:
         return "额度未探到"
-    u5 = f"{acc.u5h*100:.0f}%" if acc.u5h is not None else "无"
-    return f"5h 已用 {u5} / 7d 已用 {acc.u7d*100:.0f}%"
+    u5 = f"{acc.u5h * 100:.0f}%" if acc.u5h is not None else "无"
+    return f"5h 已用 {u5} / 7d 已用 {acc.u7d * 100:.0f}%"
 
 
-def _keep_current_if_moved_on(out: dict, accounts: dict, current: str | None,
-                              skip: set, *, kind: str) -> bool:
+def _keep_current_if_moved_on(out: dict, accounts: dict, current: str | None, skip: set, *, kind: str) -> bool:
     """池里选中的号已经不是撞墙的那个（别的任务撞墙切过 / 有人手动切过）→ 它没撞墙，
     不再切，直接用它续跑。只有探测拿到了数据、明确说它也没余量时才返回 False，
     让调用方往下走正常切换（探测失败 / 没数据都按「有额度」算：撞墙的毕竟不是它）。"""
@@ -1899,8 +1893,10 @@ def _keep_current_if_moved_on(out: dict, accounts: dict, current: str | None,
     out["switched"] = current
     out["kept"] = True
     out["reason"] = _usage_summary(cur)
-    print(f"[switcher] 用量墙：撞墙的是 {out.get('from') or '?'}，{kind}已经是 {current}"
-          f"（{out['reason']}），不再切换", flush=True)
+    print(
+        f"[switcher] 用量墙：撞墙的是 {out.get('from') or '?'}，{kind}已经是 {current}（{out['reason']}），不再切换",
+        flush=True,
+    )
     return True
 
 
@@ -1909,8 +1905,9 @@ def switch_on_limit_enabled() -> bool:
     return (raw or "1").strip().lower() not in ("0", "false", "no", "off")
 
 
-def emergency_switch_on_limit(*, notify: bool = True, run_account: str = "",
-                              exclude: tuple = (), tier: str = TIER_MAIN) -> dict:
+def emergency_switch_on_limit(
+    *, notify: bool = True, run_account: str = "", exclude: tuple = (), tier: str = TIER_MAIN
+) -> dict:
     """撞用量墙时的一次性紧急切换。
 
     run_account：撞墙的那次 spawn 实际用的号（见 spawn_credential_name）。撞墙的是它，
@@ -1932,8 +1929,7 @@ def emergency_switch_on_limit(*, notify: bool = True, run_account: str = "",
                           「配额恢复自动唤醒」用；探测不到为 None
     同步、走网络（probe_all）；在 asyncio 里请丢到 to_thread。
     """
-    out: dict = {"switched": None, "kept": False, "from": None, "reason": "",
-                 "current_reset_epoch": None}
+    out: dict = {"switched": None, "kept": False, "from": None, "reason": "", "current_reset_epoch": None}
     if not switch_on_limit_enabled():
         out["reason"] = "ACCOUNT_SWITCH_ON_LIMIT=0（已关闭）"
         return out
@@ -1943,8 +1939,7 @@ def emergency_switch_on_limit(*, notify: bool = True, run_account: str = "",
     try:
         pin_key, _ = pinned_env_credential()
         if pin_key == _ENV_TOKEN_KEY and len(env_token_names()) > 1:
-            return _emergency_switch_env_token(out, notify=notify, run_account=run_account,
-                                               exclude=exclude, tier=tier)
+            return _emergency_switch_env_token(out, notify=notify, run_account=run_account, exclude=exclude, tier=tier)
         if pin_key:
             # 凭证被 env 钉死：切账户池不会改变真正发出去的请求，切了反而把活跃
             # slot 改乱。只探它自己的窗口，把准确的恢复时刻交给调用方排唤醒。
@@ -1976,10 +1971,14 @@ def emergency_switch_on_limit(*, notify: bool = True, run_account: str = "",
         # 撞墙的号刚在 API 上撞墙，不管 headers 怎么说都不算候选
         candidates = [a for a in accounts.values() if a.usable and a.name not in skip]
         if not candidates:
-            why = "; ".join(
-                f"{a.name}: {', '.join(a.reasons) if a.reasons else 'ok'}"
-                for a in accounts.values() if a.name not in skip
-            ) or "只有当前这一个账户"
+            why = (
+                "; ".join(
+                    f"{a.name}: {', '.join(a.reasons) if a.reasons else 'ok'}"
+                    for a in accounts.values()
+                    if a.name not in skip
+                )
+                or "只有当前这一个账户"
+            )
             out["reason"] = f"无可切换账户（{why}）"
             return out
         best = max(candidates, key=lambda a: a.score)
@@ -2004,8 +2003,8 @@ def emergency_switch_on_limit(*, notify: bool = True, run_account: str = "",
         with _spawn_probe_lock:
             _last_spawn_probe_at = now
 
-        u5 = f"{best.u5h*100:.0f}%" if best.u5h is not None else "无"
-        u7 = f"{best.u7d*100:.0f}%" if best.u7d is not None else "?"
+        u5 = f"{best.u5h * 100:.0f}%" if best.u5h is not None else "无"
+        u7 = f"{best.u7d * 100:.0f}%" if best.u7d is not None else "?"
         out["switched"] = best.name
         out["reason"] = f"5h 已用 {u5} / 7d 已用 {u7}"
         print(f"[switcher] 用量墙紧急切换 {current or '?'} → {best.name}（{out['reason']}）", flush=True)
@@ -2021,8 +2020,9 @@ def emergency_switch_on_limit(*, notify: bool = True, run_account: str = "",
         _ACCOUNT_SWITCH_LOCK.release()
 
 
-def _emergency_switch_env_token(out: dict, *, notify: bool, run_account: str = "",
-                                exclude: tuple = (), tier: str = TIER_MAIN) -> dict:
+def _emergency_switch_env_token(
+    out: dict, *, notify: bool, run_account: str = "", exclude: tuple = (), tier: str = TIER_MAIN
+) -> dict:
     """emergency_switch_on_limit 的 token 池分支（调用方已持有 _ACCOUNT_SWITCH_LOCK）：
     撞墙的 token → 这一档选中的已经是别的 token 就直接用它；否则把这一档切到最有余量的
     另一个（另一档不动）。"""
@@ -2039,8 +2039,11 @@ def _emergency_switch_env_token(out: dict, *, notify: bool, run_account: str = "
     if cur is not None and cur.r5h:
         out["current_reset_epoch"] = float(cur.r5h)
     fq = fable_quota(cur) if (cur is not None and tier == TIER_FABLE) else None
-    if fq is not None and fq.get("r") and (
-            (fq.get("u") or 0) >= _HARD_LIMIT_UTIL or str(fq.get("sev")) in ("rejected", "blocked")):
+    if (
+        fq is not None
+        and fq.get("r")
+        and ((fq.get("u") or 0) >= _HARD_LIMIT_UTIL or str(fq.get("sev")) in ("rejected", "blocked"))
+    ):
         # Fable 额度见底才撞的墙：没切成时按 Fable 的重置时刻排唤醒，5 小时窗口恢复了也没用
         out["current_reset_epoch"] = float(fq["r"])
     skip = _walled_accounts(hit, exclude)
@@ -2051,8 +2054,7 @@ def _emergency_switch_env_token(out: dict, *, notify: bool, run_account: str = "
     candidates = [a for a in accounts.values() if a.usable and a.name not in skip]
     if not candidates:
         why = "; ".join(
-            f"{a.name}: {', '.join(a.reasons) if a.reasons else 'ok'}"
-            for a in accounts.values() if a.name not in skip
+            f"{a.name}: {', '.join(a.reasons) if a.reasons else 'ok'}" for a in accounts.values() if a.name not in skip
         )
         out["reason"] = f"其他 token 也没余量（{why}）"
         return out
@@ -2066,9 +2068,11 @@ def _emergency_switch_env_token(out: dict, *, notify: bool, run_account: str = "
     if tier == TIER_FABLE:
         fq = fable_quota(best)
         if fq is not None and fq.get("u") is not None:
-            out["reason"] += f" / Fable 已用 {fq['u']*100:.0f}%"
-    print(f"[switcher] 用量墙切 env token（{TIER_LABELS[tier]}）{current or '?'} → {best.name}"
-          f"（{out['reason']}）", flush=True)
+            out["reason"] += f" / Fable 已用 {fq['u'] * 100:.0f}%"
+    print(
+        f"[switcher] 用量墙切 env token（{TIER_LABELS[tier]}）{current or '?'} → {best.name}（{out['reason']}）",
+        flush=True,
+    )
     if notify and _DEFAULT_SWITCHER is not None:
         try:
             _DEFAULT_SWITCHER._notify(
@@ -2114,19 +2118,16 @@ class AccountSwitcher:
             evaluate(a, current)
         lines = ["📋 **Claude Max 账户全景**", ""]
         # 按 score 降序，但 current 放最前
-        ordered = sorted(
-            accounts.values(),
-            key=lambda a: (0 if a.name == current else 1, -a.score),
-        )
+        ordered = sorted(accounts.values(), key=lambda a: (0 if a.name == current else 1, -a.score))
         for a in ordered:
             mark = "● " if a.name == current else "  "
             if a.probe_error:
                 lines.append(f"{mark}**{a.name}** — ⚠️ {a.probe_error}")
                 continue
-            u5 = f"{a.u5h*100:.0f}%" if a.u5h is not None else "?"
-            u7 = f"{a.u7d*100:.0f}%" if a.u7d is not None else "?"
+            u5 = f"{a.u5h * 100:.0f}%" if a.u5h is not None else "?"
+            u7 = f"{a.u7d * 100:.0f}%" if a.u7d is not None else "?"
             secs_5h = max(0, (a.r5h or 0) - time.time()) if a.r5h else 0
-            r5 = f"{int(secs_5h/3600)}h{int(secs_5h%3600/60)}m" if secs_5h else "?"
+            r5 = f"{int(secs_5h / 3600)}h{int(secs_5h % 3600 / 60)}m" if secs_5h else "?"
             status = "✅" if a.usable else "❌"
             tail = ""
             if a.tier:
@@ -2202,9 +2203,7 @@ class AccountSwitcher:
         tgt_acc = accounts[target]
         ok, msg = use_account(target)
         if not ok:
-            self._notify(
-                f"⚠️ 账户切换失败：{current or '(unknown)'} → {target}\n  原因：{msg}"
-            )
+            self._notify(f"⚠️ 账户切换失败：{current or '(unknown)'} → {target}\n  原因：{msg}")
             return None
 
         state["last_switch_at"] = time.time()
@@ -2228,19 +2227,19 @@ class AccountSwitcher:
         lines = []
         if cur is not None:
             cur_label = f"{cur.name}"
-            cur_u5 = f"{cur.u5h*100:.1f}%" if cur.u5h is not None else "?"
-            cur_u7 = f"{cur.u7d*100:.1f}%" if cur.u7d is not None else "?"
+            cur_u5 = f"{cur.u5h * 100:.1f}%" if cur.u5h is not None else "?"
+            cur_u7 = f"{cur.u7d * 100:.1f}%" if cur.u7d is not None else "?"
             lines.append(f"从 `{cur_label}` → `{tgt.name}`")
             lines.append(f"  原账户：5h {cur_u5} / 7d {cur_u7}（score {cur.score:.2f}）")
         else:
             lines.append(f"切到 `{tgt.name}`（原 active 账户未识别）")
-        tgt_u5 = f"{tgt.u5h*100:.1f}%" if tgt.u5h is not None else "?"
-        tgt_u7 = f"{tgt.u7d*100:.1f}%" if tgt.u7d is not None else "?"
+        tgt_u5 = f"{tgt.u5h * 100:.1f}%" if tgt.u5h is not None else "?"
+        tgt_u7 = f"{tgt.u7d * 100:.1f}%" if tgt.u7d is not None else "?"
         lines.append(f"  新账户：5h {tgt_u5} / 7d {tgt_u7}（score {tgt.score:.2f}）")
         if cur and cur.reasons:
             lines.append(f"  触发：{'; '.join(cur.reasons[:2])}")
         elif cur and cur.u5h and cur.u5h > _TIGHT_5H_THRESHOLD:
-            lines.append(f"  触发：当前 5h 已用 {cur.u5h*100:.0f}% > {_TIGHT_5H_THRESHOLD*100:.0f}% 阈值")
+            lines.append(f"  触发：当前 5h 已用 {cur.u5h * 100:.0f}% > {_TIGHT_5H_THRESHOLD * 100:.0f}% 阈值")
         return lines
 
     def _notify(self, text: str) -> None:
@@ -2258,18 +2257,20 @@ class AccountSwitcher:
 
 def _cli_main(argv: list[str]) -> int:
     import argparse
+
     p = argparse.ArgumentParser(
         prog="claude-switch",
         description="Manage Claude Max accounts "
-                    "(macOS keychain / Linux ~/.claude/.credentials.json + ~/.claude.json identity).",
+        "(macOS keychain / Linux ~/.claude/.credentials.json + ~/.claude.json identity).",
     )
     sub = p.add_subparsers(dest="cmd")
 
     sp = sub.add_parser("save", help="Save current logged-in account as <name>")
     sp.add_argument("name")
     sp.add_argument("--no-overwrite", action="store_true")
-    sp.add_argument("--force", action="store_true",
-                    help="bypass identity guard (allow re-binding this slot to a different account)")
+    sp.add_argument(
+        "--force", action="store_true", help="bypass identity guard (allow re-binding this slot to a different account)"
+    )
 
     sub.add_parser("resync", help="Re-capture current keychain token into its matching saved slot")
 
@@ -2289,8 +2290,9 @@ def _cli_main(argv: list[str]) -> int:
     sub.add_parser("token-list", help="List registered env tokens (* = Opus etc., [Fable] = Fable)")
     tu = sub.add_parser("token-use", help="Select env token <name> (the bot picks it up on its next spawn)")
     tu.add_argument("name")
-    tu.add_argument("--fable", action="store_true",
-                    help="Select it for Fable models only (default: Opus / Sonnet / Haiku…)")
+    tu.add_argument(
+        "--fable", action="store_true", help="Select it for Fable models only (default: Opus / Sonnet / Haiku…)"
+    )
     tr = sub.add_parser("token-rm", help="Unregister env token <name>")
     tr.add_argument("name")
     tn = sub.add_parser("token-rename", help="Rename env token <old> to <new> (token, order and selection unchanged)")
@@ -2304,10 +2306,7 @@ def _cli_main(argv: list[str]) -> int:
         return 0
 
     if args.cmd == "save":
-        ok, msg = save_current_account(
-            args.name, overwrite=not args.no_overwrite,
-            guard_identity=not args.force,
-        )
+        ok, msg = save_current_account(args.name, overwrite=not args.no_overwrite, guard_identity=not args.force)
         print(msg)
         return 0 if ok else 1
 
@@ -2357,6 +2356,7 @@ def _cli_main(argv: list[str]) -> int:
     if args.cmd == "token-add":
         if sys.stdin.isatty():
             import getpass
+
             token = getpass.getpass("token: ")
         else:
             token = sys.stdin.readline()
@@ -2370,8 +2370,10 @@ def _cli_main(argv: list[str]) -> int:
             print(f"(no env tokens — {ENV_TOKENS_FILE} is empty; the bot uses .env's token)")
             return 0
         for r in rows:
-            print(f"{'*' if r['active'] else ' '} {r['name']:<20} sha256:{r['fp']}"
-                  f"{'  [Fable]' if r.get('fable_active') else ''}")
+            print(
+                f"{'*' if r['active'] else ' '} {r['name']:<20} sha256:{r['fp']}"
+                f"{'  [Fable]' if r.get('fable_active') else ''}"
+            )
         print("(* = used for Opus / Sonnet / Haiku…, [Fable] = used for Fable)")
         return 0
 
@@ -2396,4 +2398,5 @@ def _cli_main(argv: list[str]) -> int:
 
 if __name__ == "__main__":
     import sys
+
     sys.exit(_cli_main(sys.argv[1:]))

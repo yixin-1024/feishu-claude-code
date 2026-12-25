@@ -28,9 +28,7 @@ def default_env_path() -> str:
     return os.getenv("CC_LARK_ENV_FILE", "").strip() or os.path.join(REPO_ROOT, ".env")
 
 
-def persist_chat_to_env(
-    profile_name: str, chat_id: str, cwd: str | None, env_path: str = "",
-) -> tuple[bool, str]:
+def persist_chat_to_env(profile_name: str, chat_id: str, cwd: str | None, env_path: str = "") -> tuple[bool, str]:
     """把 chat_id 追加到 .env 的 <PREFIX>_ALLOWED_GROUP_CHAT_IDS；
     若 cwd 非空，再追加/覆盖 <PREFIX>_CHAT_CWD_<chat_id>=<cwd>。
     返回 (是否改动, .env 路径 或 ❌ 开头的错误说明)。
@@ -167,9 +165,7 @@ def remove_env_line(key: str, env_path: str = "") -> tuple[bool, str]:
     return changed, env_path
 
 
-def add_chat_to_profile(
-    profile, chat_id: str, cwd: str | None, env_path: str = "",
-) -> tuple[bool, str]:
+def add_chat_to_profile(profile, chat_id: str, cwd: str | None, env_path: str = "") -> tuple[bool, str]:
     """内存白名单 + 群 cwd 映射实时生效，再落 .env。返回 persist_chat_to_env 的结果。
 
     .env 落盘失败（文件不存在等）时内存改动仍保留——和 `/group add` 一贯的语义一致：

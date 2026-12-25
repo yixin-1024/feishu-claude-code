@@ -98,6 +98,7 @@ def normalize_model(raw: str) -> str:
         return ""
     # 局部 import：commands 会拉起一大票模块，顶层引入容易成环
     from commands import MODEL_ALIASES
+
     return MODEL_ALIASES.get(value.lower(), value)
 
 
@@ -109,11 +110,7 @@ def normalize_model(raw: str) -> str:
 #   · 反过来这几个 id 也不是 Claude Code / codex 能跑的，所以那两个 runner 的
 #     分支要把它们排除掉，否则在 claude 会话里发 /model agy-opus 会被放行。
 # ⚠️ 另见 agy_runner._MODELS_WITHOUT_EFFORT：它们都不接受 --effort。
-AGY_THIRD_PARTY_MODELS = frozenset({
-    "claude-opus-4-6-thinking",
-    "claude-sonnet-4-6",
-    "gpt-oss-120b-medium",
-})
+AGY_THIRD_PARTY_MODELS = frozenset({"claude-opus-4-6-thinking", "claude-sonnet-4-6", "gpt-oss-120b-medium"})
 
 # 上面那批里**只有 agy 能跑**的。用于把它们挡在 claude / codex 之外。
 # ⚠️ `claude-sonnet-4-6` 故意不在此列：它同时是 Claude Code 自己的真实模型名，
@@ -122,10 +119,7 @@ AGY_THIRD_PARTY_MODELS = frozenset({
 # （tests/test_session_store.py 三个用例当场抓到）。
 AGY_SUBSCRIPTION_CLAUDE_RE = re.compile(r"^claude-(opus|sonnet|haiku)-\d+-\d+(-(low|medium|high))?$")
 
-AGY_ONLY_MODELS = frozenset({
-    "claude-opus-4-6-thinking",
-    "gpt-oss-120b-medium",
-})
+AGY_ONLY_MODELS = frozenset({"claude-opus-4-6-thinking", "gpt-oss-120b-medium"})
 
 
 # qoder 的模型名：权威是 `qodercli --list-models` 的实时表（qoder_runner.qoder_models，
@@ -146,9 +140,7 @@ SWITCHABLE_RUNNERS = frozenset({"pi"})
 
 # pi 只接这几款 Gemini（用户 11-20 定：Gemini 4 全家 + 3.8 Flash），传给 pi 时写成 google/<id>。
 # ⚠️ 必须和 pi_runner.PI_GEMINI_MODELS 的键一致（那边有价格 / 档位，tests 里有断言）。
-PI_MODELS = frozenset({
-    "gemini-3.8-flash", "gemini-4-neon", "gemini-4-hydrogen", "gemini-4-carbon", "gemini-4-argon",
-})
+PI_MODELS = frozenset({"gemini-3.8-flash", "gemini-4-neon", "gemini-4-hydrogen", "gemini-4-carbon", "gemini-4-argon"})
 
 
 # pi 的本地模型（OpenAI 兼容接口：Ollama / LM Studio / llama.cpp server）。只在配了
@@ -203,7 +195,7 @@ def pi_local_ref(model: str | None) -> tuple[str, str] | None:
         prefix = prov + "/"
         if low.startswith(prefix):
             for mid in pi_local_models(prov):
-                if mid.lower() == low[len(prefix):]:
+                if mid.lower() == low[len(prefix) :]:
                     return prov, mid
     for prov in providers:
         for mid in pi_local_models(prov):
@@ -221,11 +213,12 @@ def pi_local_model_id(model: str | None) -> str | None:
 def _pi_model_id(model: str) -> str:
     """pi 的模型统一成 google/<id> 或 <本地 provider>/<id>：裸 id 补上前缀，不认识的原样返回。"""
     low = (model or "").strip().lower()
-    bare = low[len("google/"):] if low.startswith("google/") else low
+    bare = low[len("google/") :] if low.startswith("google/") else low
     if bare in PI_MODELS:
         return f"google/{bare}"
     ref = pi_local_ref(model)
     return f"{ref[0]}/{ref[1]}" if ref else model
+
 
 # kiro 的模型名（kiro-cli chat --list-models，2.28.0）：auto + Claude / GPT-5.6 / 开源权重。
 # Claude 那批写法是 claude-opus-5.5（点号），和 Claude Code 的 claude-opus-5-5 不是一回事。
@@ -240,6 +233,7 @@ def is_model_compatible_with_runner(model: str, runner: str) -> bool:
         return True
     runner = (runner or "").strip().lower()
     from commands import MODEL_ALIASES
+
     resolved = MODEL_ALIASES.get(raw.lower(), raw)
     low = resolved.lower()
 
@@ -260,7 +254,7 @@ def is_model_compatible_with_runner(model: str, runner: str) -> bool:
     if runner == "agy":
         # agy: Gemini 3.x（gemini-* 或 agy 别名）+ 内置的第三方模型
         if low.startswith("google/"):
-            low = low[len("google/"):]
+            low = low[len("google/") :]
         if low in AGY_THIRD_PARTY_MODELS:
             return True
         # 高档订阅（Ultra / 付费 Pro）里的 Claude 5.x：claude-opus-5-5[-low|-medium|-high]，
@@ -293,28 +287,22 @@ def is_model_compatible_with_runner(model: str, runner: str) -> bool:
         # auto，会话里存着的旧名字在这里被判掉、回落默认模型。还没拉到表时退回静态规则。
         try:
             from qoder_runner import known_qoder_models
+
             known = known_qoder_models()
         except Exception:
             known = ()
         if known:
             return low in {m.lower() for m in known}
-        return (
-            low in QODER_TIER_MODELS
-            or low.startswith(QODER_MODEL_PREFIXES)
-        )
+        return low in QODER_TIER_MODELS or low.startswith(QODER_MODEL_PREFIXES)
 
     if runner == "kiro":
         # kiro: auto + 它托管的模型（kiro-cli chat --list-models），或 kiro-* 别名
-        return (
-            low == "auto"
-            or low.startswith(KIRO_MODEL_PREFIXES)
-            or bool(_KIRO_CLAUDE_MODEL_RE.match(low))
-        )
+        return low == "auto" or low.startswith(KIRO_MODEL_PREFIXES) or bool(_KIRO_CLAUDE_MODEL_RE.match(low))
 
     if runner == "pi":
         # pi: PI_MODELS 那几款 Gemini（google/<id> 或裸 id，pi-* 别名已在上面解析），
         # 加上本机配了的本地模型（PI_LOCAL_MODELS）
-        bare = low[len("google/"):] if low.startswith("google/") else low
+        bare = low[len("google/") :] if low.startswith("google/") else low
         return bare in PI_MODELS or pi_local_model_id(low) is not None
 
     if runner == "dots":
@@ -338,7 +326,7 @@ def normalize_model_for_runner(model: str, runner: str, fallback: str = "") -> s
     if target:
         resolved = resolve_model_alias(target, runner)
         if runner == "agy" and resolved.lower().startswith("google/"):
-            resolved = resolved[len("google/"):]
+            resolved = resolved[len("google/") :]
         if runner == "pi":
             resolved = _pi_model_id(resolved)
         if is_model_compatible_with_runner(resolved, runner):
@@ -349,7 +337,7 @@ def normalize_model_for_runner(model: str, runner: str, fallback: str = "") -> s
         return ""
     resolved_fb = resolve_model_alias(fb, runner)
     if runner == "agy" and resolved_fb.lower().startswith("google/"):
-        resolved_fb = resolved_fb[len("google/"):]
+        resolved_fb = resolved_fb[len("google/") :]
     if runner == "pi":
         resolved_fb = _pi_model_id(resolved_fb)
     return resolved_fb
@@ -361,9 +349,7 @@ def normalize_effort(raw: str, ctx: str) -> str:
     if not value or value == "default":
         return ""
     if value not in _EFFORT_LEVELS:
-        raise ValueError(
-            f"{ctx}: effort {raw!r} 非法（可选：{', '.join(sorted(_EFFORT_LEVELS))}）"
-        )
+        raise ValueError(f"{ctx}: effort {raw!r} 非法（可选：{', '.join(sorted(_EFFORT_LEVELS))}）")
     return value
 
 
@@ -383,7 +369,7 @@ def _load_tg_allowlist(profile: str) -> set[str]:
 
 
 def _env_flag(value: str, default: bool) -> bool:
-    """"1/true/yes/on" → True，"0/false/no/off" → False，空 → default。"""
+    """ "1/true/yes/on" → True，"0/false/no/off" → False，空 → default。"""
     text = (value or "").strip().lower()
     if not text:
         return default
@@ -393,6 +379,7 @@ def _env_flag(value: str, default: bool) -> bool:
 @dataclass
 class Profile:
     """一个 Lark/Feishu 机器人实例的完整配置。"""
+
     name: str
     app_id: str
     app_secret: str
@@ -629,7 +616,7 @@ def _acl_from_env(name: str, platform: str, environ) -> dict:
     chat_allowed_open_ids: dict[str, set[str]] = {}
     for env_key, env_val in environ.items():
         if env_key.startswith(chat_users_prefix):
-            chat_id = env_key[len(chat_users_prefix):]
+            chat_id = env_key[len(chat_users_prefix) :]
             users = user_acl.parse_chat_users(env_val)
             if chat_id and users is not None:
                 chat_allowed_open_ids[chat_id] = users
@@ -637,8 +624,7 @@ def _acl_from_env(name: str, platform: str, environ) -> dict:
     return {
         # 白名单 = .env 里配的 ∪ 自助授权落盘的（见 tg_allowlist）
         "allowed_open_ids": (
-            _split_csv(env("ALLOWED_OPEN_IDS"))
-            | (_load_tg_allowlist(name) if platform == "telegram" else set())
+            _split_csv(env("ALLOWED_OPEN_IDS")) | (_load_tg_allowlist(name) if platform == "telegram" else set())
         ),
         "allowed_group_chat_ids": _split_csv(env("ALLOWED_GROUP_CHAT_IDS")),
         "admin_open_ids": _split_csv(env("ADMIN_OPEN_IDS")),
@@ -665,7 +651,7 @@ def _models_from_env(name: str, environ) -> dict:
         out: dict[str, str] = {}
         for env_key, env_val in environ.items():
             if env_key.startswith(head) and (env_val or "").strip():
-                chat_id = env_key[len(head):]
+                chat_id = env_key[len(head) :]
                 if chat_id:
                     val = env_val.strip()
                     out[chat_id] = val.lower() if lower else val
@@ -688,21 +674,29 @@ def _models_from_env(name: str, environ) -> dict:
 # 推理强度）。热重读时把 .env 里的新值同步进进程环境，它们也就不用重启了。
 # 2026-12-02 起各后端的默认 effort 全部在这里（yixin：改默认 effort 不该要重启服务）。
 _LIVE_ENV_MODEL_KEYS = (
-    "{prefix}_PI_MODEL", "PI_MODEL",
+    "{prefix}_PI_MODEL",
+    "PI_MODEL",
     # 默认推理强度：话题里 /effort 钉过的仍优先，这里只管没钉的
-    "{prefix}_AGY_EFFORT", "AGY_EFFORT",
-    "{prefix}_CODEX_REASONING_EFFORT", "CODEX_REASONING_EFFORT",
+    "{prefix}_AGY_EFFORT",
+    "AGY_EFFORT",
+    "{prefix}_CODEX_REASONING_EFFORT",
+    "CODEX_REASONING_EFFORT",
     "CLAUDE_EFFORT",  # profile 自己的 claude env 文件里写了 CLAUDE_EFFORT 的，以那份为准（本来就每次现读）
-    "{prefix}_PI_EFFORT", "PI_EFFORT",
-    "{prefix}_KIRO_EFFORT", "KIRO_EFFORT",
-    "{prefix}_GROK_EFFORT", "GROK_EFFORT",
-    "{prefix}_QODER_EFFORT", "QODER_EFFORT",
+    "{prefix}_PI_EFFORT",
+    "PI_EFFORT",
+    "{prefix}_KIRO_EFFORT",
+    "KIRO_EFFORT",
+    "{prefix}_GROK_EFFORT",
+    "GROK_EFFORT",
+    "{prefix}_QODER_EFFORT",
+    "QODER_EFFORT",
     # 这个 bot 聊到多少 token 就自动压缩（只管 claude 后端，compact_window.bot_env 每轮现读）
     "{prefix}_COMPACT_AT",
     # 不是模型项，借同一条同步通道：暂停 / 恢复「Claude Max 用量通报」（quota_watcher 每次 poll 现读）
     "QUOTA_NOTIFY_PAUSED",
     # 同上：Lark 请求复用连接的开关（=0 退回每次新建连接）和空闲连接保留秒数，lark_keepalive 每次现读
-    "CC_LARK_HTTP_KEEPALIVE", "CC_LARK_HTTP_KEEPALIVE_IDLE",
+    "CC_LARK_HTTP_KEEPALIVE",
+    "CC_LARK_HTTP_KEEPALIVE_IDLE",
 )
 
 
@@ -745,22 +739,29 @@ def reload_acl_from_env(profile: "Profile") -> bool:
         except Exception as e:
             print(f"[acl] {profile.name} 重读 .env 失败，沿用旧配置: {e}", flush=True)
             return False
-        before = (set(profile.admin_open_ids), set(profile.allowed_open_ids),
-                  set(profile.allowed_group_chat_ids),
-                  {k: set(v) for k, v in profile.chat_allowed_open_ids.items()},
-                  profile.allow_p2p, set(profile.p2p_allowed_open_ids))
-        for attr in ("admin_open_ids", "allowed_open_ids", "allowed_group_chat_ids",
-                     "p2p_allowed_open_ids"):
+        before = (
+            set(profile.admin_open_ids),
+            set(profile.allowed_open_ids),
+            set(profile.allowed_group_chat_ids),
+            {k: set(v) for k, v in profile.chat_allowed_open_ids.items()},
+            profile.allow_p2p,
+            set(profile.p2p_allowed_open_ids),
+        )
+        for attr in ("admin_open_ids", "allowed_open_ids", "allowed_group_chat_ids", "p2p_allowed_open_ids"):
             cur = getattr(profile, attr)
             cur.clear()
             cur.update(acl[attr])
         profile.chat_allowed_open_ids.clear()
         profile.chat_allowed_open_ids.update(acl["chat_allowed_open_ids"])
         profile.allow_p2p = acl["allow_p2p"]
-        after = (set(profile.admin_open_ids), set(profile.allowed_open_ids),
-                 set(profile.allowed_group_chat_ids),
-                 {k: set(v) for k, v in profile.chat_allowed_open_ids.items()},
-                 profile.allow_p2p, set(profile.p2p_allowed_open_ids))
+        after = (
+            set(profile.admin_open_ids),
+            set(profile.allowed_open_ids),
+            set(profile.allowed_group_chat_ids),
+            {k: set(v) for k, v in profile.chat_allowed_open_ids.items()},
+            profile.allow_p2p,
+            set(profile.p2p_allowed_open_ids),
+        )
         model_changes = _apply_models(profile, models)
         _sync_live_env_models(profile.name, merged)
         profile.acl_env_sig = sig
@@ -773,8 +774,7 @@ def reload_acl_from_env(profile: "Profile") -> bool:
             flush=True,
         )
     if model_changes:
-        print(f"[env] {profile.name} .env 改了，模型配置已热重读：{'；'.join(model_changes)}",
-              flush=True)
+        print(f"[env] {profile.name} .env 改了，模型配置已热重读：{'；'.join(model_changes)}", flush=True)
         for hook in list(getattr(profile, "env_reload_hooks", ()) or ()):
             try:
                 hook(profile)
@@ -822,9 +822,7 @@ def _load_profile(name: str) -> Profile:  # noqa: C901
 
     platform = env("PLATFORM", "feishu").lower()
     if platform not in _DOMAIN_MAP:
-        raise ValueError(
-            f"profile {name!r} 的 {prefix}_PLATFORM 必须是 {_PLATFORMS} 之一，当前: {platform}"
-        )
+        raise ValueError(f"profile {name!r} 的 {prefix}_PLATFORM 必须是 {_PLATFORMS} 之一，当前: {platform}")
 
     # Telegram 没有 app_id/app_secret，只有一个 bot token。为了让下游（thread_context
     # 的"这条是不是我发的"、card_security 的 HMAC key）不必分渠道，这里把 token 拆成
@@ -834,8 +832,7 @@ def _load_profile(name: str) -> Profile:  # noqa: C901
         bot_token = env("BOT_TOKEN").strip()
         if not bot_token or ":" not in bot_token:
             raise ValueError(
-                f"profile {name!r} 是 telegram 渠道，需要 {prefix}_BOT_TOKEN"
-                f"（BotFather 给的 `<id>:<secret>` 形式）"
+                f"profile {name!r} 是 telegram 渠道，需要 {prefix}_BOT_TOKEN（BotFather 给的 `<id>:<secret>` 形式）"
             )
         app_id = bot_token.split(":", 1)[0]
         app_secret = bot_token
@@ -843,9 +840,7 @@ def _load_profile(name: str) -> Profile:  # noqa: C901
         app_id = env("APP_ID")
         app_secret = env("APP_SECRET")
         if not app_id or not app_secret:
-            raise ValueError(
-                f"profile {name!r} 缺少 {prefix}_APP_ID 或 {prefix}_APP_SECRET"
-            )
+            raise ValueError(f"profile {name!r} 缺少 {prefix}_APP_ID 或 {prefix}_APP_SECRET")
 
     default_cwd = os.path.expanduser(env("DEFAULT_CWD", os.path.expanduser("~")))
 
@@ -854,7 +849,7 @@ def _load_profile(name: str) -> Profile:  # noqa: C901
     chat_default_cwd: dict[str, str] = {}
     for env_key, env_val in os.environ.items():
         if env_key.startswith(chat_cwd_prefix) and env_val:
-            chat_id = env_key[len(chat_cwd_prefix):]
+            chat_id = env_key[len(chat_cwd_prefix) :]
             if chat_id:
                 chat_default_cwd[chat_id] = os.path.expanduser(env_val)
 
@@ -864,7 +859,7 @@ def _load_profile(name: str) -> Profile:  # noqa: C901
     user_default_cwd: dict[str, str] = {}
     for env_key, env_val in os.environ.items():
         if env_key.startswith(user_cwd_prefix) and env_val.strip():
-            open_id = env_key[len(user_cwd_prefix):]
+            open_id = env_key[len(user_cwd_prefix) :]
             if open_id:
                 user_default_cwd[open_id] = os.path.expanduser(env_val.strip())
 
@@ -877,9 +872,7 @@ def _load_profile(name: str) -> Profile:  # noqa: C901
         )
     claude_runner = env("CLAUDE_RUNNER").strip().lower()
     if claude_runner and claude_runner not in {"pty", "print"}:
-        raise ValueError(
-            f"profile {name!r} 的 {prefix}_CLAUDE_RUNNER 必须是 pty / print，当前: {claude_runner}"
-        )
+        raise ValueError(f"profile {name!r} 的 {prefix}_CLAUDE_RUNNER 必须是 pty / print，当前: {claude_runner}")
     try:
         codex_bypass = int(env("CODEX_DANGEROUS_BYPASS", os.getenv("CODEX_DANGEROUS_BYPASS", "2")) or "2")
     except ValueError:
@@ -977,10 +970,8 @@ def _load_profile(name: str) -> Profile:  # noqa: C901
         lark_cli_profile=env("LARK_CLI_PROFILE", name),
         bot_token=bot_token,
         claim_code=env("CLAIM_CODE").strip(),
-        tg_commands_imply_mention=1 if _env_flag(
-            env("COMMANDS_IMPLY_MENTION"), True) else 0,
-        tg_reveal_unauthorized=1 if _env_flag(
-            env("REVEAL_UNAUTHORIZED"), True) else 0,
+        tg_commands_imply_mention=1 if _env_flag(env("COMMANDS_IMPLY_MENTION"), True) else 0,
+        tg_reveal_unauthorized=1 if _env_flag(env("REVEAL_UNAUTHORIZED"), True) else 0,
         claude_env_file=env("CLAUDE_ENV_FILE").strip(),
         claude_runner=claude_runner,
         codex_bin=env("CODEX_BIN", os.getenv("CODEX_BIN", "")).strip(),
@@ -991,7 +982,10 @@ def _load_profile(name: str) -> Profile:  # noqa: C901
         opencode_bin=env("OPENCODE_BIN", os.getenv("OPENCODE_BIN", "")).strip(),
         opencode_provider=env("OPENCODE_PROVIDER", os.getenv("OPENCODE_PROVIDER", "google")).strip() or "google",
         opencode_api_key=env("OPENCODE_API_KEY", os.getenv("OPENCODE_API_KEY", "")).strip(),
-        opencode_api_key_env=env("OPENCODE_API_KEY_ENV", os.getenv("OPENCODE_API_KEY_ENV", "GOOGLE_GENERATIVE_AI_API_KEY")).strip() or "GOOGLE_GENERATIVE_AI_API_KEY",
+        opencode_api_key_env=env(
+            "OPENCODE_API_KEY_ENV", os.getenv("OPENCODE_API_KEY_ENV", "GOOGLE_GENERATIVE_AI_API_KEY")
+        ).strip()
+        or "GOOGLE_GENERATIVE_AI_API_KEY",
         opencode_dangerous_skip=max(0, min(1, oc_skip)),
         opencode_idle_timeout_sec=max(0, oc_idle),
         mimo_bin=env("MIMO_BIN", os.getenv("MIMO_BIN", "")).strip(),
@@ -1012,9 +1006,11 @@ def _load_profile(name: str) -> Profile:  # noqa: C901
         maka_workspace_root=env("MAKA_WORKSPACE_ROOT", os.getenv("MAKA_WORKSPACE_ROOT", "")).strip(),
         maka_connection=env("MAKA_CONNECTION", os.getenv("MAKA_CONNECTION", "")).strip(),
         maka_api_key=env("MAKA_API_KEY", os.getenv("MAKA_API_KEY", "")).strip(),
-        maka_api_key_env=env("MAKA_API_KEY_ENV", os.getenv("MAKA_API_KEY_ENV", "DEEPSEEK_API_KEY")).strip() or "DEEPSEEK_API_KEY",
+        maka_api_key_env=env("MAKA_API_KEY_ENV", os.getenv("MAKA_API_KEY_ENV", "DEEPSEEK_API_KEY")).strip()
+        or "DEEPSEEK_API_KEY",
         maka_base_url=env("MAKA_BASE_URL", os.getenv("MAKA_BASE_URL", "")).strip(),
-        maka_base_url_env=env("MAKA_BASE_URL_ENV", os.getenv("MAKA_BASE_URL_ENV", "DEEPSEEK_BASE_URL")).strip() or "DEEPSEEK_BASE_URL",
+        maka_base_url_env=env("MAKA_BASE_URL_ENV", os.getenv("MAKA_BASE_URL_ENV", "DEEPSEEK_BASE_URL")).strip()
+        or "DEEPSEEK_BASE_URL",
         maka_max_steps=max(0, maka_steps),
         maka_dangerous_skip=max(0, min(1, maka_skip)),
         maka_idle_timeout_sec=max(0, maka_idle),
@@ -1165,7 +1161,8 @@ def _load_legacy_profile() -> Profile | None:
         opencode_bin=os.getenv("OPENCODE_BIN", "").strip(),
         opencode_provider=os.getenv("OPENCODE_PROVIDER", "google").strip() or "google",
         opencode_api_key=os.getenv("OPENCODE_API_KEY", "").strip(),
-        opencode_api_key_env=os.getenv("OPENCODE_API_KEY_ENV", "GOOGLE_GENERATIVE_AI_API_KEY").strip() or "GOOGLE_GENERATIVE_AI_API_KEY",
+        opencode_api_key_env=os.getenv("OPENCODE_API_KEY_ENV", "GOOGLE_GENERATIVE_AI_API_KEY").strip()
+        or "GOOGLE_GENERATIVE_AI_API_KEY",
         opencode_dangerous_skip=max(0, min(1, oc_skip)),
         opencode_idle_timeout_sec=max(0, oc_idle),
         mimo_bin=os.getenv("MIMO_BIN", "").strip(),
@@ -1273,9 +1270,7 @@ TRINITY_ENABLED: bool = os.getenv("ENABLE_TRINITY", "").strip().lower() in _TRUT
 # claude/codex session（SessionStore 把 "oc_xxx:omt_yyy" 复合 chat_id 归到
 # 哨兵用户桶；ActiveRunRegistry 同样按话题聚合，任何人都能 /stop 话题内任务）。
 # 设 THREAD_SHARED_SESSION=0 恢复旧版"每人各自一个 session"行为。
-THREAD_SHARED_SESSION: bool = (
-    os.getenv("THREAD_SHARED_SESSION", "1").strip().lower() in _TRUTHY
-)
+THREAD_SHARED_SESSION: bool = os.getenv("THREAD_SHARED_SESSION", "1").strip().lower() in _TRUTHY
 
 
 # 关闭时把 trinity 相关属性置零，让 Profile.is_trinity / PROFILES_BY_ROLE 等
@@ -1287,15 +1282,11 @@ if not TRINITY_ENABLED:
 # bot_open_id → profile 索引，供 trinity 路径识别"发件人是不是同体系内 bot"
 # 只有配置了 bot_open_id 的 profile 才会进入这张表
 PROFILES_BY_BOT_OPEN_ID: dict[str, Profile] = (
-    {p.bot_open_id: p for p in PROFILES if p.bot_open_id}
-    if TRINITY_ENABLED else {}
+    {p.bot_open_id: p for p in PROFILES if p.bot_open_id} if TRINITY_ENABLED else {}
 )
 
 # role → profile 索引（只看 trinity profile）
-PROFILES_BY_ROLE: dict[str, Profile] = (
-    {p.role: p for p in PROFILES if p.role}
-    if TRINITY_ENABLED else {}
-)
+PROFILES_BY_ROLE: dict[str, Profile] = {p.role: p for p in PROFILES if p.role} if TRINITY_ENABLED else {}
 
 # ── 共享配置 ───────────────────────────────────────────────────
 
@@ -1389,13 +1380,13 @@ def load_claude_extra_env(profile: "Profile") -> dict[str, str]:
 # 这样"从不编排的 bot（regtank/seesaw 等）默认关掉 dispatch/cron，省掉每 turn
 # 白背的工具描述 context"就能单独配，而不必全局一刀切。
 
-_CC_LARK_GATE_FLAGS = ("CC_LARK_ALLOW_DISPATCH", "CC_LARK_ALLOW_WAKE", "CC_LARK_ALLOW_CRON",
-                       "CC_LARK_ALLOW_SELF_TUNE")
+_CC_LARK_GATE_FLAGS = ("CC_LARK_ALLOW_DISPATCH", "CC_LARK_ALLOW_WAKE", "CC_LARK_ALLOW_CRON", "CC_LARK_ALLOW_SELF_TUNE")
 
 
 def _profile_env_prefix(profile_name: str) -> str:
     """把 profile 名归一成 env 前缀：大写 + 非字母数字→下划线 + 尾随下划线。"""
     import re
+
     if not profile_name:
         return ""
     return re.sub(r"[^A-Za-z0-9]", "_", profile_name).upper() + "_"
@@ -1435,10 +1426,7 @@ CLAUDE_WALL_CLOCK_LIMIT_ENV = "CLAUDE_WALL_CLOCK_LIMIT_SEC"
 CLAUDE_WALL_CLOCK_LIMIT_DEFAULT = 3600.0  # 60 分钟，保持历史行为
 
 
-def resolve_claude_wall_clock_limit(
-    extra_env: dict | None = None,
-    profile_name: str = "",
-) -> float:
+def resolve_claude_wall_clock_limit(extra_env: dict | None = None, profile_name: str = "") -> float:
     """解析单轮 wall-clock 上限（秒）。返回 0 表示不限时。
 
     profile_name 缺省时会从 extra_env["CC_LARK_PROFILE"] 取，调用点不必重复传。
@@ -1459,10 +1447,7 @@ def resolve_claude_wall_clock_limit(
     try:
         val = float(str(raw).strip())
     except (TypeError, ValueError):
-        print(
-            f"[bot_config] {CLAUDE_WALL_CLOCK_LIMIT_ENV}={raw!r} 不是数字，按不限时处理",
-            flush=True,
-        )
+        print(f"[bot_config] {CLAUDE_WALL_CLOCK_LIMIT_ENV}={raw!r} 不是数字，按不限时处理", flush=True)
         return 0.0
     return val if val > 0 else 0.0
 

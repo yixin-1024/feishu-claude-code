@@ -4,6 +4,7 @@
 - dispatcher.set_thread_model_effort：发一行公告 + 排一轮续跑（等当前这轮结束再开）
 - cc_mcp_server 的工具 → http_server 端点 → dispatcher 整条链
 """
+
 import asyncio
 import json
 from types import SimpleNamespace as NS
@@ -25,8 +26,7 @@ USER = "ou_u"
 
 
 def _store(tmp_path, runner="claude", model="opus[1m]") -> SessionStore:
-    return SessionStore(profile="spx", default_cwd=str(tmp_path),
-                        default_runner=runner, default_model=model)
+    return SessionStore(profile="spx", default_cwd=str(tmp_path), default_runner=runner, default_model=model)
 
 
 @pytest.fixture(autouse=True)
@@ -142,13 +142,11 @@ async def test_needs_at_least_one_of_model_or_effort(tmp_path):
 
 class Bot:
     def __init__(self, tmp_path):
-        self.profile = NS(name="spx", runner="claude", app_id="app_spx",
-                          dispatch_model="", default_model="opus[1m]")
+        self.profile = NS(name="spx", runner="claude", app_id="app_spx", dispatch_model="", default_model="opus[1m]")
         self.store = _store(tmp_path)
         self.active_runs = ActiveRunRegistry()
         self.locks = {}
-        self.feishu = NS(reply_text=AsyncMock(return_value="om_notice"),
-                         reply_card=AsyncMock(return_value="om_card"))
+        self.feishu = NS(reply_text=AsyncMock(return_value="om_notice"), reply_card=AsyncMock(return_value="om_card"))
 
     def _ensure_chat_lock(self, key):
         return self.locks.setdefault(key, asyncio.Lock())
@@ -175,8 +173,8 @@ async def bot(tmp_path, monkeypatch):
 async def _retune(bot, **kw):
     kw.setdefault("reason", "查理要求深度思考")
     return await dispatcher.set_thread_model_effort(
-        bot, user_id=USER, group_chat_id=CHAT, thread_id=THREAD,
-        anchor_message_id="om_user_msg", **kw)
+        bot, user_id=USER, group_chat_id=CHAT, thread_id=THREAD, anchor_message_id="om_user_msg", **kw
+    )
 
 
 async def _drain():
@@ -187,7 +185,7 @@ async def test_change_posts_notice_and_continues_after_current_turn(bot, monkeyp
     monkeypatch.setenv("CLAUDE_EFFORT", "medium")
     await bot.store.on_claude_response(USER, KEY, "sid-1", "hello")
     lock = bot._ensure_chat_lock(KEY)
-    await lock.acquire()          # 当前这一轮还在跑（调工具的那一轮）
+    await lock.acquire()  # 当前这一轮还在跑（调工具的那一轮）
 
     res = await _retune(bot, effort="max")
 
@@ -196,9 +194,9 @@ async def test_change_posts_notice_and_continues_after_current_turn(bot, monkeyp
     assert notice[0] == "om_user_msg"
     assert "medium → max" in notice[1] and "查理要求深度思考" in notice[1]
     await asyncio.sleep(0)
-    bot.execute.assert_not_awaited()          # 上一轮没结束，续跑不能抢跑
+    bot.execute.assert_not_awaited()  # 上一轮没结束，续跑不能抢跑
 
-    lock.release()                # 上一轮收尾
+    lock.release()  # 上一轮收尾
     await _drain()
     args, _kwargs = bot.execute.await_args
     session = args[6]
@@ -239,7 +237,7 @@ async def test_call_inside_the_continued_turn_schedules_another(bot):
 
     bot.execute.side_effect = run
     await _retune(bot, effort="high")
-    await asyncio.wait_for(started.wait(), 2)      # 第一轮续跑已经在跑
+    await asyncio.wait_for(started.wait(), 2)  # 第一轮续跑已经在跑
 
     res = await _retune(bot, effort="max")
     assert res["continue_scheduled"]
@@ -299,8 +297,7 @@ async def test_notice_failure_still_continues(bot):
 
 
 async def test_requires_thread_context(bot):
-    res = await dispatcher.set_thread_model_effort(
-        bot, user_id=USER, group_chat_id=CHAT, thread_id="", effort="max")
+    res = await dispatcher.set_thread_model_effort(bot, user_id=USER, group_chat_id=CHAT, thread_id="", effort="max")
     assert not res["ok"]
 
 
@@ -333,18 +330,29 @@ def test_tool_posts_thread_context_and_tells_agent_to_end_turn(monkeypatch):
 
     def fake_post(path, payload, timeout=35):
         sent.update(path=path, payload=payload)
-        return {"ok": True, "changed": True, "continue_scheduled": True,
-                "model_before": "opus[1m]", "model_after": "opus[1m]",
-                "effort_before": "medium", "effort_after": "max"}
+        return {
+            "ok": True,
+            "changed": True,
+            "continue_scheduled": True,
+            "model_before": "opus[1m]",
+            "model_after": "opus[1m]",
+            "effort_before": "medium",
+            "effort_after": "max",
+        }
 
     monkeypatch.setattr(cc_mcp_server, "_post_json", fake_post)
     out = cc_mcp_server._tool_set_model_effort({"effort": "max", "reason": "用户说深度思考"})
 
     assert sent["path"] == "/set_model_effort"
     assert sent["payload"] == {
-        "profile": "spx", "chat_id": CHAT, "thread_id": THREAD,
-        "anchor_message_id": "om_user_msg", "user_id": USER,
-        "effort": "max", "model": "", "reason": "用户说深度思考",
+        "profile": "spx",
+        "chat_id": CHAT,
+        "thread_id": THREAD,
+        "anchor_message_id": "om_user_msg",
+        "user_id": USER,
+        "effort": "max",
+        "model": "",
+        "reason": "用户说深度思考",
     }
     assert out["isError"] is False
     assert "END YOUR TURN NOW" in _text(out) and "medium → max" in _text(out)
@@ -352,9 +360,17 @@ def test_tool_posts_thread_context_and_tells_agent_to_end_turn(monkeypatch):
 
 def test_tool_unchanged_tells_agent_to_keep_working(monkeypatch):
     _mcp_env(monkeypatch)
-    monkeypatch.setattr(cc_mcp_server, "_post_json", lambda *a, **kw: {
-        "ok": True, "changed": False, "continue_scheduled": False,
-        "model_after": "opus[1m]", "effort_after": "max"})
+    monkeypatch.setattr(
+        cc_mcp_server,
+        "_post_json",
+        lambda *a, **kw: {
+            "ok": True,
+            "changed": False,
+            "continue_scheduled": False,
+            "model_after": "opus[1m]",
+            "effort_after": "max",
+        },
+    )
     out = cc_mcp_server._tool_set_model_effort({"effort": "max", "reason": "x"})
     assert out["isError"] is False
     assert "Nothing changed" in _text(out) and "END YOUR TURN" not in _text(out)
@@ -362,21 +378,22 @@ def test_tool_unchanged_tells_agent_to_keep_working(monkeypatch):
 
 def test_tool_surfaces_bot_error(monkeypatch):
     _mcp_env(monkeypatch)
-    monkeypatch.setattr(cc_mcp_server, "_post_json", lambda *a, **kw: {
-        "ok": False, "error": "没有 `ludicrous` 这一档"})
+    monkeypatch.setattr(cc_mcp_server, "_post_json", lambda *a, **kw: {"ok": False, "error": "没有 `ludicrous` 这一档"})
     out = cc_mcp_server._tool_set_model_effort({"effort": "ludicrous", "reason": "x"})
     assert out["isError"] is True and "ludicrous" in _text(out)
 
 
-@pytest.mark.parametrize("args", [
-    {"reason": "x"},                       # 什么都没要换
-    {"effort": "max"},                     # 没写是谁要求的
-    {"effort": "max", "reason": "  "},
-])
+@pytest.mark.parametrize(
+    "args",
+    [
+        {"reason": "x"},  # 什么都没要换
+        {"effort": "max"},  # 没写是谁要求的
+        {"effort": "max", "reason": "  "},
+    ],
+)
 def test_tool_validates_arguments_before_calling_bot(monkeypatch, args):
     _mcp_env(monkeypatch)
-    monkeypatch.setattr(cc_mcp_server, "_post_json",
-                        lambda *a, **kw: pytest.fail("must not reach the bot"))
+    monkeypatch.setattr(cc_mcp_server, "_post_json", lambda *a, **kw: pytest.fail("must not reach the bot"))
     assert cc_mcp_server._tool_set_model_effort(args)["isError"] is True
 
 
@@ -395,12 +412,18 @@ async def test_http_endpoint_reaches_dispatcher(bot, monkeypatch):
     handler._respond = lambda code, payload: responses.append((code, payload))
     monkeypatch.setattr(http_server, "_bots", {"spx": bot})
     monkeypatch.setattr(http_server, "_bot_loop", asyncio.get_running_loop())
-    monkeypatch.setattr(http_server, "_handlers", NS(
-        set_model_effort=dispatcher.set_thread_model_effort))
-    body = json.dumps({
-        "profile": "spx", "chat_id": CHAT, "thread_id": THREAD, "user_id": USER,
-        "anchor_message_id": "om_user_msg", "effort": "max", "reason": "用户说用 max",
-    }).encode()
+    monkeypatch.setattr(http_server, "_handlers", NS(set_model_effort=dispatcher.set_thread_model_effort))
+    body = json.dumps(
+        {
+            "profile": "spx",
+            "chat_id": CHAT,
+            "thread_id": THREAD,
+            "user_id": USER,
+            "anchor_message_id": "om_user_msg",
+            "effort": "max",
+            "reason": "用户说用 max",
+        }
+    ).encode()
 
     # 端点是同步的（跑在 HTTP 线程里、把协程投回 bot 的事件循环），所以放到线程里调
     await asyncio.to_thread(handler._handle_set_model_effort, body)
@@ -419,10 +442,10 @@ async def test_http_endpoint_reports_rejection_as_400(bot, monkeypatch):
     handler._respond = lambda code, payload: responses.append((code, payload))
     monkeypatch.setattr(http_server, "_bots", {"spx": bot})
     monkeypatch.setattr(http_server, "_bot_loop", asyncio.get_running_loop())
-    monkeypatch.setattr(http_server, "_handlers", NS(
-        set_model_effort=dispatcher.set_thread_model_effort))
-    body = json.dumps({"profile": "spx", "chat_id": CHAT, "thread_id": THREAD,
-                       "user_id": USER, "effort": "ludicrous", "reason": "x"}).encode()
+    monkeypatch.setattr(http_server, "_handlers", NS(set_model_effort=dispatcher.set_thread_model_effort))
+    body = json.dumps(
+        {"profile": "spx", "chat_id": CHAT, "thread_id": THREAD, "user_id": USER, "effort": "ludicrous", "reason": "x"}
+    ).encode()
 
     await asyncio.to_thread(handler._handle_set_model_effort, body)
 

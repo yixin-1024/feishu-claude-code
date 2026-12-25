@@ -76,11 +76,7 @@ def _save_state(state: dict) -> None:
         print(f"[quota_watcher] save state 失败: {e}", flush=True)
 
 
-def _crossed_new_thresholds(
-    prev_util: float | None,
-    cur_util: float,
-    already_crossed: list[float],
-) -> list[float]:
+def _crossed_new_thresholds(prev_util: float | None, cur_util: float, already_crossed: list[float]) -> list[float]:
     """返回本次新跨过的阈值列表（升序）。"""
     out = []
     for thr in THRESHOLDS:
@@ -101,12 +97,7 @@ def _detect_reset(prev_util: float | None, cur_util: float) -> bool:
 
 
 def _format_alert_lines(
-    *,
-    window_label: str,
-    util: float,
-    crossed: list[float],
-    is_reset: bool,
-    reset_ts: int | None,
+    *, window_label: str, util: float, crossed: list[float], is_reset: bool, reset_ts: int | None
 ) -> list[str]:
     """生成本次该发的消息行。空列表 = 无需通报。"""
     if not crossed and not is_reset:
@@ -119,12 +110,11 @@ def _format_alert_lines(
         # 同次 poll 跨过多个阈值时，只播最高那个最有意义
         thr_pct = int(crossed[-1] * 100)
         emoji = "🟢" if thr_pct < 50 else ("🟡" if thr_pct < 75 else ("🟠" if thr_pct < 95 else "🔴"))
-        lines.append(
-            f"{emoji} {window_label} 用量已超 **{thr_pct}%**（当前 {pct:.1f}%）"
-        )
+        lines.append(f"{emoji} {window_label} 用量已超 **{thr_pct}%**（当前 {pct:.1f}%）")
     if reset_ts:
         try:
             from datetime import datetime
+
             dt = datetime.fromtimestamp(int(reset_ts))
             diff = dt - datetime.now()
             hh = int(diff.total_seconds() // 3600)
@@ -162,10 +152,7 @@ def poll_once(send_fn: Callable[[str], None], switcher: Any | None = None) -> No
 
     alert_lines: list[str] = []
 
-    for key, win_label, util_key, reset_key in [
-        ("5h", "5h", "u5h", "r5h"),
-        ("7d", "7d", "u7d", "r7d"),
-    ]:
+    for key, win_label, util_key, reset_key in [("5h", "5h", "u5h", "r5h"), ("7d", "7d", "u7d", "r7d")]:
         cur_util = data.get(util_key)
         cur_reset = data.get(reset_key)
         if cur_util is None:
@@ -187,11 +174,7 @@ def poll_once(send_fn: Callable[[str], None], switcher: Any | None = None) -> No
             lines: list[str] = []
         else:
             lines = _format_alert_lines(
-                window_label=win_label,
-                util=cur_util,
-                crossed=new_crossed,
-                is_reset=is_reset,
-                reset_ts=cur_reset,
+                window_label=win_label, util=cur_util, crossed=new_crossed, is_reset=is_reset, reset_ts=cur_reset
             )
         if lines:
             alert_lines.extend(lines)
@@ -224,9 +207,7 @@ def poll_once(send_fn: Callable[[str], None], switcher: Any | None = None) -> No
 
 
 def start_watcher_thread(
-    send_fn: Callable[[str], None],
-    interval: int = DEFAULT_INTERVAL_SEC,
-    switcher: Any | None = None,
+    send_fn: Callable[[str], None], interval: int = DEFAULT_INTERVAL_SEC, switcher: Any | None = None
 ) -> threading.Thread:
     """起后台线程定期 poll。send_fn 同步签名，内部自己 schedule 到 bot_loop。
 

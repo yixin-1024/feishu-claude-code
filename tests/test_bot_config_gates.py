@@ -35,8 +35,8 @@ def test_global_fallback(monkeypatch):
 def test_per_profile_overrides_global(monkeypatch):
     """<PROFILE>_<FLAG> 覆盖全局 <FLAG>，且只对该 profile 生效。"""
     _clear(monkeypatch)
-    monkeypatch.setenv("CC_LARK_ALLOW_DISPATCH", "0")       # 全局关
-    monkeypatch.setenv("SPX_CC_LARK_ALLOW_DISPATCH", "1")   # 只给 spx 开
+    monkeypatch.setenv("CC_LARK_ALLOW_DISPATCH", "0")  # 全局关
+    monkeypatch.setenv("SPX_CC_LARK_ALLOW_DISPATCH", "1")  # 只给 spx 开
     assert resolve_cc_lark_gates("spx") == {"CC_LARK_ALLOW_DISPATCH": "1"}
     assert resolve_cc_lark_gates("regtank") == {"CC_LARK_ALLOW_DISPATCH": "0"}
 

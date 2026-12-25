@@ -19,15 +19,30 @@ NEW = "oc_new:omt_new"
 
 
 def _seed(tmp_path):
-    data = {SHARED_THREAD_UID: {
-        OLD: {"current": {"session_id": "sid-old", "runner": "claude",
-                          "started_at": "2026-06-01T10:00:00", "cwd": "/tmp"},
-              "history": []},
-        NEW: {"current": {"session_id": "sid-new", "runner": "claude",
-                          "started_at": "2026-06-01T10:00:00", "cwd": "/tmp"},
-              "history": [], "last_active_at": "2026-12-19T10:00:00"},
-        "summaries": {"sid-old": "老话题"},
-    }}
+    data = {
+        SHARED_THREAD_UID: {
+            OLD: {
+                "current": {
+                    "session_id": "sid-old",
+                    "runner": "claude",
+                    "started_at": "2026-06-01T10:00:00",
+                    "cwd": "/tmp",
+                },
+                "history": [],
+            },
+            NEW: {
+                "current": {
+                    "session_id": "sid-new",
+                    "runner": "claude",
+                    "started_at": "2026-06-01T10:00:00",
+                    "cwd": "/tmp",
+                },
+                "history": [],
+                "last_active_at": "2026-12-19T10:00:00",
+            },
+            "summaries": {"sid-old": "老话题"},
+        }
+    }
     (tmp_path / "sessions-t.json").write_text(json.dumps(data))
 
 
@@ -60,8 +75,7 @@ async def test_stale_threads_archived_on_load_and_restored_on_access(tmp_path, m
 
     # 取回后随主文件保存，带上活跃时间，下次启动不会再被归档
     main = json.loads((tmp_path / "sessions-t.json").read_text())
-    assert main[SHARED_THREAD_UID][OLD]["last_active_at"].startswith(
-        datetime.now().strftime("%Y-%m-%d"))
+    assert main[SHARED_THREAD_UID][OLD]["last_active_at"].startswith(datetime.now().strftime("%Y-%m-%d"))
     store2 = _store(tmp_path, monkeypatch)
     assert OLD in _live(store2)
 

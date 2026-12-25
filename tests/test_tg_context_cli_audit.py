@@ -42,14 +42,33 @@ TG_CLI = os.path.join(REPO, "tg-cli")
 # 小工具
 # ══════════════════════════════════════════════════════════════
 
-def _rec(buf, mid, text, *, thread="c-100", chat="-100", uid="777", name="Yixin",
-         bot=False, ts=1700000000000, mtype="text", content=None, mentions=None):
+
+def _rec(
+    buf,
+    mid,
+    text,
+    *,
+    thread="c-100",
+    chat="-100",
+    uid="777",
+    name="Yixin",
+    bot=False,
+    ts=1700000000000,
+    mtype="text",
+    content=None,
+    mentions=None,
+):
     buf.record(
-        message_id=mid, chat_id=chat, thread_id=thread, user_id=uid, name=name,
-        is_bot=bot, msg_type=mtype,
-        content=content if content is not None
-        else json.dumps({"text": text}, ensure_ascii=False),
-        ts_ms=ts, mentions=mentions or [],
+        message_id=mid,
+        chat_id=chat,
+        thread_id=thread,
+        user_id=uid,
+        name=name,
+        is_bot=bot,
+        msg_type=mtype,
+        content=content if content is not None else json.dumps({"text": text}, ensure_ascii=False),
+        ts_ms=ts,
+        mentions=mentions or [],
     )
 
 
@@ -57,19 +76,30 @@ def _texts(msgs):
     return [json.loads(m.body.content).get("text") for m in msgs]
 
 
-def _msg_line(mid, text, *, chat="-100", thread="c-100", uid="777", name="Yixin",
-              ts=1700000000000, bot=False):
-    return json.dumps({
-        "op": "msg", "mid": mid, "chat": chat, "thread": thread, "uid": uid,
-        "name": name, "bot": bot, "type": "text",
-        "content": json.dumps({"text": text}, ensure_ascii=False),
-        "ts": ts, "reply_to": "", "mentions": [],
-    }, ensure_ascii=False)
+def _msg_line(mid, text, *, chat="-100", thread="c-100", uid="777", name="Yixin", ts=1700000000000, bot=False):
+    return json.dumps(
+        {
+            "op": "msg",
+            "mid": mid,
+            "chat": chat,
+            "thread": thread,
+            "uid": uid,
+            "name": name,
+            "bot": bot,
+            "type": "text",
+            "content": json.dumps({"text": text}, ensure_ascii=False),
+            "ts": ts,
+            "reply_to": "",
+            "mentions": [],
+        },
+        ensure_ascii=False,
+    )
 
 
 # ══════════════════════════════════════════════════════════════
 # 1. 持久化正确性：跨"重启"回放
 # ══════════════════════════════════════════════════════════════
+
 
 def test_replay_keeps_content_order_names_and_shape():
     """重启后：内容 / 顺序 / 姓名表 / 鸭子类型字段全部一致。"""
@@ -87,9 +117,7 @@ def test_replay_keeps_content_order_names_and_shape():
     assert _texts(after) == ["第一句", "第二句", "bot 说的"]
     assert [m.sender.sender_type for m in after] == ["user", "user", "app"]
     assert [m.create_time for m in after] == ["1700000000000"] * 3
-    assert again.names(["777", "888", "42", "999"]) == {
-        "777": "Yixin", "888": "Charlie", "42": "spxbot", "999": "Ann",
-    }
+    assert again.names(["777", "888", "42", "999"]) == {"777": "Yixin", "888": "Charlie", "42": "spxbot", "999": "Ann"}
     # 群之间不串台
     assert _texts(again.thread_messages("c-200")) == ["另一个群"]
     assert again.chat_of("-200:9") == "-200"
@@ -136,10 +164,10 @@ def test_replay_tolerates_broken_empty_and_huge_lines(tmp_path):
     _rec(buf, "-100:1", "好行")
     huge = "z" * 3_000_000
     with open(buf.path, "a", encoding="utf-8") as f:
-        f.write("\n")                                   # 空行
-        f.write("{不是 json\n")                          # 坏行
-        f.write("   \n")                                # 全空白
-        f.write(_msg_line("-100:2", huge) + "\n")       # 超大行（3MB）
+        f.write("\n")  # 空行
+        f.write("{不是 json\n")  # 坏行
+        f.write("   \n")  # 全空白
+        f.write(_msg_line("-100:2", huge) + "\n")  # 超大行（3MB）
         f.write('{"op":"msg","mid":"-100:3","chat":"-1')  # 半行（无换行结尾）
 
     again = TgBuffer("r4")
@@ -193,7 +221,7 @@ def test_enospc_partial_write_bricks_the_next_boot(capsys):
             raw = text.encode("utf-8")
             cut = len(raw) // 2
             while cut < len(raw) and (raw[cut] & 0xC0) != 0x80:
-                cut += 1                      # 停在多字节字符的续字节上
+                cut += 1  # 停在多字节字符的续字节上
             self._f.write(raw[:cut])
             self._f.flush()
             raise OSError(28, "No space left on device")
@@ -209,13 +237,12 @@ def test_enospc_partial_write_bricks_the_next_boot(capsys):
     # 在它上面 undo() 会连 conftest 的 CC_TG_BUFFER_DIR 隔离一起撤掉，缓冲路径
     # 会掉回真实的 ~/.feishu-claude/tg。
     with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(tg_context, "open",
-                   lambda path, *a, **kw: _HalfWriter(path), raising=False)
+        mp.setattr(tg_context, "open", lambda path, *a, **kw: _HalfWriter(path), raising=False)
         _rec(buf, "-100:2", "磁盘满的时候正在写的一句话")
     assert "缓冲写盘失败" in capsys.readouterr().out
     with open(buf.path, "rb") as f:
         raw = f.read()
-    with pytest.raises(UnicodeDecodeError):     # 前提：尾行确实断在多字节字符中间
+    with pytest.raises(UnicodeDecodeError):  # 前提：尾行确实断在多字节字符中间
         raw.decode("utf-8")
 
     assert _texts(TgBuffer("enospc").thread_messages("c-100")) == ["写得进去的一句"]
@@ -230,17 +257,16 @@ def test_compact_keeps_every_live_record(tmp_path, capsys):
     with open(buf_path, "w", encoding="utf-8") as f:
         for i in range(n):
             f.write(_msg_line(f"-100:{i}", f"m{i} {pad}", ts=1700000000000 + i) + "\n")
-        f.write(json.dumps({"op": "text", "mid": f"-100:{n - 1}",
-                            "content": "终稿"}, ensure_ascii=False) + "\n")
+        f.write(json.dumps({"op": "text", "mid": f"-100:{n - 1}", "content": "终稿"}, ensure_ascii=False) + "\n")
     assert os.path.getsize(buf_path) > tg_context.COMPACT_BYTES
 
     buf = TgBuffer("big")
-    live = buf.thread_messages("c-100", limit=10 ** 6)
+    live = buf.thread_messages("c-100", limit=10**6)
     assert len(live) == tg_context.MAX_PER_THREAD
     assert "缓冲已压实" in capsys.readouterr().out
     # 压实后文件行数 == 活记录数，且再读一次内容完全一致
     assert sum(1 for _ in open(buf_path, encoding="utf-8")) == len(live)
-    again = TgBuffer("big").thread_messages("c-100", limit=10 ** 6)
+    again = TgBuffer("big").thread_messages("c-100", limit=10**6)
     assert [m.message_id for m in again] == [m.message_id for m in live]
     assert _texts(again)[-1] == "终稿"
     assert again[0].message_id == f"-100:{n - tg_context.MAX_PER_THREAD}"
@@ -258,20 +284,18 @@ def test_quiet_chats_survive_a_noisy_neighbour_and_compaction(monkeypatch, capsy
     path = os.path.join(tg_context.buffer_dir(), "evict.jsonl")
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8") as f:
-        f.write(_msg_line("-100:1", "安静群里唯一的一句", chat="-100",
-                          thread="c-100") + "\n")
-        for i in range(200):                      # 另一个群把它挤出窗口
-            f.write(_msg_line(f"-200:{i}", f"吵闹 {i}", chat="-200",
-                              thread="c-200") + "\n")
+        f.write(_msg_line("-100:1", "安静群里唯一的一句", chat="-100", thread="c-100") + "\n")
+        for i in range(200):  # 另一个群把它挤出窗口
+            f.write(_msg_line(f"-200:{i}", f"吵闹 {i}", chat="-200", thread="c-200") + "\n")
 
     buf = TgBuffer("evict")
     assert _texts(buf.thread_messages("c-100")) == ["安静群里唯一的一句"]
     assert "缓冲已压实" in capsys.readouterr().out
     on_disk = open(path, encoding="utf-8").read()
-    assert "安静群里唯一的一句" in on_disk               # 压实也留着它
+    assert "安静群里唯一的一句" in on_disk  # 压实也留着它
     assert buf.thread_of("-100:1") == "c-100"
     # 吵闹群自己仍然受每群上限约束
-    assert len(buf.thread_messages("c-200", limit=10 ** 6)) <= tg_context.MAX_PER_THREAD
+    assert len(buf.thread_messages("c-200", limit=10**6)) <= tg_context.MAX_PER_THREAD
 
 
 def test_unwritable_dir_only_costs_context(monkeypatch, capsys):
@@ -292,6 +316,7 @@ def test_unwritable_dir_only_costs_context(monkeypatch, capsys):
 
 def test_disk_full_mid_write_is_swallowed(monkeypatch, capsys):
     """磁盘满（写到一半 ENOSPC）只丢上下文，不冒泡到消息处理。"""
+
     class _Full(io.StringIO):
         def write(self, _s):
             raise OSError(28, "No space left on device")
@@ -313,18 +338,18 @@ def test_disk_full_mid_write_is_swallowed(monkeypatch, capsys):
 # 2. 并发写（轮询线程 + bot_loop 线程）
 # ══════════════════════════════════════════════════════════════
 
+
 def test_concurrent_record_never_loses_or_tears_lines(monkeypatch):
     """真 threading 几千次 record：不丢记录、不出半行 JSON、单个写者内部保序。"""
-    monkeypatch.setattr(tg_context, "MAX_PER_THREAD", 10 ** 6)
-    monkeypatch.setattr(tg_context, "COMPACT_BYTES", 10 ** 12)
+    monkeypatch.setattr(tg_context, "MAX_PER_THREAD", 10**6)
+    monkeypatch.setattr(tg_context, "COMPACT_BYTES", 10**12)
     buf = TgBuffer("conc")
     n = 1200
-    fat = "字" * 6000        # 单行 ≈18KB，越过 8KB 的 io buffer 边界
+    fat = "字" * 6000  # 单行 ≈18KB，越过 8KB 的 io buffer 边界
 
     def writer(tag, big):
         for i in range(n):
-            _rec(buf, f"{tag}:{i}", (fat if big else f"{tag}-{i}"),
-                 ts=1700000000000 + i)
+            _rec(buf, f"{tag}:{i}", (fat if big else f"{tag}-{i}"), ts=1700000000000 + i)
 
     threads = [
         threading.Thread(target=writer, args=("A", False)),
@@ -336,7 +361,7 @@ def test_concurrent_record_never_loses_or_tears_lines(monkeypatch):
     for t in threads:
         t.join()
 
-    mem = [m.message_id for m in buf.thread_messages("c-100", limit=10 ** 6)]
+    mem = [m.message_id for m in buf.thread_messages("c-100", limit=10**6)]
     assert len(mem) == 3 * n
 
     bad, ops = 0, {"msg": 0, "text": 0}
@@ -351,7 +376,7 @@ def test_concurrent_record_never_loses_or_tears_lines(monkeypatch):
     assert bad == 0, "append + 单行 json.dumps 被撕成半行"
     assert ops["msg"] == 3 * n
 
-    disk = [m.message_id for m in TgBuffer("conc").thread_messages("c-100", limit=10 ** 6)]
+    disk = [m.message_id for m in TgBuffer("conc").thread_messages("c-100", limit=10**6)]
     assert sorted(disk) == sorted(mem)
     for tag in "ABC":
         want = [f"{tag}:{i}" for i in range(n)]
@@ -362,7 +387,7 @@ def test_concurrent_record_never_loses_or_tears_lines(monkeypatch):
 
 def test_concurrent_update_text_is_thread_safe(monkeypatch):
     """record 与 update_text 并发跑同一批 mid：终稿不丢、不串。"""
-    monkeypatch.setattr(tg_context, "MAX_PER_THREAD", 10 ** 6)
+    monkeypatch.setattr(tg_context, "MAX_PER_THREAD", 10**6)
     buf = TgBuffer("conc2")
     n = 800
     for i in range(n):
@@ -378,19 +403,19 @@ def test_concurrent_update_text_is_thread_safe(monkeypatch):
             errors.append(e)
 
     half = n // 2
-    ts = [threading.Thread(target=patcher, args=(0, half)),
-          threading.Thread(target=patcher, args=(half, n)),
-          threading.Thread(target=lambda: [_rec(buf, f"-100:new{i}", f"新{i}")
-                                           for i in range(n)])]
+    ts = [
+        threading.Thread(target=patcher, args=(0, half)),
+        threading.Thread(target=patcher, args=(half, n)),
+        threading.Thread(target=lambda: [_rec(buf, f"-100:new{i}", f"新{i}") for i in range(n)]),
+    ]
     for t in ts:
         t.start()
     for t in ts:
         t.join()
     assert not errors
 
-    assert _texts(buf.thread_messages("c-100", limit=10 ** 6))[:n] == [
-        f"终稿{i}" for i in range(n)]
-    reloaded = _texts(TgBuffer("conc2").thread_messages("c-100", limit=10 ** 6))
+    assert _texts(buf.thread_messages("c-100", limit=10**6))[:n] == [f"终稿{i}" for i in range(n)]
+    reloaded = _texts(TgBuffer("conc2").thread_messages("c-100", limit=10**6))
     assert reloaded[:n] == [f"终稿{i}" for i in range(n)]
 
 
@@ -403,8 +428,7 @@ def test_patch_written_before_its_record_is_not_lost(monkeypatch):
     buf = TgBuffer("race")
     gate, release = threading.Event(), threading.Event()
     real_makedirs = tg_context.os.makedirs
-    t = threading.Thread(
-        target=lambda: _rec(buf, "-100:9", "⏳ 思考中...", uid="42", bot=True))
+    t = threading.Thread(target=lambda: _rec(buf, "-100:9", "⏳ 思考中...", uid="42", bot=True))
 
     def slow_makedirs(*a, **kw):
         # 只卡住写线程；主线程照常写，确定性地让 patch 行先落盘
@@ -415,18 +439,19 @@ def test_patch_written_before_its_record_is_not_lost(monkeypatch):
 
     monkeypatch.setattr(tg_context.os, "makedirs", slow_makedirs)
     t.start()
-    assert gate.wait(5)                 # 内存已插入、msg 行还没落盘
+    assert gate.wait(5)  # 内存已插入、msg 行还没落盘
     buf.update_text("-100:9", "最终结论")
     release.set()
     t.join(5)
 
-    assert _texts(buf.thread_messages("c-100")) == ["最终结论"]      # 内存对
+    assert _texts(buf.thread_messages("c-100")) == ["最终结论"]  # 内存对
     assert _texts(TgBuffer("race").thread_messages("c-100")) == ["最终结论"]
 
 
 # ══════════════════════════════════════════════════════════════
 # 3. 和 thread_context 的联动
 # ══════════════════════════════════════════════════════════════
+
 
 class _StubClient:
     """FeishuClient 的最小替身：只提供 thread_context 会碰的四个入口。"""
@@ -454,9 +479,9 @@ def _build(buf, last_seen, current, app_id="8899"):
     import asyncio
 
     import thread_context
+
     client = _StubClient(buf, app_id)
-    ctx, paths, err = asyncio.run(
-        thread_context.build_thread_context(client, "c-100", last_seen, current))
+    ctx, paths, err = asyncio.run(thread_context.build_thread_context(client, "c-100", last_seen, current))
     return client, ctx, paths, err
 
 
@@ -466,40 +491,35 @@ def test_thread_context_reads_tg_buffer_end_to_end():
     _rec(buf, "-100:2", "上次处理到这")
     _rec(buf, "-100:3", "未读的问题")
     _rec(buf, "-100:4", "我的回答", uid="8899", name="spxbot", bot=True)
-    _rec(buf, "-100:5", "", mtype="image",
-         content=json.dumps({"image_key": "AgACphoto"}))
-    _rec(buf, "-100:6", "", mtype="file",
-         content=json.dumps({"file_key": "BQAdoc", "file_name": "报告 v2.pdf"}))
+    _rec(buf, "-100:5", "", mtype="image", content=json.dumps({"image_key": "AgACphoto"}))
+    _rec(buf, "-100:6", "", mtype="file", content=json.dumps({"file_key": "BQAdoc", "file_name": "报告 v2.pdf"}))
     _rec(buf, "-100:7", "当前这条（要被排除）")
 
     client, ctx, paths, err = _build(buf, "-100:2", "-100:7")
     assert err is None
     assert ctx.startswith("【话题新增 · 4 条（距上次处理后）】")
-    assert "早就看过的" not in ctx and "上次处理到这" not in ctx   # last_seen 之前
-    assert "当前这条" not in ctx                                  # 当前那条被排除
+    assert "早就看过的" not in ctx and "上次处理到这" not in ctx  # last_seen 之前
+    assert "当前这条" not in ctx  # 当前那条被排除
     # _rec 默认 ts=1700000000000 按本机时区显示：CST 是 11-15，UTC 机器上是 11-14
     day = time.strftime("%m-%d", time.localtime(1700000000))
-    assert f"[1] Yixin ({day}" in ctx                             # 姓名来自缓冲姓名表
-    assert f"[2] bot(自己) ({day}" in ctx                         # 自己的消息标 bot(自己)
+    assert f"[1] Yixin ({day}" in ctx  # 姓名来自缓冲姓名表
+    assert f"[2] bot(自己) ({day}" in ctx  # 自己的消息标 bot(自己)
     assert "[文件: 报告 v2.pdf]" in ctx
     # 附件真的走了 download_file（打桩，不下载）
-    assert client.downloads == [
-        ("-100:5", "AgACphoto", "image", ""),
-        ("-100:6", "BQAdoc", "file", "报告 v2.pdf"),
-    ]
+    assert client.downloads == [("-100:5", "AgACphoto", "image", ""), ("-100:6", "BQAdoc", "file", "报告 v2.pdf")]
     assert paths == ["/tmp/tg-dl/AgACphoto", "/tmp/tg-dl/BQAdoc"]
 
 
 def test_thread_context_timestamps_come_from_ms_string():
     """create_time 必须是毫秒字符串，_fmt_time 才认得（给秒就会显示 1970）。"""
     import thread_context
+
     buf = TgBuffer("tc2")
     _rec(buf, "-100:1", "锚", ts=1700000000000)
-    _rec(buf, "-100:2", "看这条", ts=1767225600000)      # 2026-01-01 08:00 CST
+    _rec(buf, "-100:2", "看这条", ts=1767225600000)  # 2026-01-01 08:00 CST
     msg = buf.thread_messages("c-100")[1]
     assert msg.create_time == "1767225600000" and isinstance(msg.create_time, str)
-    assert thread_context._fmt_time(msg.create_time) == time.strftime(
-        "%m-%d %H:%M", time.localtime(1767225600))
+    assert thread_context._fmt_time(msg.create_time) == time.strftime("%m-%d %H:%M", time.localtime(1767225600))
     _, ctx, _, _ = _build(buf, "-100:1", "")
     assert thread_context._fmt_time(msg.create_time) in ctx
 
@@ -511,7 +531,7 @@ def test_evicted_last_seen_falls_back_to_recent_messages(monkeypatch):
     buf = TgBuffer("tc3")
     for i in range(6):
         _rec(buf, f"-100:{i}", f"m{i}")
-    _, ctx, paths, err = _build(buf, "-100:0", "-100:5")      # -100:0 已被裁掉
+    _, ctx, paths, err = _build(buf, "-100:0", "-100:5")  # -100:0 已被裁掉
     assert err is None and paths == []
     assert ctx.startswith("【话题最近 · 2 条")
     assert "m3" in ctx and "m4" in ctx and "m5" not in ctx
@@ -544,14 +564,14 @@ def test_mention_placeholder_is_not_persisted():
     _rec(buf, "-100:1", text, mentions=[{"id": "8899", "name": "spx_bot"}])
     replayed = buf.thread_messages("c-100")[0]
     assert [m.id for m in replayed.mentions] == ["8899"]
-    assert [m.key for m in replayed.mentions] == [""]          # key 没了
-    assert strip_lark_mentions(
-        json.loads(replayed.body.content)["text"], replayed.mentions) == text
+    assert [m.key for m in replayed.mentions] == [""]  # key 没了
+    assert strip_lark_mentions(json.loads(replayed.body.content)["text"], replayed.mentions) == text
 
 
 # ══════════════════════════════════════════════════════════════
 # 4. tg-cli 端到端（假 Bot API，绝不碰真 Telegram）
 # ══════════════════════════════════════════════════════════════
+
 
 class _FakeTelegram:
     """够 tg-cli 用的假 Bot API：记下每个请求的原始 body，好验 multipart 形状。"""
@@ -577,21 +597,23 @@ class _FakeTelegram:
                 payload = {}
                 if ctype.startswith("application/json"):
                     payload = json.loads(raw or b"{}")
-                api.requests.append({
-                    "method": method, "token": token.removeprefix("bot"),
-                    "ctype": ctype, "raw": raw, "json": payload,
-                })
+                api.requests.append(
+                    {"method": method, "token": token.removeprefix("bot"), "ctype": ctype, "raw": raw, "json": payload}
+                )
                 if api.next_error is not None:
                     body, api.next_error = api.next_error, None
                     status = 400
                 else:
                     chat = str(payload.get("chat_id") or api._multipart_chat(raw))
                     status = 200
-                    body = {"ok": True, "result": {
-                        "message_id": 4242,
-                        "chat": {"id": int(chat) if chat.lstrip("-").isdigit() else chat},
-                        "date": 1700000000,
-                    }}
+                    body = {
+                        "ok": True,
+                        "result": {
+                            "message_id": 4242,
+                            "chat": {"id": int(chat) if chat.lstrip("-").isdigit() else chat},
+                            "date": 1700000000,
+                        },
+                    }
                 data = json.dumps(body).encode()
                 self.send_response(status)
                 self.send_header("Content-Type", "application/json")
@@ -658,8 +680,9 @@ def cli(tmp_path, fake_tg, monkeypatch):
         cmd = [sys.executable, str(script)]
         if profile:
             cmd += ["--profile", profile]
-        return subprocess.run(cmd + list(args), input=stdin, capture_output=True,
-                              text=True, timeout=60, env=e, check=False)
+        return subprocess.run(
+            cmd + list(args), input=stdin, capture_output=True, text=True, timeout=60, env=e, check=False
+        )
 
     run.home = home
     return run
@@ -685,20 +708,17 @@ def _multipart_parts(req: dict) -> dict:
 
 
 def test_send_text_shape_and_reply_key_split(cli, fake_tg):
-    r = cli("send", "--text", "跑完了 ✅", env={
-        "CC_LARK_MESSAGE_ID": "-1001234567890:987",
-    })
+    r = cli("send", "--text", "跑完了 ✅", env={"CC_LARK_MESSAGE_ID": "-1001234567890:987"})
     assert r.returncode == 0, r.stderr
     req = fake_tg.last("sendMessage")
-    assert req["token"] == "111:AAfake-token"          # 现场从 .env 读，没走 env
+    assert req["token"] == "111:AAfake-token"  # 现场从 .env 读，没走 env
     assert req["json"] == {
-        "chat_id": "-1001234567890",                   # 复合 key 里拆出来的负号 chat
+        "chat_id": "-1001234567890",  # 复合 key 里拆出来的负号 chat
         "text": "跑完了 ✅",
         "reply_parameters": {"message_id": 987, "allow_sending_without_reply": True},
         "link_preview_options": {"is_disabled": True},
     }
-    assert json.loads(r.stdout) == {"ok": True, "chat_id": -1001234567890,
-                                    "message_id": 4242}
+    assert json.loads(r.stdout) == {"ok": True, "chat_id": -1001234567890, "message_id": 4242}
 
 
 def test_send_text_from_stdin_and_explicit_dash(cli, fake_tg):
@@ -712,16 +732,15 @@ def test_send_text_truncates_at_4096_silently(cli, fake_tg):
     r = cli("send", "--text", "字" * 5000, env={"CC_LARK_CHAT_ID": "-100"})
     assert r.returncode == 0, r.stderr
     sent = fake_tg.last("sendMessage")["json"]["text"]
-    assert len(sent) == 4096                    # 静默截断，多出来的 904 字没了
-    assert "截断" not in r.stdout + r.stderr    # 也不提示
+    assert len(sent) == 4096  # 静默截断，多出来的 904 字没了
+    assert "截断" not in r.stdout + r.stderr  # 也不提示
 
 
 def test_send_image_multipart_is_wellformed_with_cjk_and_space_name(cli, fake_tg, tmp_path):
     img = tmp_path / "对 比 图.png"
     blob = b"\x89PNG\r\n\x1a\n" + bytes(range(256)) * 40
     img.write_bytes(blob)
-    r = cli("send", "--image", str(img), "--caption", "左边旧的，右边新的",
-            env={"CC_LARK_MESSAGE_ID": "-100:55"})
+    r = cli("send", "--image", str(img), "--caption", "左边旧的，右边新的", env={"CC_LARK_MESSAGE_ID": "-100:55"})
     assert r.returncode == 0, r.stderr
 
     req = fake_tg.last("sendPhoto")
@@ -730,10 +749,9 @@ def test_send_image_multipart_is_wellformed_with_cjk_and_space_name(cli, fake_tg
     assert _field(parts["chat_id"]) == "-100"
     assert _field(parts["caption"]) == "左边旧的，右边新的"
     # 复合字段按 Bot API 要求做 JSON 编码
-    assert json.loads(_field(parts["reply_parameters"])) == {
-        "message_id": 55, "allow_sending_without_reply": True}
-    assert parts["photo"].get_payload(decode=True) == blob     # 文件字节零污染
-    assert 'filename="对 比 图.png"'.encode() in req["raw"]     # 中文+空格文件名原样带 UTF-8
+    assert json.loads(_field(parts["reply_parameters"])) == {"message_id": 55, "allow_sending_without_reply": True}
+    assert parts["photo"].get_payload(decode=True) == blob  # 文件字节零污染
+    assert 'filename="对 比 图.png"'.encode() in req["raw"]  # 中文+空格文件名原样带 UTF-8
     assert b"Content-Type: image/png" in req["raw"]
 
 
@@ -744,7 +762,7 @@ def test_send_file_uses_sendDocument_and_octet_stream_fallback(cli, fake_tg, tmp
     assert r.returncode == 0, r.stderr
     req = fake_tg.last("sendDocument")
     parts = _multipart_parts(req)
-    assert set(parts) == {"chat_id", "document"}          # caption=None 不发空字段
+    assert set(parts) == {"chat_id", "document"}  # caption=None 不发空字段
     assert b"Content-Type: application/octet-stream" in req["raw"]
     assert parts["document"].get_payload(decode=True) == b"hello" * 100
 
@@ -754,8 +772,7 @@ def test_long_caption_is_truncated_to_telegram_limit(cli, fake_tg, tmp_path):
     整张图发不出去。实际：tg-cli 原样发 2000 字。"""
     img = tmp_path / "a.png"
     img.write_bytes(b"\x89PNG\r\n\x1a\n")
-    r = cli("send", "--image", str(img), "--caption", "长" * 2000,
-            env={"CC_LARK_CHAT_ID": "-100"})
+    r = cli("send", "--image", str(img), "--caption", "长" * 2000, env={"CC_LARK_CHAT_ID": "-100"})
     assert r.returncode == 0, r.stderr
     caption = _field(_multipart_parts(fake_tg.last("sendPhoto"))["caption"])
     assert len(caption) <= 1024
@@ -775,13 +792,12 @@ def test_filename_with_quote_does_not_break_the_header(cli, fake_tg, tmp_path):
 
 
 def test_missing_file_and_missing_target_die_cleanly(cli, fake_tg, tmp_path):
-    r = cli("send", "--image", str(tmp_path / "没有这个.png"),
-            env={"CC_LARK_CHAT_ID": "-100"})
+    r = cli("send", "--image", str(tmp_path / "没有这个.png"), env={"CC_LARK_CHAT_ID": "-100"})
     assert r.returncode == 1
     assert "文件不存在" in r.stderr and "Traceback" not in r.stderr
     assert not fake_tg.requests
 
-    r = cli("send", "--text", "hi")                      # 没有 chat 也没有锚点
+    r = cli("send", "--text", "hi")  # 没有 chat 也没有锚点
     assert r.returncode == 1 and "拿不到 chat id" in r.stderr
 
     r = cli("send", env={"CC_LARK_CHAT_ID": "-100"})
@@ -800,8 +816,7 @@ def test_missing_token_error_names_the_env_file(cli, fake_tg):
 
 
 def test_api_error_is_reported_not_traced(cli, fake_tg):
-    fake_tg.next_error = {"ok": False, "error_code": 403,
-                          "description": "Forbidden: bot was blocked by the user"}
+    fake_tg.next_error = {"ok": False, "error_code": 403, "description": "Forbidden: bot was blocked by the user"}
     r = cli("send", "--text", "hi", env={"CC_LARK_CHAT_ID": "-100"})
     assert r.returncode == 1
     assert "[403]" in r.stderr and "bot was blocked" in r.stderr
@@ -813,14 +828,12 @@ def test_reply_to_accepts_a_composite_key_with_negative_chat(cli, fake_tg):
     放行"看起来像负数"的值（^-\d+$），`-1001234:55` 不匹配 → 报
     `expected one argument`。`--chat -1001234567890` 反而没事（纯负数）。
     绕法是 `--reply-to=-1001234:55`。"""
-    r = cli("send", "--text", "hi", "--reply-to", "-1001234:55",
-            env={"CC_LARK_CHAT_ID": "-1001234"})
+    r = cli("send", "--text", "hi", "--reply-to", "-1001234:55", env={"CC_LARK_CHAT_ID": "-1001234"})
     assert r.returncode == 0, r.stderr
 
 
 def test_non_numeric_reply_anchor_dies_cleanly(cli, fake_tg):
-    r = cli("send", "--text", "hi", "--reply-to=-100:om_xxx",
-            env={"CC_LARK_CHAT_ID": "-100"})
+    r = cli("send", "--text", "hi", "--reply-to=-100:om_xxx", env={"CC_LARK_CHAT_ID": "-100"})
     assert "Traceback" not in r.stderr, r.stderr
     assert r.returncode == 1
 
@@ -840,10 +853,8 @@ def test_context_filters_by_chat_thread_and_applies_patches(cli, tmp_path, monke
     path = buf_dir / "audit.jsonl"
     with open(path, "w", encoding="utf-8") as f:
         f.write(_msg_line("-100:1", "群里第一句") + "\n")
-        f.write(_msg_line("-100:2", "⏳ 思考中...", uid="42", name="spxbot",
-                          bot=True) + "\n")
-        f.write(json.dumps({"op": "text", "mid": "-100:2",
-                            "content": "终稿在这"}, ensure_ascii=False) + "\n")
+        f.write(_msg_line("-100:2", "⏳ 思考中...", uid="42", name="spxbot", bot=True) + "\n")
+        f.write(json.dumps({"op": "text", "mid": "-100:2", "content": "终稿在这"}, ensure_ascii=False) + "\n")
         f.write(_msg_line("-100:3", "子会话里的", thread="t80") + "\n")
         f.write(_msg_line("-200:1", "别的群", chat="-200", thread="c-200") + "\n")
 
@@ -853,8 +864,8 @@ def test_context_filters_by_chat_thread_and_applies_patches(cli, tmp_path, monke
     assert "群里第一句" in r.stdout
     assert "终稿在这" in r.stdout and "思考中" not in r.stdout
     assert "spxbot(bot)" in r.stdout
-    assert "别的群" not in r.stdout                    # chat 过滤生效
-    assert "子会话里的" in r.stdout                    # 没给 --thread 时同 chat 全收
+    assert "别的群" not in r.stdout  # chat 过滤生效
+    assert "子会话里的" in r.stdout  # 没给 --thread 时同 chat 全收
 
     r = cli("context", "--thread", "t80", env=env)
     assert r.stdout.count("[") >= 1 and "群里第一句" not in r.stdout
@@ -876,7 +887,7 @@ def test_context_survives_broken_and_half_lines(cli, tmp_path):
     with open(buf_dir / "audit.jsonl", "w", encoding="utf-8") as f:
         f.write("\n{坏行\n")
         f.write(_msg_line("-100:1", "好行") + "\n")
-        f.write('{"op":"msg","mid":"-100:2"')     # 半行
+        f.write('{"op":"msg","mid":"-100:2"')  # 半行
     r = cli("context", env={"CC_TG_BUFFER_DIR": str(buf_dir), "CC_LARK_CHAT_ID": "-100"})
     assert "Traceback" not in r.stderr, r.stderr
     assert r.returncode == 0 and "好行" in r.stdout
@@ -895,13 +906,14 @@ def test_context_survives_valid_json_non_object_lines(cli, tmp_path):
 
 def test_buffer_dir_is_isolated_to_tmp(tmp_path):
     """自证：本文件所有用例都在 tmp 里跑，没往 ~/.feishu-claude/tg 写真数据。"""
-    assert tg_context.buffer_dir() == str(tmp_path / "tg")   # conftest 的 autouse 隔离
+    assert tg_context.buffer_dir() == str(tmp_path / "tg")  # conftest 的 autouse 隔离
     assert tg_context.buffer_dir() != os.path.expanduser("~/.feishu-claude/tg")
 
 
 # ══════════════════════════════════════════════════════════════
 # 5. .env 里带负号的 key（每个群一个工作目录）
 # ══════════════════════════════════════════════════════════════
+
 
 def test_negative_chat_id_env_key_is_parsed_and_scanned(monkeypatch, tmp_path):
     """`TG_CHAT_CWD_-1001234567890=...`：dotenv 要读得进 os.environ，
@@ -919,7 +931,7 @@ def test_negative_chat_id_env_key_is_parsed_and_scanned(monkeypatch, tmp_path):
         encoding="utf-8",
     )
     parsed = dotenv_values(stream=io.StringIO(env_file.read_text(encoding="utf-8")))
-    assert parsed["AUDITTG_CHAT_CWD_-1001234567890"] == "/tmp/spx"   # 负号 key 不被吞
+    assert parsed["AUDITTG_CHAT_CWD_-1001234567890"] == "/tmp/spx"  # 负号 key 不被吞
 
     for k in list(os.environ):
         if k.startswith("AUDITTG_"):

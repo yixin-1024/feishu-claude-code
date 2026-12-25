@@ -39,6 +39,7 @@ _FIELD_RE = re.compile(r"^(?:-\s+|\s{1,4})([A-Za-z_]\w*):(?=\s|$)(.*)$")
 
 # ── 路径 ──────────────────────────────────────────────────────
 
+
 def repo_dir() -> str:
     """本文件所在目录 = 仓库根 = scheduled_tasks.yaml 与 data/ 的父目录。
 
@@ -48,9 +49,7 @@ def repo_dir() -> str:
 
 
 def tasks_path() -> str:
-    return (os.environ.get("CC_LARK_TASKS_YAML") or "").strip() or os.path.join(
-        repo_dir(), TASKS_FILENAME
-    )
+    return (os.environ.get("CC_LARK_TASKS_YAML") or "").strip() or os.path.join(repo_dir(), TASKS_FILENAME)
 
 
 def _paused_dir() -> str:
@@ -62,6 +61,7 @@ def _removed_dir() -> str:
 
 
 # ── YAML 标量的最小读写（只够本文件用，不追求通用） ─────────────
+
 
 def _parse_scalar(raw: str) -> str:
     """还原 `key:` 右边的单行标量。支持双引号 / 单引号 / 裸值（含行尾注释）。"""
@@ -102,6 +102,7 @@ def _emit_scalar(value: str) -> str:
 
 
 # ── 条目切块 ──────────────────────────────────────────────────
+
 
 def split_entries(text: str) -> tuple[list[str], list[list[str]]]:
     """把 yaml 文本切成 (前言行, [条目块行, ...])。
@@ -191,6 +192,7 @@ def drop_field(block: list[str], key: str) -> None:
 
 # ── 归属校验 ──────────────────────────────────────────────────
 
+
 def block_in_chat(block: list[str], chat_id: str) -> bool:
     """条目是否属于 chat_id。未展开的 ${VAR} 一律判否（fail-safe）。"""
     if not chat_id:
@@ -213,6 +215,7 @@ def _find(blocks: list[list[str]], name: str) -> int | None:
 
 # ── 文件读写 ──────────────────────────────────────────────────
 
+
 def _read(path: str) -> str:
     if not os.path.exists(path):
         return ""
@@ -228,8 +231,7 @@ def _write(path: str, text: str) -> None:
     os.replace(tmp, path)
 
 
-def _apply_and_reload(path: str, original: str, new_text: str, name: str,
-                      reload_fn: Callable[[], dict]) -> dict:
+def _apply_and_reload(path: str, original: str, new_text: str, name: str, reload_fn: Callable[[], dict]) -> dict:
     """落盘 → reload → 若常驻 scheduler 报本任务有错就整份回滚再 reload。
 
     这一步顺带把「cron 合法性」的校验外包给了 bot 自己的解析器（reload_tasks 会把
@@ -253,8 +255,8 @@ def _apply_and_reload(path: str, original: str, new_text: str, name: str,
 
 # ── 对外操作 ──────────────────────────────────────────────────
 
-def cancel(name: str, *, chat_id: str, reload_fn: Callable[[], dict],
-           path: str | None = None) -> dict:
+
+def cancel(name: str, *, chat_id: str, reload_fn: Callable[[], dict], path: str | None = None) -> dict:
     """永久删除一条任务。原始条目文本留档到 data/agent_crons/removed/ 以便找回。
 
     path：要改的 yaml（常驻 scheduler 收掉跑过的一次性任务时传它自己加载的那份）。"""
@@ -335,17 +337,24 @@ def resume(name: str, *, chat_id: str, reload_fn: Callable[[], dict]) -> dict:
 _EDITABLE = {"cron": "cron", "title": "topic_title", "model": "model", "effort": "effort"}
 
 
-def update(name: str, *, chat_id: str, reload_fn: Callable[[], dict],
-           cron: str | None = None, prompt: str | None = None,
-           title: str | None = None, model: str | None = None,
-           effort: str | None = None) -> dict:
+def update(
+    name: str,
+    *,
+    chat_id: str,
+    reload_fn: Callable[[], dict],
+    cron: str | None = None,
+    prompt: str | None = None,
+    title: str | None = None,
+    model: str | None = None,
+    effort: str | None = None,
+) -> dict:
     """改一条任务的 cron / prompt / 标题 / model / effort。只动传进来的字段。
 
     model / effort 传空串 = 清掉该覆盖（回落到 profile 默认）；不传 = 不动。
     暂停中的任务也能改（改 sidecar），恢复时才会被 scheduler 校验。"""
-    changes = {k: v for k, v in
-               (("cron", cron), ("title", title), ("model", model), ("effort", effort))
-               if v is not None}
+    changes = {
+        k: v for k, v in (("cron", cron), ("title", title), ("model", model), ("effort", effort)) if v is not None
+    }
     if not changes and prompt is None:
         return {"ok": False, "error": "至少要给一个要改的字段（cron / prompt / title / model / effort）"}
     if any("\n" in v for v in changes.values()):
@@ -374,8 +383,7 @@ def update(name: str, *, chat_id: str, reload_fn: Callable[[], dict],
             return {"ok": False, "error": "prompt 不能为空"}
         rel = field_value(block, "prompt_file")
         if not rel:
-            return {"ok": False, "error":
-                    f"{name!r} 的 prompt 是内联写在 yaml 里的（非 prompt_file），本工具不改它"}
+            return {"ok": False, "error": f"{name!r} 的 prompt 是内联写在 yaml 里的（非 prompt_file），本工具不改它"}
         abs_prompt = rel if os.path.isabs(rel) else os.path.join(repo_dir(), rel)
         prompt_backup = (abs_prompt, _read(abs_prompt))
         try:
@@ -394,8 +402,12 @@ def update(name: str, *, chat_id: str, reload_fn: Callable[[], dict],
     if is_paused:
         # 暂停态不在 scheduler 里，没什么可 reload 的，直接落 sidecar
         _write(paused_sidecar, "\n".join(block).rstrip("\n") + "\n")
-        return {"ok": True, "name": name, "paused": True, "changed": sorted(changes) +
-                (["prompt"] if prompt is not None else [])}
+        return {
+            "ok": True,
+            "name": name,
+            "paused": True,
+            "changed": sorted(changes) + (["prompt"] if prompt is not None else []),
+        }
 
     blocks[idx] = block
     res = _apply_and_reload(path, original, join_entries(preamble, blocks), name, reload_fn)
@@ -403,8 +415,7 @@ def update(name: str, *, chat_id: str, reload_fn: Callable[[], dict],
         if prompt_backup:
             _write(*prompt_backup)
         return res
-    return {"ok": True, "name": name,
-            "changed": sorted(changes) + (["prompt"] if prompt is not None else [])}
+    return {"ok": True, "name": name, "changed": sorted(changes) + (["prompt"] if prompt is not None else [])}
 
 
 def list_active(chat_id: str) -> list[dict]:
@@ -414,13 +425,15 @@ def list_active(chat_id: str) -> list[dict]:
     for b in blocks:
         if not block_in_chat(b, chat_id):
             continue
-        out.append({
-            "name": field_value(b, "name") or "?",
-            "cron": field_value(b, "cron") or "?",
-            "title": field_value(b, "topic_title") or "",
-            "model": field_value(b, "model") or "",
-            "once": (field_value(b, "once") or "").lower() in ("true", "yes", "on", "1"),
-        })
+        out.append(
+            {
+                "name": field_value(b, "name") or "?",
+                "cron": field_value(b, "cron") or "?",
+                "title": field_value(b, "topic_title") or "",
+                "model": field_value(b, "model") or "",
+                "once": (field_value(b, "once") or "").lower() in ("true", "yes", "on", "1"),
+            }
+        )
     return out
 
 
@@ -436,9 +449,11 @@ def list_paused(chat_id: str) -> list[dict]:
         block = _read(os.path.join(d, fn)).rstrip("\n").split("\n")
         if not block_in_chat(block, chat_id):
             continue
-        out.append({
-            "name": field_value(block, "name") or fn[:-5],
-            "cron": field_value(block, "cron") or "?",
-            "title": field_value(block, "topic_title") or "",
-        })
+        out.append(
+            {
+                "name": field_value(block, "name") or fn[:-5],
+                "cron": field_value(block, "cron") or "?",
+                "title": field_value(block, "topic_title") or "",
+            }
+        )
     return out

@@ -33,9 +33,12 @@ def _lm(mid, text="", *, sender="ou_megan", app=False, mtype="text", image_key="
     else:
         content = json.dumps({"text": text})
     return SimpleNamespace(
-        message_id=mid, msg_type=mtype, body=SimpleNamespace(content=content),
+        message_id=mid,
+        msg_type=mtype,
+        body=SimpleNamespace(content=content),
         sender=SimpleNamespace(id=sender, sender_type="app" if app else "user"),
-        create_time="1760935540000", mentions=None,
+        create_time="1760935540000",
+        mentions=None,
     )
 
 
@@ -72,13 +75,14 @@ class StubFeishu:
 
 
 async def test_chat_context_takes_recent_messages_and_drops_current():
-    fs = StubFeishu([
-        _lm("om_img", mtype="image", image_key="img_bank"),
-        _lm("om_q", "这个银行打过吗"),
-        _lm("om_at", ""),  # 当前这条 @
-    ])
-    ctx, paths, err = await thread_context.build_chat_context(
-        fs, CHAT, "om_at", now=1_760_000_000)
+    fs = StubFeishu(
+        [
+            _lm("om_img", mtype="image", image_key="img_bank"),
+            _lm("om_q", "这个银行打过吗"),
+            _lm("om_at", ""),  # 当前这条 @
+        ]
+    )
+    ctx, paths, err = await thread_context.build_chat_context(fs, CHAT, "om_at", now=1_760_000_000)
     assert err is None
     assert "这个银行打过吗" in ctx and "Megan" in ctx
     assert "【群里最近的消息 · 2 条" in ctx
@@ -88,10 +92,8 @@ async def test_chat_context_takes_recent_messages_and_drops_current():
 
 
 async def test_chat_context_pulls_quoted_message_outside_window():
-    fs = StubFeishu([_lm("om_bot", "✅", sender="cli_self", app=True)],
-                    by_id={"om_q": _lm("om_q", "这个银行打过吗")})
-    ctx, _paths, err = await thread_context.build_chat_context(
-        fs, CHAT, "om_at", parent_id="om_q")
+    fs = StubFeishu([_lm("om_bot", "✅", sender="cli_self", app=True)], by_id={"om_q": _lm("om_q", "这个银行打过吗")})
+    ctx, _paths, err = await thread_context.build_chat_context(fs, CHAT, "om_at", parent_id="om_q")
     assert err is None
     first, second = ctx.splitlines()[1:3]
     assert "被引用" in first and "这个银行打过吗" in first
@@ -100,8 +102,7 @@ async def test_chat_context_pulls_quoted_message_outside_window():
 
 async def test_chat_context_marks_quoted_message_already_in_window():
     fs = StubFeishu([_lm("om_q", "这个银行打过吗"), _lm("om_x", "别的")])
-    ctx, _paths, _err = await thread_context.build_chat_context(
-        fs, CHAT, "om_at", parent_id="om_q")
+    ctx, _paths, _err = await thread_context.build_chat_context(fs, CHAT, "om_at", parent_id="om_q")
     assert ctx.count("这个银行打过吗") == 1
     assert "Megan（被引用）" in ctx
 
@@ -126,23 +127,28 @@ async def test_chat_context_keeps_only_latest_limit():
 def _bot(feishu):
     bot = BotInstance.__new__(BotInstance)
     bot.profile = Profile(
-        name="test", app_id="cli_self", app_secret="s",
-        platform="lark", domain="open.larksuite.com", default_cwd="/tmp",
+        name="test", app_id="cli_self", app_secret="s", platform="lark", domain="open.larksuite.com", default_cwd="/tmp"
     )
     bot.feishu = feishu
     bot.active_runs = ActiveRunRegistry()
     bot.store = mock.MagicMock()
-    bot.store.get_current = mock.AsyncMock(
-        return_value=SimpleNamespace(runner="claude", session_id=None, model="opus"))
+    bot.store.get_current = mock.AsyncMock(return_value=SimpleNamespace(runner="claude", session_id=None, model="opus"))
     return bot
 
 
 def _event(text, mid="om_at", parent_id="", mtype="text"):
-    content = json.dumps({"text": text}) if mtype == "text" else json.dumps(
-        {"title": "", "content": [[{"tag": "at", "user_id": "@_user_1", "user_name": "spx财务"}]]})
+    content = (
+        json.dumps({"text": text})
+        if mtype == "text"
+        else json.dumps({"title": "", "content": [[{"tag": "at", "user_id": "@_user_1", "user_name": "spx财务"}]]})
+    )
     return mock.Mock(
-        message_type=mtype, content=content, message_id=mid, chat_id=CHAT,
-        parent_id=parent_id, mentions=[mock.Mock(key="@_user_1", id=mock.Mock(open_id="ou_bot"))],
+        message_type=mtype,
+        content=content,
+        message_id=mid,
+        chat_id=CHAT,
+        parent_id=parent_id,
+        mentions=[mock.Mock(key="@_user_1", id=mock.Mock(open_id="ou_bot"))],
     )
 
 
@@ -173,8 +179,7 @@ async def test_bare_post_mention_in_plain_group_is_not_dropped(monkeypatch):
 async def test_quote_reply_with_text_gets_quoted_message(monkeypatch):
     fs = StubFeishu([], by_id={"om_q": _lm("om_q", "HKD 563,697.86 Sender: Huang Zhenhua")})
     bot = _bot(fs)
-    started = await _process(
-        bot, _event("@_user_1 再查一下这笔", parent_id="om_q"), monkeypatch)
+    started = await _process(bot, _event("@_user_1 再查一下这笔", parent_id="om_q"), monkeypatch)
     text = started.await_args.args[6]
     assert text.startswith("【用户引用的消息】")
     assert "Huang Zhenhua" in text and text.endswith("再查一下这笔")
@@ -200,8 +205,7 @@ async def test_bare_mention_when_history_unreadable_still_reaches_run(monkeypatc
 
 async def test_bare_mention_while_running_is_injected_with_context(monkeypatch):
     """12:45:43 那条：上一笔还在跑时单独补的 @，要带着刚发的问题插进去，而不是被吞。"""
-    fs = StubFeishu([_lm("om_img", mtype="image", image_key="img_bank"),
-                     _lm("om_q", "这个银行打过吗")])
+    fs = StubFeishu([_lm("om_img", mtype="image", image_key="img_bank"), _lm("om_q", "这个银行打过吗")])
     fs.reply_text = mock.AsyncMock()
     bot = _bot(fs)
 
@@ -216,8 +220,7 @@ async def test_bare_mention_while_running_is_injected_with_context(monkeypatch):
     run = bot.active_runs.start_run("ou_megan", CHAT, "card_1")
     run.input = FakeInput()
     run.on_inject = mock.AsyncMock()
-    handled = await dispatcher._inject_or_steer(
-        bot, "ou_megan", CHAT, True, "", _event("@_user_1"), asyncio.Lock())
+    handled = await dispatcher._inject_or_steer(bot, "ou_megan", CHAT, True, "", _event("@_user_1"), asyncio.Lock())
     assert handled is True
     (body,) = run.input.sent
     assert "这个银行打过吗" in body and "/tmp/dl/img_bank" in body

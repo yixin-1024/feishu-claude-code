@@ -45,68 +45,220 @@ _REPO = pathlib.Path(__file__).resolve().parent.parent
 
 HAND: list[str] = [
     # 元字符 / 实体
-    "", " ", "\n", "\n\n\n", "\t\t", "   \n \t \n", "a < b & c > d",
-    "&amp; &lt; &gt; &quot; &#39; &nbsp;", "<b>已经是标签</b>", "<script>alert(1)</script>",
-    "<DIV>大写标签</DIV>", "a&b<c>d\"e'f", "&", "<", ">", "\"", "'",
+    "",
+    " ",
+    "\n",
+    "\n\n\n",
+    "\t\t",
+    "   \n \t \n",
+    "a < b & c > d",
+    "&amp; &lt; &gt; &quot; &#39; &nbsp;",
+    "<b>已经是标签</b>",
+    "<script>alert(1)</script>",
+    "<DIV>大写标签</DIV>",
+    "a&b<c>d\"e'f",
+    "&",
+    "<",
+    ">",
+    '"',
+    "'",
     # 星号 / 下划线 / 反引号
-    "*", "**", "***", "****", "*****", "**a", "a**", "*a", "a*", "***a", "a***",
-    "**a*", "*a**", "***x***", "**x***y***z**", "***a**b*", "*a**b***",
-    "**粗**里有*斜*", "a*b*c", "2*3*4", "ls *.py 和 rm -rf *", "5 * 3 = 15",
-    "__init__", "_private_", "___x___", "a_b_c_d", "__双下划线__",
-    "`", "``", "```", "````", "`a", "a`", "`a`b`", "``a`b``", "`` ` ``",
-    "`*不该斜*`", "`__init__`", "`<tag>`", "`a\nb`", "~", "~~", "~~~", "~~a~~", "~a~",
-    "~~a**b~~c**", "**a~~b**c~~", "*a**b*c**",
+    "*",
+    "**",
+    "***",
+    "****",
+    "*****",
+    "**a",
+    "a**",
+    "*a",
+    "a*",
+    "***a",
+    "a***",
+    "**a*",
+    "*a**",
+    "***x***",
+    "**x***y***z**",
+    "***a**b*",
+    "*a**b***",
+    "**粗**里有*斜*",
+    "a*b*c",
+    "2*3*4",
+    "ls *.py 和 rm -rf *",
+    "5 * 3 = 15",
+    "__init__",
+    "_private_",
+    "___x___",
+    "a_b_c_d",
+    "__双下划线__",
+    "`",
+    "``",
+    "```",
+    "````",
+    "`a",
+    "a`",
+    "`a`b`",
+    "``a`b``",
+    "`` ` ``",
+    "`*不该斜*`",
+    "`__init__`",
+    "`<tag>`",
+    "`a\nb`",
+    "~",
+    "~~",
+    "~~~",
+    "~~a~~",
+    "~a~",
+    "~~a**b~~c**",
+    "**a~~b**c~~",
+    "*a**b*c**",
     # 尖括号密集（转义后长度膨胀）
-    "<" * 200, "&" * 200, "a<b>c</b>d" * 30,
+    "<" * 200,
+    "&" * 200,
+    "a<b>c</b>d" * 30,
     # 围栏
-    "```", "```py", "```\n```", "```py\n```", "```\nunclosed",
-    "```py\nx = 1\n```", "~~~\nfoo\n~~~", "~~~py\nfoo\n~~~", "```\na```b\n```",
-    "````\n```\n````", "```py\n```\n```", "  ```\n  缩进围栏\n  ```",
-    "```json\n{\"a\": [1,2], \"b\": \"<x>\"}\n```",
-    "```\n\n\n```", "```python\n# 注释里有 *星号* 和 `反引号`\n```",
-    "```c++\nstd::cout << \"x\";\n```", "```\"><script>\nx\n```", "```" + "z" * 40 + "\nx\n```",
+    "```",
+    "```py",
+    "```\n```",
+    "```py\n```",
+    "```\nunclosed",
+    "```py\nx = 1\n```",
+    "~~~\nfoo\n~~~",
+    "~~~py\nfoo\n~~~",
+    "```\na```b\n```",
+    "````\n```\n````",
+    "```py\n```\n```",
+    "  ```\n  缩进围栏\n  ```",
+    '```json\n{"a": [1,2], "b": "<x>"}\n```',
+    "```\n\n\n```",
+    "```python\n# 注释里有 *星号* 和 `反引号`\n```",
+    '```c++\nstd::cout << "x";\n```',
+    '```"><script>\nx\n```',
+    "```" + "z" * 40 + "\nx\n```",
     # 标题
-    "#", "# ", "#x", "# x", "###### x", "####### x", "# C#", "## Rust vs C#",
-    "# a #", "# a ##", "# ##", "#!/bin/sh", "# **粗标题**", "# `code`",
-    "# [链接](https://x.com)", "\t# 制表符标题",
+    "#",
+    "# ",
+    "#x",
+    "# x",
+    "###### x",
+    "####### x",
+    "# C#",
+    "## Rust vs C#",
+    "# a #",
+    "# a ##",
+    "# ##",
+    "#!/bin/sh",
+    "# **粗标题**",
+    "# `code`",
+    "# [链接](https://x.com)",
+    "\t# 制表符标题",
     # 列表 / 分隔线 / 引用
-    "- a", "* a", "+ a", "-", "- ", "  - 嵌套", "\t- 制表符缩进",
-    "- a\n  - b\n    - c", "1. 有序", "- **粗** 项", "---", "***", "___", "* * *",
-    "- - -", "-- -", "----------", "> q", "> ", ">", ">>", "> a\n>> b",
-    "> **粗引用**", "> ```\n> x\n> ```", "> - 引用里的列表", "  > 缩进引用",
+    "- a",
+    "* a",
+    "+ a",
+    "-",
+    "- ",
+    "  - 嵌套",
+    "\t- 制表符缩进",
+    "- a\n  - b\n    - c",
+    "1. 有序",
+    "- **粗** 项",
+    "---",
+    "***",
+    "___",
+    "* * *",
+    "- - -",
+    "-- -",
+    "----------",
+    "> q",
+    "> ",
+    ">",
+    ">>",
+    "> a\n>> b",
+    "> **粗引用**",
+    "> ```\n> x\n> ```",
+    "> - 引用里的列表",
+    "  > 缩进引用",
     # 表格
-    "|", "|\n|", "| a | b |", "| a | b |\n|---|---|\n| 1 | 2 |",
-    "| a |\n| **b** |", "|a|\n|`c`|\n|<x>|", "文本\n| a | b |\n|-|-|\n文本",
+    "|",
+    "|\n|",
+    "| a | b |",
+    "| a | b |\n|---|---|\n| 1 | 2 |",
+    "| a |\n| **b** |",
+    "|a|\n|`c`|\n|<x>|",
+    "文本\n| a | b |\n|-|-|\n文本",
     # 链接
-    "[a](https://x.com)", "[](https://x.com)", "[a]()", "[a](b)",
-    "[a](./local.md)", "[a](mailto:x@y.com)", "[a](tg://user?id=1)",
-    "[a](HTTPS://X.COM)", "[下划线](https://x.com/a_b_c)",
-    "[括号](https://x.com/a(b))", "[标题](https://x.com \"tooltip\")",
-    "![图](https://x.com/a.png)", "![](https://x.com/a.png)",
-    "[**粗标签**](https://x.com)", "[a](https://x.com/?a=1&b=2)",
-    "[a](https://x.com/<x>)", '[a](https://x.com/")', "[a\n](https://x.com)",
-    "[[a]](https://x.com)", "见 [文档](https://ex.com/a_b_c) 和 [另一个](./b.md)",
+    "[a](https://x.com)",
+    "[](https://x.com)",
+    "[a]()",
+    "[a](b)",
+    "[a](./local.md)",
+    "[a](mailto:x@y.com)",
+    "[a](tg://user?id=1)",
+    "[a](HTTPS://X.COM)",
+    "[下划线](https://x.com/a_b_c)",
+    "[括号](https://x.com/a(b))",
+    '[标题](https://x.com "tooltip")',
+    "![图](https://x.com/a.png)",
+    "![](https://x.com/a.png)",
+    "[**粗标签**](https://x.com)",
+    "[a](https://x.com/?a=1&b=2)",
+    "[a](https://x.com/<x>)",
+    '[a](https://x.com/")',
+    "[a\n](https://x.com)",
+    "[[a]](https://x.com)",
+    "见 [文档](https://ex.com/a_b_c) 和 [另一个](./b.md)",
     # LaTeX / 数学
-    r"$x^2 + y_1$", r"$$\frac{a}{b}$$", r"\(a\)", r"\[b\]", r"$a_i * b_j$",
+    r"$x^2 + y_1$",
+    r"$$\frac{a}{b}$$",
+    r"\(a\)",
+    r"\[b\]",
+    r"$a_i * b_j$",
     r"设 $f(x) = \sum_{i=1}^{n} x_i$，则 **结论**成立",
     # unicode
-    "😀", "😀" * 500, "a😀*b*😀c", "👨‍👩‍👧‍👦 家庭 emoji", "🇸🇬 旗帜",
-    "零宽\u200b空格", "\u200b‌‍﻿", "⁠word⁠",
-    "مرحبا بالعالم", "עברית ‏RTL‎ 混排", "**مرحبا**", "*عربي*",
-    "́̂ 组合符", "ｆｕｌｌｗｉｄｔｈ", "\x00", "\x00\x01", "\x000\x01",
-    "a\x001\x01b", "\x1b[31m颜色\x1b[0m", "\x07\x08\x0b\x0c",
+    "😀",
+    "😀" * 500,
+    "a😀*b*😀c",
+    "👨‍👩‍👧‍👦 家庭 emoji",
+    "🇸🇬 旗帜",
+    "零宽\u200b空格",
+    "\u200b‌‍﻿",
+    "⁠word⁠",
+    "مرحبا بالعالم",
+    "עברית ‏RTL‎ 混排",
+    "**مرحبا**",
+    "*عربي*",
+    "́̂ 组合符",
+    "ｆｕｌｌｗｉｄｔｈ",
+    "\x00",
+    "\x00\x01",
+    "\x000\x01",
+    "a\x001\x01b",
+    "\x1b[31m颜色\x1b[0m",
+    "\x07\x08\x0b\x0c",
     # 换行 / 空白
-    "a\r\nb", "a\rb", "a\n\rb", "行尾空格   \n下一行", " 不换行空格",
-    "　全角空格", "a b c",
+    "a\r\nb",
+    "a\rb",
+    "a\n\rb",
+    "行尾空格   \n下一行",
+    " 不换行空格",
+    "　全角空格",
+    "a b c",
     # 超长
-    "x" * 9000, "y " * 3000, ("很长的中文句子。" * 700),
+    "x" * 9000,
+    "y " * 3000,
+    ("很长的中文句子。" * 700),
     "\n".join(f"第 {i} 行 **粗** `code`" for i in range(300)),
     "```\n" + "\n".join(f"row {i}" for i in range(400)) + "\n```",
     "\n".join("| a | b |" for _ in range(400)),
-    "- 项\n" * 900, "---\n" * 1200, "> q\n" * 900,
+    "- 项\n" * 900,
+    "---\n" * 1200,
+    "> q\n" * 900,
     # 混合恶意
-    "**粗`代码**`", "`代码**粗`**", "[链接**粗](https://x.com)**",
-    "**[粗链接](https://x.com)**", "# 标题 `**混合**`",
+    "**粗`代码**`",
+    "`代码**粗`**",
+    "[链接**粗](https://x.com)**",
+    "**[粗链接](https://x.com)**",
+    "# 标题 `**混合**`",
     "> 引用 **粗** `code` [链](https://x.com) ~~删~~",
     "```\n**围栏里的星号不该加粗**\n```",
     "| **表格里的粗** | `代码` |\n|---|---|\n| [链](https://x.com) | ~~删~~ |",
@@ -170,14 +322,60 @@ def _session_texts(max_files: int = 160, max_lines: int = 400) -> list[str]:
 # ── ③ 随机拼接生成器 ─────────────────────────────────────────
 
 _FRAGMENTS = [
-    "**粗**", "*斜*", "`code`", "~~删~~", "***三星***", "**未闭合", "*未闭合",
-    "`未闭合", "~~未闭合", "***", "---", "___", "# 标题", "## C#", "- 项目",
-    "  - 嵌套项", "> 引用", ">> 双引用", "| a | b |", "|---|---|",
-    "[链接](https://x.com/a_b)", "[本地](./a.md)", "![图](https://x.com/i.png)",
-    "```py", "```", "~~~", "x = a * b", "a < b && c > d", "&amp;", "<div>",
-    "😀", "\u200b", "مرحبا", r"$x_i^2$", "\t缩进", "   ", "普通中文句子。",
-    "plain english words", "a" * 120, "|", "#", "*", "`", "~", "[", "]", "(", ")",
-    "!", "\\", "\"", "'", "\x00", "\x011",
+    "**粗**",
+    "*斜*",
+    "`code`",
+    "~~删~~",
+    "***三星***",
+    "**未闭合",
+    "*未闭合",
+    "`未闭合",
+    "~~未闭合",
+    "***",
+    "---",
+    "___",
+    "# 标题",
+    "## C#",
+    "- 项目",
+    "  - 嵌套项",
+    "> 引用",
+    ">> 双引用",
+    "| a | b |",
+    "|---|---|",
+    "[链接](https://x.com/a_b)",
+    "[本地](./a.md)",
+    "![图](https://x.com/i.png)",
+    "```py",
+    "```",
+    "~~~",
+    "x = a * b",
+    "a < b && c > d",
+    "&amp;",
+    "<div>",
+    "😀",
+    "\u200b",
+    "مرحبا",
+    r"$x_i^2$",
+    "\t缩进",
+    "   ",
+    "普通中文句子。",
+    "plain english words",
+    "a" * 120,
+    "|",
+    "#",
+    "*",
+    "`",
+    "~",
+    "[",
+    "]",
+    "(",
+    ")",
+    "!",
+    "\\",
+    '"',
+    "'",
+    "\x00",
+    "\x011",
 ]
 
 
@@ -235,7 +433,7 @@ def rendered_visible(rendered: str) -> str:
     a_href: list[str] = []
     pos = 0
     for m in _WELL_FORMED_TAG_RE.finditer(rendered):
-        pieces.append(rendered[pos:m.start()])
+        pieces.append(rendered[pos : m.start()])
         pos = m.end()
         closing, name, attrs = m.group(1), m.group(2), m.group(3)
         if name == "a" and not closing:
@@ -261,7 +459,7 @@ def _expand_links(line: str) -> str:
     def rep(m: re.Match) -> str:
         label, url = m.group(1), m.group(2)
         if re.match(r"^(https?|tg)://", url):
-            return f"{label or url} {url}"      # 渲染器：文字 = label or url，href = url
+            return f"{label or url} {url}"  # 渲染器：文字 = label or url，href = url
         return f"{label} {url}" if label else url
 
     line = tg_md._LINK_RE.sub(rep, line)
@@ -279,7 +477,7 @@ def expected_visible(md: str) -> str:
     while i < n:
         line = lines[i]
         opened = tg_md._fence_open(line)
-        if opened:                                  # 围栏标记行整行消失（含 lang）
+        if opened:  # 围栏标记行整行消失（含 lang）
             i += 1
             while i < n:
                 # 复用产品的判定：收尾 marker 必须同字符、**不短于开头**、无 info 串。
@@ -287,20 +485,20 @@ def expected_visible(md: str) -> str:
                 if tg_md._fence_closes(lines[i], opened):
                     i += 1
                     break
-                out.append(lines[i])                # 围栏内原样，不做任何 markdown 处理
+                out.append(lines[i])  # 围栏内原样，不做任何 markdown 处理
                 i += 1
             continue
         i += 1
-        if tg_md._TABLE_RE.match(line):             # 表格整块进 <pre>，原样
+        if tg_md._TABLE_RE.match(line):  # 表格整块进 <pre>，原样
             out.append(line if _in_table_block(lines, i - 1) else _expand_links(line))
             continue
         quote = tg_md._QUOTE_RE.match(line)
-        if quote:                                   # 引用里不再处理标题/列表/分隔线
+        if quote:  # 引用里不再处理标题/列表/分隔线
             out.append(_expand_links(quote.group(1)))
             continue
-        if line.strip() == ">":                     # 空引用行 → <blockquote></blockquote>
+        if line.strip() == ">":  # 空引用行 → <blockquote></blockquote>
             continue
-        if tg_md._HR_RE.match(line):                # → ──────────（在 _DROP_CHARS 里）
+        if tg_md._HR_RE.match(line):  # → ──────────（在 _DROP_CHARS 里）
             continue
         header = _HEADER_RE.match(line)
         if header:
@@ -315,7 +513,7 @@ def expected_visible(md: str) -> str:
             continue
         bullet = tg_md._BULLET_RE.match(line)
         if bullet:
-            out.append(_expand_links(line[bullet.end():]))
+            out.append(_expand_links(line[bullet.end() :]))
             continue
         out.append(_expand_links(line))
     return "\n".join(out)
@@ -335,14 +533,11 @@ def norm(text: str) -> str:
     # 控制字符：render_html 入口就 _CTRL_RE 剥掉了（BUG-1 的修法 —— 正文里的
     # \x00<数字>\x01 会撞上内部占位符，而且 Telegram 本来也显示不了这些字符），
     # 所以投影两侧都不算它们。
-    return "".join(
-        ch for ch in text
-        if not ch.isspace() and ch not in _DROP_CHARS
-        and not tg_md._CTRL_RE.match(ch)
-    )
+    return "".join(ch for ch in text if not ch.isspace() and ch not in _DROP_CHARS and not tg_md._CTRL_RE.match(ch))
 
 
 # ── 已知 bug 登记（每条都有下面的 xfail 最小复现）────────────
+
 
 def _known_placeholder_crash(md: str) -> bool:
     """BUG-1：正文里出现 `\\x00<数字>\\x01` 时撞上占位符，_restore 越界 IndexError。"""
@@ -375,14 +570,14 @@ def _known_fence_tracking(md: str) -> bool:
         if not m:
             continue
         if m.group(1) != "```":
-            return True                                  # ① 收尾/重开会写错 marker
-        split_open = not split_open                      # split_md 的规则
+            return True  # ① 收尾/重开会写错 marker
+        split_open = not split_open  # split_md 的规则
         if not r_open:
-            r_open, r_marker = True, m.group(1)          # render_html 的规则
+            r_open, r_marker = True, m.group(1)  # render_html 的规则
         elif m.group(1)[0] == r_marker[0] and not m.group(2).strip():
             r_open, r_marker = False, ""
         if split_open != r_open:
-            return True                                  # ② 状态岔开
+            return True  # ② 状态岔开
 
 
 def _known_hardcut(md: str, limit: int) -> bool:
@@ -402,6 +597,7 @@ def _repro(md: str, extra: str = "") -> str:
 
 # ── 不变式 ① 合法性 ───────────────────────────────────────────
 
+
 def test_render_never_raises():
     """渲染在发送路径上先于 API 调用，抛异常 = 整条消息发不出去（还不走纯文本兜底）。"""
     unexpected = []
@@ -411,7 +607,8 @@ def test_render_never_raises():
         except Exception as exc:
             unexpected.append((md, repr(exc)))
     assert not unexpected, f"渲染抛异常 {len(unexpected)} 例：" + "".join(
-        f"\n  {md[:200]!r} -> {e}" for md, e in unexpected[:5])
+        f"\n  {md[:200]!r} -> {e}" for md, e in unexpected[:5]
+    )
 
 
 def test_tags_always_balanced():
@@ -436,8 +633,7 @@ def test_only_whitelisted_tag_names():
         for name in _ANY_TAG_RE.findall(out):
             if name not in tg_md._VOID_OK:
                 bad.append((md, name))
-    assert not bad, "出现白名单外的标签：" + "".join(
-        f"\n  <{n}> ← {m[:200]!r}" for m, n in bad[:5])
+    assert not bad, "出现白名单外的标签：" + "".join(f"\n  <{n}> ← {m[:200]!r}" for m, n in bad[:5])
 
 
 def test_render_output_has_no_stray_angle_or_amp():
@@ -455,6 +651,7 @@ def test_render_output_has_no_stray_angle_or_amp():
 
 # ── 不变式 ② 内容不丢 ────────────────────────────────────────
 
+
 def test_no_visible_content_lost():
     bad = []
     for md in SAMPLES:
@@ -466,8 +663,8 @@ def test_no_visible_content_lost():
             continue
         bad.append((md, got, want))
     assert not bad, f"可见文字与原文不一致 {len(bad)} 例：" + "".join(
-        _repro(m, f"投影(渲染)={g[:200]!r}\n投影(原文)={w[:200]!r}")
-        for m, g, w in bad[:3])
+        _repro(m, f"投影(渲染)={g[:200]!r}\n投影(原文)={w[:200]!r}") for m, g, w in bad[:3]
+    )
 
 
 def test_projection_is_not_vacuous():
@@ -475,10 +672,12 @@ def test_projection_is_not_vacuous():
     md = "banana **粗** `code` [链](https://x.com/a_b) 表格|管道"
     good = norm(rendered_visible(render_html(md)))
     assert good == norm(expected_visible(md))
-    for broken in (render_html(md).replace("a", ""),          # 丢字母
-                   render_html(md).replace("_", ""),          # 丢 URL 里的下划线
-                   render_html(md).replace("|", ""),          # 丢表格管道
-                   render_html(md) + "多出来的字"):            # 多内容
+    for broken in (
+        render_html(md).replace("a", ""),  # 丢字母
+        render_html(md).replace("_", ""),  # 丢 URL 里的下划线
+        render_html(md).replace("|", ""),  # 丢表格管道
+        render_html(md) + "多出来的字",
+    ):  # 多内容
         assert norm(rendered_visible(broken)) != norm(expected_visible(md))
 
 
@@ -526,8 +725,7 @@ def test_split_chunk_length():
         for chunk in split_md(md, limit):
             if len(chunk) > limit:
                 bad.append((md, limit, len(chunk)))
-    assert not bad, "分段长度超限：" + "".join(
-        f"\n  limit={l} 段长={n} ← {m[:120]!r}" for m, l, n in bad[:5])
+    assert not bad, "分段长度超限：" + "".join(f"\n  limit={l} 段长={n} ← {m[:120]!r}" for m, l, n in bad[:5])
 
 
 def test_split_preserves_characters():
@@ -541,8 +739,7 @@ def test_split_preserves_characters():
         chunks = split_md(md, limit)
         flat = md.replace("\r\n", "\n").replace("\r", "\n")
         want = Counter(c for c in flat if not c.isspace() and c != "`")
-        got = Counter(c for chunk in chunks for c in chunk
-                      if not c.isspace() and c != "`")
+        got = Counter(c for chunk in chunks for c in chunk if not c.isspace() and c != "`")
         missing = want - got
         if missing:
             lost.append((md, limit, dict(itertools.islice(missing.items(), 6))))
@@ -562,14 +759,13 @@ def test_split_preserves_characters():
                 if m:
                     # 重开时写的是 _sanitize_lang(info)（非法字符剔掉 + 截断 20）
                     lang = tg_md._sanitize_lang(m.group(2))
-                    allowed.update(c for c in lang * (2 * len(chunks))
-                                   if not c.isspace() and c != "`")
+                    allowed.update(c for c in lang * (2 * len(chunks)) if not c.isspace() and c != "`")
             if extra - allowed:
                 grown.append((md, limit, dict(itertools.islice((extra - allowed).items(), 6))))
-    assert not lost, "分段丢字符：" + "".join(
-        f"\n  limit={l} 丢了={d} ← {m[:120]!r}" for m, l, d in lost[:5])
+    assert not lost, "分段丢字符：" + "".join(f"\n  limit={l} 丢了={d} ← {m[:120]!r}" for m, l, d in lost[:5])
     assert not grown, "分段多出了非围栏标记的字符：" + "".join(
-        f"\n  limit={l} 多了={d} ← {m[:120]!r}" for m, l, d in grown[:5])
+        f"\n  limit={l} 多了={d} ← {m[:120]!r}" for m, l, d in grown[:5]
+    )
 
 
 def test_split_exact_rejoin_for_plain_text():
@@ -582,12 +778,11 @@ def test_split_exact_rejoin_for_plain_text():
         if any(len(line) > limit - 8 for line in norm_md.split("\n")):
             continue
         if not norm_md.strip() or "\n\n" in norm_md or norm_md != norm_md.strip("\n"):
-            continue                      # 空白段会被 `if c.strip()` 丢掉，另有单测
+            continue  # 空白段会被 `if c.strip()` 丢掉，另有单测
         chunks = split_md(norm_md, limit)
         if "\n".join(chunks) != norm_md:
             bad.append((md, limit))
-    assert not bad, "纯文本分段拼不回原文：" + "".join(
-        f"\n  limit={l} ← {m[:120]!r}" for m, l in bad[:5])
+    assert not bad, "纯文本分段拼不回原文：" + "".join(f"\n  limit={l} ← {m[:120]!r}" for m, l in bad[:5])
 
 
 def _ends_inside_fence(text: str) -> bool:
@@ -614,7 +809,7 @@ def test_split_leaves_no_chunk_inside_a_fence():
     known = 0
     for md, limit in SPLIT_CASES:
         if _ends_inside_fence(md):
-            continue            # 原文自己就没闭合（流式中途很常见），不是分段的锅
+            continue  # 原文自己就没闭合（流式中途很常见），不是分段的锅
         for chunk in split_md(md, limit):
             if _ends_inside_fence(chunk):
                 if _known_fence_tracking(md) or _known_hardcut(md, limit):
@@ -623,7 +818,8 @@ def test_split_leaves_no_chunk_inside_a_fence():
                     bad.append((md, limit, chunk))
                 break
     assert not bad, "分段后有段落停在围栏里：" + "".join(
-        f"\n  limit={l} 段={c[:80]!r} ← {m[:120]!r}" for m, l, c in bad[:3])
+        f"\n  limit={l} 段={c[:80]!r} ← {m[:120]!r}" for m, l, c in bad[:3]
+    )
     assert known, "BUG-3 的样本没进语料，检查生成器"
 
 
@@ -638,8 +834,7 @@ def test_split_chunks_render_legally():
             if not tg_md._tags_balanced(out):
                 bad.append((md, limit, chunk))
                 break
-    assert not bad, "分段渲染出非法 HTML：" + "".join(
-        f"\n  limit={l} 段={c[:120]!r}" for _, l, c in bad[:3])
+    assert not bad, "分段渲染出非法 HTML：" + "".join(f"\n  limit={l} 段={c[:120]!r}" for _, l, c in bad[:3])
 
 
 def _hr_inflation(chunk: str) -> int:
@@ -662,7 +857,8 @@ def test_rendered_chunk_fits_telegram_limit():
             if visible > tg_md.TG_TEXT_LIMIT:
                 bad.append((md, len(chunk), visible))
     assert not bad, "分段渲染后超出 Telegram 的 4096：" + "".join(
-        f"\n  段长={n} 可见={v} ← {m[:120]!r}" for m, n, v in bad[:5])
+        f"\n  段长={n} 可见={v} ← {m[:120]!r}" for m, n, v in bad[:5]
+    )
 
 
 _TAIL_MARK = "…（前文略）\n"
@@ -690,7 +886,8 @@ def test_tail_length_and_fence():
                 if not first_line.startswith(state[0]):
                     bad.append(("围栏", md, limit, out[:40]))
     assert not bad, "tail_md 违反不变式：" + "".join(
-        f"\n  {k} limit={l} 值={n} ← {m[:100]!r}" for k, m, l, n in bad[:5])
+        f"\n  {k} limit={l} 值={n} ← {m[:100]!r}" for k, m, l, n in bad[:5]
+    )
 
 
 def test_tail_keeps_the_tail():
@@ -705,11 +902,10 @@ def test_tail_keeps_the_tail():
         if limit < 400:
             continue
         out = tail_md(md, limit)
-        tail = md[-20:]         # tail_md 不做 CRLF 归一，比较也别做
+        tail = md[-20:]  # tail_md 不做 CRLF 归一，比较也别做
         if tail and tail not in out:
             bad.append((md, limit))
-    assert not bad, "tail_md 把尾巴切没了：" + "".join(
-        f"\n  limit={l} ← {m[-80:]!r}" for m, l in bad[:5])
+    assert not bad, "tail_md 把尾巴切没了：" + "".join(f"\n  limit={l} ← {m[-80:]!r}" for m, l in bad[:5])
 
 
 def test_tail_renders_legally():
@@ -720,11 +916,11 @@ def test_tail_renders_legally():
         out = render_html(tail_md(md, limit))
         if not tg_md._tags_balanced(out):
             bad.append((md, limit))
-    assert not bad, "tail_md 的结果渲染出非法 HTML：" + "".join(
-        f"\n  limit={l} ← {m[:120]!r}" for m, l in bad[:3])
+    assert not bad, "tail_md 的结果渲染出非法 HTML：" + "".join(f"\n  limit={l} ← {m[:120]!r}" for m, l in bad[:3])
 
 
 # ── 已知 bug 的最小复现（修好后会变 XPASS，届时删掉登记项）──
+
 
 def test_bug1_placeholder_collision_is_fixed():
     """正文里的 \\x00<数字>\\x01 曾撞上内部占位符 → IndexError，整条消息发不出去。"""
@@ -745,7 +941,7 @@ def test_bug3a_tilde_fence_is_closed_with_tildes():
 
 def test_bug3b_info_string_line_inside_fence_is_content():
     md = "```\n" + "a" * 10 + "\n```py\n" + "b" * 10 + "\n```"
-    assert not _ends_inside_fence(md)          # render_html 眼里它是闭合的
+    assert not _ends_inside_fence(md)  # render_html 眼里它是闭合的
     chunks = split_md(md, 25)
     assert not any(_ends_inside_fence(c) for c in chunks)
     # 而且原文已经闭合了，末段还会被凭空补一个 ``` 出来
@@ -761,7 +957,7 @@ def test_bug4_fence_budget_is_accounted_for():
 
 
 def test_bug5_hardcut_does_not_leak_an_open_fence():
-    md = "``` " + "说明" * 40 + " `code`"          # info 串里有反引号 → 本来不是围栏
+    md = "``` " + "说明" * 40 + " `code`"  # info 串里有反引号 → 本来不是围栏
     assert not _ends_inside_fence(md)
     assert not any(_ends_inside_fence(c) for c in split_md(md, 60))
 
@@ -787,7 +983,7 @@ def test_bug7_tail_md_reopens_the_original_marker():
 
 _LIVE = os.environ.get("TG_FUZZ_LIVE") == "1"
 _LIVE_MAX = 200
-_LIVE_QPS_SLEEP = 0.55        # ≤2 QPS，别把 bot 撞进 429
+_LIVE_QPS_SLEEP = 0.55  # ≤2 QPS，别把 bot 撞进 429
 
 
 def _bot_token() -> str:
@@ -809,11 +1005,10 @@ def _boundary_score(rendered: str) -> int:
     if not names:
         return 0
     counts = Counter(names)
-    score += 3 * sum(1 for n, c in counts.items() if c > 2)     # 同名标签多次
-    for empty in ("<code></code>", "<pre></pre>", "<blockquote></blockquote>",
-                  "<b></b>", "<i></i>", "<s></s>"):
+    score += 3 * sum(1 for n, c in counts.items() if c > 2)  # 同名标签多次
+    for empty in ("<code></code>", "<pre></pre>", "<blockquote></blockquote>", "<b></b>", "<i></i>", "<s></s>"):
         if empty in rendered:
-            score += 5                                          # 空实体
+            score += 5  # 空实体
     score += 4 * len(re.findall(r"<b>[^<]*<b>|<i>[^<]*<i>|<s>[^<]*<s>", rendered))
     score += 3 * rendered.count('class="language-')
     score += 2 * rendered.count("<blockquote>")
@@ -843,9 +1038,9 @@ def _live_payloads() -> list[tuple[str, str]]:
         seen.add(out)
         scored.append((_boundary_score(out), md, out))
     scored.sort(key=lambda t: -t[0])
-    picked = scored[:_LIVE_MAX - 40]
+    picked = scored[: _LIVE_MAX - 40]
     rng = random.Random(_SEED + 2)
-    rest = [s for s in scored[_LIVE_MAX - 40:] if s[0] > 0]
+    rest = [s for s in scored[_LIVE_MAX - 40 :] if s[0] > 0]
     picked += rng.sample(rest, min(40, len(rest)))
     return [(md, out) for _, md, out in picked]
 
@@ -854,10 +1049,10 @@ def _live_payloads() -> list[tuple[str, str]]:
 def test_live_telegram_parses_every_rendered_sample():
     """chat_id=1 一定不存在，但 Telegram 会**先解析 entities**：
 
-        "chat not found"          → HTML 合法（我们要的结果）
-        "can't parse entities"    → 渲染有 bug
-        "unsupported start tag"   → 同上
-        "message is too long"     → 长度不变式有 bug
+    "chat not found"          → HTML 合法（我们要的结果）
+    "can't parse entities"    → 渲染有 bug
+    "unsupported start tag"   → 同上
+    "message is too long"     → 长度不变式有 bug
     """
     import urllib.error
     import urllib.request
@@ -873,18 +1068,16 @@ def test_live_telegram_parses_every_rendered_sample():
     failures: list[tuple[str, str, str]] = []
     ok = 0
     for md, rendered in payloads:
-        body = json.dumps({
-            "chat_id": 1, "text": rendered, "parse_mode": "HTML",
-            "link_preview_options": {"is_disabled": True},
-        }).encode()
-        req = urllib.request.Request(
-            url, data=body, headers={"Content-Type": "application/json"})
+        body = json.dumps(
+            {"chat_id": 1, "text": rendered, "parse_mode": "HTML", "link_preview_options": {"is_disabled": True}}
+        ).encode()
+        req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"})
         try:
             with urllib.request.urlopen(req, timeout=20) as resp:
                 desc = json.loads(resp.read()).get("description", "")
         except urllib.error.HTTPError as e:
             desc = json.loads(e.read() or b"{}").get("description", "")
-        except OSError as e:                      # 网络抖动：不算渲染 bug
+        except OSError as e:  # 网络抖动：不算渲染 bug
             pytest.skip(f"Telegram 不可达：{type(e).__name__}")
         low = desc.lower()
         if "chat not found" in low:
@@ -896,6 +1089,6 @@ def test_live_telegram_parses_every_rendered_sample():
         time.sleep(_LIVE_QPS_SLEEP)
 
     assert not failures, f"真 parser 拒了 {len(failures)}/{len(payloads)} 条：" + "".join(
-        f"\n  输入 {m[:160]!r}\n  渲染 {r[:200]!r}\n  报错 {d}"
-        for m, r, d in failures[:8])
+        f"\n  输入 {m[:160]!r}\n  渲染 {r[:200]!r}\n  报错 {d}" for m, r, d in failures[:8]
+    )
     assert ok == len(payloads)

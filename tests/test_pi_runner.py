@@ -91,13 +91,24 @@ def _j(obj):
 
 
 def _usage(inp, out, cache_read=0, cost=0.001):
-    return {"input": inp, "output": out, "cacheRead": cache_read, "cacheWrite": 0,
-            "totalTokens": inp + out + cache_read, "cost": {"total": cost}}
+    return {
+        "input": inp,
+        "output": out,
+        "cacheRead": cache_read,
+        "cacheWrite": 0,
+        "totalTokens": inp + out + cache_read,
+        "cost": {"total": cost},
+    }
 
 
 def _delta(text):
-    return _j({"type": "message_update", "usage": {},
-               "assistantMessageEvent": {"type": "text_delta", "contentIndex": 0, "delta": text}})
+    return _j(
+        {
+            "type": "message_update",
+            "usage": {},
+            "assistantMessageEvent": {"type": "text_delta", "contentIndex": 0, "delta": text},
+        }
+    )
 
 
 # 照 pi 1.5.2 `--mode json` 实测输出裁剪：先说一句、调 bash、调 cc-lark MCP，最后收尾
@@ -107,26 +118,65 @@ STREAM = [
     _j({"type": "message_start", "message": {"role": "user", "content": [{"type": "text", "text": "hi"}]}}),
     _j({"type": "message_start", "message": {"role": "assistant", "content": [], "stopReason": "pending"}}),
     _delta("先看看"),
-    _j({"type": "message_update", "usage": {},
-        "assistantMessageEvent": {"type": "thinking_delta", "contentIndex": 0, "delta": "内心戏"}}),
-    _j({"type": "message_end", "message": {
-        "role": "assistant", "stopReason": "toolUse", "usage": _usage(6000, 20, cost=0.0046),
-        "content": [{"type": "text", "text": "先看看"},
-                    {"type": "toolCall", "id": "call_1", "name": "bash", "arguments": {"command": "ls"}}]}}),
+    _j(
+        {
+            "type": "message_update",
+            "usage": {},
+            "assistantMessageEvent": {"type": "thinking_delta", "contentIndex": 0, "delta": "内心戏"},
+        }
+    ),
+    _j(
+        {
+            "type": "message_end",
+            "message": {
+                "role": "assistant",
+                "stopReason": "toolUse",
+                "usage": _usage(6000, 20, cost=0.0046),
+                "content": [
+                    {"type": "text", "text": "先看看"},
+                    {"type": "toolCall", "id": "call_1", "name": "bash", "arguments": {"command": "ls"}},
+                ],
+            },
+        }
+    ),
     _j({"type": "tool_execution_start", "toolCallId": "call_1", "toolName": "bash", "args": {"command": "ls"}}),
-    _j({"type": "tool_execution_end", "toolCallId": "call_1", "toolName": "bash", "isError": False,
-        "result": {"content": [{"type": "text", "text": "a\n"}],
-                   "structuredContent": {"output": "a\n", "exit_code": 0}}}),
+    _j(
+        {
+            "type": "tool_execution_end",
+            "toolCallId": "call_1",
+            "toolName": "bash",
+            "isError": False,
+            "result": {
+                "content": [{"type": "text", "text": "a\n"}],
+                "structuredContent": {"output": "a\n", "exit_code": 0},
+            },
+        }
+    ),
     _j({"type": "tool_execution_start", "toolCallId": "call_2", "toolName": "mcp__cc_lark__list_crons", "args": {}}),
-    _j({"type": "tool_execution_end", "toolCallId": "call_2", "toolName": "mcp__cc_lark__list_crons",
-        "isError": False, "result": {"content": [{"type": "text", "text": "none"}]}}),
+    _j(
+        {
+            "type": "tool_execution_end",
+            "toolCallId": "call_2",
+            "toolName": "mcp__cc_lark__list_crons",
+            "isError": False,
+            "result": {"content": [{"type": "text", "text": "none"}]},
+        }
+    ),
     _j({"type": "tool_execution_start", "toolCallId": "call_3", "toolName": "find", "args": {"pattern": "*.py"}}),
     _j({"type": "message_start", "message": {"role": "assistant", "content": [], "stopReason": "pending"}}),
     _delta("搞定"),
     _delta("了"),
-    _j({"type": "message_end", "message": {
-        "role": "assistant", "stopReason": "stop", "usage": _usage(2000, 10, cache_read=4000, cost=0.0019),
-        "content": [{"type": "text", "text": "搞定了"}]}}),
+    _j(
+        {
+            "type": "message_end",
+            "message": {
+                "role": "assistant",
+                "stopReason": "stop",
+                "usage": _usage(2000, 10, cache_read=4000, cost=0.0019),
+                "content": [{"type": "text", "text": "搞定了"}],
+            },
+        }
+    ),
     _j({"type": "agent_end", "messages": [], "willRetry": False}),
     _j({"type": "agent_settled", "aborted": False}),
 ]
@@ -167,14 +217,17 @@ def test_streams_text_tools_and_usage(monkeypatch, sessions):
     captured, chunks, tools, usages = {}, [], [], []
     _patch_exec(monkeypatch, [FakeProc(STREAM)], captured)
     text, sid, fallback = _run(
-        sessions,
-        on_text_chunk=chunks.append, on_tool_use=lambda n, i: tools.append((n, i)), on_usage=usages.append,
+        sessions, on_text_chunk=chunks.append, on_tool_use=lambda n, i: tools.append((n, i)), on_usage=usages.append
     )
     assert (text, sid, fallback) == ("搞定了", SID, False)
     # 两条 assistant 消息之间补空行；thinking 不进正文
     assert "".join(chunks) == "先看看\n\n搞定了"
     assert [(i.pop("_cc_call_id"), i.pop("_cc_call_end")) for _, i in tools] == [
-        ("call_1", False), ("call_1", True), ("call_2", False), ("call_2", True), ("call_3", False),
+        ("call_1", False),
+        ("call_1", True),
+        ("call_2", False),
+        ("call_2", True),
+        ("call_3", False),
     ]
     assert tools == [
         ("bash", {"command": "ls"}),
@@ -199,7 +252,11 @@ def test_builds_expected_argv_and_env(monkeypatch, sessions):
     monkeypatch.setenv("AGY_API_KEY", "gem-key")
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     _run(
-        sessions, model="pi-neon", effort="max", pi_bin="/opt/pi", append_system_prompt="SYS",
+        sessions,
+        model="pi-neon",
+        effort="max",
+        pi_bin="/opt/pi",
+        append_system_prompt="SYS",
         extra_env={"CC_LARK_THREAD_ID": "omt_p", "CC_LARK_PROFILE": "main", "CC_LARK_CONTROL_TOKEN": "x"},
     )
     call = captured["calls"][0]
@@ -284,11 +341,14 @@ def test_session_whose_folder_is_gone_moves_to_the_current_one(monkeypatch, sess
     assert lines[1:] == ['{"type":"message","id":"a"}']
 
 
-@pytest.mark.parametrize("stderr", [
-    b"No session found matching 'x'",
-    b"Error: Session file is not a valid pi session: /x.jsonl",
-    b"Stored session working directory does not exist: /gone",
-])
+@pytest.mark.parametrize(
+    "stderr",
+    [
+        b"No session found matching 'x'",
+        b"Error: Session file is not a valid pi session: /x.jsonl",
+        b"Stored session working directory does not exist: /gone",
+    ],
+)
 def test_resume_rejected_by_pi_retries_fresh(monkeypatch, sessions, stderr):
     _write_session(sessions, f"x_{SID}.jsonl")
     captured = {}
@@ -304,17 +364,29 @@ def test_parallel_tools_report_each_result_once(monkeypatch, sessions):
         STREAM[0],
         _j({"type": "tool_execution_start", "toolCallId": "a", "toolName": "bash", "args": {"command": "echo 1"}}),
         _j({"type": "tool_execution_start", "toolCallId": "b", "toolName": "read", "args": {"path": "/x"}}),
-        _j({"type": "tool_execution_end", "toolCallId": "a", "toolName": "bash", "isError": False,
-            "result": {"structuredContent": {"exit_code": 0}}}),
+        _j(
+            {
+                "type": "tool_execution_end",
+                "toolCallId": "a",
+                "toolName": "bash",
+                "isError": False,
+                "result": {"structuredContent": {"exit_code": 0}},
+            }
+        ),
         _j({"type": "tool_execution_end", "toolCallId": "b", "toolName": "read", "isError": True, "result": {}}),
         _j({"type": "tool_execution_end", "toolCallId": "a", "toolName": "bash"}),
-        STREAM[-3], STREAM[-2], STREAM[-1],
+        STREAM[-3],
+        STREAM[-2],
+        STREAM[-1],
     ]
     tools = []
     _patch_exec(monkeypatch, [FakeProc(stream)], {})
     _run(sessions, on_tool_use=lambda n, i: tools.append((n, i)))
     assert [(i.pop("_cc_call_id"), i.pop("_cc_call_end")) for _, i in tools] == [
-        ("a", False), ("b", False), ("a", True), ("b", True),
+        ("a", False),
+        ("b", False),
+        ("a", True),
+        ("b", True),
     ]
     assert tools == [
         ("bash", {"command": "echo 1"}),
@@ -328,8 +400,17 @@ def test_model_error_is_raised_with_session(monkeypatch, sessions):
     stream = [
         STREAM[0],
         _j({"type": "message_start", "message": {"role": "assistant", "content": []}}),
-        _j({"type": "message_end", "message": {"role": "assistant", "stopReason": "error", "content": [],
-                                               "errorMessage": "503 overloaded"}}),
+        _j(
+            {
+                "type": "message_end",
+                "message": {
+                    "role": "assistant",
+                    "stopReason": "error",
+                    "content": [],
+                    "errorMessage": "503 overloaded",
+                },
+            }
+        ),
         _j({"type": "agent_settled", "aborted": False}),
     ]
     _patch_exec(monkeypatch, [FakeProc(stream)], {})
@@ -343,11 +424,19 @@ def test_model_error_is_raised_with_session(monkeypatch, sessions):
 def test_error_then_successful_retry_is_not_an_error(monkeypatch, sessions):
     stream = [
         STREAM[0],
-        _j({"type": "message_end", "message": {"role": "assistant", "stopReason": "error", "content": [],
-                                               "errorMessage": "529"}}),
+        _j(
+            {
+                "type": "message_end",
+                "message": {"role": "assistant", "stopReason": "error", "content": [], "errorMessage": "529"},
+            }
+        ),
         _j({"type": "auto_retry_start", "attempt": 1, "maxAttempts": 3, "errorMessage": "529"}),
-        _j({"type": "message_end", "message": {"role": "assistant", "stopReason": "stop",
-                                               "content": [{"type": "text", "text": "ok"}]}}),
+        _j(
+            {
+                "type": "message_end",
+                "message": {"role": "assistant", "stopReason": "stop", "content": [{"type": "text", "text": "ok"}]},
+            }
+        ),
     ]
     _patch_exec(monkeypatch, [FakeProc(stream)], {})
     text, _, _ = _run(sessions)
@@ -385,8 +474,10 @@ def test_session_cost_sums_assistant_messages(sessions):
     with open(path, "w") as fh:
         fh.write(json.dumps({"type": "session", "id": SID}) + "\n")
         for c in (0.01, 0.02):
-            fh.write(json.dumps({"type": "message", "message": {"role": "assistant",
-                                                                "usage": {"cost": {"total": c}}}}) + "\n")
+            fh.write(
+                json.dumps({"type": "message", "message": {"role": "assistant", "usage": {"cost": {"total": c}}}})
+                + "\n"
+            )
         fh.write(json.dumps({"type": "message", "message": {"role": "user", "content": "assistant"}}) + "\n")
     assert pi_runner.session_cost(SID, sessions) == pytest.approx(0.03)
     assert pi_runner.session_cost("missing-session-id", sessions) is None
@@ -394,6 +485,7 @@ def test_session_cost_sums_assistant_messages(sessions):
 
 def test_model_list_matches_bot_config():
     import bot_config
+
     assert set(pi_runner.PI_GEMINI_MODELS) == set(bot_config.PI_MODELS)
     assert pi_runner.DEFAULT_MODEL == "google/gemini-3.8-flash"
 
@@ -445,9 +537,19 @@ def test_extension_file_registers_models_and_servers():
 @pytest.fixture
 def local(monkeypatch):
     monkeypatch.setenv("PI_LOCAL_MODELS", "qwen36-uncensored, Other:7b")
-    for k in ("PI_LOCAL_PROVIDER", "PI_LOCAL_BASE_URL", "PI_LOCAL_API_KEY_ENV", "PI_LOCAL_CONTEXT_WINDOW",
-              "PI_LOCAL_MAX_TOKENS", "PI_LOCAL_VISION", "PI_LOCAL_COST", "PI_LOCAL_EXTRA_BODY",
-              "PI_CONTEXT_WINDOW", "PI_MODEL", "MAIN_PI_MODEL"):
+    for k in (
+        "PI_LOCAL_PROVIDER",
+        "PI_LOCAL_BASE_URL",
+        "PI_LOCAL_API_KEY_ENV",
+        "PI_LOCAL_CONTEXT_WINDOW",
+        "PI_LOCAL_MAX_TOKENS",
+        "PI_LOCAL_VISION",
+        "PI_LOCAL_COST",
+        "PI_LOCAL_EXTRA_BODY",
+        "PI_CONTEXT_WINDOW",
+        "PI_MODEL",
+        "MAIN_PI_MODEL",
+    ):
         monkeypatch.delenv(k, raising=False)
 
 
@@ -495,7 +597,12 @@ def test_local_provider_cost_and_extra_body(local, monkeypatch):
     monkeypatch.setenv("PI_LOCAL_COST", "0.33, 1.32,0.00825")
     monkeypatch.setenv("PI_LOCAL_EXTRA_BODY", '{"venice_parameters":{"include_venice_system_prompt":false}}')
     cfg = pi_runner.local_provider_config()
-    assert cfg["config"]["models"][0]["cost"] == {"input": 0.33, "output": 1.32, "cacheRead": 0.00825, "cacheWrite": 0.0}
+    assert cfg["config"]["models"][0]["cost"] == {
+        "input": 0.33,
+        "output": 1.32,
+        "cacheRead": 0.00825,
+        "cacheWrite": 0.0,
+    }
     # 每个模型一份，别共用同一个 dict
     assert cfg["config"]["models"][0]["cost"] is not cfg["config"]["models"][1]["cost"]
     assert cfg["extraBody"] == {"venice_parameters": {"include_venice_system_prompt": False}}
@@ -516,6 +623,7 @@ def test_local_provider_bad_extra_body_ignored(local, monkeypatch, body):
 
 def test_local_model_resolution(local, monkeypatch):
     import bot_config
+
     # 裸 id、带前缀、大小写都认，统一成 ollama/<配置里的原样 id>
     assert bot_config.normalize_model_for_runner("qwen36-uncensored", "pi") == "ollama/qwen36-uncensored"
     assert bot_config.normalize_model_for_runner("ollama/other:7B", "pi") == "ollama/Other:7b"
@@ -556,7 +664,8 @@ def test_model_buttons_local_first_and_gemini_only_with_key(local, monkeypatch):
     monkeypatch.delenv("AGY_API_KEY", raising=False)
     monkeypatch.delenv("PI_GEMINI_KEY_FROM", raising=False)
     assert pi_runner.model_buttons() == [
-        ("ollama/qwen36-uncensored", "🖥️ qwen36-uncensored"), ("ollama/Other:7b", "🖥️ Other:7b"),
+        ("ollama/qwen36-uncensored", "🖥️ qwen36-uncensored"),
+        ("ollama/Other:7b", "🖥️ Other:7b"),
     ]
     monkeypatch.setenv("AGY_API_KEY", "k")
     btns = pi_runner.model_buttons()
@@ -605,6 +714,7 @@ def two_providers(monkeypatch):
 
 def test_two_providers_registered_with_own_settings(two_providers):
     from bot_config import pi_local_providers
+
     assert pi_local_providers() == ("lebrel", "venice")
     cfgs = {c["provider"]: c for c in pi_runner.local_provider_configs()}
     assert list(cfgs) == ["lebrel", "venice"]
@@ -619,16 +729,27 @@ def test_two_providers_registered_with_own_settings(two_providers):
 
 def test_two_providers_model_ids_and_buttons(two_providers):
     from bot_config import normalize_model_for_runner, pi_local_ref
+
     # Lebrel 的 id 自己带斜杠：provider/id 和裸 id 都认
-    assert pi_local_ref("lebrel/lebrel/deepseek-v4.1-flash-uncensored") == ("lebrel", "lebrel/deepseek-v4.1-flash-uncensored")
+    assert pi_local_ref("lebrel/lebrel/deepseek-v4.1-flash-uncensored") == (
+        "lebrel",
+        "lebrel/deepseek-v4.1-flash-uncensored",
+    )
     assert pi_local_ref("lebrel/deepseek-v4.1-flash-uncensored") == ("lebrel", "lebrel/deepseek-v4.1-flash-uncensored")
-    assert pi_local_ref("venice/deepseek-v4-1-flash-1017-uncensored") == ("venice", "deepseek-v4-1-flash-1017-uncensored")
+    assert pi_local_ref("venice/deepseek-v4-1-flash-1017-uncensored") == (
+        "venice",
+        "deepseek-v4-1-flash-1017-uncensored",
+    )
     assert pi_local_ref("deepseek-v4-1-flash-1017-uncensored") == ("venice", "deepseek-v4-1-flash-1017-uncensored")
     assert pi_local_ref("venice/lebrel/deepseek-v4.1-flash-uncensored") is None
-    assert normalize_model_for_runner("venice/deepseek-v4-1-flash-1017-uncensored", "pi") == \
-        "venice/deepseek-v4-1-flash-1017-uncensored"
-    assert normalize_model_for_runner("lebrel/deepseek-v4.1-flash-uncensored", "pi") == \
-        "lebrel/lebrel/deepseek-v4.1-flash-uncensored"
+    assert (
+        normalize_model_for_runner("venice/deepseek-v4-1-flash-1017-uncensored", "pi")
+        == "venice/deepseek-v4-1-flash-1017-uncensored"
+    )
+    assert (
+        normalize_model_for_runner("lebrel/deepseek-v4.1-flash-uncensored", "pi")
+        == "lebrel/lebrel/deepseek-v4.1-flash-uncensored"
+    )
     assert pi_runner.model_buttons() == [
         ("lebrel/lebrel/deepseek-v4.1-flash-uncensored", "🐕 Lebrel"),
         ("venice/deepseek-v4-1-flash-1017-uncensored", "🐋 Venice"),
@@ -641,7 +762,8 @@ def test_two_providers_model_ids_and_buttons(two_providers):
 def test_two_providers_default_label_names_provider(two_providers, monkeypatch):
     monkeypatch.delenv("PI_LOCAL_LABEL")
     assert pi_runner.model_buttons()[0] == (
-        "lebrel/lebrel/deepseek-v4.1-flash-uncensored", "🖥️ Lebrel · lebrel/deepseek-v4.1-flash-uncensored",
+        "lebrel/lebrel/deepseek-v4.1-flash-uncensored",
+        "🖥️ Lebrel · lebrel/deepseek-v4.1-flash-uncensored",
     )
 
 
@@ -680,7 +802,8 @@ def test_balance_lines(two_providers, monkeypatch):
     assert pi_runner.local_balance_lines() == [
         "💰 Lebrel 余额 $12.35 · 现在免费（到 03:00）",
         "💰 Venice 余额 [后台查看](https://venice.ai/settings/api)"
-        if os.getenv("PI_LOCAL_VENICE_BALANCE_URL") else "💰 Venice 余额 查不到",
+        if os.getenv("PI_LOCAL_VENICE_BALANCE_URL")
+        else "💰 Venice 余额 查不到",
     ]
 
 
@@ -694,7 +817,8 @@ def test_gemini_buttons_can_be_hidden_when_local_models_exist(two_providers, mon
     assert ("pi-neon", "✴️ Gemini 4 Neon") in pi_runner.model_buttons()
     monkeypatch.setenv("PI_GEMINI_BUTTONS", "0")
     assert [a for a, _ in pi_runner.model_buttons()] == [
-        "lebrel/lebrel/deepseek-v4.1-flash-uncensored", "venice/deepseek-v4-1-flash-1017-uncensored",
+        "lebrel/lebrel/deepseek-v4.1-flash-uncensored",
+        "venice/deepseek-v4-1-flash-1017-uncensored",
     ]
     # 一个本地模型都没有时照样摆 Gemini，免得面板空了
     for k in ("PI_LOCAL_MODELS", "PI_LOCAL_VENICE_MODELS"):
@@ -703,8 +827,13 @@ def test_gemini_buttons_can_be_hidden_when_local_models_exist(two_providers, mon
 
 
 def _thinking_end(text):
-    return _j({"type": "message_update", "usage": {},
-               "assistantMessageEvent": {"type": "thinking_end", "contentIndex": 0, "content": text}})
+    return _j(
+        {
+            "type": "message_update",
+            "usage": {},
+            "assistantMessageEvent": {"type": "thinking_end", "contentIndex": 0, "content": text},
+        }
+    )
 
 
 # DeepSeek 式：叙述全在思考里、工具之间没有正文，正文只在最后一条消息
@@ -712,21 +841,49 @@ THINKING_STREAM = [
     STREAM[0],
     _j({"type": "message_start", "message": {"role": "assistant", "content": [], "stopReason": "pending"}}),
     _thinking_end("Let me look at\nthe workspace first."),
-    _j({"type": "message_end", "message": {
-        "role": "assistant", "stopReason": "toolUse", "usage": _usage(100, 10),
-        "content": [{"type": "thinking", "thinking": "Let me look at\nthe workspace first."},
-                    {"type": "toolCall", "id": "c1", "name": "bash", "arguments": {"command": "ls"}}]}}),
+    _j(
+        {
+            "type": "message_end",
+            "message": {
+                "role": "assistant",
+                "stopReason": "toolUse",
+                "usage": _usage(100, 10),
+                "content": [
+                    {"type": "thinking", "thinking": "Let me look at\nthe workspace first."},
+                    {"type": "toolCall", "id": "c1", "name": "bash", "arguments": {"command": "ls"}},
+                ],
+            },
+        }
+    ),
     _j({"type": "tool_execution_start", "toolCallId": "c1", "toolName": "bash", "args": {"command": "ls"}}),
-    _j({"type": "tool_execution_end", "toolCallId": "c1", "toolName": "bash", "isError": False,
-        "result": {"structuredContent": {"exit_code": 0}}}),
+    _j(
+        {
+            "type": "tool_execution_end",
+            "toolCallId": "c1",
+            "toolName": "bash",
+            "isError": False,
+            "result": {"structuredContent": {"exit_code": 0}},
+        }
+    ),
     _j({"type": "message_start", "message": {"role": "assistant", "content": [], "stopReason": "pending"}}),
     _thinking_end("Found it, now answer."),
     _delta("搞定"),
-    _j({"type": "message_end", "message": {
-        "role": "assistant", "stopReason": "stop", "usage": _usage(100, 10),
-        "content": [{"type": "thinking", "thinking": "Found it, now answer."},
-                    {"type": "text", "text": "搞定"}]}}),
-    STREAM[-2], STREAM[-1],
+    _j(
+        {
+            "type": "message_end",
+            "message": {
+                "role": "assistant",
+                "stopReason": "stop",
+                "usage": _usage(100, 10),
+                "content": [
+                    {"type": "thinking", "thinking": "Found it, now answer."},
+                    {"type": "text", "text": "搞定"},
+                ],
+            },
+        }
+    ),
+    STREAM[-2],
+    STREAM[-1],
 ]
 
 
@@ -739,12 +896,24 @@ def test_thinking_shown_on_card_but_not_in_result(monkeypatch, sessions):
     assert shown == "💭 Let me look at the workspace first.\n\n💭 Found it, now answer.\n\n搞定"
     # 收尾卡片能拆出「过程」= 两行思考、「结论」= 正文
     from dispatcher import _split_process_and_result
+
     assert _split_process_and_result(shown, text) == (
-        "💭 Let me look at the workspace first.\n\n💭 Found it, now answer.", "搞定")
+        "💭 Let me look at the workspace first.\n\n💭 Found it, now answer.",
+        "搞定",
+    )
 
 
 def test_thinking_after_text_gets_blank_line(monkeypatch, sessions):
-    stream = [STREAM[0], STREAM[3], _delta("先看看"), _thinking_end("hmm"), _delta("好"), _end("stop", "先看看好"), STREAM[-2], STREAM[-1]]
+    stream = [
+        STREAM[0],
+        STREAM[3],
+        _delta("先看看"),
+        _thinking_end("hmm"),
+        _delta("好"),
+        _end("stop", "先看看好"),
+        STREAM[-2],
+        STREAM[-1],
+    ]
     chunks = []
     _patch_exec(monkeypatch, [FakeProc(stream)], {})
     _run(sessions, on_text_chunk=chunks.append)
@@ -761,6 +930,7 @@ def test_thinking_hidden_when_disabled(monkeypatch, sessions):
 
 def test_thinking_line_truncates_and_balances_markdown():
     from pi_runner import THINKING_PREVIEW_CHARS, _thinking_line
+
     assert _thinking_line("") == "" and _thinking_line("  \n ") == ""
     long = "x" * 10 + " `lark-cli docs +fetch " + "y" * 400 + "`"
     line = _thinking_line(long)
@@ -788,24 +958,33 @@ def test_skill_args_follow_claude_home(monkeypatch, tmp_path):
 
 
 def _end(reason, text=""):
-    return _j({"type": "message_end", "message": {
-        "role": "assistant", "stopReason": reason,
-        "content": [{"type": "text", "text": text}] if text else [],
-    }})
+    return _j(
+        {
+            "type": "message_end",
+            "message": {
+                "role": "assistant",
+                "stopReason": reason,
+                "content": [{"type": "text", "text": text}] if text else [],
+            },
+        }
+    )
 
 
-@pytest.mark.parametrize("tail,rc,why", [
-    ([_end("length")], 0, "上限"),
-    ([_delta("半截"), _end("length", "半截")], 0, "上限"),
-    ([STREAM[3], _end("length", "半截")], 0, "上限"),
-    ([_end("aborted", "半截"), STREAM[-1]], 0, "中止"),
-    ([_j({"type": "agent_settled", "aborted": True})], 0, "中止"),
-    ([_end("stop")], 0, "正文"),
-    ([], 0, "工具"),
-    ([STREAM[3], _delta("半截")], 0, "结束"),
-    ([STREAM[3], _delta("半截")], 1, "退出"),
-    ([_end("stop", "看似完成")], -9, "退出"),
-])
+@pytest.mark.parametrize(
+    "tail,rc,why",
+    [
+        ([_end("length")], 0, "上限"),
+        ([_delta("半截"), _end("length", "半截")], 0, "上限"),
+        ([STREAM[3], _end("length", "半截")], 0, "上限"),
+        ([_end("aborted", "半截"), STREAM[-1]], 0, "中止"),
+        ([_j({"type": "agent_settled", "aborted": True})], 0, "中止"),
+        ([_end("stop")], 0, "正文"),
+        ([], 0, "工具"),
+        ([STREAM[3], _delta("半截")], 0, "结束"),
+        ([STREAM[3], _delta("半截")], 1, "退出"),
+        ([_end("stop", "看似完成")], -9, "退出"),
+    ],
+)
 def test_progress_is_not_a_final_answer(monkeypatch, sessions, tail, rc, why):
     chunks = []
     _patch_exec(monkeypatch, [FakeProc(STREAM[:8] + tail, returncode=rc)], {})
@@ -819,9 +998,12 @@ def test_progress_is_not_a_final_answer(monkeypatch, sessions, tail, rc, why):
 
 
 def test_output_limit_then_pi_retry_succeeds(monkeypatch, sessions):
-    stream = STREAM[:8] + [_end("length", "草稿"),
-                           _j({"type": "compaction_end", "willRetry": True}),
-                           _end("stop", "完整回答"), STREAM[-1]]
+    stream = STREAM[:8] + [
+        _end("length", "草稿"),
+        _j({"type": "compaction_end", "willRetry": True}),
+        _end("stop", "完整回答"),
+        STREAM[-1],
+    ]
     _patch_exec(monkeypatch, [FakeProc(stream)], {})
     assert _run(sessions) == ("完整回答", SID, False)
 
@@ -839,24 +1021,34 @@ def test_bot_secrets_stay_out_of_the_child_environment(monkeypatch, sessions):
 
 
 def test_retry_and_compaction_show_on_the_card(monkeypatch, sessions):
-    stream = STREAM[:1] + [
-        _j({"type": "auto_retry_start", "attempt": 1, "maxAttempts": 3, "errorMessage": "503: overloaded"}),
-        _j({"type": "auto_retry_end", "success": True, "attempt": 1}),
-        _j({"type": "compaction_start", "reason": "threshold"}),
-        _j({"type": "compaction_end", "reason": "threshold", "result": {"usage": _usage(100, 5, cost=0.02)}}),
-    ] + STREAM[1:]
+    stream = (
+        STREAM[:1]
+        + [
+            _j({"type": "auto_retry_start", "attempt": 1, "maxAttempts": 3, "errorMessage": "503: overloaded"}),
+            _j({"type": "auto_retry_end", "success": True, "attempt": 1}),
+            _j({"type": "compaction_start", "reason": "threshold"}),
+            _j({"type": "compaction_end", "reason": "threshold", "result": {"usage": _usage(100, 5, cost=0.02)}}),
+        ]
+        + STREAM[1:]
+    )
     _patch_exec(monkeypatch, [FakeProc(stream)], {})
     seen, usage = [], {}
     _run(sessions, on_status=lambda *a: seen.append(a), on_usage=usage.update)
-    assert seen == [("warn", "上游出错，重试 1/3：503: overloaded"), ("clear", ""),
-                    ("compact", pi_runner.COMPACTING_LABEL), ("clear", "")]
+    assert seen == [
+        ("warn", "上游出错，重试 1/3：503: overloaded"),
+        ("clear", ""),
+        ("compact", pi_runner.COMPACTING_LABEL),
+        ("clear", ""),
+    ]
     assert usage["_turn_cost_usd"] == pytest.approx(0.0046 + 0.0019 + 0.02)  # 压缩的花费也算
 
 
 def test_session_cost_counts_compactions(sessions):
     path = _write_session(sessions, f"x_{SID}.jsonl")
     with open(path, "a") as fh:
-        fh.write(json.dumps({"type": "message", "message": {"role": "assistant", "usage": _usage(1, 1, cost=0.5)}}) + "\n")
+        fh.write(
+            json.dumps({"type": "message", "message": {"role": "assistant", "usage": _usage(1, 1, cost=0.5)}}) + "\n"
+        )
         fh.write(json.dumps({"type": "compaction", "summary": "x", "usage": _usage(1, 1, cost=0.25)}) + "\n")
     assert pi_runner.session_cost(SID, sessions) == pytest.approx(0.75)
 

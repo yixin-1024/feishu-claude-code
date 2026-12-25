@@ -36,20 +36,22 @@ def _headers_response(monkeypatch, headers: dict):
         def headers(self_inner):
             return headers
 
-    monkeypatch.setattr(account_switcher, "urlopen_with_retry",
-                        lambda req, **kw: _Resp())
+    monkeypatch.setattr(account_switcher, "urlopen_with_retry", lambda req, **kw: _Resp())
 
 
 def test_linux_reaches_api_instead_of_refusing(monkeypatch):
     monkeypatch.setattr(commands.sys, "platform", "linux")
     monkeypatch.setenv("CC_LARK_CRED_BACKEND", "file")
     _stub_creds(monkeypatch, _BLOB)
-    _headers_response(monkeypatch, {
-        "anthropic-ratelimit-unified-5h-utilization": "0.42",
-        "anthropic-ratelimit-unified-7d-utilization": "0.18",
-        "anthropic-ratelimit-unified-5h-reset": "1788344400",
-        "anthropic-ratelimit-unified-7d-status": "allowed",
-    })
+    _headers_response(
+        monkeypatch,
+        {
+            "anthropic-ratelimit-unified-5h-utilization": "0.42",
+            "anthropic-ratelimit-unified-7d-utilization": "0.18",
+            "anthropic-ratelimit-unified-5h-reset": "1788344400",
+            "anthropic-ratelimit-unified-7d-status": "allowed",
+        },
+    )
 
     data = commands.fetch_quota_headers()
 

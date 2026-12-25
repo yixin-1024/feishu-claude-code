@@ -77,24 +77,20 @@ from bot_config import PERMISSION_MODE, resolve_claude_wall_clock_limit
 from claude_runner import _fire_callback, _has_children, is_fatal_error_text
 
 IDLE_TIMEOUT = 300  # 无输出且无子进程 → 视为挂死
-STUCK_CHILD_TIMEOUT = int(os.getenv("STUCK_CHILD_TIMEOUT_SEC", "3600"))  # 有子进程但 agy 端持续无输出（tail -f / npm run dev 类）
+STUCK_CHILD_TIMEOUT = int(
+    os.getenv("STUCK_CHILD_TIMEOUT_SEC", "3600")
+)  # 有子进程但 agy 端持续无输出（tail -f / npm run dev 类）
 _CHECK_INTERVAL = 30
 
 # agy 的 --effort 只有三档（比 Claude 少 none/minimal/xhigh/max）
 AGY_EFFORT_LEVELS = ("low", "medium", "high")
-_EFFORT_FALLBACK = {
-    "none": "low", "minimal": "low",
-    "xhigh": "high", "max": "high",
-}
+_EFFORT_FALLBACK = {"none": "low", "minimal": "low", "xhigh": "high", "max": "high"}
 DEFAULT_EFFORT = "high"
 
 # 少数模型比上面三档多一档 xhigh（`agy models` 实测：1.5.8 的 gemini-4-hydrogen、
 # 1.5.12 的 gemini-4-neon 有 -xhigh 变体；Argon / Carbon 仍是三档）。键是裸模型名。
 # 这些模型上 cc-lark 的 xhigh / max 收敛到 xhigh，其余模型照旧收敛到 high。
-_MODEL_EXTRA_EFFORTS: dict[str, tuple[str, ...]] = {
-    "gemini-4-hydrogen": ("xhigh",),
-    "gemini-4-neon": ("xhigh",),
-}
+_MODEL_EXTRA_EFFORTS: dict[str, tuple[str, ...]] = {"gemini-4-hydrogen": ("xhigh",), "gemini-4-neon": ("xhigh",)}
 
 # agy 里**不接受 `--effort`** 的模型（`agy models` 显示它们没有 -high/-medium/-low
 # 档位变体）。给它们传 --effort 会直接报
@@ -102,11 +98,8 @@ _MODEL_EXTRA_EFFORTS: dict[str, tuple[str, ...]] = {
 # 而且 **exit code 仍是 0**，所以不特判就会变成一次静默失败。
 # 与 bot_config.AGY_THIRD_PARTY_MODELS 是同一批模型（那边管"能不能选"，
 # 这边管"选了之后要不要带档位"）。
-_MODELS_WITHOUT_EFFORT = frozenset({
-    "claude-opus-4-6-thinking",
-    "claude-sonnet-4-6",
-    "gpt-oss-120b-medium",
-})
+_MODELS_WITHOUT_EFFORT = frozenset({"claude-opus-4-6-thinking", "claude-sonnet-4-6", "gpt-oss-120b-medium"})
+
 
 def model_ignores_effort(model: str | None) -> bool:
     """该模型是否不接受 `--effort`（传了会被 agy 判成 invalid model selection）。
@@ -118,14 +111,15 @@ def model_ignores_effort(model: str | None) -> bool:
     if not m:
         return False
     if m.startswith("google/"):
-        m = m[len("google/"):]
+        m = m[len("google/") :]
     try:
         from commands import MODEL_ALIASES
+
         m = MODEL_ALIASES.get(m, m).lower()
     except Exception:
         pass
     if m.startswith("google/"):
-        m = m[len("google/"):]
+        m = m[len("google/") :]
     return m in _MODELS_WITHOUT_EFFORT
 
 
@@ -144,13 +138,12 @@ def model_ignores_effort(model: str | None) -> bool:
 # HOME 的（实测：换了 HOME 就是 "You are not logged in"，keychain 不共享），
 # 于是 bot 每个任务都会卡在「等浏览器授权」60s 再失败。想让 bot 也走 OAuth
 # （用订阅额度而不是 API key 计费），必须把 AGY_BOT_HOME 留空共用 ~/.gemini。
-AGY_BOT_HOME = os.path.expanduser(
-    os.getenv("AGY_BOT_HOME", "~/.feishu-claude/agy-home").strip()
-) if os.getenv("AGY_BOT_HOME", "~/.feishu-claude/agy-home").strip() else ""
-_AGY_GEMINI_ROOT = (
-    os.path.join(AGY_BOT_HOME, ".gemini") if AGY_BOT_HOME
-    else os.path.expanduser("~/.gemini")
+AGY_BOT_HOME = (
+    os.path.expanduser(os.getenv("AGY_BOT_HOME", "~/.feishu-claude/agy-home").strip())
+    if os.getenv("AGY_BOT_HOME", "~/.feishu-claude/agy-home").strip()
+    else ""
 )
+_AGY_GEMINI_ROOT = os.path.join(AGY_BOT_HOME, ".gemini") if AGY_BOT_HOME else os.path.expanduser("~/.gemini")
 AGY_HOME = os.path.join(_AGY_GEMINI_ROOT, "antigravity-cli")
 AGY_SETTINGS_PATH = os.path.join(AGY_HOME, "settings.json")
 AGY_MCP_CONFIG_PATH = os.path.join(_AGY_GEMINI_ROOT, "config", "mcp_config.json")
@@ -179,9 +172,8 @@ _MODEL_CONTEXT_WINDOWS = {
 
 
 def _context_window_for(model: str | None) -> int:
-    return _MODEL_CONTEXT_WINDOWS.get(
-        (model or "").strip().lower(), _GEMINI_CONTEXT_WINDOW
-    )
+    return _MODEL_CONTEXT_WINDOWS.get((model or "").strip().lower(), _GEMINI_CONTEXT_WINDOW)
+
 
 # argv 上限（macOS ARG_MAX 1MB）。prompt 只能走 argv（agy 的 print 模式不读
 # stdin），超长时从中间截断，保住头尾。
@@ -302,11 +294,7 @@ def parse_agy_models(text: str) -> tuple[tuple[str, str], ...]:
 
 
 def agy_model_choices(
-    agy_bin: str | None = None,
-    home: str | None = None,
-    proxy: str | None = None,
-    *,
-    timeout: float = 20.0,
+    agy_bin: str | None = None, home: str | None = None, proxy: str | None = None, *, timeout: float = 20.0
 ) -> tuple[tuple[str, str], ...]:
     """这个 agy（及其登录所在的 HOME）现在能用的模型；拉不到返回空。
 
@@ -333,8 +321,13 @@ def agy_model_choices(
 
         r = subprocess.run(
             [resolve_agy_bin(agy_bin), "models"],
-            capture_output=True, text=True, timeout=timeout, env=env,
-            stdin=subprocess.DEVNULL, cwd=home or None, check=False,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            env=env,
+            stdin=subprocess.DEVNULL,
+            cwd=home or None,
+            check=False,
         )
         if r.returncode == 0:
             choices = parse_agy_models(r.stdout)
@@ -432,11 +425,7 @@ def ensure_cc_lark_mcp(path: str = AGY_MCP_CONFIG_PATH) -> bool:
     servers = data.setdefault("mcpServers", {})
     if "cc-lark" in servers:
         return False
-    servers["cc-lark"] = {
-        "command": sys.executable,
-        "args": [cc_server],
-        "disabled": False,
-    }
+    servers["cc-lark"] = {"command": sys.executable, "args": [cc_server], "disabled": False}
     os.makedirs(os.path.dirname(path), exist_ok=True)
     tmp = f"{path}.tmp"
     with open(tmp, "w", encoding="utf-8") as fh:
@@ -451,14 +440,15 @@ def _bare_model(model: str | None) -> str:
     """去掉 google/ 前缀、解析 cc-lark 别名后的小写模型名（不去档位后缀）。"""
     m = (model or "").strip().lower()
     if m.startswith("google/"):
-        m = m[len("google/"):]
+        m = m[len("google/") :]
     try:
         from commands import MODEL_ALIASES
+
         m = MODEL_ALIASES.get(m, m).lower()
     except Exception:
         pass
     if m.startswith("google/"):
-        m = m[len("google/"):]
+        m = m[len("google/") :]
     return m
 
 
@@ -482,15 +472,11 @@ def _normalize_effort(effort: str | None, model: str | None = None) -> str | Non
     elif e not in levels:
         e = _EFFORT_FALLBACK.get(e, e)
     if e not in levels:
-        raise ValueError(
-            f"invalid agy effort {effort!r}; expected one of {list(levels)}"
-        )
+        raise ValueError(f"invalid agy effort {effort!r}; expected one of {list(levels)}")
     return e
 
 
-def _resolve_model_effort(
-    model: str | None, effort: str | None
-) -> tuple[str | None, str | None]:
+def _resolve_model_effort(model: str | None, effort: str | None) -> tuple[str | None, str | None]:
     """归一 (model, effort)。
 
     - `gemini-3.8-flash-high` 这种带档位后缀的 id：原样传，不再给 --effort
@@ -505,17 +491,19 @@ def _resolve_model_effort(
 
     # 别名与格式归一：如 google/gemini-3.8-flash → gemini-3.8-flash
     if m.lower().startswith("google/"):
-        m = m[len("google/"):]
+        m = m[len("google/") :]
     try:
         from commands import MODEL_ALIASES
+
         m = MODEL_ALIASES.get(m.lower(), m)
     except Exception:
         pass
     if m.lower().startswith("google/"):
-        m = m[len("google/"):]
+        m = m[len("google/") :]
 
     # agy 官方仅支持 Gemini 系列模型；若被外部注入了 Claude / OpenAI 等异构模型则自动拦截
     from bot_config import is_model_compatible_with_runner
+
     if not is_model_compatible_with_runner(m, "agy"):
         fallback = (os.getenv("AGY_DEFAULT_MODEL") or "gemini-3.8-flash").strip()
         print(
@@ -544,9 +532,7 @@ def _resolve_model_effort(
     return m, e or default
 
 
-def _build_permission_args(
-    permission_mode: str | None, dangerous_skip: bool
-) -> list[str]:
+def _build_permission_args(permission_mode: str | None, dangerous_skip: bool) -> list[str]:
     """cc-lark 的权限模式 → agy 的 --mode / --dangerously-skip-permissions。"""
     mode = (permission_mode or PERMISSION_MODE or "").strip()
     if mode == "plan":
@@ -608,11 +594,7 @@ _AGY_STARTUP_NOISE = (
 # Google 账号在新地方首次用 agy（比如登到服务器上）会被要求先在浏览器里验证本人：
 # stderr「Eligibility check failed: … Verify your account to continue.」，日志里是
 # 403 PERMISSION_DENIED + validation_url。重试多少次都一样，得让人去点链接。
-_AGY_VERIFY_PATTERNS = (
-    "verify your account",
-    "not eligible for antigravity",
-    "eligibility check failed",
-)
+_AGY_VERIFY_PATTERNS = ("verify your account", "not eligible for antigravity", "eligibility check failed")
 _AGY_VERIFY_URL_RE = re.compile(r"https://accounts\.google\.com/v3/signin/continue\?[^\s\"'<>]+")
 
 
@@ -634,11 +616,7 @@ def _is_agy_startup_noise(line: str) -> bool:
     return any(n in low for n in _AGY_STARTUP_NOISE)
 
 
-def _read_agy_log_text(
-    log_file: str | None = None,
-    after_ts: float = 0.0,
-    stderr_text: str = "",
-) -> str:
+def _read_agy_log_text(log_file: str | None = None, after_ts: float = 0.0, stderr_text: str = "") -> str:
     """读回本轮 agy 进程自己的运行日志（尾部 200KB）+ stderr，拼成一段文本。"""
     target_file = log_file if (log_file and os.path.isfile(log_file)) else None
     if not target_file and after_ts > 0:
@@ -658,21 +636,14 @@ def _read_agy_log_text(
     return f"{log_content}\n{stderr_text}" if log_content else stderr_text
 
 
-def _extract_agy_log_error(
-    log_file: str | None = None,
-    after_ts: float = 0.0,
-    stderr_text: str = "",
-) -> str:
+def _extract_agy_log_error(log_file: str | None = None, after_ts: float = 0.0, stderr_text: str = "") -> str:
     """从 agy 日志或 stderr 中提取底层的真实错误（HTTP 503/429/529/400、Status、Message 等）。"""
     combined_text = _read_agy_log_text(log_file, after_ts, stderr_text)
     if not combined_text.strip():
         return ""
 
     # 1. 优先提取 calling model 的结构化错误：Error 503/429/529/400
-    m1 = re.search(
-        r"calling model:\s*Error\s*(\d+),\s*Message:\s*(.*?),\s*Status:\s*([A-Z_]+)",
-        combined_text,
-    )
+    m1 = re.search(r"calling model:\s*Error\s*(\d+),\s*Message:\s*(.*?),\s*Status:\s*([A-Z_]+)", combined_text)
     if m1:
         code, msg, status = m1.groups()
         clean_msg = " ".join(msg.split()).strip()
@@ -686,9 +657,7 @@ def _extract_agy_log_error(
     #    取第一条会稳定抓到这句**假错误**，把上游的 400 User location 误报成
     #    「没登录」，既误导用户去重新登录，也让上层的错误分类全部失准。
     #    （2026-09-10 线上故障就是这么把排查带偏的。）
-    executor_errs = re.findall(
-        r"errorreport\.go:\d+\]\s*agent executor error:\s*(.*)", combined_text
-    )
+    executor_errs = re.findall(r"errorreport\.go:\d+\]\s*agent executor error:\s*(.*)", combined_text)
     if not executor_errs:
         executor_errs = [
             line
@@ -702,10 +671,7 @@ def _extract_agy_log_error(
             return " ".join(line.split())
 
     # 3. 匹配常见 HTTP 状态码错误
-    m3 = re.search(
-        r"(Error\s*(?:529|503|500|502|504|429|400|401|403|404|408)\b[^\n]*)",
-        combined_text,
-    )
+    m3 = re.search(r"(Error\s*(?:529|503|500|502|504|429|400|401|403|404|408)\b[^\n]*)", combined_text)
     if m3:
         line = m3.group(1).strip()
         line = re.sub(r",\s*Details:.*", "", line).strip()
@@ -892,9 +858,7 @@ def clean_leaked_system_output(text: str) -> str:
     return f"{prefix}\n\n{fallback}".strip() if prefix else fallback
 
 
-def _usage_from_result(
-    data: dict, last_step: dict | None = None, model: str | None = None
-) -> dict:
+def _usage_from_result(data: dict, last_step: dict | None = None, model: str | None = None) -> dict:
     """agy 的 usage → footer 认的字段名（cache_read_tokens → cache_read_input_tokens）。
 
     ⚠️ **`result.usage` 是本轮所有内部模型请求的累加**，不是上下文占用。实测一轮
@@ -919,9 +883,7 @@ def _usage_from_result(
     thinking = ctx.get("thinking_tokens") or 0
     if thinking:
         usage["thinking_tokens"] = thinking
-    turn_total = sum(
-        int(raw.get(k) or 0) for k in ("input_tokens", "cache_read_tokens", "output_tokens")
-    )
+    turn_total = sum(int(raw.get(k) or 0) for k in ("input_tokens", "cache_read_tokens", "output_tokens"))
     if turn_total:
         usage["_turn_tokens"] = turn_total
     return {k: v for k, v in usage.items() if isinstance(v, (int, float))}
@@ -1009,12 +971,15 @@ async def _run_agy_once(  # noqa: C901
     work_dir = cwd or os.path.expanduser("~")
     cmd = [
         resolve_agy_bin(agy_bin),
-        "--output-format", "stream-json",
-        "--print-timeout", print_timeout or DEFAULT_PRINT_TIMEOUT,
+        "--output-format",
+        "stream-json",
+        "--print-timeout",
+        print_timeout or DEFAULT_PRINT_TIMEOUT,
         # ⚠️ 必须显式把 cwd 加进 workspace：只靠进程 cwd 的话 agy 会把 run_command
         # 扔进 ~/.gemini/antigravity-cli/brain/<id>/scratch 里跑，而且读工作目录外
         # 的文件会被 permission check 拒掉。加了 --add-dir 之后 pwd 才是 cwd。
-        "--add-dir", work_dir,
+        "--add-dir",
+        work_dir,
     ]
     cmd += _build_permission_args(permission_mode, dangerously_skip_permissions)
     if session_id:
@@ -1030,10 +995,7 @@ async def _run_agy_once(  # noqa: C901
         os.makedirs(log_dir, exist_ok=True)
     except OSError:
         pass
-    run_log_file = os.path.join(
-        log_dir,
-        f"run-{int(start_wall_time)}-{uuid.uuid4().hex[:6]}.log",
-    )
+    run_log_file = os.path.join(log_dir, f"run-{int(start_wall_time)}-{uuid.uuid4().hex[:6]}.log")
     cmd += ["--log-file", run_log_file]
 
     # -p 吃紧随其后的那个 token，所以 prompt 必须是最后一段
@@ -1135,8 +1097,11 @@ async def _run_agy_once(  # noqa: C901
         if not at_rest[0] or proc.stdout.offset < mute_until:
             return None  # 正在处理某一行 / 接管后还在重放旧输出
         snap = {
-            "kind": "agy", "host_dir": proc.dir, "offset": proc.stdout.offset,
-            "start_wall_time": start_wall_time, "run_log_file": run_log_file,
+            "kind": "agy",
+            "host_dir": proc.dir,
+            "offset": proc.stdout.offset,
+            "start_wall_time": start_wall_time,
+            "run_log_file": run_log_file,
             "session_id": new_session_id or session_id or "",
             "elapsed": loop.time() - start_time,
         }
@@ -1148,196 +1113,175 @@ async def _run_agy_once(  # noqa: C901
         proc.hot_snapshot = _hot_snapshot
 
     try:
-      while True:
-          if wall_clock_limit > 0 and loop.time() - start_time >= wall_clock_limit:
-              proc.kill()
-              await proc.wait()
-              raise RuntimeError(
-                  f"agy 单轮执行超过 wall-clock 最终上限（{int(wall_clock_limit)}秒），已终止进程。"
-              )
+        while True:
+            if wall_clock_limit > 0 and loop.time() - start_time >= wall_clock_limit:
+                proc.kill()
+                await proc.wait()
+                raise RuntimeError(f"agy 单轮执行超过 wall-clock 最终上限（{int(wall_clock_limit)}秒），已终止进程。")
 
-          try:
-              at_rest[0] = True
-              try:
-                  raw_line = await asyncio.wait_for(proc.stdout.readline(), timeout=_CHECK_INTERVAL)
-              finally:
-                  at_rest[0] = False
-              idle_seconds = 0
-          except TimeoutError:
-              idle_seconds += _CHECK_INTERVAL
-              has_kids = _has_children(proc.pid)
-              threshold = STUCK_CHILD_TIMEOUT if has_kids else idle_limit
-              if idle_seconds >= threshold:
-                  proc.kill()
-                  await proc.wait()
-                  if has_kids:
-                      raise RuntimeError(
-                          f"agy 执行超时（{threshold}秒有子进程但 agy 端无任何新输出），已终止进程。"
-                          f"常见原因：tail -f / watch / npm run dev 等永不退出的阻塞命令。"
-                      ) from None
-                  raise RuntimeError(
-                      f"agy 执行超时（{threshold}秒无输出且无活跃子进程），已终止进程"
-                  ) from None
-              continue
+            try:
+                at_rest[0] = True
+                try:
+                    raw_line = await asyncio.wait_for(proc.stdout.readline(), timeout=_CHECK_INTERVAL)
+                finally:
+                    at_rest[0] = False
+                idle_seconds = 0
+            except TimeoutError:
+                idle_seconds += _CHECK_INTERVAL
+                has_kids = _has_children(proc.pid)
+                threshold = STUCK_CHILD_TIMEOUT if has_kids else idle_limit
+                if idle_seconds >= threshold:
+                    proc.kill()
+                    await proc.wait()
+                    if has_kids:
+                        raise RuntimeError(
+                            f"agy 执行超时（{threshold}秒有子进程但 agy 端无任何新输出），已终止进程。"
+                            f"常见原因：tail -f / watch / npm run dev 等永不退出的阻塞命令。"
+                        ) from None
+                    raise RuntimeError(f"agy 执行超时（{threshold}秒无输出且无活跃子进程），已终止进程") from None
+                continue
 
-          if not raw_line:  # EOF
-              break
+            if not raw_line:  # EOF
+                break
 
-          line = raw_line.decode("utf-8", errors="replace").strip()
-          if not line:
-              continue
-          try:
-              data = json.loads(line)
-          except json.JSONDecodeError:
-              continue
-          # 热重启接管：旧进程处理过的输出只恢复状态，不回调
-          muted = bool(mute_until) and getattr(proc.stdout, "offset", 0) <= mute_until
+            line = raw_line.decode("utf-8", errors="replace").strip()
+            if not line:
+                continue
+            try:
+                data = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            # 热重启接管：旧进程处理过的输出只恢复状态，不回调
+            muted = bool(mute_until) and getattr(proc.stdout, "offset", 0) <= mute_until
 
-          event = data.get("event")
+            event = data.get("event")
 
-          if event == "init":
-              sid = data.get("conversation_id")
-              if sid:
-                  new_session_id = sid
+            if event == "init":
+                sid = data.get("conversation_id")
+                if sid:
+                    new_session_id = sid
 
-          elif event == "step_update":
-              step = data.get("step_update") or {}
-              sid = step.get("conversation_id")
-              if sid:
-                  new_session_id = sid
-              step_type = step.get("step_type")
-              state = str(step.get("state") or "").upper()
-              idx = step.get("step_index")
+            elif event == "step_update":
+                step = data.get("step_update") or {}
+                sid = step.get("conversation_id")
+                if sid:
+                    new_session_id = sid
+                step_type = step.get("step_type")
+                state = str(step.get("state") or "").upper()
+                idx = step.get("step_index")
 
-              # step 边界重置抑制状态。除了 step_index 变化，DONE/ERROR 收尾也重置：
-              # 万一某次事件流没带 step_index（idx 恒为 None），仅靠前者会让抑制
-              # 标记一旦置位就再也不复位，后续真回答的流式推送会被永久吞掉。
-              if idx != current_step_index:
-                  current_step_index = idx
-                  current_step_text = ""
-                  current_step_is_leaked = False
-                  # 上一步攒着的疑似标记前缀到此为止不可能再拼成完整标记了，放行
-                  if sentinel_tail:
-                      await _emit(on_text_chunk, sentinel_tail)
-                      sentinel_tail = ""
-              elif (
-                  step_type == "agent_response"
-                  and state in ("DONE", "ERROR")
-                  and not step.get("text_delta")
-              ):
-                  # 仅在收尾事件不再携带正文时复位，免得把 DONE 帧自带的泄漏尾巴放出去
-                  current_step_text = ""
-                  current_step_is_leaked = False
+                # step 边界重置抑制状态。除了 step_index 变化，DONE/ERROR 收尾也重置：
+                # 万一某次事件流没带 step_index（idx 恒为 None），仅靠前者会让抑制
+                # 标记一旦置位就再也不复位，后续真回答的流式推送会被永久吞掉。
+                if idx != current_step_index:
+                    current_step_index = idx
+                    current_step_text = ""
+                    current_step_is_leaked = False
+                    # 上一步攒着的疑似标记前缀到此为止不可能再拼成完整标记了，放行
+                    if sentinel_tail:
+                        await _emit(on_text_chunk, sentinel_tail)
+                        sentinel_tail = ""
+                elif step_type == "agent_response" and state in ("DONE", "ERROR") and not step.get("text_delta"):
+                    # 仅在收尾事件不再携带正文时复位，免得把 DONE 帧自带的泄漏尾巴放出去
+                    current_step_text = ""
+                    current_step_is_leaked = False
 
-              if state == "ERROR" and step_type != "tool":
-                  current_turn_has_error_step = True
+                if state == "ERROR" and step_type != "tool":
+                    current_turn_has_error_step = True
 
-              if step_type == "agent_response":
-                  if state == "DONE":
-                      last_agent_response_done = True
-                  # 每个 agent_response 步都带自己那次请求的 usage —— 最后一步的
-                  # 就是本轮真实的上下文占用（result.usage 是全部步骤的累加，见
-                  # _usage_from_result 的说明）。
-                  step_usage = step.get("usage")
-                  if isinstance(step_usage, dict) and step_usage:
-                      last_step_usage = step_usage
-                  chunk = step.get("text_delta") or ""
-                  if chunk:
-                      full_text += chunk
-                      current_step_text += chunk
-                      last_response_text = current_step_text
-                      if not current_step_is_leaked:
-                          stripped_step = current_step_text.strip()
-                          if any(
-                              stripped_step.startswith(prefix)
-                              for prefix in (
-                                  "收到来自系统的新消息",
-                                  "Command execution finished:",
-                                  "Task id \"",
-                                  "[Message] timestamp=",
-                              )
-                          ):
-                              current_step_is_leaked = True
-                      if not current_step_is_leaked:
-                          # 完成标记会被拆成多个 token 吐出来，不能对单个 delta 直接
-                          # replace —— 尾巴像标记前缀就先攒着（见 split_sentinel）。
-                          emit, sentinel_tail, _ = split_sentinel(
-                              sentinel_tail + chunk, sentinel,
-                          )
-                          if emit:
-                              await _emit(on_text_chunk, emit)
+                if step_type == "agent_response":
+                    if state == "DONE":
+                        last_agent_response_done = True
+                    # 每个 agent_response 步都带自己那次请求的 usage —— 最后一步的
+                    # 就是本轮真实的上下文占用（result.usage 是全部步骤的累加，见
+                    # _usage_from_result 的说明）。
+                    step_usage = step.get("usage")
+                    if isinstance(step_usage, dict) and step_usage:
+                        last_step_usage = step_usage
+                    chunk = step.get("text_delta") or ""
+                    if chunk:
+                        full_text += chunk
+                        current_step_text += chunk
+                        last_response_text = current_step_text
+                        if not current_step_is_leaked:
+                            stripped_step = current_step_text.strip()
+                            if any(
+                                stripped_step.startswith(prefix)
+                                for prefix in (
+                                    "收到来自系统的新消息",
+                                    "Command execution finished:",
+                                    'Task id "',
+                                    "[Message] timestamp=",
+                                )
+                            ):
+                                current_step_is_leaked = True
+                        if not current_step_is_leaked:
+                            # 完成标记会被拆成多个 token 吐出来，不能对单个 delta 直接
+                            # replace —— 尾巴像标记前缀就先攒着（见 split_sentinel）。
+                            emit, sentinel_tail, _ = split_sentinel(sentinel_tail + chunk, sentinel)
+                            if emit:
+                                await _emit(on_text_chunk, emit)
 
-              elif step_type == "tool":
-                  info = step.get("tool_info") or {}
-                  name = step.get("tool_name") or info.get("name") or ""
-                  idx = step.get("step_index")
-                  state = str(step.get("state") or "").upper()
-                  # 每个工具上报两次：ACTIVE（开始，带真实入参）+ DONE/ERROR（收尾，
-                  # 多带一个 _agy_state 让卡片把 🔧 换成 ✅/❌）。同一 step_index 的
-                  # 同一状态只报一次——agy 会重复推同状态的 step_update。
-                  if name and state in ("ACTIVE", "DONE", "ERROR") and reported_tools.get(idx) != state:
-                      reported_tools[idx] = state
-                      raw = info.get("parameters")
-                      params = dict(raw) if isinstance(raw, dict) else {}
-                      if state != "ACTIVE":
-                          params["_agy_state"] = state
-                      await _emit(on_tool_use, name, params)
+                elif step_type == "tool":
+                    info = step.get("tool_info") or {}
+                    name = step.get("tool_name") or info.get("name") or ""
+                    idx = step.get("step_index")
+                    state = str(step.get("state") or "").upper()
+                    # 每个工具上报两次：ACTIVE（开始，带真实入参）+ DONE/ERROR（收尾，
+                    # 多带一个 _agy_state 让卡片把 🔧 换成 ✅/❌）。同一 step_index 的
+                    # 同一状态只报一次——agy 会重复推同状态的 step_update。
+                    if name and state in ("ACTIVE", "DONE", "ERROR") and reported_tools.get(idx) != state:
+                        reported_tools[idx] = state
+                        raw = info.get("parameters")
+                        params = dict(raw) if isinstance(raw, dict) else {}
+                        if state != "ACTIVE":
+                            params["_agy_state"] = state
+                        await _emit(on_tool_use, name, params)
 
-          elif event == "result":
-              result_seen = True
-              result = data.get("result") or {}
-              sid = result.get("conversation_id")
-              if sid:
-                  new_session_id = sid
-              status = str(result.get("status") or "").upper()
-              resp_str = str(result.get("response") or "")
-              err_str = str(result.get("error") or "")
-              # 只有在非 SUCCESS、或 error 字段显式报错、或 response 纯粹是一句简短的错误模版时，才视为中断/崩溃。
-              # 避免用户询问该报错时，模型的正常技术分析回答（status=SUCCESS 且长文本）因正文中提及该报错短语而被误伤。
-              resp_clean = resp_str.strip().lower()
-              is_stream_interrupted = (
-                  "stream was interrupted" in err_str.lower()
-                  or (
-                      "stream was interrupted" in resp_clean
-                      and (status != "SUCCESS" or len(resp_clean) < 150)
-                  )
-              )
-              is_exec_terminated = (
-                  "execution terminated due to error" in err_str.lower()
-                  or (
-                      "execution terminated due to error" in resp_clean
-                      and (status != "SUCCESS" or len(resp_clean) < 150)
-                  )
-              )
+            elif event == "result":
+                result_seen = True
+                result = data.get("result") or {}
+                sid = result.get("conversation_id")
+                if sid:
+                    new_session_id = sid
+                status = str(result.get("status") or "").upper()
+                resp_str = str(result.get("response") or "")
+                err_str = str(result.get("error") or "")
+                # 只有在非 SUCCESS、或 error 字段显式报错、或 response 纯粹是一句简短的错误模版时，才视为中断/崩溃。
+                # 避免用户询问该报错时，模型的正常技术分析回答（status=SUCCESS 且长文本）因正文中提及该报错短语而被误伤。
+                resp_clean = resp_str.strip().lower()
+                is_stream_interrupted = "stream was interrupted" in err_str.lower() or (
+                    "stream was interrupted" in resp_clean and (status != "SUCCESS" or len(resp_clean) < 150)
+                )
+                is_exec_terminated = "execution terminated due to error" in err_str.lower() or (
+                    "execution terminated due to error" in resp_clean and (status != "SUCCESS" or len(resp_clean) < 150)
+                )
 
-              # 判定是否为 agy CLI LastRunErrorDetails 扫描整个历史 steps 造成的旧错误污染 (stale error contamination)
-              is_stale_template = any(
-                  tpl in (err_str or resp_str).lower()
-                  for tpl in (
-                      "stream was interrupted",
-                      "execution terminated due to error",
-                      "user location is not supported",
-                  )
-              )
-              # 「本轮干干净净地跑完了」：没有任何非工具 step 报错，且回答已完整生成。
-              # 这是后面两条净化通道（已知污染模版 / 日志查无此错）共同的前置条件。
-              turn_completed_clean = (
-                  not current_turn_has_error_step
-                  and (last_agent_response_done or bool(resp_str.strip()) or bool(full_text.strip()))
-              )
-              is_stale_history_error = is_stale_template and turn_completed_clean
+                # 判定是否为 agy CLI LastRunErrorDetails 扫描整个历史 steps 造成的旧错误污染 (stale error contamination)
+                is_stale_template = any(
+                    tpl in (err_str or resp_str).lower()
+                    for tpl in (
+                        "stream was interrupted",
+                        "execution terminated due to error",
+                        "user location is not supported",
+                    )
+                )
+                # 「本轮干干净净地跑完了」：没有任何非工具 step 报错，且回答已完整生成。
+                # 这是后面两条净化通道（已知污染模版 / 日志查无此错）共同的前置条件。
+                turn_completed_clean = not current_turn_has_error_step and (
+                    last_agent_response_done or bool(resp_str.strip()) or bool(full_text.strip())
+                )
+                is_stale_history_error = is_stale_template and turn_completed_clean
 
-              if (status and status != "SUCCESS") or is_stream_interrupted or is_exec_terminated:
-                  error_detail = (
-                      result.get("error") or result.get("response") or status
-                  )
-              final_text = result.get("response") or ""
-              if final_text:
-                  full_text = final_text
-              full_text = clean_leaked_system_output(full_text)
-              usage = _usage_from_result(result, last_step_usage, resolved_model)
-              if usage:
-                  await _emit(on_usage, usage)
+                if (status and status != "SUCCESS") or is_stream_interrupted or is_exec_terminated:
+                    error_detail = result.get("error") or result.get("response") or status
+                final_text = result.get("response") or ""
+                if final_text:
+                    full_text = final_text
+                full_text = clean_leaked_system_output(full_text)
+                usage = _usage_from_result(result, last_step_usage, resolved_model)
+                if usage:
+                    await _emit(on_usage, usage)
     except BaseException:
         if hosted:
             proc.hot_snapshot = None
@@ -1356,9 +1300,7 @@ async def _run_agy_once(  # noqa: C901
     # Intermediate progress and quoted markers must not complete the task.
     # result.response is authoritative when present; otherwise use only the
     # last response step, not the concatenation of every intermediate response.
-    saw_sentinel = has_final_sentinel(
-        resp_str if result_seen else last_response_text, sentinel,
-    )
+    saw_sentinel = has_final_sentinel(resp_str if result_seen else last_response_text, sentinel)
     if sentinel and sentinel in full_text:
         full_text = full_text.replace(sentinel, "").strip()
 
@@ -1369,21 +1311,13 @@ async def _run_agy_once(  # noqa: C901
         proc.cleanup()
 
     # 尝试从专属运行日志或 stderr 中提取底层的真实报错
-    raw_error = _extract_agy_log_error(
-        run_log_file,
-        after_ts=start_wall_time,
-        stderr_text=stderr_text,
-    )
+    raw_error = _extract_agy_log_error(run_log_file, after_ts=start_wall_time, stderr_text=stderr_text)
 
     # 泛化的历史污染判定：本轮跑得干干净净、日志里却查无此错 → 这条错误不是本轮
     # 发生的，只能是 agy 从历史 steps 里翻出来回灌的（见 _error_seen_in_run_log）。
     # 靠日志对账而不是穷举文案，新冒出来的污染文案（如 503 No capacity）也能拦住。
     if error_detail and not is_stale_history_error and turn_completed_clean:
-        run_log_text = _read_agy_log_text(
-            run_log_file,
-            after_ts=start_wall_time,
-            stderr_text=stderr_text,
-        )
+        run_log_text = _read_agy_log_text(run_log_file, after_ts=start_wall_time, stderr_text=stderr_text)
         if not _error_seen_in_run_log(str(error_detail), run_log_text):
             is_stale_history_error = True
 
@@ -1456,9 +1390,7 @@ async def _run_agy_once(  # noqa: C901
 # 那套 10s/30s/60s 的 stall 冷却是为限流设计的，对这里既没用又白等 100 秒，而且
 # 只有 3 次预算（半数失败率下有 ~12% 概率整轮打死，用户看到的就是这个）。
 # 这里在 runner 内部就地快速重试，不消耗 dispatcher 的 stall 预算。
-_AGY_FLAKY_MARKERS = (
-    "user location is not supported",
-)
+_AGY_FLAKY_MARKERS = ("user location is not supported",)
 _AGY_FLAKY_RETRY_MAX_DEFAULT = 4
 _AGY_FLAKY_RETRY_DELAY = 2.0
 
@@ -1513,9 +1445,7 @@ async def _run_agy_pass(**kwargs):
             if resumed:
                 kwargs["session_id"] = resumed
             print(
-                f"[run_agy] 上游随机抽风（400 User location，非真地区问题），"
-                f"就地重试 {attempt}/{max_retry}",
-                flush=True,
+                f"[run_agy] 上游随机抽风（400 User location，非真地区问题），就地重试 {attempt}/{max_retry}", flush=True
             )
             await asyncio.sleep(_AGY_FLAKY_RETRY_DELAY)
 
@@ -1543,6 +1473,7 @@ _AGY_CONTINUE_BUDGET_SEC_DEFAULT = 2400.0
 
 def _auto_continue_enabled(extra_env: dict | None) -> bool:
     """全局 AGY_AUTO_CONTINUE（默认开）；<PROFILE>_AGY_AUTO_CONTINUE 可 per-profile 覆盖。"""
+
     def _truthy(v: str) -> bool:
         return (v or "").strip().lower() not in ("0", "false", "no", "off")
 
@@ -1646,10 +1577,7 @@ async def run_agy(**kwargs):
             prompt, sysp = CONTINUE_NUDGE.format(sentinel=sentinel), None
             # 打一条带编号的分界符，让用户一眼看出这是【本轮内的自动续跑】把同一
             # 任务往前推（同一 conversation），不是外层又触发了一个新任务。
-            await _fire_callback(
-                on_text_chunk,
-                f"\n\n━━━━━━━ 🔁 自动续跑 · 第 {pass_idx + 1} 轮 ━━━━━━━\n\n",
-            )
+            await _fire_callback(on_text_chunk, f"\n\n━━━━━━━ 🔁 自动续跑 · 第 {pass_idx + 1} 轮 ━━━━━━━\n\n")
             # 上面的异步回调会让出事件循环，/stop 可能正好在这期间到达。
             if _stop_requested():
                 break
@@ -1659,10 +1587,15 @@ async def run_agy(**kwargs):
             pass_kwargs["adopt"] = adopt
             adopt = None
         final_text, sid, done = await _run_agy_pass(
-            message=prompt, session_id=sess, append_system_prompt=sysp,
+            message=prompt,
+            session_id=sess,
+            append_system_prompt=sysp,
             sentinel=sentinel,
-            hot_extra=lambda: {"pass_idx": pass_idx, "sess": sess or "",  # noqa: B023 — 只在这一圈里被调用
-                               "pass_elapsed": time.monotonic() - started},
+            hot_extra=lambda: {
+                "pass_idx": pass_idx,  # noqa: B023 — 只在这一圈里被调用
+                "sess": sess or "",
+                "pass_elapsed": time.monotonic() - started,
+            },
             **pass_kwargs,
         )
         if sid:
@@ -1671,16 +1604,10 @@ async def run_agy(**kwargs):
         if done or _stop_requested():
             break
         if time.monotonic() - started >= budget:
-            raise IncompleteTaskError(
-                f"自动续跑已达到时间上限（{budget:g} 秒），尚未确认任务完成。", sess,
-            )
+            raise IncompleteTaskError(f"自动续跑已达到时间上限（{budget:g} 秒），尚未确认任务完成。", sess)
         if pass_idx == max_passes:
-            raise IncompleteTaskError(
-                f"自动续跑已达到次数上限（{max_passes} 次），尚未确认任务完成。", sess,
-            )
+            raise IncompleteTaskError(f"自动续跑已达到次数上限（{max_passes} 次），尚未确认任务完成。", sess)
         if not sess:
-            raise IncompleteTaskError(
-                "任务尚未完成，且未取得可恢复的会话；已停止以避免重复执行。", None,
-            )
+            raise IncompleteTaskError("任务尚未完成，且未取得可恢复的会话；已停止以避免重复执行。", None)
 
     return final_text, session_out, False

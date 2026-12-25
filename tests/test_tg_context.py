@@ -17,8 +17,13 @@ from tg_context import TgBuffer
 
 def _rec(buf, mid, text, thread="c-100", uid="777", name="Yixin", bot=False, ts=0):
     buf.record(
-        message_id=mid, chat_id="-100", thread_id=thread, user_id=uid, name=name,
-        is_bot=bot, content=json.dumps({"text": text}, ensure_ascii=False),
+        message_id=mid,
+        chat_id="-100",
+        thread_id=thread,
+        user_id=uid,
+        name=name,
+        is_bot=bot,
+        content=json.dumps({"text": text}, ensure_ascii=False),
         ts_ms=ts or 1700000000000,
     )
 
@@ -68,7 +73,7 @@ def test_survives_reload_from_disk():
     _rec(buf, "-100:2", "bot 的回答", uid="42", bot=True)
     buf.update_text("-100:2", "bot 的最终回答")
 
-    again = TgBuffer("p5")   # 模拟 /restart 之后重新加载
+    again = TgBuffer("p5")  # 模拟 /restart 之后重新加载
     assert _texts(again.thread_messages("c-100")) == ["重启前说的", "bot 的最终回答"]
     assert again.names(["777"]) == {"777": "Yixin"}
 

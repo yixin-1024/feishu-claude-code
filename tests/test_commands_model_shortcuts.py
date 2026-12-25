@@ -149,6 +149,7 @@ async def test_model_command_still_starts_new_session(tmp_path):
 
 # ── `/flash`：agy 上的同款快捷指令，切到 Gemini 3.8 Flash ──────────────────
 
+
 async def test_flash_on_agy_switches_to_38_flash_and_keeps_session(tmp_path):
     store = _store(tmp_path, runner="agy")
     await store.on_claude_response("ou_u", "oc_c", "agy-conv-1", "hello")
@@ -172,6 +173,7 @@ async def test_flash_keeps_effort_override(tmp_path):
     cur = await store.get_current("ou_u", "oc_c")
     assert cur.effort == "xhigh"
     from agy_runner import _resolve_model_effort
+
     assert _resolve_model_effort(cur.model, cur.effort) == ("gemini-3.8-flash", "high")
 
 
@@ -239,17 +241,21 @@ async def test_gemini4_shortcuts_refused_on_claude(tmp_path, cmd):
 
 # ── `/model xxx`：后端专属名不用带前缀 ────────────────────────────────────
 
-@pytest.mark.parametrize("name,model", [
-    ("carbon", "gemini-4-carbon"),
-    ("Neon", "gemini-4-neon"),
-    ("hydrogen", "gemini-4-hydrogen"),
-    ("argon", "gemini-4-argon"),
-    ("flash", "gemini-3.8-flash"),
-    ("37", "gemini-3.7-flash"),
-    ("pro", "gemini-3.1-pro-high"),
-    ("agy-carbon", "gemini-4-carbon"),          # 带前缀的老写法照样认
-    ("gemini-4-argon", "gemini-4-argon"),       # 完整 id 原样
-])
+
+@pytest.mark.parametrize(
+    "name,model",
+    [
+        ("carbon", "gemini-4-carbon"),
+        ("Neon", "gemini-4-neon"),
+        ("hydrogen", "gemini-4-hydrogen"),
+        ("argon", "gemini-4-argon"),
+        ("flash", "gemini-3.8-flash"),
+        ("37", "gemini-3.7-flash"),
+        ("pro", "gemini-3.1-pro-high"),
+        ("agy-carbon", "gemini-4-carbon"),  # 带前缀的老写法照样认
+        ("gemini-4-argon", "gemini-4-argon"),  # 完整 id 原样
+    ],
+)
 async def test_model_command_accepts_unprefixed_agy_names(tmp_path, name, model):
     store = _store(tmp_path, runner="agy")
 
@@ -395,8 +401,12 @@ async def test_agy_oauth_model_card_follows_live_models(tmp_path, monkeypatch):
 
     cmds = [b["value"]["cmd"] for b in card["buttons"]]
     assert cmds == [
-        "/model neon", "/model hydrogen", "/model argon", "/model flash",
-        "/model agy-opus", "/model agy-gpt",
+        "/model neon",
+        "/model hydrogen",
+        "/model argon",
+        "/model flash",
+        "/model agy-opus",
+        "/model agy-gpt",
     ]
     assert card["buttons"][0]["text"] == "✴️ Gemini 4 Neon"
     for c in cmds:
@@ -444,9 +454,17 @@ async def test_agy_ultra_model_card_every_button_switches(tmp_path, monkeypatch)
 
     choices = agy_runner.parse_agy_models(AGY_MODELS_ULTRA)
     assert [m for m, _ in choices] == [
-        "gemini-4-neon", "gemini-4-carbon", "gemini-4-argon", "gemini-4-hydrogen",
-        "gemini-pro-orchestrator-neon", "gemini-pro-orchestrator", "gemini-pro-orchestrator-argon",
-        "gemini-3.8-flash", "claude-opus-5-5", "claude-sonnet-5-5", "gpt-oss-120b-medium",
+        "gemini-4-neon",
+        "gemini-4-carbon",
+        "gemini-4-argon",
+        "gemini-4-hydrogen",
+        "gemini-pro-orchestrator-neon",
+        "gemini-pro-orchestrator",
+        "gemini-pro-orchestrator-argon",
+        "gemini-3.8-flash",
+        "claude-opus-5-5",
+        "claude-sonnet-5-5",
+        "gpt-oss-120b-medium",
     ]
     assert dict(choices)["claude-opus-5-5"] == "Claude Opus 5.5"
     assert dict(choices)["gemini-pro-orchestrator"] == "Orchestrator (Carbon)"

@@ -35,10 +35,7 @@ def _bot(name="main"):
     return SimpleNamespace(
         profile=SimpleNamespace(name=name),
         store=object(),
-        feishu=SimpleNamespace(
-            update_card_with_buttons=AsyncMock(),
-            update_card=AsyncMock(),
-        ),
+        feishu=SimpleNamespace(update_card_with_buttons=AsyncMock(), update_card=AsyncMock()),
     )
 
 
@@ -49,10 +46,12 @@ def _recorder(fail=None):
         calls.append((bot.profile.name, user_id, message_id))
         if fail:
             raise fail
+
     return calls, refresh
 
 
 # ── 跟谁、跟哪张 ─────────────────────────────────────────────
+
 
 def test_default_interval_is_three_minutes_and_can_be_turned_off(monkeypatch):
     assert aar.interval_sec() == 180
@@ -100,6 +99,7 @@ def test_state_survives_restart(tmp_path):
 
 # ── 什么时候刷 ───────────────────────────────────────────────
 
+
 def test_refreshes_every_interval_not_every_tick():
     aar.track("main", OWNER, "om_1", now=T0)
     calls, refresh = _recorder()
@@ -108,6 +108,7 @@ def test_refreshes_every_interval_not_every_tick():
     async def ticks():
         for dt in (15, 100, 179, 180, 195, 359, 360, 375):
             await aar.refresh_due(bots, refresh, now=T0 + dt)
+
     asyncio.run(ticks())
     assert len(calls) == 2, "刚发出来的不立刻刷；之后每 180 秒一次"
 
@@ -143,6 +144,7 @@ def test_failures_are_retried_then_dropped():
     async def rounds(n, start):
         for i in range(n):
             await aar.refresh_due(bots, refresh, now=T0 + 180 * (start + i))
+
     asyncio.run(rounds(aar.MAX_FAILS - 1, 1))
     assert len(calls) == aar.MAX_FAILS - 1 and aar.tracked(), "一时失败接着试"
     asyncio.run(rounds(1, aar.MAX_FAILS))
@@ -160,6 +162,7 @@ def test_a_success_resets_the_failure_count():
             await aar.refresh_due(bots, bad, now=T0 + 180 * i)
         await aar.refresh_due(bots, good, now=T0 + 180 * aar.MAX_FAILS)
         await aar.refresh_due(bots, bad, now=T0 + 180 * (aar.MAX_FAILS + 1))
+
     asyncio.run(run())
     assert aar.tracked() and aar._fails == {"om_1": 1}
 
@@ -172,6 +175,7 @@ def test_card_replaced_mid_refresh_keeps_the_new_one():
     async def refresh(bot, user_id, message_id):
         aar.track("main", OWNER, "om_new", now=T0 + 181)
         raise RuntimeError("boom")
+
     asyncio.run(aar.refresh_due({"main": _bot()}, refresh, now=T0 + 180))
     assert aar.tracked()[f"main:{OWNER}"]["message_id"] == "om_new"
 
@@ -261,12 +265,12 @@ async def test_button_click_and_auto_refresh_do_not_overwrite_each_other(monkeyp
             await gate.wait()
         order.append(f"end:{args or 'auto'}")
         return _reply()
+
     monkeypatch.setattr(dispatcher, "handle_command", handle)
 
     auto = asyncio.create_task(dispatcher.refresh_all_card(bot, OWNER, "om_card"))
     await asyncio.sleep(0)
-    click = asyncio.create_task(
-        dispatcher.handle_menu_command(bot, OWNER, OWNER, "/all switch M1", "om_card"))
+    click = asyncio.create_task(dispatcher.handle_menu_command(bot, OWNER, OWNER, "/all switch M1", "om_card"))
     await asyncio.sleep(0)
     assert order == ["start:auto"], "自动刷新没写完之前，点的那次不开始算"
     gate.set()

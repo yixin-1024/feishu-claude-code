@@ -24,6 +24,7 @@ def _restore_live_env_keys():
     """.env 热重读会把全局的现读项（PI_MODEL、CLAUDE_EFFORT、CODEX_REASONING_EFFORT…）
     同步进 / 删出 os.environ。测试里的热重读用的是假 .env，用例结束后恢复原值，别串到后面的用例。"""
     import bot_config
+
     keys = [k for k in bot_config._LIVE_ENV_MODEL_KEYS if "{prefix}" not in k]
     saved = {k: os.environ.get(k) for k in keys}
     yield
@@ -92,6 +93,7 @@ def _isolate_sessions(tmp_path, monkeypatch):
     # codex 运行中推送的额度快照同理：真文件 ~/.feishu-claude/codex_rate_limits_pushed.json
     # 6 小时内有效，本机刚跑过 codex bot 时 /usage 的回退用例会读到真额度而变红。
     import codex_quota_watcher as _cqw
+
     monkeypatch.setattr(_cqw, "_PUSHED_FILE", str(tmp_path / "codex_rate_limits_pushed.json"))
     # pi 的会话文件别落到真 ~/.feishu-claude/pi-sessions
     monkeypatch.setenv("PI_SESSION_DIR", str(tmp_path / "pi-sessions"))
@@ -99,12 +101,11 @@ def _isolate_sessions(tmp_path, monkeypatch):
     # keychain 那条 gemini/antigravity 就是本机 agy 的登录态。测试一律读不到真号、
     # 也写不动 keychain（要验证写入路径的用例自己 monkeypatch 回去）。
     import agy_account_switcher as _aas
+
     monkeypatch.setattr(_aas, "ACCOUNTS_DIR", str(tmp_path / "agy_accounts"))
     monkeypatch.setattr(_aas, "_read_keychain_raw", lambda: None)
-    monkeypatch.setattr(_aas, "_write_keychain_raw",
-                        lambda raw: (False, "test: keychain 写入已被隔离挡住"))
-    monkeypatch.setattr(_aas, "_delete_keychain",
-                        lambda: (False, "test: keychain 删除已被隔离挡住"))
+    monkeypatch.setattr(_aas, "_write_keychain_raw", lambda raw: (False, "test: keychain 写入已被隔离挡住"))
+    monkeypatch.setattr(_aas, "_delete_keychain", lambda: (False, "test: keychain 删除已被隔离挡住"))
 
     # 钉死凭证的 env（CLAUDE_CODE_OAUTH_TOKEN 等）同理：财务机的 .env 里真钉着一个
     # setup-token，而 pytest 会话里 bot_config 一被 import 就 load_dotenv(override=True)
@@ -126,7 +127,9 @@ def _isolate_sessions(tmp_path, monkeypatch):
     # env token 池（~/.claude/env_tokens.json）同理：里面是真 token，读到了会把
     # 上面删掉的 CLAUDE_CODE_OAUTH_TOKEN 又同步回 os.environ。
     import account_switcher as _acs
+
     monkeypatch.setattr(_acs, "ENV_TOKENS_FILE", str(tmp_path / "env_tokens.json"))
 
     import resume_store as _rs
+
     _rs._ATTEMPTS.clear()

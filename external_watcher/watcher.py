@@ -119,9 +119,13 @@ class ExternalWebWatcher:
 
         self.running = True
         self._sem = asyncio.Semaphore(max(1, self.config.max_concurrent))
-        log(TAG, "watcher", "info",
+        log(
+            TAG,
+            "watcher",
+            "info",
             f"启动外部群监听器：{len(self.config.groups)} 个群，"
-            f"轮询 {self.config.poll_interval_sec}s，profile={self.config.user_profile}")
+            f"轮询 {self.config.poll_interval_sec}s，profile={self.config.user_profile}",
+        )
         self._task = asyncio.create_task(self._run_loop())
         if self.config.browser_listener:
             self._browser_task = asyncio.create_task(self._run_browser_listener())
@@ -142,15 +146,13 @@ class ExternalWebWatcher:
         try:
             open_id, name = await self.api.whoami()
         except Exception as e:
-            log(TAG, "watcher", "error",
-                f"profile {self.config.user_profile} 的 user 身份不可用，监听器不启动: {e}")
+            log(TAG, "watcher", "error", f"profile {self.config.user_profile} 的 user 身份不可用，监听器不启动: {e}")
             return False
         if not self.owner_open_id:
             self.owner_open_id = open_id
         if name and not self.config.owner_open_id:
             self.owner_name = name or self.owner_name
-        log(TAG, "watcher", "info",
-            f"机主身份: {self.owner_name} ({self.owner_open_id[:16]}…)")
+        log(TAG, "watcher", "info", f"机主身份: {self.owner_name} ({self.owner_open_id[:16]}…)")
         return True
 
     async def _run_loop(self) -> None:
@@ -180,9 +182,7 @@ class ExternalWebWatcher:
                 log(TAG, "poll", "warn", f"检查群 {group.chat_id[:16]}… 异常: {e}")
 
     async def _check_group(self, group: GroupConfig) -> None:
-        roots = await self.api.list_chat_messages(
-            group.chat_id, page_size=self.config.page_size, order="desc",
-        )
+        roots = await self.api.list_chat_messages(group.chat_id, page_size=self.config.page_size, order="desc")
         msgs = flatten_thread_messages(roots)
         if not msgs:
             return
@@ -192,8 +192,7 @@ class ExternalWebWatcher:
         if not self.state.is_initialized(group.chat_id):
             self.state.mark_seen(group.chat_id, [str(m.get("message_id") or "") for m in msgs])
             self.state.save()
-            log(TAG, "init", "info",
-                f"群 {group.name or group.chat_id} 建立基线，记录 {len(msgs)} 条历史")
+            log(TAG, "init", "info", f"群 {group.name or group.chat_id} 建立基线，记录 {len(msgs)} 条历史")
             return
 
         fresh = [m for m in msgs if not self.state.has_seen(group.chat_id, str(m.get("message_id") or ""))]
@@ -238,10 +237,14 @@ class ExternalWebWatcher:
         elif group.require_mention and not mentioned:
             return False
 
-        log(TAG, "trigger", "info",
+        log(
+            TAG,
+            "trigger",
+            "info",
             f"命中 群={group.name or group.chat_id} 发送人={sender_name}"
             f"{'(自己)' if is_owner else ''} thread={str(msg.get('thread_id') or '-')[:14]} "
-            f"msg={mid[:16]}…")
+            f"msg={mid[:16]}…",
+        )
         return True
 
     # ── 分发 ─────────────────────────────────────────────────
@@ -278,9 +281,12 @@ class ExternalWebWatcher:
         except ExternalSendBlocked as e:
             chat_id = str(msg.get("chat_id") or group.chat_id)
             self._send_blocked.add(chat_id)
-            log(TAG, "bridge", "error",
-                f"⛔ 群 {group.name or chat_id} 的发送被 Lark 拒绝（230027），"
-                f"已熔断该群的自动回复（重启恢复）: {e}")
+            log(
+                TAG,
+                "bridge",
+                "error",
+                f"⛔ 群 {group.name or chat_id} 的发送被 Lark 拒绝（230027），已熔断该群的自动回复（重启恢复）: {e}",
+            )
         except Exception as e:
             log(TAG, "bridge", "error", f"处理消息异常 msg={str(msg.get('message_id'))[:16]}…: {e}")
 

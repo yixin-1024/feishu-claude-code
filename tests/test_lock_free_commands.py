@@ -29,8 +29,12 @@ from commands import is_lock_free_command
 def _make_bot() -> BotInstance:
     bot = BotInstance.__new__(BotInstance)
     bot.profile = Profile(
-        name="test", app_id="cli_test", app_secret="secret",
-        platform="lark", domain="open.larksuite.com", default_cwd="/tmp",
+        name="test",
+        app_id="cli_test",
+        app_secret="secret",
+        platform="lark",
+        domain="open.larksuite.com",
+        default_cwd="/tmp",
         allowed_group_chat_ids={"group_a"},
     )
     bot.chat_locks = {}
@@ -60,48 +64,76 @@ def _make_event(text: str, msg_id: str, chat_id: str = "group_a") -> Mock:
 
 # ── 判定函数本身 ────────────────────────────────────────────────────────
 
-@pytest.mark.parametrize("cmd,args", [
-    ("usage", ""), ("status", ""), ("help", ""), ("h", ""),
-    ("skills", ""), ("mcp", ""), ("accounts", ""), ("ls", "src"),
-    ("model", ""), ("mode", ""), ("effort", ""), ("runner", ""),
-    ("resume", ""), ("ws", ""), ("workspace", ""),
-])
+
+@pytest.mark.parametrize(
+    "cmd,args",
+    [
+        ("usage", ""),
+        ("status", ""),
+        ("help", ""),
+        ("h", ""),
+        ("skills", ""),
+        ("mcp", ""),
+        ("accounts", ""),
+        ("ls", "src"),
+        ("model", ""),
+        ("mode", ""),
+        ("effort", ""),
+        ("runner", ""),
+        ("resume", ""),
+        ("ws", ""),
+        ("workspace", ""),
+    ],
+)
 def test_readonly_commands_are_lock_free(cmd, args):
     assert is_lock_free_command(cmd, args) is True
 
 
-@pytest.mark.parametrize("cmd,args", [
-    # 带参数 = 会写 session，必须排队
-    ("model", "opus"), ("mode", "plan"), ("effort", "high"),
-    ("runner", "codex"), ("resume", "3"), ("workspace", "spx"),
-    # 本来就会改状态 / 跑外部命令的
-    ("new", ""), ("clear", ""), ("defaults", ""), ("cd", "/tmp"),
-    ("exec", "git status"), ("switch", "info"), ("group", "add x"),
-    ("opus", ""), ("commit", ""),
-])
+@pytest.mark.parametrize(
+    "cmd,args",
+    [
+        # 带参数 = 会写 session，必须排队
+        ("model", "opus"),
+        ("mode", "plan"),
+        ("effort", "high"),
+        ("runner", "codex"),
+        ("resume", "3"),
+        ("workspace", "spx"),
+        # 本来就会改状态 / 跑外部命令的
+        ("new", ""),
+        ("clear", ""),
+        ("defaults", ""),
+        ("cd", "/tmp"),
+        ("exec", "git status"),
+        ("switch", "info"),
+        ("group", "add x"),
+        ("opus", ""),
+        ("commit", ""),
+    ],
+)
 def test_mutating_commands_still_queue(cmd, args):
     assert is_lock_free_command(cmd, args) is False
 
 
 # ── 端到端：锁被占着时的真实行为 ────────────────────────────────────────
 
+
 async def test_usage_answers_while_a_run_holds_the_lock():
     """锁被前一个任务占着，/usage 仍立刻出卡片，且不走 _process_message。"""
     bot = _make_bot()
     lock = bot._ensure_chat_lock("group_a")
 
-    with patch("dispatcher.handle_command", new_callable=AsyncMock) as hc, \
-         patch("dispatcher._process_message", new_callable=AsyncMock) as proc:
+    with (
+        patch("dispatcher.handle_command", new_callable=AsyncMock) as hc,
+        patch("dispatcher._process_message", new_callable=AsyncMock) as proc,
+    ):
         hc.return_value = "📊 5h 12%"
-        async with lock:                       # 模拟前面那个任务正在跑
-            await asyncio.wait_for(
-                dispatcher.handle_message_async(bot, _make_event("/usage", "m1")),
-                timeout=2,
-            )
+        async with lock:  # 模拟前面那个任务正在跑
+            await asyncio.wait_for(dispatcher.handle_message_async(bot, _make_event("/usage", "m1")), timeout=2)
 
     hc.assert_awaited_once()
     assert hc.await_args.args[0] == "usage"
-    proc.assert_not_awaited()                  # 没进队列路径
+    proc.assert_not_awaited()  # 没进队列路径
     bot.feishu.reply_card.assert_awaited_once()
     assert bot.feishu.reply_card.await_args.kwargs["content"] == "📊 5h 12%"
     # 也不该丢一条"排队中"噪音
@@ -115,11 +147,9 @@ async def test_mutating_command_still_waits_for_the_lock():
 
     with patch("dispatcher._process_message", new_callable=AsyncMock) as proc:
         await lock.acquire()
-        task = asyncio.create_task(
-            dispatcher.handle_message_async(bot, _make_event("/new", "m2"))
-        )
+        task = asyncio.create_task(dispatcher.handle_message_async(bot, _make_event("/new", "m2")))
         await asyncio.sleep(0.05)
-        proc.assert_not_awaited()              # 还卡在锁上
+        proc.assert_not_awaited()  # 还卡在锁上
         assert any("排队中" in str(c) for c in bot.feishu.reply_text.await_args_list)
         lock.release()
         await asyncio.wait_for(task, timeout=2)
@@ -145,10 +175,7 @@ async def test_usage_runs_in_parallel_with_a_slow_run():
     with patch("dispatcher.handle_command", new=fake_cmd):
         holder = asyncio.create_task(slow_hold())
         await asyncio.sleep(0.05)
-        await asyncio.wait_for(
-            dispatcher.handle_message_async(bot, _make_event("/status", "m3")),
-            timeout=1,
-        )
+        await asyncio.wait_for(dispatcher.handle_message_async(bot, _make_event("/status", "m3")), timeout=1)
         await holder
 
     assert finished_order == ["usage", "run"], "只读命令还是排在任务后面了"

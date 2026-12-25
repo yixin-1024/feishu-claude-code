@@ -22,47 +22,169 @@ _CODE_SPLIT = re.compile(r"(```[\s\S]*?```|~~~[\s\S]*?~~~|```[\s\S]*$|`[^`\n]*`)
 # ---------------------------------------------------------------- LaTeX
 
 _GREEK = {
-    "alpha": "α", "beta": "β", "gamma": "γ", "delta": "δ", "epsilon": "ε",
-    "varepsilon": "ε", "zeta": "ζ", "eta": "η", "theta": "θ", "vartheta": "ϑ",
-    "iota": "ι", "kappa": "κ", "lambda": "λ", "mu": "μ", "nu": "ν", "xi": "ξ",
-    "pi": "π", "rho": "ρ", "sigma": "σ", "tau": "τ", "upsilon": "υ", "phi": "φ",
-    "varphi": "φ", "chi": "χ", "psi": "ψ", "omega": "ω",
-    "Gamma": "Γ", "Delta": "Δ", "Theta": "Θ", "Lambda": "Λ", "Xi": "Ξ", "Pi": "Π",
-    "Sigma": "Σ", "Upsilon": "Υ", "Phi": "Φ", "Psi": "Ψ", "Omega": "Ω",
+    "alpha": "α",
+    "beta": "β",
+    "gamma": "γ",
+    "delta": "δ",
+    "epsilon": "ε",
+    "varepsilon": "ε",
+    "zeta": "ζ",
+    "eta": "η",
+    "theta": "θ",
+    "vartheta": "ϑ",
+    "iota": "ι",
+    "kappa": "κ",
+    "lambda": "λ",
+    "mu": "μ",
+    "nu": "ν",
+    "xi": "ξ",
+    "pi": "π",
+    "rho": "ρ",
+    "sigma": "σ",
+    "tau": "τ",
+    "upsilon": "υ",
+    "phi": "φ",
+    "varphi": "φ",
+    "chi": "χ",
+    "psi": "ψ",
+    "omega": "ω",
+    "Gamma": "Γ",
+    "Delta": "Δ",
+    "Theta": "Θ",
+    "Lambda": "Λ",
+    "Xi": "Ξ",
+    "Pi": "Π",
+    "Sigma": "Σ",
+    "Upsilon": "Υ",
+    "Phi": "Φ",
+    "Psi": "Ψ",
+    "Omega": "Ω",
 }
 
 _SYMBOLS = {
     # 箭头
-    "rightarrow": "→", "to": "→", "longrightarrow": "⟶", "Rightarrow": "⇒",
-    "implies": "⇒", "leftarrow": "←", "gets": "←", "longleftarrow": "⟵",
-    "Leftarrow": "⇐", "leftrightarrow": "↔", "Leftrightarrow": "⇔",
-    "iff": "⇔", "mapsto": "↦", "uparrow": "↑", "downarrow": "↓",
-    "rightleftharpoons": "⇌", "hookrightarrow": "↪",
+    "rightarrow": "→",
+    "to": "→",
+    "longrightarrow": "⟶",
+    "Rightarrow": "⇒",
+    "implies": "⇒",
+    "leftarrow": "←",
+    "gets": "←",
+    "longleftarrow": "⟵",
+    "Leftarrow": "⇐",
+    "leftrightarrow": "↔",
+    "Leftrightarrow": "⇔",
+    "iff": "⇔",
+    "mapsto": "↦",
+    "uparrow": "↑",
+    "downarrow": "↓",
+    "rightleftharpoons": "⇌",
+    "hookrightarrow": "↪",
     # 关系 / 运算
-    "times": "×", "div": "÷", "cdot": "·", "cdots": "⋯", "ldots": "…", "dots": "…",
-    "pm": "±", "mp": "∓", "leq": "≤", "le": "≤", "geq": "≥", "ge": "≥",
-    "neq": "≠", "ne": "≠", "approx": "≈", "sim": "∼", "simeq": "≃",
-    "equiv": "≡", "propto": "∝", "ll": "≪", "gg": "≫", "ast": "∗", "star": "⋆",
-    "oplus": "⊕", "otimes": "⊗", "circ": "∘", "bullet": "•",
+    "times": "×",
+    "div": "÷",
+    "cdot": "·",
+    "cdots": "⋯",
+    "ldots": "…",
+    "dots": "…",
+    "pm": "±",
+    "mp": "∓",
+    "leq": "≤",
+    "le": "≤",
+    "geq": "≥",
+    "ge": "≥",
+    "neq": "≠",
+    "ne": "≠",
+    "approx": "≈",
+    "sim": "∼",
+    "simeq": "≃",
+    "equiv": "≡",
+    "propto": "∝",
+    "ll": "≪",
+    "gg": "≫",
+    "ast": "∗",
+    "star": "⋆",
+    "oplus": "⊕",
+    "otimes": "⊗",
+    "circ": "∘",
+    "bullet": "•",
     # 集合 / 逻辑
-    "in": "∈", "notin": "∉", "ni": "∋", "subset": "⊂", "subseteq": "⊆",
-    "supset": "⊃", "supseteq": "⊇", "cup": "∪", "cap": "∩", "setminus": "\\",
-    "emptyset": "∅", "varnothing": "∅", "forall": "∀", "exists": "∃",
-    "nexists": "∄", "neg": "¬", "lnot": "¬", "land": "∧", "wedge": "∧",
-    "lor": "∨", "vee": "∨", "therefore": "∴", "because": "∵",
+    "in": "∈",
+    "notin": "∉",
+    "ni": "∋",
+    "subset": "⊂",
+    "subseteq": "⊆",
+    "supset": "⊃",
+    "supseteq": "⊇",
+    "cup": "∪",
+    "cap": "∩",
+    "setminus": "\\",
+    "emptyset": "∅",
+    "varnothing": "∅",
+    "forall": "∀",
+    "exists": "∃",
+    "nexists": "∄",
+    "neg": "¬",
+    "lnot": "¬",
+    "land": "∧",
+    "wedge": "∧",
+    "lor": "∨",
+    "vee": "∨",
+    "therefore": "∴",
+    "because": "∵",
     # 微积分 / 大符号
-    "sum": "∑", "prod": "∏", "int": "∫", "iint": "∬", "oint": "∮",
-    "partial": "∂", "nabla": "∇", "infty": "∞", "sqrt": "√",
-    "lim": "lim", "log": "log", "ln": "ln", "exp": "exp", "max": "max",
-    "min": "min", "sin": "sin", "cos": "cos", "tan": "tan",
+    "sum": "∑",
+    "prod": "∏",
+    "int": "∫",
+    "iint": "∬",
+    "oint": "∮",
+    "partial": "∂",
+    "nabla": "∇",
+    "infty": "∞",
+    "sqrt": "√",
+    "lim": "lim",
+    "log": "log",
+    "ln": "ln",
+    "exp": "exp",
+    "max": "max",
+    "min": "min",
+    "sin": "sin",
+    "cos": "cos",
+    "tan": "tan",
     # 几何 / 其它
-    "angle": "∠", "perp": "⊥", "parallel": "∥", "degree": "°", "prime": "′",
-    "checkmark": "✓", "dagger": "†", "aleph": "ℵ", "hbar": "ℏ",
-    "%": "%", "$": "$", "&": "&", "#": "#", "_": "_", "{": "{", "}": "}",
+    "angle": "∠",
+    "perp": "⊥",
+    "parallel": "∥",
+    "degree": "°",
+    "prime": "′",
+    "checkmark": "✓",
+    "dagger": "†",
+    "aleph": "ℵ",
+    "hbar": "ℏ",
+    "%": "%",
+    "$": "$",
+    "&": "&",
+    "#": "#",
+    "_": "_",
+    "{": "{",
+    "}": "}",
     # 间距 / 分隔：一律吃掉
-    "left": "", "right": "", "big": "", "Big": "", "bigg": "", "Bigg": "",
-    "quad": " ", "qquad": "  ", ",": " ", ";": " ", ":": " ", "!": "", " ": " ",
-    "displaystyle": "", "limits": "", "nolimits": "",
+    "left": "",
+    "right": "",
+    "big": "",
+    "Big": "",
+    "bigg": "",
+    "Bigg": "",
+    "quad": " ",
+    "qquad": "  ",
+    ",": " ",
+    ";": " ",
+    ":": " ",
+    "!": "",
+    " ": " ",
+    "displaystyle": "",
+    "limits": "",
+    "nolimits": "",
 }
 _SYMBOLS.update(_GREEK)
 
@@ -72,10 +194,7 @@ _UNWRAP = re.compile(
     r"|operatorname|bm|boldsymbol|hbox|mbox)\s*\{([^{}]*)\}"
 )
 
-_SUP = str.maketrans(
-    "0123456789+-=()aeiouxyzhijklmnprstw",
-    "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ᵃᵉⁱᵒᵘˣʸᶻʰⁱʲᵏˡᵐⁿᵖʳˢᵗʷ",
-)
+_SUP = str.maketrans("0123456789+-=()aeiouxyzhijklmnprstw", "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ᵃᵉⁱᵒᵘˣʸᶻʰⁱʲᵏˡᵐⁿᵖʳˢᵗʷ")
 _SUB = str.maketrans("0123456789+-=()aeioxhklmnpst", "₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎ₐₑᵢₒₓₕₖₗₘₙₚₛₜ")
 
 _MATH_CMD = re.compile(r"\\([A-Za-z]+|[%$&#_{},;:! ])")
@@ -126,11 +245,7 @@ def _looks_like_math(inner: str) -> bool:
         return True
     # 没有命令时只认「纯 ASCII、不带空格、有上下标」的写法，
     # 否则 "$A_B and $C_D" 这种 shell 变量会被当成公式吃掉
-    return (
-        bool(re.search(r"[\^_]", inner))
-        and inner.isascii()
-        and not re.search(r"\s", inner)
-    )
+    return bool(re.search(r"[\^_]", inner)) and inner.isascii() and not re.search(r"\s", inner)
 
 
 def _strip_latex(text: str) -> str:
@@ -147,6 +262,7 @@ def _strip_latex(text: str) -> str:
 
 
 # ------------------------------------------------------------- 加粗/删除线
+
 
 def _is_ws(ch: str) -> bool:
     # 行首行尾按空白算（CommonMark 的定义）
@@ -197,8 +313,7 @@ def _fix_marker(text: str, marker: str) -> str:
         if not core:
             return m.group(0)
         after = trail[0] if trail else next_ch
-        if not (_left_flanking(lead[-1] if lead else prev_ch, core[0])
-                and _right_flanking(core[-1], after)):
+        if not (_left_flanking(lead[-1] if lead else prev_ch, core[0]) and _right_flanking(core[-1], after)):
             return m.group(0)
         return f"{lead}{marker}{core}{marker}{trail}"
 
@@ -232,6 +347,7 @@ def _defang_waf(text: str) -> str:
 
 
 # ---------------------------------------------------------------- 入口
+
 
 def normalize_lark_md(text: str) -> str:
     """卡片渲染前的最后一道整形。非字符串 / 空串原样返回。"""

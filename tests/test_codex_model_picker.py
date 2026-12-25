@@ -35,10 +35,7 @@ def codex_store(tmp_path, monkeypatch):
     sessions_dir.mkdir()
     monkeypatch.setattr(session_store_module, "SESSIONS_DIR", str(sessions_dir))
     return SessionStore(
-        profile="fscodex",
-        default_cwd=str(tmp_path),
-        default_runner="codex",
-        default_model="gpt-6.2-astra",
+        profile="fscodex", default_cwd=str(tmp_path), default_runner="codex", default_model="gpt-6.2-astra"
     )
 
 
@@ -64,18 +61,20 @@ async def _picker(store):
 
 @pytest.mark.asyncio
 async def test_buttons_follow_catalog_newest_per_family(codex_store, write_catalog):
-    write_catalog(_catalog(
-        _m("gpt-6.2-sol", 1, display="GPT-6.2-Sol"),
-        _m("gpt-6.2-astra", 2, display="GPT-6.2-Astra"),
-        _m("gpt-6.1-terra", 3, display="GPT-6.1 Terra"),
-        _m("gpt-reserve", 4, visibility="hide"),
-        _m("gpt-6.1-sol", 5),
-        _m("gpt-6-astra", 6),
-        _m("gpt-6-luna", 8, display="GPT-6 Luna"),
-        _m("gpt-5.6-terra", 10),
-        _m("gpt-5.6-luna", 11),
-        _m("codex-auto-review", 12, visibility="hide"),
-    ))
+    write_catalog(
+        _catalog(
+            _m("gpt-6.2-sol", 1, display="GPT-6.2-Sol"),
+            _m("gpt-6.2-astra", 2, display="GPT-6.2-Astra"),
+            _m("gpt-6.1-terra", 3, display="GPT-6.1 Terra"),
+            _m("gpt-reserve", 4, visibility="hide"),
+            _m("gpt-6.1-sol", 5),
+            _m("gpt-6-astra", 6),
+            _m("gpt-6-luna", 8, display="GPT-6 Luna"),
+            _m("gpt-5.6-terra", 10),
+            _m("gpt-5.6-luna", 11),
+            _m("codex-auto-review", 12, visibility="hide"),
+        )
+    )
     assert await _picker(codex_store) == [
         ("GPT-6.2-Sol", "/model gpt-6.2-sol"),
         ("GPT-6.2-Astra", "/model gpt-6.2-astra"),

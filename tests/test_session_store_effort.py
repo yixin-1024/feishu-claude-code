@@ -28,12 +28,14 @@ async def test_effort_override_persists_and_clear_does_not_reset_session():
     chat_id = "oc_persist"
     store = _store("effort-persist")
     current = await store.get_current_raw(user_id, chat_id)
-    current.update({
-        "session_id": "sid-keep",
-        "preview": "keep preview",
-        "started_at": "2026-07-22T20:00:00",
-        "last_usage": {"input_tokens": 42},
-    })
+    current.update(
+        {
+            "session_id": "sid-keep",
+            "preview": "keep preview",
+            "started_at": "2026-07-22T20:00:00",
+            "last_usage": {"input_tokens": 42},
+        }
+    )
     await store._save_async()
 
     await store.set_effort(user_id, chat_id, " Ultra ")

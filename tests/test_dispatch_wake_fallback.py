@@ -50,10 +50,13 @@ class _Bot:
 
 def _grp(bot):
     return {
-        "bot": bot, "thread": "omt_parent", "anchor": "om_anchor",
-        "chat": "oc_group", "user": "ou_owner", "pending": 0,
-        "results": [("子任务A", "omt_childA", "结果 A 文本", True),
-                    ("子任务B", "omt_childB", "", False)],
+        "bot": bot,
+        "thread": "omt_parent",
+        "anchor": "om_anchor",
+        "chat": "oc_group",
+        "user": "ou_owner",
+        "pending": 0,
+        "results": [("子任务A", "omt_childA", "结果 A 文本", True), ("子任务B", "omt_childB", "", False)],
     }
 
 
@@ -68,8 +71,13 @@ async def test_batch_wake_announces_as_bot_then_injects_and_never_speaks_as_user
         return True
 
     async def fake_process(b, user_id, chat_id, is_group, thread_id, msg, trinity_ctx=None):
-        calls["process"] = dict(user_id=user_id, chat_id=chat_id, thread_id=thread_id,
-                                anchor=msg.message_id, prompt=json.loads(msg.content)["text"])
+        calls["process"] = dict(
+            user_id=user_id,
+            chat_id=chat_id,
+            thread_id=thread_id,
+            anchor=msg.message_id,
+            prompt=json.loads(msg.content)["text"],
+        )
 
     monkeypatch.setattr(dispatcher, "wake_thread_as_user", fake_as_user)
     monkeypatch.setattr(dispatcher, "_process_message", fake_process)
@@ -151,25 +159,34 @@ async def test_wake_thread_internal_resumes_thread_via_process_message(monkeypat
     seen = {}
 
     async def fake_process(b, user_id, chat_id, is_group, thread_id, msg, trinity_ctx=None):
-        seen.update(user_id=user_id, chat_id=chat_id, is_group=is_group,
-                    thread_id=thread_id, msg=msg,
-                    locked=b._ensure_chat_lock(chat_id).locked())
+        seen.update(
+            user_id=user_id,
+            chat_id=chat_id,
+            is_group=is_group,
+            thread_id=thread_id,
+            msg=msg,
+            locked=b._ensure_chat_lock(chat_id).locked(),
+        )
 
     monkeypatch.setattr(dispatcher, "_process_message", fake_process)
 
     ok = await dispatcher.wake_thread_internal(
-        bot, user_id="ou_owner", chat_id_raw="oc_group", thread_id="omt_parent",
-        anchor_msg_id="om_anchor", prompt="[🔔 子任务批次完成] 结果……",
+        bot,
+        user_id="ou_owner",
+        chat_id_raw="oc_group",
+        thread_id="omt_parent",
+        anchor_msg_id="om_anchor",
+        prompt="[🔔 子任务批次完成] 结果……",
     )
     assert ok is True
     assert seen["user_id"] == "ou_owner"
-    assert seen["chat_id"] == "oc_group:omt_parent"      # 与真实 @bot 入站同一把 chat_key → resume 同一 session
+    assert seen["chat_id"] == "oc_group:omt_parent"  # 与真实 @bot 入站同一把 chat_key → resume 同一 session
     assert seen["is_group"] is True
     assert seen["thread_id"] == "omt_parent"
-    assert seen["locked"] is True                          # 在 per-chat 锁内执行
+    assert seen["locked"] is True  # 在 per-chat 锁内执行
     msg = seen["msg"]
     assert msg.message_type == "text"
-    assert msg.message_id == "om_anchor"                   # 回复锚点 = 父 thread 原消息
+    assert msg.message_id == "om_anchor"  # 回复锚点 = 父 thread 原消息
     assert json.loads(msg.content)["text"].startswith("[🔔 子任务批次完成]")
     assert getattr(msg, "mentions", None) is None
     # 锁用完释放
@@ -189,11 +206,13 @@ async def test_wake_thread_internal_waits_for_busy_thread(monkeypatch):
     monkeypatch.setattr(dispatcher, "_process_message", fake_process)
 
     await lock.acquire()
-    task = asyncio.create_task(dispatcher.wake_thread_internal(
-        bot, user_id="u", chat_id_raw="oc_group", thread_id="omt_parent",
-        anchor_msg_id="om_a", prompt="p"))
+    task = asyncio.create_task(
+        dispatcher.wake_thread_internal(
+            bot, user_id="u", chat_id_raw="oc_group", thread_id="omt_parent", anchor_msg_id="om_a", prompt="p"
+        )
+    )
     await asyncio.sleep(0.05)
-    assert order == []            # 还在等锁
+    assert order == []  # 还在等锁
     order.append("release")
     lock.release()
     assert await task is True
@@ -203,13 +222,21 @@ async def test_wake_thread_internal_waits_for_busy_thread(monkeypatch):
 @pytest.mark.asyncio
 async def test_wake_thread_internal_missing_params_or_exception_returns_false(monkeypatch):
     bot = _Bot()
-    assert await dispatcher.wake_thread_internal(
-        bot, user_id="", chat_id_raw="oc", thread_id="omt", anchor_msg_id="om", prompt="p") is False
+    assert (
+        await dispatcher.wake_thread_internal(
+            bot, user_id="", chat_id_raw="oc", thread_id="omt", anchor_msg_id="om", prompt="p"
+        )
+        is False
+    )
 
     async def boom(*a, **k):
         raise RuntimeError("agent 炸了")
 
     monkeypatch.setattr(dispatcher, "_process_message", boom)
-    assert await dispatcher.wake_thread_internal(
-        bot, user_id="u", chat_id_raw="oc", thread_id="omt", anchor_msg_id="om", prompt="p") is False
+    assert (
+        await dispatcher.wake_thread_internal(
+            bot, user_id="u", chat_id_raw="oc", thread_id="omt", anchor_msg_id="om", prompt="p"
+        )
+        is False
+    )
     assert bot._ensure_chat_lock("oc:omt").locked() is False

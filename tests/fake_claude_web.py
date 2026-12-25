@@ -28,14 +28,21 @@ def out(obj):
 
 
 def text_delta(t):
-    out({"type": "stream_event", "event": {"type": "content_block_delta",
-                                            "delta": {"type": "text_delta", "text": t}}})
+    out({"type": "stream_event", "event": {"type": "content_block_delta", "delta": {"type": "text_delta", "text": t}}})
 
 
 def result(text, sid, **extra):
-    evt = {"type": "result", "subtype": "success", "is_error": False, "result": text,
-           "session_id": sid, "num_turns": 1, "total_cost_usd": 0.0012, "duration_ms": 42,
-           "usage": {"input_tokens": 10, "output_tokens": 3, "cache_read_input_tokens": 5}}
+    evt = {
+        "type": "result",
+        "subtype": "success",
+        "is_error": False,
+        "result": text,
+        "session_id": sid,
+        "num_turns": 1,
+        "total_cost_usd": 0.0012,
+        "duration_ms": 42,
+        "usage": {"input_tokens": 10, "output_tokens": 3, "cache_read_input_tokens": 5},
+    }
     evt.update(extra)
     out(evt)
 
@@ -46,15 +53,22 @@ def main():
     cwd = os.getcwd()
     resume = argv[argv.index("--resume") + 1] if "--resume" in argv else None
     with open(os.path.join(cwd, ".fake_calls.jsonl"), "a") as f:
-        f.write(json.dumps({"argv": argv, "env": dict(os.environ), "prompt": prompt,
-                            "pid": os.getpid()}) + "\n")
+        f.write(json.dumps({"argv": argv, "env": dict(os.environ), "prompt": prompt, "pid": os.getpid()}) + "\n")
     sdir = os.path.join(cwd, ".fake_sessions")
     os.makedirs(sdir, exist_ok=True)
     if resume:
         if not os.path.exists(os.path.join(sdir, resume + ".jsonl")):
-            out({"type": "result", "subtype": "error_during_execution", "is_error": True,
-                 "result": "", "duration_ms": 0, "session_id": str(uuid.uuid4()),
-                 "errors": [f"No conversation found with session ID: {resume}"]})
+            out(
+                {
+                    "type": "result",
+                    "subtype": "error_during_execution",
+                    "is_error": True,
+                    "result": "",
+                    "duration_ms": 0,
+                    "session_id": str(uuid.uuid4()),
+                    "errors": [f"No conversation found with session ID: {resume}"],
+                }
+            )
             sys.exit(1)
         sid = resume
     else:
@@ -67,8 +81,7 @@ def main():
     with open(spath, "a") as f:
         f.write(json.dumps({"prompt": prompt.strip()}) + "\n")
 
-    out({"type": "system", "subtype": "init", "session_id": sid, "model": "fake-model",
-         "tools": ["Bash", "Read"]})
+    out({"type": "system", "subtype": "init", "session_id": sid, "model": "fake-model", "tools": ["Bash", "Read"]})
 
     if "MODE:silent" in prompt:
         time.sleep(60)
@@ -84,12 +97,36 @@ def main():
         result("slow done", sid)
         return
     if "MODE:tools" in prompt:
-        out({"type": "assistant", "message": {"content": [
-            {"type": "tool_use", "id": "toolu_1", "name": "Bash",
-             "input": {"command": "rg-tool customer get --id 42", "description": "x"}}]}})
-        out({"type": "user", "message": {"content": [
-            {"type": "tool_result", "tool_use_id": "toolu_1", "is_error": False,
-             "content": [{"type": "text", "text": "{\"id\": 42, \"name\": \"Test Co\"}"}]}]}})
+        out(
+            {
+                "type": "assistant",
+                "message": {
+                    "content": [
+                        {
+                            "type": "tool_use",
+                            "id": "toolu_1",
+                            "name": "Bash",
+                            "input": {"command": "rg-tool customer get --id 42", "description": "x"},
+                        }
+                    ]
+                },
+            }
+        )
+        out(
+            {
+                "type": "user",
+                "message": {
+                    "content": [
+                        {
+                            "type": "tool_result",
+                            "tool_use_id": "toolu_1",
+                            "is_error": False,
+                            "content": [{"type": "text", "text": '{"id": 42, "name": "Test Co"}'}],
+                        }
+                    ]
+                },
+            }
+        )
         text_delta("Customer is Test Co")
         result("Customer is Test Co", sid)
         return
@@ -109,8 +146,16 @@ def main():
         result(msg, sid)
         return
     if "MODE:apierror" in prompt:
-        out({"type": "result", "subtype": "success", "is_error": True, "api_error_status": 500,
-             "result": "API Error: 500 internal", "session_id": sid})
+        out(
+            {
+                "type": "result",
+                "subtype": "success",
+                "is_error": True,
+                "api_error_status": 500,
+                "result": "API Error: 500 internal",
+                "session_id": sid,
+            }
+        )
         return
     text_delta("O")
     text_delta("K")

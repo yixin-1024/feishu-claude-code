@@ -130,8 +130,7 @@ def _is_real_user_turn(rec: dict) -> bool:
         kinds = {c.get("type") for c in content if isinstance(c, dict)}
         if "tool_result" in kinds or not (kinds & {"text", "image", "document"}):
             return False
-        text = " ".join(c.get("text", "") for c in content
-                        if isinstance(c, dict) and c.get("type") == "text").strip()
+        text = " ".join(c.get("text", "") for c in content if isinstance(c, dict) and c.get("type") == "text").strip()
         if not text:
             return True  # 只有图片 / 文件也是用户发的一轮
     else:

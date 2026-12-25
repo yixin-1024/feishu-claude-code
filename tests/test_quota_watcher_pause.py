@@ -3,6 +3,7 @@
 只停那一条通报——额度照拉、阈值水位照记（恢复后不补发暂停期间跨过的旧水位）、
 账户切换判定照跑；开关走 .env 热重读，不用重启。
 """
+
 from __future__ import annotations
 
 import json

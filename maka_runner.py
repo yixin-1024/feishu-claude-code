@@ -109,9 +109,7 @@ def _normalize_thinking(effort: str | None) -> str | None:
     if not e:
         return None
     if e not in MAKA_THINKING_LEVELS:
-        raise ValueError(
-            f"invalid Maka thinking level {e!r}; expected one of {list(MAKA_THINKING_LEVELS)}"
-        )
+        raise ValueError(f"invalid Maka thinking level {e!r}; expected one of {list(MAKA_THINKING_LEVELS)}")
     return e
 
 
@@ -157,9 +155,7 @@ def _session_ids_snapshot(workspace_root: str) -> set[str] | None:
         return None
 
 
-def _claim_session_id(
-    workspace_root: str, cwd: str, before: set[str] | None
-) -> str | None:
+def _claim_session_id(workspace_root: str, cwd: str, before: set[str] | None) -> str | None:
     """认领本轮新建的 session = 「跑后新增 ∩ cwd 匹配」里恰好一条的那个。
 
     maka 把 cwd realpath 之后存下来（/tmp → /private/tmp），所以两边都 realpath 再比。
@@ -177,8 +173,7 @@ def _claim_session_id(
         con = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=5)
         try:
             rows = con.execute(
-                "select session_id, created_at, payload_json from session_metadata "
-                "order by created_at desc limit 200"
+                "select session_id, created_at, payload_json from session_metadata order by created_at desc limit 200"
             ).fetchall()
         finally:
             con.close()
@@ -240,24 +235,20 @@ async def run_maka(
 
     # 两个上限取小：profile 的 MAKA_IDLE_TIMEOUT_SEC 和全局 CLAUDE_WALL_CLOCK_LIMIT_SEC。
     # 后者默认 3600 且几乎不会是 0，直接"有值就用它"会让 MAKA_IDLE_TIMEOUT_SEC 成为死配置。
-    limits = [
-        float(v)
-        for v in (resolve_claude_wall_clock_limit(extra_env), idle_timeout_sec)
-        if v and float(v) > 0
-    ]
+    limits = [float(v) for v in (resolve_claude_wall_clock_limit(extra_env), idle_timeout_sec) if v and float(v) > 0]
     wall_limit = min(limits) if limits else float(DEFAULT_WALL_LIMIT)
     # 让 maka 自己先超时收尾，我们的硬杀留在后面
     maka_timeout = max(30, int(wall_limit) - _GRACE_SEC)
 
-    async def _run_once(
-        active_session_id: str | None,
-    ) -> tuple[str, str | None, int | None, str]:
+    async def _run_once(active_session_id: str | None) -> tuple[str, str | None, int | None, str]:
         cmd = [
             resolve_maka_bin(maka_bin),
             "run",
             "-",  # prompt 从 stdin 读全文
-            "--cwd", cwd or os.path.expanduser("~"),
-            "--timeout", str(maka_timeout),
+            "--cwd",
+            cwd or os.path.expanduser("~"),
+            "--timeout",
+            str(maka_timeout),
         ]
         if active_session_id:
             cmd += ["--resume", active_session_id]
@@ -305,9 +296,7 @@ async def run_maka(
         except TimeoutError:
             proc.kill()
             await proc.wait()
-            raise RuntimeError(
-                f"Maka 单轮执行超过 wall-clock 上限（{int(wall_limit)}秒），已终止进程。"
-            ) from None
+            raise RuntimeError(f"Maka 单轮执行超过 wall-clock 上限（{int(wall_limit)}秒），已终止进程。") from None
 
         stdout_text = stdout_data.decode("utf-8", errors="replace")
         stderr_text = stderr_data.decode("utf-8", errors="replace").strip()
@@ -318,9 +307,7 @@ async def run_maka(
             if "ExperimentalWarning" not in line and "trace-warnings" not in line
         ).strip()
 
-        claimed = active_session_id or _claim_session_id(
-            ws_root, cwd or os.path.expanduser("~"), before_ids
-        )
+        claimed = active_session_id or _claim_session_id(ws_root, cwd or os.path.expanduser("~"), before_ids)
         return stdout_text.strip(), claimed, proc.returncode, stderr_text
 
     final_text, new_session_id, returncode, stderr_text = await _run_once(session_id)

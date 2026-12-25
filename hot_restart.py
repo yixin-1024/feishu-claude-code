@@ -29,9 +29,22 @@ ENV_HANDOFF = "CC_LARK_HOT_HANDOFF"
 
 # 预检要能 import 的模块：主程序 + 改得最多的几个。import 不应有副作用（不连 WS、不起调度）。
 _PREFLIGHT_MODULES = (
-    "bot_config", "commands", "dispatcher", "http_server", "runtime", "scheduler",
-    "agent_runner", "claude_runner", "codex_runner", "codex_app_server", "agy_runner",
-    "pi_runner", "pi_rpc", "run_host", "hot_restart", "main",
+    "bot_config",
+    "commands",
+    "dispatcher",
+    "http_server",
+    "runtime",
+    "scheduler",
+    "agent_runner",
+    "claude_runner",
+    "codex_runner",
+    "codex_app_server",
+    "agy_runner",
+    "pi_runner",
+    "pi_rpc",
+    "run_host",
+    "hot_restart",
+    "main",
 )
 
 
@@ -65,18 +78,21 @@ def preflight(timeout: float = 120.0) -> tuple[bool, str]:
     if (os.getenv("CC_LARK_RESTART_PREFLIGHT") or "1").strip().lower() in ("0", "off", "false", "no"):
         return True, ""
     code = (
-        "import importlib, sys\n"
-        f"for m in {list(_PREFLIGHT_MODULES)!r}:\n"
-        "    importlib.import_module(m)\n"
-        "print('ok')\n"
+        f"import importlib, sys\nfor m in {list(_PREFLIGHT_MODULES)!r}:\n    importlib.import_module(m)\nprint('ok')\n"
     )
     env = os.environ.copy()
     env["CC_LARK_PREFLIGHT"] = "1"
     env.pop(ENV_HANDOFF, None)
     try:
         r = subprocess.run(
-            [sys.executable, "-c", code], cwd=_base_dir(), env=env,
-            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout, check=False,
+            [sys.executable, "-c", code],
+            cwd=_base_dir(),
+            env=env,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
         )
     except subprocess.TimeoutExpired:
         return False, f"新代码 import 超过 {int(timeout)} 秒没完成"
@@ -96,8 +112,7 @@ def write_handoff(records: list[dict], path: str | None = None) -> str:
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
     tmp = f"{path}.tmp"
     with open(tmp, "w", encoding="utf-8") as f:
-        json.dump({"ts": time.time(), "pid": os.getpid(), "records": records}, f,
-                  ensure_ascii=False)
+        json.dump({"ts": time.time(), "pid": os.getpid(), "records": records}, f, ensure_ascii=False)
         f.flush()
         os.fsync(f.fileno())
     os.replace(tmp, path)
@@ -158,6 +173,7 @@ def reap_inherited_children() -> int:
     except OSError:
         return 0
     for pid in pids:
+
         def _wait(p=pid):
             try:
                 os.waitpid(p, 0)
@@ -165,5 +181,6 @@ def reap_inherited_children() -> int:
                 pass
             except Exception:
                 pass
+
         threading.Thread(target=_wait, name=f"reap-{pid}", daemon=True).start()
     return len(pids)

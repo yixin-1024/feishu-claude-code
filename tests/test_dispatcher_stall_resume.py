@@ -33,8 +33,7 @@ def _no_cooldown(monkeypatch):
 def _bot() -> BotInstance:
     bot = BotInstance.__new__(BotInstance)
     bot.profile = Profile(
-        name="test", app_id="cli_x", app_secret="s",
-        platform="lark", domain="open.larksuite.com", default_cwd="/tmp",
+        name="test", app_id="cli_x", app_secret="s", platform="lark", domain="open.larksuite.com", default_cwd="/tmp"
     )
     bot.feishu = mock.AsyncMock()
     bot.feishu.reply_card = mock.AsyncMock(return_value="card_id_1")
@@ -49,8 +48,12 @@ def _bot() -> BotInstance:
 
 def _session(session_id=None):
     return mock.Mock(
-        session_id=session_id, model="claude-opus-5[1m]", effort=None, cwd="/tmp",
-        permission_mode="bypassPermissions", runner="claude",
+        session_id=session_id,
+        model="claude-opus-5[1m]",
+        effort=None,
+        cwd="/tmp",
+        permission_mode="bypassPermissions",
+        runner="claude",
     )
 
 
@@ -68,8 +71,12 @@ async def _run(bot, session, fake_run_agent, text="帮我查一下余额"):
     with mock.patch.object(dispatcher, "run_agent", fake_run_agent):
         await dispatcher._run_and_display(
             bot,
-            user_id="u1", chat_id="c1", is_group=True,
-            text=text, card_msg_id="card_id_1", session=session,
+            user_id="u1",
+            chat_id="c1",
+            is_group=True,
+            text=text,
+            card_msg_id="card_id_1",
+            session=session,
             notify_msg_id="msg_orig",
         )
 
@@ -117,9 +124,7 @@ async def test_incomplete_task_never_reports_success_or_restarts_budget():
     assert "任务未完成" in body and "IncompleteTaskError" not in body
     assert "正在扫描" in body
     assert "配额恢复" not in body
-    bot.store.on_agent_response.assert_awaited_once_with(
-        "u1", "c1", "sid-partial", "帮我查一下余额",
-    )
+    bot.store.on_agent_response.assert_awaited_once_with("u1", "c1", "sid-partial", "帮我查一下余额")
     assert all(call.args[1] != "✅" for call in bot.feishu.reply_text.await_args_list)
     assert "任务未完成" in bot.feishu.reply_text.await_args.args[1]
     assert "发『继续』即可接着上次进度跑" in body
@@ -149,9 +154,7 @@ async def test_upstream_content_flag_points_to_new_session_not_continue():
     assert "内容安全拦截" in body and "/new" in body
     assert "即可接着上次进度跑" not in body
     # 会话照旧存着（用户想硬试「继续」也行），只是不再这么提示
-    bot.store.on_agent_response.assert_awaited_once_with(
-        "u1", "c1", "sid-flagged", "帮我查一下余额",
-    )
+    bot.store.on_agent_response.assert_awaited_once_with("u1", "c1", "sid-flagged", "帮我查一下余额")
 
 
 async def test_upstream_content_flag_without_partial_output_gets_the_same_hint():
@@ -175,8 +178,7 @@ def test_upstream_content_flag_detection_is_narrow():
     assert not flag(None)
     assert not flag(RuntimeError("Codex 这一轮被中断了，没有跑完。回复「继续」可接着做。"))
     # Claude 的 safeguards 拦截走自动换模型那条路，不归这里
-    assert not flag(RuntimeError(
-        "API Error: Fable 5's safeguards flagged this message. Try rephrasing the request"))
+    assert not flag(RuntimeError("API Error: Fable 5's safeguards flagged this message. Try rephrasing the request"))
     assert not flag(RuntimeError("用量已达上限，3 小时后重置"))
 
 

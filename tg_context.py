@@ -84,10 +84,7 @@ class TgMessage:
         self.body = _Body(rec.get("content", ""))
         self.sender = _Sender(rec.get("uid", ""), "app" if rec.get("bot") else "user")
         self.sender_name = rec.get("name", "")
-        self.mentions = [
-            _Mention(m.get("id", ""), m.get("name", ""))
-            for m in (rec.get("mentions") or [])
-        ]
+        self.mentions = [_Mention(m.get("id", ""), m.get("name", "")) for m in (rec.get("mentions") or [])]
         self.create_time = str(rec.get("ts", "") or "")
         self.update_time = self.create_time
         self.thread_id = rec.get("thread", "")
@@ -108,12 +105,12 @@ class TgBuffer:
         self.path = path or os.path.join(buffer_dir(), f"{profile}.jsonl")
         self._lock = threading.RLock()
         self._threads: dict[str, list[dict]] = {}
-        self._index: dict[str, dict] = {}       # mid → record
+        self._index: dict[str, dict] = {}  # mid → record
         # 只记 thread 归属、不记正文的消息（bot 发的 ✅ / 📬 这类带外提示）。
         # 用户回复它们时要认得出属于哪条 thread，但它们不该进 prompt 上下文。
         self._thread_only: dict[str, str] = {}
         self._THREAD_ONLY_MAX = 2000
-        self._names: dict[str, str] = {}        # uid → 显示名
+        self._names: dict[str, str] = {}  # uid → 显示名
         self._load()
 
     # ── 落盘 ────────────────────────────────────────────────
@@ -223,19 +220,21 @@ class TgBuffer:
         mentions: list[dict] | None = None,
     ) -> None:
         """记一条消息。content 是 **Lark 口径的 JSON 串**（如 {"text": "..."}）。"""
-        self._insert({
-            "mid": message_id,
-            "chat": str(chat_id),
-            "thread": thread_id,
-            "uid": str(user_id),
-            "name": name,
-            "bot": bool(is_bot),
-            "type": msg_type,
-            "content": content,
-            "ts": int(ts_ms or 0),
-            "reply_to": reply_to or "",
-            "mentions": mentions or [],
-        })
+        self._insert(
+            {
+                "mid": message_id,
+                "chat": str(chat_id),
+                "thread": thread_id,
+                "uid": str(user_id),
+                "name": name,
+                "bot": bool(is_bot),
+                "type": msg_type,
+                "content": content,
+                "ts": int(ts_ms or 0),
+                "reply_to": reply_to or "",
+                "mentions": mentions or [],
+            }
+        )
 
     def _patch_text(self, mid: str, text: str, persist: bool = True) -> None:
         if not mid:
@@ -297,10 +296,7 @@ class TgBuffer:
 
     def names(self, user_ids: list[str]) -> dict[str, str]:
         with self._lock:
-            return {
-                str(uid): self._names.get(str(uid), "")
-                for uid in user_ids
-            }
+            return {str(uid): self._names.get(str(uid), "") for uid in user_ids}
 
     def name_of(self, user_id: str) -> str:
         with self._lock:

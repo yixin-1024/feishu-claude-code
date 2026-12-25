@@ -30,6 +30,7 @@ def env_file(tmp_path):
 
 # ── group_allowlist ───────────────────────────────────────────
 
+
 def test_persist_appends_allowlist_and_cwd_atomically(env_file, tmp_path):
     changed, info = group_allowlist.persist_chat_to_env("main", "oc_b", "/w/x", str(env_file))
     assert changed and info == str(env_file)
@@ -88,6 +89,7 @@ def test_group_add_command_still_works(env_file, tmp_path, monkeypatch):
 def test_live_group_cwd_reaches_session_store_even_when_mapping_started_empty():
     """profile 起步没有任何 CHAT_CWD 映射时，实时加的群 workspace 也要被新话题用上。"""
     from session_store import SessionStore
+
     mapping = {}
     store = SessionStore(profile="t-live-cwd", default_cwd="/home/default", chat_default_cwd=mapping)
     profile = _Profile()
@@ -98,6 +100,7 @@ def test_live_group_cwd_reaches_session_store_even_when_mapping_started_empty():
 
 
 # ── dispatcher.continue_task ──────────────────────────────────
+
 
 class _Feishu:
     def __init__(self):
@@ -159,12 +162,21 @@ async def _run(coro):
 def test_continue_task_posts_into_topic_and_resumes_owner_session(followups):
     bot = _CBot()
     dispatcher._bots["main"] = bot
-    task_routes.bind(chat_id="oc_p", thread_id="omt_1", profile="main",
-                     user_id="ou_owner", anchor="om_root")
-    res = asyncio.run(_run(dispatcher.continue_task(
-        bot, group_chat_id="oc_p", thread_id="omt_1", title="合作方进件",
-        prompt="round 2 please", cwd="/w/partner", workspace="partner-onboarding",
-        body_header="hdr")))
+    task_routes.bind(chat_id="oc_p", thread_id="omt_1", profile="main", user_id="ou_owner", anchor="om_root")
+    res = asyncio.run(
+        _run(
+            dispatcher.continue_task(
+                bot,
+                group_chat_id="oc_p",
+                thread_id="omt_1",
+                title="合作方进件",
+                prompt="round 2 please",
+                cwd="/w/partner",
+                workspace="partner-onboarding",
+                body_header="hdr",
+            )
+        )
+    )
     assert res["ok"] and res["thread_id"] == "omt_1" and res["anchor_message_id"] == "om_reply"
     # 完整提示词回帖进原话题根消息下
     mid, title, body = bot.feishu.replies[-1]
@@ -179,8 +191,9 @@ def test_continue_task_posts_into_topic_and_resumes_owner_session(followups):
 
 def test_continue_task_refuses_unowned_thread(followups):
     bot = _CBot()
-    res = asyncio.run(_run(dispatcher.continue_task(
-        bot, group_chat_id="oc_p", thread_id="omt_none", title="t", prompt="x")))
+    res = asyncio.run(
+        _run(dispatcher.continue_task(bot, group_chat_id="oc_p", thread_id="omt_none", title="t", prompt="x"))
+    )
     assert res["ok"] is False and "归属" in res["error"]
     assert bot.feishu.replies == [] and followups == []
 
@@ -189,9 +202,9 @@ def test_continue_task_resolves_om_anchor_record(followups):
     bot = _CBot()
     dispatcher._bots["main"] = bot
     # 派单时 thread_id 没解析出来，记录里存的是 om_ 根消息
-    task_routes.bind(chat_id="oc_p", thread_id="om_root", profile="main",
-                     user_id="ou_owner", anchor="om_root")
-    res = asyncio.run(_run(dispatcher.continue_task(
-        bot, group_chat_id="oc_p", thread_id="om_root", title="t", prompt="x")))
+    task_routes.bind(chat_id="oc_p", thread_id="om_root", profile="main", user_id="ou_owner", anchor="om_root")
+    res = asyncio.run(
+        _run(dispatcher.continue_task(bot, group_chat_id="oc_p", thread_id="om_root", title="t", prompt="x"))
+    )
     assert res["ok"] and res["thread_id"] == "omt_real"
     assert followups[-1][1]["chat_id"] == "oc_p:omt_real"

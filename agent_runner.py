@@ -19,13 +19,7 @@ from mimo_runner import run_mimo
 from opencode_runner import run_opencode
 from pi_runner import run_pi
 from qoder_runner import run_qoder
-from workspace_isolation import (
-    ensure_agy_hooks,
-    ensure_claude_home,
-    isolated_root,
-    isolation_brief,
-    isolation_env,
-)
+from workspace_isolation import ensure_agy_hooks, ensure_claude_home, isolated_root, isolation_brief, isolation_env
 
 # ── 把 Claude Code 的规则 / 记忆接给 codex、agy ─────────────────────────
 # 用户最早一直用 Claude Code，记忆攒在它那边最全；换成 codex / agy 的 bot 默认看不到。
@@ -54,22 +48,21 @@ def claude_context_dir(profile: Profile) -> str:
 def _claude_context_rules(profile: Profile) -> str:
     """build_claude_context_brief 的 global_rules 模式；空串 = 不接。"""
     mode = (
-        os.getenv(_profile_env_prefix(profile.name) + "CLAUDE_CONTEXT")
-        or os.getenv("CC_LARK_CLAUDE_CONTEXT")
-        or "full"
-    ).strip().lower()
+        (
+            os.getenv(_profile_env_prefix(profile.name) + "CLAUDE_CONTEXT")
+            or os.getenv("CC_LARK_CLAUDE_CONTEXT")
+            or "full"
+        )
+        .strip()
+        .lower()
+    )
     if mode in _CLAUDE_CONTEXT_OFF:
         return ""
     return "imports" if mode == "memory" else "paste"
 
 
 def _with_claude_context(
-    profile: Profile,
-    backend: str,
-    append_system_prompt: str | None,
-    cwd: str | None,
-    *,
-    full: bool,
+    profile: Profile, backend: str, append_system_prompt: str | None, cwd: str | None, *, full: bool
 ) -> str | None:
     """把 Claude Code 的规则 / 记忆简报拼到系统提示后面。出错只记日志，不拖垮这一轮。
 
@@ -281,13 +274,12 @@ async def run_agent(
         if iso_root:
             try:
                 from agy_runner import AGY_BOT_HOME
+
                 ensure_agy_hooks(getattr(profile, "agy_home", "") or AGY_BOT_HOME or os.path.expanduser("~"))
             except Exception as exc:
                 print(f"[run_agent] agy 隔离钩子没装上: {type(exc).__name__}: {exc}", flush=True)
         # agy 每轮把系统提示拼进用户消息：记忆索引只在新会话第一轮贴全文，后面只给路径。
-        append_system_prompt = _with_claude_context(
-            profile, "agy", append_system_prompt, cwd, full=not session_id,
-        )
+        append_system_prompt = _with_claude_context(profile, "agy", append_system_prompt, cwd, full=not session_id)
         if not effort:
             # 会话没 /effort 时先用这个 bot 自己的 <PROFILE>_AGY_EFFORT，没配再由 runner
             # 落到全局 AGY_EFFORT。同一台机器上几个 agy bot 默认档位可以不一样。
@@ -406,13 +398,17 @@ async def run_agent(
         # app-server 把系统提示放 developerInstructions，会话里只记一份，每轮都给全文；
         # exec 传输是拼进用户消息，同 agy，续聊只给路径。
         append_system_prompt = _with_claude_context(
-            profile, "codex", append_system_prompt, cwd,
+            profile,
+            "codex",
+            append_system_prompt,
+            cwd,
             full=not session_id or codex_transport(codex_env) == "app-server",
         )
         # 记下这轮开跑时 ~/.codex/auth.json 是哪个已存号：撞额度墙时挂在 exc.cc_account 上，
         # dispatcher 据此知道撞墙的是谁（中途可能已被别的任务 / 手动切走）。
         try:
             from codex_account_switcher import current_account_name as _codex_acct
+
             spawn_account = _codex_acct() or ""
         except Exception:
             spawn_account = ""

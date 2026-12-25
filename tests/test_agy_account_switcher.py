@@ -20,9 +20,7 @@ import commands
 
 
 def _id_token(email: str) -> str:
-    payload = base64.urlsafe_b64encode(
-        json.dumps({"email": email, "sub": "1" * 20}).encode()
-    ).decode().rstrip("=")
+    payload = base64.urlsafe_b64encode(json.dumps({"email": email, "sub": "1" * 20}).encode()).decode().rstrip("=")
     return f"header.{payload}.sig"
 
 
@@ -257,10 +255,10 @@ class _Store:
 @pytest.mark.asyncio
 async def test_switch_with_name_switches_agy_account(monkeypatch):
     seen = []
-    monkeypatch.setattr(commands, "_switch_agy_account",
-                        lambda name: seen.append(name) or "✅ ok")
-    monkeypatch.setattr(commands, "_switch_claude_account",
-                        lambda _n: pytest.fail("agy runner must not touch Claude creds"))
+    monkeypatch.setattr(commands, "_switch_agy_account", lambda name: seen.append(name) or "✅ ok")
+    monkeypatch.setattr(
+        commands, "_switch_claude_account", lambda _n: pytest.fail("agy runner must not touch Claude creds")
+    )
 
     reply = await commands.handle_command("switch", "alt", "ou", "oc", _Store())
 
@@ -269,8 +267,9 @@ async def test_switch_with_name_switches_agy_account(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_switch_save_subcommand_does_not_switch(monkeypatch):
-    monkeypatch.setattr(commands, "_switch_agy_account",
-                        lambda _n: pytest.fail("`save` is a subcommand, not an account"))
+    monkeypatch.setattr(
+        commands, "_switch_agy_account", lambda _n: pytest.fail("`save` is a subcommand, not an account")
+    )
     monkeypatch.setattr(commands, "_save_agy_account", lambda args: f"saved:{args}")
 
     reply = await commands.handle_command("switch", "save alt --force", "ou", "oc", _Store())
@@ -280,10 +279,10 @@ async def test_switch_save_subcommand_does_not_switch(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_switch_without_args_shows_agy_picker(monkeypatch):
-    monkeypatch.setattr(commands, "_switch_agy_account",
-                        lambda _n: pytest.fail("no-arg /switch must not mutate credentials"))
-    monkeypatch.setattr(commands, "_get_agy_switch_picker",
-                        lambda chat_id: {"text": "agy-picker", "buttons": []})
+    monkeypatch.setattr(
+        commands, "_switch_agy_account", lambda _n: pytest.fail("no-arg /switch must not mutate credentials")
+    )
+    monkeypatch.setattr(commands, "_get_agy_switch_picker", lambda chat_id: {"text": "agy-picker", "buttons": []})
 
     reply = await commands.handle_command("switch", "", "ou", "oc", _Store())
 
@@ -293,8 +292,7 @@ async def test_switch_without_args_shows_agy_picker(monkeypatch):
 @pytest.mark.asyncio
 async def test_accounts_routes_to_agy_under_agy_runner(monkeypatch):
     monkeypatch.setattr(commands, "_get_agy_accounts", lambda chat_id: f"agy-accounts:{chat_id}")
-    monkeypatch.setattr(commands, "_get_accounts",
-                        lambda: pytest.fail("agy runner must not probe Claude accounts"))
+    monkeypatch.setattr(commands, "_get_accounts", lambda: pytest.fail("agy runner must not probe Claude accounts"))
 
     reply = await commands.handle_command("accounts", "", "ou", "oc", _Store())
 
@@ -303,8 +301,9 @@ async def test_accounts_routes_to_agy_under_agy_runner(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_switch_logout_subcommand_routes_to_logout(monkeypatch):
-    monkeypatch.setattr(commands, "_switch_agy_account",
-                        lambda _n: pytest.fail("`logout` is a subcommand, not an account"))
+    monkeypatch.setattr(
+        commands, "_switch_agy_account", lambda _n: pytest.fail("`logout` is a subcommand, not an account")
+    )
     monkeypatch.setattr(commands, "_logout_agy_account", lambda args: f"logout:{args}")
 
     reply = await commands.handle_command("switch", "logout --force", "ou", "oc", _Store())

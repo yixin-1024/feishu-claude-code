@@ -32,10 +32,7 @@ class SessionManager:
         log(TAG, "session", "info", f"启动浏览器进行登录引导: {login_url}")
 
         async with async_playwright() as p:
-            browser = await p.chromium.launch(
-                headless=headless,
-                args=["--disable-blink-features=AutomationControlled"]
-            )
+            browser = await p.chromium.launch(headless=headless, args=["--disable-blink-features=AutomationControlled"])
             context = await browser.new_context(
                 user_agent="Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
             )
@@ -54,7 +51,11 @@ class SessionManager:
                     current_url = page.url
                     # 关键登录态 cookie 存在，且不在登录引导/accounts 页
                     has_auth_cookie = any(k in cookie_names for k in ["session", "bear-session", "passport_session"])
-                    is_in_app = ("messenger" in current_url or "drive" in current_url or "suite" in current_url) and "accounts" not in current_url and "login" not in current_url
+                    is_in_app = (
+                        ("messenger" in current_url or "drive" in current_url or "suite" in current_url)
+                        and "accounts" not in current_url
+                        and "login" not in current_url
+                    )
 
                     if has_auth_cookie and is_in_app:
                         log(TAG, "session", "info", f"检测到登录成功！当前页面: {current_url}")
@@ -74,7 +75,6 @@ class SessionManager:
                 await browser.close()
                 return False
 
-
     async def create_authenticated_context(self, playwright_instance, headless: bool = True):
         """基于持久化的 session 状态创建已认证的 BrowserContext"""
         if not self.has_session():
@@ -82,11 +82,7 @@ class SessionManager:
 
         browser = await playwright_instance.chromium.launch(
             headless=headless,
-            args=[
-                "--disable-blink-features=AutomationControlled",
-                "--no-sandbox",
-                "--disable-dev-shm-usage",
-            ]
+            args=["--disable-blink-features=AutomationControlled", "--no-sandbox", "--disable-dev-shm-usage"],
         )
         context = await browser.new_context(
             storage_state=str(self.state_file),

@@ -19,9 +19,7 @@ def _profile(runner: str) -> Profile:
         domain="https://open.larksuite.com",
         default_cwd="/tmp",
         runner=runner,
-        default_model=(
-            "gpt-5.6-sol" if runner == "codex" else "claude-sonnet-4-6"
-        ),
+        default_model=("gpt-5.6-sol" if runner == "codex" else "claude-sonnet-4-6"),
     )
 
 
@@ -34,9 +32,7 @@ def test_agent_runner_propagates_effort_to_claude(monkeypatch):
 
     monkeypatch.setattr(agent_runner, "run_claude", fake_claude)
     monkeypatch.setattr(
-        agent_runner,
-        "load_claude_extra_env",
-        lambda _profile: {"CLAUDE_EFFORT": "low", "PROFILE_ONLY": "1"},
+        agent_runner, "load_claude_extra_env", lambda _profile: {"CLAUDE_EFFORT": "low", "PROFILE_ONLY": "1"}
     )
 
     result = asyncio.run(
@@ -67,11 +63,7 @@ def test_agent_runner_propagates_effort_and_profile_to_private_codex(monkeypatch
 
     result = asyncio.run(
         agent_runner.run_agent(
-            profile=_profile("codex"),
-            runner="codex",
-            message="hello",
-            effort="ultra",
-            wake_context=None,
+            profile=_profile("codex"), runner="codex", message="hello", effort="ultra", wake_context=None
         )
     )
 
@@ -164,13 +156,7 @@ def test_codex_cli_profile_effort_wins_over_global_env(monkeypatch):
     monkeypatch.setenv("PLUMBING_CODEX_REASONING_EFFORT", "high")
     monkeypatch.setenv("CODEX_REASONING_EFFORT", "low")
 
-    asyncio.run(
-        codex_runner.run_codex(
-            "hello",
-            codex_bin="/bin/codex",
-            extra_env={"CC_LARK_PROFILE": "plumbing"},
-        )
-    )
+    asyncio.run(codex_runner.run_codex("hello", codex_bin="/bin/codex", extra_env={"CC_LARK_PROFILE": "plumbing"}))
 
     assert _reasoning_config(captured["cmd"]) == ["model_reasoning_effort=high"]
 
@@ -192,9 +178,7 @@ class _ClaudeStdin:
 class _ClaudeProc:
     def __init__(self):
         self.stdin = _ClaudeStdin()
-        self.stdout = _BytesReader(
-            [b'{"type":"result","session_id":"claude-session","result":"ok"}\n']
-        )
+        self.stdout = _BytesReader([b'{"type":"result","session_id":"claude-session","result":"ok"}\n'])
         self.stderr = _BytesReader([])
         self.returncode = 0
         self.pid = 4343
@@ -217,13 +201,7 @@ def test_claude_print_cli_explicit_effort_wins_over_profile_and_global_env(monke
     monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec)
     monkeypatch.setenv("CLAUDE_EFFORT", "medium")
 
-    result = asyncio.run(
-        claude_runner._run_claude_print(
-            "hello",
-            effort="xhigh",
-            extra_env={"CLAUDE_EFFORT": "low"},
-        )
-    )
+    result = asyncio.run(claude_runner._run_claude_print("hello", effort="xhigh", extra_env={"CLAUDE_EFFORT": "low"}))
 
     assert result == ("ok", "claude-session", False)
     cmd = captured["cmd"]
@@ -244,12 +222,7 @@ def test_claude_print_cli_profile_effort_wins_over_global_env(monkeypatch):
     monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec)
     monkeypatch.setenv("CLAUDE_EFFORT", "low")
 
-    asyncio.run(
-        claude_runner._run_claude_print(
-            "hello",
-            extra_env={"CLAUDE_EFFORT": "high"},
-        )
-    )
+    asyncio.run(claude_runner._run_claude_print("hello", extra_env={"CLAUDE_EFFORT": "high"}))
 
     cmd = captured["cmd"]
     assert cmd[cmd.index("--effort") + 1] == "high"

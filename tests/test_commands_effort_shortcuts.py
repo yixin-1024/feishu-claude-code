@@ -9,21 +9,12 @@
 import pytest
 
 import commands
-from commands import (
-    EFFORT_SHORTCUTS,
-    EffortShortcutUnavailable,
-    apply_effort_shortcut,
-)
+from commands import EFFORT_SHORTCUTS, EffortShortcutUnavailable, apply_effort_shortcut
 from session_store import SessionStore
 
 
 def _store(tmp_path, runner: str = "claude", model: str = "claude-sonnet-4-6") -> SessionStore:
-    return SessionStore(
-        profile="spx",
-        default_cwd=str(tmp_path),
-        default_runner=runner,
-        default_model=model,
-    )
+    return SessionStore(profile="spx", default_cwd=str(tmp_path), default_runner=runner, default_model=model)
 
 
 def test_effort_shortcuts_registered_and_documented():

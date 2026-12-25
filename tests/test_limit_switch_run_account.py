@@ -50,17 +50,18 @@ def _fake_probe(usage: dict):
         acc.r5h, acc.r7d = now + 3600, now + 86400
         acc.s5h = acc.s7d = "allowed"
         return acc
+
     return probe
 
 
 # ── account_switcher：token 池 ─────────────────────────────────────
 
+
 def test_pool_already_moved_on_keeps_current_token(monkeypatch):
     """12-04 原样复现：撞墙的是 token4，池里已经是 token6 → 不切、不回切 token4。
     token4 的探测还显示 3%（探测头不可信，撞墙后照样报低），也不能被选回去。"""
     _pool("token4", "token6", active="token6")
-    monkeypatch.setattr(accs, "_probe_one",
-                        _fake_probe({"token4": (0.03, 0.03), "token6": (0.0, 0.0)}))
+    monkeypatch.setattr(accs, "_probe_one", _fake_probe({"token4": (0.03, 0.03), "token6": (0.0, 0.0)}))
 
     out = accs.emergency_switch_on_limit(notify=False, run_account="token4")
 
@@ -73,8 +74,9 @@ def test_pool_already_moved_on_keeps_current_token(monkeypatch):
 
 def test_pool_moved_on_but_new_token_also_exhausted_switches_elsewhere(monkeypatch):
     _pool("token4", "token5", "token6", active="token6")
-    monkeypatch.setattr(accs, "_probe_one", _fake_probe(
-        {"token4": (0.1, 0.1), "token5": (0.2, 0.3), "token6": (1.0, 0.5)}))
+    monkeypatch.setattr(
+        accs, "_probe_one", _fake_probe({"token4": (0.1, 0.1), "token5": (0.2, 0.3), "token6": (1.0, 0.5)})
+    )
 
     out = accs.emergency_switch_on_limit(notify=False, run_account="token4")
 
@@ -92,6 +94,7 @@ def test_pool_moved_on_probe_without_data_still_keeps_current(monkeypatch):
         else:
             acc.u5h, acc.u7d = 0.1, 0.1
         return acc
+
     monkeypatch.setattr(accs, "_probe_one", probe)
 
     out = accs.emergency_switch_on_limit(notify=False, run_account="token4")
@@ -102,11 +105,9 @@ def test_pool_moved_on_probe_without_data_still_keeps_current(monkeypatch):
 def test_pool_exclude_prevents_ping_pong(monkeypatch):
     """同一任务先在 token4 撞墙、换到 token6 又撞墙：不许切回 token4（哪怕探测说它还有）。"""
     _pool("token4", "token6", active="token6")
-    monkeypatch.setattr(accs, "_probe_one",
-                        _fake_probe({"token4": (0.03, 0.03), "token6": (1.0, 0.2)}))
+    monkeypatch.setattr(accs, "_probe_one", _fake_probe({"token4": (0.03, 0.03), "token6": (1.0, 0.2)}))
 
-    out = accs.emergency_switch_on_limit(notify=False, run_account="token6",
-                                         exclude=("token4",))
+    out = accs.emergency_switch_on_limit(notify=False, run_account="token6", exclude=("token4",))
 
     assert out["switched"] is None
     assert accs.active_env_token_name() == "token6"
@@ -116,8 +117,7 @@ def test_pool_exclude_prevents_ping_pong(monkeypatch):
 def test_pool_without_run_account_keeps_old_behavior(monkeypatch):
     """认不出 spawn 用的号（老 runner / 异常没挂 cc_account）：按池里选中的就是撞墙的处理。"""
     _pool("token4", "token6", active="token6")
-    monkeypatch.setattr(accs, "_probe_one",
-                        _fake_probe({"token4": (0.1, 0.1), "token6": (1.0, 0.2)}))
+    monkeypatch.setattr(accs, "_probe_one", _fake_probe({"token4": (0.1, 0.1), "token6": (1.0, 0.2)}))
 
     out = accs.emergency_switch_on_limit(notify=False)
 
@@ -125,6 +125,7 @@ def test_pool_without_run_account_keeps_old_behavior(monkeypatch):
 
 
 # ── account_switcher：saved 账户池（Mac 那套） ──────────────────────
+
 
 def _file_pool(monkeypatch, current, pool):
     monkeypatch.setattr(accs, "probe_all", lambda *a, **k: pool)
@@ -165,6 +166,7 @@ def test_file_pool_same_account_still_switches(monkeypatch):
 
 # ── spawn_credential_name ─────────────────────────────────────────
 
+
 def test_spawn_credential_name_matches_token_not_active(monkeypatch):
     _pool("token4", "token6", active="token6")
     monkeypatch.setenv(KEY, TOK["token4"])  # 进程 env 还是 token4（比如 spawn 后池子才被切）
@@ -174,8 +176,7 @@ def test_spawn_credential_name_matches_token_not_active(monkeypatch):
 def test_spawn_credential_name_other_sources(monkeypatch):
     monkeypatch.setenv(KEY, "sk-ant-oat01-unregistered")
     assert accs.spawn_credential_name() == f"env:{KEY}"
-    assert accs.spawn_credential_name({KEY: "sk-ant-oat01-profile"}) == "", \
-        "profile 自带凭证不归池管"
+    assert accs.spawn_credential_name({KEY: "sk-ant-oat01-profile"}) == "", "profile 自带凭证不归池管"
     monkeypatch.delenv(KEY)
     monkeypatch.setattr(accs, "current_account_name", lambda: "mar")
     assert accs.spawn_credential_name() == "mar"
@@ -189,6 +190,7 @@ async def test_run_claude_tags_exception_with_spawn_account(monkeypatch):
 
     async def boom(**kw):
         raise RuntimeError("Claude Max 用量已达上限：You've hit your 5-hour limit")
+
     monkeypatch.setattr(claude_runner, "_run_claude_print", boom)
 
     with pytest.raises(RuntimeError) as ei:
@@ -222,8 +224,14 @@ async def test_dispatcher_passes_run_account_and_says_no_switch_needed(monkeypat
 
     def fake_switch(run_account="", exclude=(), tier=""):
         seen.append((run_account, exclude))
-        return {"switched": "token6", "kept": True, "from": run_account,
-                "reason": "5h 已用 0% / 7d 已用 0%", "current_reset_epoch": None}
+        return {
+            "switched": "token6",
+            "kept": True,
+            "from": run_account,
+            "reason": "5h 已用 0% / 7d 已用 0%",
+            "current_reset_epoch": None,
+        }
+
     monkeypatch.setattr(dispatcher, "_emergency_account_switch", fake_switch)
 
     async def fake_run_agent(**kwargs):
@@ -253,6 +261,7 @@ async def test_dispatcher_second_wall_switches_again_excluding_first(monkeypatch
         if run_account == "token4":
             return {"switched": "token6", "kept": True, "from": "token4", "reason": "x"}
         return {"switched": "token5", "from": "token6", "reason": "y"}
+
     monkeypatch.setattr(dispatcher, "_emergency_account_switch", fake_switch)
 
     async def fake_run_agent(**kwargs):
@@ -277,6 +286,7 @@ async def test_dispatcher_stops_when_walled_account_comes_back(monkeypatch):
     def fake_switch(run_account="", exclude=(), tier=""):
         seen.append(run_account)
         return {"switched": "token6", "kept": True, "from": run_account, "reason": "x"}
+
     monkeypatch.setattr(dispatcher, "_emergency_account_switch", fake_switch)
 
     async def fake_run_agent(**kwargs):
@@ -292,9 +302,13 @@ async def test_dispatcher_stops_when_walled_account_comes_back(monkeypatch):
 async def test_dispatcher_unknown_account_switches_only_once(monkeypatch):
     bot, session = _bot(), _session()
     seen, calls = [], []
-    monkeypatch.setattr(dispatcher, "_emergency_account_switch",
-                        lambda run_account="", exclude=(), tier="": seen.append(run_account)
-                        or {"switched": "b", "from": "a", "reason": "x"})
+    monkeypatch.setattr(
+        dispatcher,
+        "_emergency_account_switch",
+        lambda run_account="", exclude=(), tier="": (
+            seen.append(run_account) or {"switched": "b", "from": "a", "reason": "x"}
+        ),
+    )
 
     async def fake_run_agent(**kwargs):
         calls.append(1)
@@ -307,11 +321,18 @@ async def test_dispatcher_unknown_account_switches_only_once(monkeypatch):
 async def test_same_switch_dms_owner_once_across_concurrent_tasks(monkeypatch):
     """一次切号同时卡住好几个任务：第一个真切号，后面的看到池里已是新号（kept）。
     owner 只收到一条私聊，各话题里都不另发消息（12-09 M2→温泉 5 个话题各刷一条）。"""
+
     def fake_switch(run_account="", exclude=(), tier=""):
         first = not seen
         seen.append(run_account)
-        return {"switched": "温泉", "kept": not first, "from": "M2",
-                "reason": "5h 已用 无 / 7d 已用 0%", "current_reset_epoch": None}
+        return {
+            "switched": "温泉",
+            "kept": not first,
+            "from": "M2",
+            "reason": "5h 已用 无 / 7d 已用 0%",
+            "current_reset_epoch": None,
+        }
+
     seen = []
     monkeypatch.setattr(dispatcher, "_emergency_account_switch", fake_switch)
 
@@ -353,8 +374,11 @@ async def test_switch_dm_uses_configured_notify_profile(monkeypatch):
     owner_bot.profile.name = "main"
     monkeypatch.setenv("QUOTA_NOTIFY_PROFILE", "main")
     monkeypatch.setattr(dispatcher, "_bots", {"main": owner_bot})
-    monkeypatch.setattr(dispatcher, "_emergency_account_switch",
-                        lambda run_account="", exclude=(), tier="": {"switched": "b", "from": "a", "reason": "x"})
+    monkeypatch.setattr(
+        dispatcher,
+        "_emergency_account_switch",
+        lambda run_account="", exclude=(), tier="": {"switched": "b", "from": "a", "reason": "x"},
+    )
     calls = []
 
     async def fake_run_agent(**kwargs):

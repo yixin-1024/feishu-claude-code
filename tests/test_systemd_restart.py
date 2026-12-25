@@ -8,9 +8,7 @@ import commands
 
 def _systemd_properties(*, pid="4242", active="active", restart="always"):
     return subprocess.CompletedProcess(
-        args=[],
-        returncode=0,
-        stdout=f"MainPID={pid}\nActiveState={active}\nRestart={restart}\n",
+        args=[], returncode=0, stdout=f"MainPID={pid}\nActiveState={active}\nRestart={restart}\n"
     )
 
 
@@ -20,17 +18,14 @@ def test_systemd_unit_detects_current_restartable_service():
         patch.object(commands.sys, "platform", "linux"),
         patch("builtins.open", mock_open(read_data=cgroup)),
         patch.object(commands.os, "getpid", return_value=4242),
-        patch.object(
-            commands.subprocess,
-            "run",
-            return_value=_systemd_properties(),
-        ) as run,
+        patch.object(commands.subprocess, "run", return_value=_systemd_properties()) as run,
     ):
         assert commands._systemd_unit() == "cc-lark.service"
 
     run.assert_called_once_with(
         [
-            "systemctl", "show",
+            "systemctl",
+            "show",
             "--property=MainPID",
             "--property=ActiveState",
             "--property=Restart",
@@ -48,28 +43,15 @@ def test_systemd_unit_detects_current_restartable_service():
 
 @pytest.mark.parametrize(
     ("pid", "active", "restart"),
-    [
-        ("9999", "active", "always"),
-        ("4242", "inactive", "always"),
-        ("4242", "active", "no"),
-    ],
+    [("9999", "active", "always"), ("4242", "inactive", "always"), ("4242", "active", "no")],
 )
 def test_systemd_unit_rejects_unsafe_service(pid, active, restart):
     with (
         patch.object(commands.sys, "platform", "linux"),
-        patch(
-            "builtins.open",
-            mock_open(read_data="0::/system.slice/cc-lark.service\n"),
-        ),
+        patch("builtins.open", mock_open(read_data="0::/system.slice/cc-lark.service\n")),
         patch.object(commands.os, "getpid", return_value=4242),
         patch.object(
-            commands.subprocess,
-            "run",
-            return_value=_systemd_properties(
-                pid=pid,
-                active=active,
-                restart=restart,
-            ),
+            commands.subprocess, "run", return_value=_systemd_properties(pid=pid, active=active, restart=restart)
         ),
     ):
         assert commands._systemd_unit() is None
@@ -86,15 +68,8 @@ def test_systemd_unit_rejects_missing_cgroup_or_failed_probe():
 
     with (
         patch.object(commands.sys, "platform", "linux"),
-        patch(
-            "builtins.open",
-            mock_open(read_data="0::/system.slice/cc-lark.service\n"),
-        ),
-        patch.object(
-            commands.subprocess,
-            "run",
-            side_effect=subprocess.TimeoutExpired("systemctl", 5),
-        ),
+        patch("builtins.open", mock_open(read_data="0::/system.slice/cc-lark.service\n")),
+        patch.object(commands.subprocess, "run", side_effect=subprocess.TimeoutExpired("systemctl", 5)),
     ):
         assert commands._systemd_unit() is None
 
@@ -145,9 +120,7 @@ def test_trigger_restart_refuses_bare_process():
 
 async def test_restart_command_defers_to_safe_dispatcher_orchestration():
     with patch.object(commands, "_trigger_restart") as trigger:
-        reply = await commands.handle_command(
-            "restart", "", "ou_user", "oc_chat", MagicMock(),
-        )
+        reply = await commands.handle_command("restart", "", "ou_user", "oc_chat", MagicMock())
 
     trigger.assert_not_called()
     assert "消息分发器" in reply

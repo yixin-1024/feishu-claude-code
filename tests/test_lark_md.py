@@ -41,8 +41,8 @@ def test_shell_vars_are_not_math():
 
 
 def test_bold_hugging_cjk_punctuation_is_rescued():
-    src = '她觉得你**“狡辩、自私、怕疼”**；'
-    assert norm(src) == '她觉得你“**狡辩、自私、怕疼**”；'
+    src = "她觉得你**“狡辩、自私、怕疼”**；"
+    assert norm(src) == "她觉得你“**狡辩、自私、怕疼**”；"
 
 
 def test_bold_with_leading_quote_only():
@@ -62,7 +62,7 @@ def test_already_renderable_bold_untouched():
 
 def test_all_punctuation_body_left_alone():
     # 挪完没有实字可加粗，宁可原样，别把内容吃掉
-    assert norm('**“”** x') == '**“”** x'
+    assert norm("**“”** x") == "**“”** x"
 
 
 def test_strikethrough_uses_same_rule():
@@ -76,12 +76,12 @@ def test_code_is_never_touched():
 
 def test_unclosed_fence_protected():
     # 流式打字机中途，围栏还没闭合，里面的内容照样不能改
-    src = "看代码：\n```python\nprice = f\"${x}\"  # **x**\n"
+    src = '看代码：\n```python\nprice = f"${x}"  # **x**\n'
     assert norm(src) == src
 
 
 def test_idempotent_and_empty():
-    src = '$\\rightarrow$ 她说你**“狡辩”**；'
+    src = "$\\rightarrow$ 她说你**“狡辩”**；"
     assert norm(norm(src)) == norm(src)
     assert norm("") == ""
     assert norm(None) is None
@@ -90,10 +90,10 @@ def test_idempotent_and_empty():
 def test_card_dict_normalizes_content():
     import feishu_client
 
-    card = feishu_client._card_dict('走到 $\\rightarrow$ 你**“狡辩”**；')
+    card = feishu_client._card_dict("走到 $\\rightarrow$ 你**“狡辩”**；")
     content = card["body"]["elements"][0]["content"]
     assert "\\rightarrow" not in content
-    assert content == '走到 → 你“**狡辩**”；'
+    assert content == "走到 → 你“**狡辩**”；"
 
 
 # 2026-10-06：飞书网关 WAF 把反引号包住的 sleep+整数当注入，403 空 body → 卡片收尾失败

@@ -28,8 +28,13 @@ def _isolate_allowlist(tmp_path, monkeypatch):
 
 def _bot(**kw) -> BotInstance:
     profile = Profile(
-        name="tgclaim", app_id="42", app_secret="42:s", platform="telegram",
-        domain="https://api.telegram.org", default_cwd="/tmp", bot_token="42:s",
+        name="tgclaim",
+        app_id="42",
+        app_secret="42:s",
+        platform="telegram",
+        domain="https://api.telegram.org",
+        default_cwd="/tmp",
+        bot_token="42:s",
         allowed_open_ids=set(kw.pop("allowed", set())),
         allowed_group_chat_ids={"*"},
         claim_code=kw.pop("code", CODE),
@@ -52,13 +57,13 @@ def _poller(bot):
     async def on_message(b, ev):  # pragma: no cover
         pass
 
-    return gw.TgPoller(bot, submit=submit, on_message=on_message,
-                       touch=lambda: None, started_at=1700000000), sent
+    return gw.TgPoller(bot, submit=submit, on_message=on_message, touch=lambda: None, started_at=1700000000), sent
 
 
 def _dm(text, uid=777):
     return {
-        "message_id": 1, "date": 1700000000,
+        "message_id": 1,
+        "date": 1700000000,
         "chat": {"id": uid, "type": "private"},
         "from": {"id": uid, "first_name": "Yixin"},
         "text": text,
@@ -67,7 +72,8 @@ def _dm(text, uid=777):
 
 def _group_msg(text, uid=777):
     return {
-        "message_id": 2, "date": 1700000000,
+        "message_id": 2,
+        "date": 1700000000,
         "chat": {"id": -100123, "type": "supergroup"},
         "from": {"id": uid, "first_name": "Yixin"},
         "text": text,
@@ -78,9 +84,9 @@ def test_correct_code_in_dm_authorizes_and_persists():
     bot = _bot()
     poller, sent = _poller(bot)
 
-    assert poller.deliver(_dm(CODE)) is False        # 口令本身不当任务跑
-    assert len(sent) == 1                            # 只回了一条"已授权"
-    assert "777" in bot.profile.allowed_open_ids     # 本进程内立刻生效
+    assert poller.deliver(_dm(CODE)) is False  # 口令本身不当任务跑
+    assert len(sent) == 1  # 只回了一条"已授权"
+    assert "777" in bot.profile.allowed_open_ids  # 本进程内立刻生效
 
     # 落盘：换个进程（重新 _load_profile）也认
     stored = json.load(open(tg_allowlist.path_for("tgclaim"), encoding="utf-8"))
@@ -95,7 +101,7 @@ def test_authorized_user_can_work_right_after_claiming():
     sent.clear()
 
     assert poller.deliver(_dm("帮我看下 sgb 的开户失败", uid=777)) is True
-    assert len(sent) == 1                            # 这条真派给 dispatcher 了
+    assert len(sent) == 1  # 这条真派给 dispatcher 了
 
 
 def test_persisted_ids_are_merged_at_profile_load(monkeypatch):
@@ -119,8 +125,7 @@ def test_code_in_a_group_is_ignored():
 def test_wrong_or_embedded_code_does_not_authorize():
     bot = _bot()
     poller, _sent = _poller(bot)
-    for text in ("spx-tg-claim-WRONG", f"口令是 {CODE}", f"{CODE} 顺便帮我看下日志",
-                 CODE.upper(), ""):
+    for text in ("spx-tg-claim-WRONG", f"口令是 {CODE}", f"{CODE} 顺便帮我看下日志", CODE.upper(), ""):
         assert poller.deliver(_dm(text)) is False
     assert bot.profile.allowed_open_ids == set()
     assert tg_allowlist.load("tgclaim") == set()
@@ -142,7 +147,7 @@ def test_claim_is_idempotent():
     poller.deliver(_dm(CODE))
     poller.deliver(_dm(CODE))
     assert tg_allowlist.load("tgclaim") == {"777"}
-    assert len(sent) == 2                            # 两次都给了回执
+    assert len(sent) == 2  # 两次都给了回执
 
 
 def test_a_second_person_can_also_claim():

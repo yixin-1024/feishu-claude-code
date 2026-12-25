@@ -72,8 +72,7 @@ def configured_size(model: str = "", extra_env: dict | None = None) -> int:
     per_model = settings.get("modelSettings")
     if isinstance(per_model, dict) and model:
         for name, entry in per_model.items():
-            if _model_key(name) == _model_key(model) and isinstance(entry, dict) \
-                    and "autoCompactWindow" in entry:
+            if _model_key(name) == _model_key(model) and isinstance(entry, dict) and "autoCompactWindow" in entry:
                 return parse_size(entry["autoCompactWindow"])
     return parse_size(settings.get("autoCompactWindow"))
 

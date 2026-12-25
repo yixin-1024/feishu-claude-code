@@ -71,6 +71,7 @@ def _msg(i, text, files=None):
 
 # ── 提示词整形 ─────────────────────────────────────────────
 
+
 def test_prompt_strips_turn_header_and_thread_history():
     msg = (
         "【本轮 · 消息 id: om_1 · 提问者 open_id: ou_1】\n\n"
@@ -141,8 +142,8 @@ def test_profile_override_beats_global(monkeypatch):
     assert dr.dots_cfg("other", "NAME") == "全局"
 
 
-
 # ── 接线 ───────────────────────────────────────────────────
+
 
 def test_wiring_accepts_dots_runner():
     from agent_alias import AGENT_RUNNER_ALIASES
@@ -163,9 +164,8 @@ def test_session_store_set_runner_dots(tmp_path):
     assert cur.runner == "dots"
 
 
-
-
 # ── 进：Lark → 豆包 ─────────────────────────────────────────
+
 
 class _FakeFeishu:
     def __init__(self, fail=False):
@@ -181,14 +181,18 @@ class _FakeFeishu:
 
 class _FakeBot:
     def __init__(self, name="p", fail=False, owners=("ou_owner",)):
-        self.profile = type("P", (), {"name": name, "is_telegram": False, "runner": "dots",
-                                      "allowed_open_ids": set(owners)})()
+        self.profile = type(
+            "P", (), {"name": name, "is_telegram": False, "runner": "dots", "allowed_open_ids": set(owners)}
+        )()
         self.feishu = _FakeFeishu(fail)
 
 
 def _sent_ok(i):
-    return [{"ev": "room", "room": "R1", "name": "豆包"}, {"ev": "sent", "id": f"u{i}"},
-            {"ev": "done", "reason": "sent", "last_id": f"u{i}"}]
+    return [
+        {"ev": "room", "room": "R1", "name": "豆包"},
+        {"ev": "sent", "id": f"u{i}"},
+        {"ev": "done", "reason": "sent", "last_id": f"u{i}"},
+    ]
 
 
 def test_forward_sends_binds_user_and_wakes_relay(fake, tmp_path):
@@ -236,8 +240,9 @@ def test_forward_keeps_arrival_order_even_if_first_needs_download(fake):
 
 
 def test_forward_error_raises(fake):
-    fake.events("send", [{"ev": "room", "room": "R1"},
-                         {"ev": "error", "code": "composer_dirty", "msg": "网页输入框里有草稿"}])
+    fake.events(
+        "send", [{"ev": "room", "room": "R1"}, {"ev": "error", "code": "composer_dirty", "msg": "网页输入框里有草稿"}]
+    )
 
     async def prepare():
         return "hi", []
@@ -263,10 +268,14 @@ def test_forward_passes_files(fake, tmp_path):
 
 def test_run_dots_only_sends_and_points_to_dm(fake):
     fake.events("send", _sent_ok(1))
-    text, sid, fresh = asyncio.run(dr.run_dots(
-        "【本轮 · 消息 id: om_1】\n\n【用户刚刚 @ 你并说】\n周报时间到了", profile_name="p",
-        append_system_prompt="系统提示词不能发给豆包", on_text_chunk=lambda c: None,
-    ))
+    text, sid, fresh = asyncio.run(
+        dr.run_dots(
+            "【本轮 · 消息 id: om_1】\n\n【用户刚刚 @ 你并说】\n周报时间到了",
+            profile_name="p",
+            append_system_prompt="系统提示词不能发给豆包",
+            on_text_chunk=lambda c: None,
+        )
+    )
     assert "私聊" in text and sid is None and fresh is False
     assert fake.calls()[0]["prompt"] == "周报时间到了"
 
@@ -280,6 +289,7 @@ def test_run_dots_error_is_not_retryable(fake):
 
 
 # ── 出：豆包 → Lark 私聊 ────────────────────────────────────
+
 
 def test_render_text_notes_failed_attachments():
     ev = {"text": "截图在这", "files": [{"name": "a.jpg", "path": "/x"}, {"name": "b.pdf", "error": "HTTP 403"}]}
@@ -306,14 +316,23 @@ def test_relay_forwards_every_dot_message_to_dm_with_attachments(fake, tmp_path,
     jpg, pdf = tmp_path / "shot.jpg", tmp_path / "r.pdf"
     jpg.write_bytes(b"\xff\xd8")
     pdf.write_bytes(b"%PDF")
-    fake.events("stream", [
-        {"ev": "room", "room": "R1", "name": "豆包"},
-        {"ev": "cursor", "id": "m0"},
-        _msg(1, "稍等"),
-        _msg(2, "截图和报告", files=[{"name": "shot.jpg", "mime": "image/jpeg", "path": str(jpg)},
-                                  {"name": "r.pdf", "mime": "application/pdf", "path": str(pdf)}]),
-        {"ev": "cursor", "id": "u3"},
-    ])
+    fake.events(
+        "stream",
+        [
+            {"ev": "room", "room": "R1", "name": "豆包"},
+            {"ev": "cursor", "id": "m0"},
+            _msg(1, "稍等"),
+            _msg(
+                2,
+                "截图和报告",
+                files=[
+                    {"name": "shot.jpg", "mime": "image/jpeg", "path": str(jpg)},
+                    {"name": "r.pdf", "mime": "application/pdf", "path": str(pdf)},
+                ],
+            ),
+            {"ev": "cursor", "id": "u3"},
+        ],
+    )
     bot = _FakeBot()
     with pytest.raises(dr.DotsError) as ei:  # 假 driver 吐完就退出 = 转发器要重启
         asyncio.run(dr.relay_once(bot))
@@ -368,6 +387,7 @@ def test_target_falls_back_to_owner_then_config(fake, monkeypatch):
 
 
 # ── dispatcher 分流 ────────────────────────────────────────
+
 
 class _Msg:
     def __init__(self, content, mtype="text"):
@@ -457,18 +477,24 @@ def test_retry_after_partial_delivery_does_not_resend_text(fake, tmp_path, monke
             raise RuntimeError("upload 5xx")
 
     monkeypatch.setattr(dr, "_send_image", flaky_img)
-    fake.events("stream", [{"ev": "room", "room": "R1"},
-                           _msg(1, "截图", files=[{"name": "s.jpg", "mime": "image/jpeg", "path": str(jpg)}])])
+    fake.events(
+        "stream",
+        [
+            {"ev": "room", "room": "R1"},
+            _msg(1, "截图", files=[{"name": "s.jpg", "mime": "image/jpeg", "path": str(jpg)}]),
+        ],
+    )
     bot = _FakeBot()
     with pytest.raises(dr.DotsError):
         asyncio.run(dr.relay_once(bot))
-    assert [c[1] for c in bot.feishu.cards] == ["截图"]   # 正文只发一次
-    assert tries == [True, True]                          # 重试时图片还在，补发成功
+    assert [c[1] for c in bot.feishu.cards] == ["截图"]  # 正文只发一次
+    assert tries == [True, True]  # 重试时图片还在，补发成功
     assert not jpg.exists()
     assert dr.get_state("p")["delivered_id"] == "m1"
 
 
 # ── driver：哪些豆包消息要附上云电脑画面 ─────────────────────
+
 
 def _driver_ns():
     src = open(os.path.join(os.path.dirname(dr.__file__), "dots_driver.py"), encoding="utf-8").read()
@@ -491,11 +517,14 @@ def test_driver_attaches_screen_for_signin_handoff_and_qr_talk():
 def test_driver_js_error_is_one_readable_line():
     # 10-01：附件下载失败时把整段 exceptionDetails（带调用栈）转进了用户私聊
     ns = _driver_ns()
-    ns["cdp"] = lambda *a, **k: {"exceptionDetails": {
-        "exceptionId": 9, "text": "Uncaught (in promise)",
-        "exception": {"description": "TypeError: Failed to fetch\n    at <anonymous>:1:172646"},
-        "stackTrace": {"callFrames": [{"functionName": "", "scriptId": "590"}]},
-    }}
+    ns["cdp"] = lambda *a, **k: {
+        "exceptionDetails": {
+            "exceptionId": 9,
+            "text": "Uncaught (in promise)",
+            "exception": {"description": "TypeError: Failed to fetch\n    at <anonymous>:1:172646"},
+            "stackTrace": {"callFrames": [{"functionName": "", "scriptId": "590"}]},
+        }
+    }
     with pytest.raises(Exception) as ei:
         ns["_ev"]("1")
     assert str(ei.value) == "TypeError: Failed to fetch"
@@ -563,8 +592,11 @@ def _tab_ns(monkeypatch, tmp_path, pages, *, rooms=("R1",), paths=None):
 
     ns["cdp"] = cdp
     ns["_ev"] = fake_ev
-    ns["_api"] = lambda path, *a, **k: {"items": [
-        {"id": r, "name": "豆包", "members": [{"account_user_id": "calpico-" + r, "name": "豆包"}]} for r in rooms]}
+    ns["_api"] = lambda path, *a, **k: {
+        "items": [
+            {"id": r, "name": "豆包", "members": [{"account_user_id": "calpico-" + r, "name": "豆包"}]} for r in rooms
+        ]
+    }
     return ns, log
 
 
@@ -587,6 +619,7 @@ def test_driver_opens_background_tab_and_waits_for_route_jumps(monkeypatch, tmp_
 
 def test_driver_wrong_account_in_default_context_falls_back_to_chrome_profile(monkeypatch, tmp_path):
     import subprocess
+
     pages = []
     ns, log = _tab_ns(monkeypatch, tmp_path, pages, rooms=("OTHER",))
     ns["_remember"](room="R1", profile_dir="Profile 38")
@@ -595,9 +628,13 @@ def test_driver_wrong_account_in_default_context_falls_back_to_chrome_profile(mo
     def fake_run(args, **kw):
         runs.append(args)
         if args[0] == "/bin/sh":  # lsappinfo 查前台 app
-            return subprocess.CompletedProcess(args, 0, stdout='[ NULL ] ASN:0x0-0x1:\n    bundleID="com.larksuite.larkApp"\n')
+            return subprocess.CompletedProcess(
+                args, 0, stdout='[ NULL ] ASN:0x0-0x1:\n    bundleID="com.larksuite.larkApp"\n'
+            )
         if "--profile-directory=Profile 38" in args:
-            pages.append({"type": "page", "targetId": "VIA_OPEN", "url": "https://chatgpt.com/dots", "browserContextId": "C38"})
+            pages.append(
+                {"type": "page", "targetId": "VIA_OPEN", "url": "https://chatgpt.com/dots", "browserContextId": "C38"}
+            )
         return subprocess.CompletedProcess(args, 0, stdout="")
 
     monkeypatch.setattr(subprocess, "run", fake_run)
@@ -605,8 +642,15 @@ def test_driver_wrong_account_in_default_context_falls_back_to_chrome_profile(mo
     # 默认上下文登录的是别的账号：那个标签要关掉，不能把话发给别人的 Dot
     assert log["closed"] == ["NEW1"]
     assert ns["_SID"] == "S-VIA_OPEN"
-    assert ["/usr/bin/open", "-g", "-na", "Google Chrome", "--args",
-            "--profile-directory=Profile 38", "https://chatgpt.com/dots"] in runs
+    assert [
+        "/usr/bin/open",
+        "-g",
+        "-na",
+        "Google Chrome",
+        "--args",
+        "--profile-directory=Profile 38",
+        "https://chatgpt.com/dots",
+    ] in runs
     # open 会把 Chrome 拉到前台，开完要把用户原来的前台 app 切回去
     assert runs[-1] == ["/usr/bin/open", "-b", "com.larksuite.larkApp"]
 
@@ -646,6 +690,7 @@ def test_driver_send_retypes_when_composer_was_swapped(monkeypatch):
 
 # ── driver：截图前把豆包的电脑面板打开（10-08 网页改版后它默认不显示了）──────────
 
+
 def _panel_ns(monkeypatch, answers):
     ns = _driver_ns()
     monkeypatch.setattr(ns["_time"], "sleep", lambda s: None)
@@ -664,15 +709,24 @@ def _panel_ns(monkeypatch, answers):
 
 
 def test_driver_panel_already_open_touches_nothing(monkeypatch):
-    ns, calls = _panel_ns(monkeypatch, {"_PANEL_LIVE_JS": [True], "_PANEL_PROFILE_JS": ["ok"],
-                                        "_PANEL_COMPUTER_JS": ["ok"], "_ESCAPE_JS": [None]})
+    ns, calls = _panel_ns(
+        monkeypatch,
+        {"_PANEL_LIVE_JS": [True], "_PANEL_PROFILE_JS": ["ok"], "_PANEL_COMPUTER_JS": ["ok"], "_ESCAPE_JS": [None]},
+    )
     assert ns["_ensure_panel"]() is None
     assert calls == ["_PANEL_LIVE_JS"]
 
 
 def test_driver_opens_panel_via_dot_profile(monkeypatch):
-    ns, calls = _panel_ns(monkeypatch, {"_PANEL_LIVE_JS": [False, False, True], "_PANEL_PROFILE_JS": ["ok"],
-                                        "_PANEL_COMPUTER_JS": ["loading", "ok"], "_ESCAPE_JS": [None]})
+    ns, calls = _panel_ns(
+        monkeypatch,
+        {
+            "_PANEL_LIVE_JS": [False, False, True],
+            "_PANEL_PROFILE_JS": ["ok"],
+            "_PANEL_COMPUTER_JS": ["loading", "ok"],
+            "_ESCAPE_JS": [None],
+        },
+    )
     assert ns["_ensure_panel"]() is None
     assert calls.count("_PANEL_PROFILE_JS") == 1 and calls.count("_PANEL_COMPUTER_JS") == 2
     assert "_ESCAPE_JS" not in calls
@@ -680,8 +734,15 @@ def test_driver_opens_panel_via_dot_profile(monkeypatch):
 
 def test_driver_panel_entry_missing_closes_profile_dialog(monkeypatch):
     clock = iter(range(0, 1000, 3))
-    ns, calls = _panel_ns(monkeypatch, {"_PANEL_LIVE_JS": [False], "_PANEL_PROFILE_JS": ["ok"],
-                                        "_PANEL_COMPUTER_JS": ["missing"], "_ESCAPE_JS": [None]})
+    ns, calls = _panel_ns(
+        monkeypatch,
+        {
+            "_PANEL_LIVE_JS": [False],
+            "_PANEL_PROFILE_JS": ["ok"],
+            "_PANEL_COMPUTER_JS": ["missing"],
+            "_ESCAPE_JS": [None],
+        },
+    )
     monkeypatch.setattr(ns["_time"], "time", lambda: next(clock))
     assert ns["_ensure_panel"]() == "个人资料里没找到电脑入口"
     assert calls[-1] == "_ESCAPE_JS"
@@ -690,6 +751,7 @@ def test_driver_panel_entry_missing_closes_profile_dialog(monkeypatch):
 def test_driver_panel_selectors_never_match_pause_or_call():
     # 同一个弹窗里有「暂停 豆包」「呼叫」，面板上有「获取控制权」——选择器只认「…的电脑」
     import re
+
     ns = _driver_ns()
     pat = re.search(r"\.find\(b=>/(.+?)/i\.test\(first\(b\)\)\)", ns["_PANEL_COMPUTER_JS"]).group(1)
     rx = re.compile(pat.replace("\\'", "'"), re.I)

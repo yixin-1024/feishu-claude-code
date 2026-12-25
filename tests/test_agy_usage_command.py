@@ -37,6 +37,7 @@ def _patch_run(monkeypatch, proc_or_exc):
         if isinstance(proc_or_exc, Exception):
             raise proc_or_exc
         return proc_or_exc
+
     monkeypatch.setattr(subprocess, "run", fake_run)
 
 
@@ -86,10 +87,13 @@ def test_agy_iso_to_unix():
 
 
 def test_fetch_agy_quota_clamps_out_of_range(monkeypatch):
-    _patch_run(monkeypatch, FakeProc(
-        "G\tWeekly Limit Remaining\t101.5%\t2026-09-14T04:41:43Z\n"
-        "G\tFive Hour Limit Remaining\t-3%\t2026-09-07T09:41:43Z\n"
-    ))
+    _patch_run(
+        monkeypatch,
+        FakeProc(
+            "G\tWeekly Limit Remaining\t101.5%\t2026-09-14T04:41:43Z\n"
+            "G\tFive Hour Limit Remaining\t-3%\t2026-09-07T09:41:43Z\n"
+        ),
+    )
     assert [r["remaining_pct"] for r in _fetch_agy_quota()] == [100.0, 0.0]
 
 
@@ -133,12 +137,13 @@ def _seed_agy_accounts(monkeypatch, tmp_path, accounts, current=None):
     monkeypatch.setattr(aas, "ACCOUNTS_DIR", str(tmp_path))
     state = {"raw": None}
     for name, email in accounts:
-        payload = base64.urlsafe_b64encode(
-            json.dumps({"email": email}).encode()
-        ).decode().rstrip("=")
+        payload = base64.urlsafe_b64encode(json.dumps({"email": email}).encode()).decode().rstrip("=")
         blob = {
-            "token": {"access_token": f"ya29.{name}", "refresh_token": f"1//{name}",
-                      "expiry": "2026-09-13T01:34:56.123456789+08:00"},
+            "token": {
+                "access_token": f"ya29.{name}",
+                "refresh_token": f"1//{name}",
+                "expiry": "2026-09-13T01:34:56.123456789+08:00",
+            },
             "auth_method": "consumer",
             "id_token": f"h.{payload}.s",
         }
@@ -161,10 +166,9 @@ async def test_agy_usage_command_with_chat_id_appends_refresh_button(monkeypatch
     reply = await commands.handle_command("usage", "", "ou_user", "oc_test_chat", store)
     assert isinstance(reply, dict)
     assert "Antigravity CLI 用量" in reply["text"]
-    assert reply["buttons"] == [{
-        "text": "🔄 刷新",
-        "value": {"action": "run_cmd", "cmd": "/usage", "cid": "oc_test_chat"},
-    }]
+    assert reply["buttons"] == [
+        {"text": "🔄 刷新", "value": {"action": "run_cmd", "cmd": "/usage", "cid": "oc_test_chat"}}
+    ]
     # 没号可切时不要出那行没用的引导
     assert "点账号按钮" not in reply["text"]
 
@@ -173,7 +177,8 @@ async def test_agy_usage_command_with_chat_id_appends_refresh_button(monkeypatch
 async def test_agy_usage_shows_account_switch_buttons(monkeypatch, tmp_path):
     """存了多个 agy 号时，/usage 底部要像 Claude 版一样给切号按钮 + 刷新。"""
     _seed_agy_accounts(
-        monkeypatch, tmp_path,
+        monkeypatch,
+        tmp_path,
         [("cactrinh383", "cactrinh383@gmail.com"), ("luyixin75", "luyixin75@gmail.com")],
         current="luyixin75",
     )
@@ -186,20 +191,16 @@ async def test_agy_usage_shows_account_switch_buttons(monkeypatch, tmp_path):
     assert reply["text"].startswith("📈 **Antigravity CLI 用量** — 当前 `luyixin75`")
     assert "👇 点账号按钮切换 Antigravity 账号" in reply["text"]
     assert reply["buttons"] == [
-        {"text": "cactrinh383",
-         "value": {"action": "switch_usage", "name": "cactrinh383", "cid": "oc_test_chat"}},
-        {"text": "● luyixin75",
-         "value": {"action": "switch_usage", "name": "luyixin75", "cid": "oc_test_chat"}},
-        {"text": "🔄 刷新",
-         "value": {"action": "run_cmd", "cmd": "/usage", "cid": "oc_test_chat"}},
+        {"text": "cactrinh383", "value": {"action": "switch_usage", "name": "cactrinh383", "cid": "oc_test_chat"}},
+        {"text": "● luyixin75", "value": {"action": "switch_usage", "name": "luyixin75", "cid": "oc_test_chat"}},
+        {"text": "🔄 刷新", "value": {"action": "run_cmd", "cmd": "/usage", "cid": "oc_test_chat"}},
     ]
 
 
 @pytest.mark.asyncio
 async def test_agy_usage_single_account_has_no_switch_button(monkeypatch, tmp_path):
     """只有一个号时不给无意义的切换按钮，但标题仍标出当前号。"""
-    _seed_agy_accounts(monkeypatch, tmp_path,
-                       [("solo", "solo@gmail.com")], current="solo")
+    _seed_agy_accounts(monkeypatch, tmp_path, [("solo", "solo@gmail.com")], current="solo")
     monkeypatch.setattr(commands, "_fetch_agy_quota", lambda *a, **k: [])
     monkeypatch.setattr(commands, "_format_context_line", lambda *a, **k: "上下文：1k/1M")
     store = _DummyStore(runner="agy")
@@ -237,13 +238,10 @@ async def test_codex_usage_command_with_chat_id_appends_refresh_button(monkeypat
     reply = await commands.handle_command("usage", "", "ou_user", "oc_test_chat", store)
     assert isinstance(reply, dict)
     assert "Codex 用量" in reply["text"]
-    assert reply["buttons"] == [{
-        "text": "👤 账号",
-        "value": {"action": "run_cmd", "cmd": "/accounts", "cid": "oc_test_chat"},
-    }, {
-        "text": "🔄 刷新",
-        "value": {"action": "run_cmd", "cmd": "/usage", "cid": "oc_test_chat"},
-    }]
+    assert reply["buttons"] == [
+        {"text": "👤 账号", "value": {"action": "run_cmd", "cmd": "/accounts", "cid": "oc_test_chat"}},
+        {"text": "🔄 刷新", "value": {"action": "run_cmd", "cmd": "/usage", "cid": "oc_test_chat"}},
+    ]
 
 
 # ── per-profile agy HOME（2026-11-03）：/usage 要查这个 bot 自己那个号 ─────────
@@ -253,11 +251,15 @@ from types import SimpleNamespace
 def _write_linux_token(home, email):
     d = home / ".gemini" / "antigravity-cli"
     d.mkdir(parents=True, exist_ok=True)
-    (d / "antigravity-oauth-token").write_text(json.dumps({
-        "token": {"access_token": "ya29.x", "refresh_token": "1//x", "expiry": "2026-11-03T19:00:00Z"},
-        "auth_method": "consumer",
-        "id_token_email": email,
-    }))
+    (d / "antigravity-oauth-token").write_text(
+        json.dumps(
+            {
+                "token": {"access_token": "ya29.x", "refresh_token": "1//x", "expiry": "2026-11-03T19:00:00Z"},
+                "auth_method": "consumer",
+                "id_token_email": email,
+            }
+        )
+    )
 
 
 def test_agy_oauth_email_reads_linux_token_file(tmp_path):
@@ -289,8 +291,7 @@ def test_fetch_agy_quota_runs_with_profile_home_and_bin(monkeypatch):
 
 
 def _agy_bot(**profile):
-    base = {"name": "antigravity", "runner": "agy", "agy_home": "", "agy_bin": "",
-            "agy_model_provider": ""}
+    base = {"name": "antigravity", "runner": "agy", "agy_home": "", "agy_bin": "", "agy_model_provider": ""}
     base.update(profile)
     return SimpleNamespace(profile=SimpleNamespace(**base))
 
@@ -300,9 +301,12 @@ async def test_agy_usage_with_profile_home_shows_that_account(monkeypatch, tmp_p
     """bot 用自己的 agy_home：标题是那个 HOME 的登录邮箱，额度按它查，不给全局切号按钮。"""
     # 本机全局那份（keychain）存了两个号——不该出现在这个 bot 的 /usage 里
     (tmp_path / "global").mkdir()
-    _seed_agy_accounts(monkeypatch, tmp_path / "global",
-                       [("cactrinh383", "cactrinh383@gmail.com"), ("luyixin75", "luyixin75@gmail.com")],
-                       current="luyixin75")
+    _seed_agy_accounts(
+        monkeypatch,
+        tmp_path / "global",
+        [("cactrinh383", "cactrinh383@gmail.com"), ("luyixin75", "luyixin75@gmail.com")],
+        current="luyixin75",
+    )
     home = tmp_path / "bot-home"
     _write_linux_token(home, "bot@example.com")
     monkeypatch.setattr(commands, "_agy_oauth_email", lambda h="": "bot@example.com" if h == str(home) else "")
@@ -310,8 +314,7 @@ async def test_agy_usage_with_profile_home_shows_that_account(monkeypatch, tmp_p
 
     def fake_quota(profile=None):
         asked.append(profile)
-        return [{"group": "Gemini Models", "window": "Weekly Limit Remaining",
-                 "remaining_pct": 79.0, "resets_at": ""}]
+        return [{"group": "Gemini Models", "window": "Weekly Limit Remaining", "remaining_pct": 79.0, "resets_at": ""}]
 
     monkeypatch.setattr(commands, "_fetch_agy_quota", fake_quota)
     monkeypatch.setattr(commands, "_format_context_line", lambda *a, **k: "")
@@ -331,12 +334,12 @@ async def test_agy_usage_api_key_profile_does_not_show_oauth_quota(monkeypatch, 
     """API key 模式按量计费：不去查本机 OAuth 那个号的额度，也不把那个号写进标题。"""
     _seed_agy_accounts(monkeypatch, tmp_path, [])
     monkeypatch.setattr(commands, "_agy_oauth_email", lambda *a, **k: "luyixin75@gmail.com")
-    monkeypatch.setattr(commands, "_fetch_agy_quota",
-                        lambda *a, **k: pytest.fail("API key 模式不该查订阅额度"))
+    monkeypatch.setattr(commands, "_fetch_agy_quota", lambda *a, **k: pytest.fail("API key 模式不该查订阅额度"))
     monkeypatch.setattr(commands, "_format_context_line", lambda *a, **k: "")
 
-    reply = await commands.handle_command("usage", "", "ou_user", "oc_chat", _DummyStore(),
-                                          bot=_agy_bot(agy_model_provider="gemini"))
+    reply = await commands.handle_command(
+        "usage", "", "ou_user", "oc_chat", _DummyStore(), bot=_agy_bot(agy_model_provider="gemini")
+    )
 
     assert "AGY_MODEL_PROVIDER=gemini" in reply["text"]
     assert "luyixin75" not in reply["text"]

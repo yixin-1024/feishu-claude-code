@@ -63,6 +63,7 @@ def identify_sender(profile: Profile, sender_open_id: str) -> Role | None:
 @dataclass
 class TrinityContext:
     """trinity 路径校验通过后注入到 prompt 的上下文。"""
+
     ticket: Ticket
     sender_role: Role
     recipient_role: Role
@@ -78,17 +79,14 @@ class TrinityDecision:
     handled=True,  context=ctx   → trinity 路径，已推进 ticket，prompt 用 ctx
     handled=True,  context=None  → trinity 路径，但被拒绝（reason 已发回话题），return
     """
+
     handled: bool
     context: TrinityContext | None = None
     reject_reason: str = ""
 
 
 async def maybe_handle_trinity(
-    profile: Profile,
-    sender_open_id: str,
-    chat_id_raw: str,
-    thread_id: str,
-    message_id: str,
+    profile: Profile, sender_open_id: str, chat_id_raw: str, thread_id: str, message_id: str
 ) -> TrinityDecision:
     """trinity 路径分发入口。
 
@@ -108,8 +106,7 @@ async def maybe_handle_trinity(
     sender_role = identify_sender(profile, sender_open_id)
     if sender_role is None:
         # 既不是 Boss 也不是同体系 bot —— 拒绝（trinity bot 只接受这两类发件人）
-        log(profile.name, "trinity", "warn",
-            f"非授权发件人 sender={sender_open_id[:14]}...，trinity bot 不响应")
+        log(profile.name, "trinity", "warn", f"非授权发件人 sender={sender_open_id[:14]}...，trinity bot 不响应")
         return TrinityDecision(handled=True, reject_reason="")  # 静默忽略，不暴露 bot 存在
 
     try:
@@ -126,57 +123,51 @@ async def maybe_handle_trinity(
     if sender_role == Role.USER and ticket is None:
         if my_role != Role.YUSHITAI:
             return TrinityDecision(
-                handled=True,
-                reject_reason=f"⚠️ 我是【{_zh(my_role)}】，不直接对接皇帝。请去找御史台。",
+                handled=True, reject_reason=f"⚠️ 我是【{_zh(my_role)}】，不直接对接皇帝。请去找御史台。"
             )
         ticket = await store.create(
-            ticket_id=tid,
-            chat_id=chat_id_raw,
-            thread_id=thread_id,
-            boss_open_id=sender_open_id,
-            message_id=message_id,
+            ticket_id=tid, chat_id=chat_id_raw, thread_id=thread_id, boss_open_id=sender_open_id, message_id=message_id
         )
-        log(profile.name, "trinity", "info",
-            f"create ticket {tid[:24]}... by Boss")
-        return TrinityDecision(handled=True, context=TrinityContext(
-            ticket=ticket,
-            sender_role=Role.USER,
-            recipient_role=my_role,
-            new_state=State.TRIAGING,
-            history_text=store.render_history(tid),
-        ))
+        log(profile.name, "trinity", "info", f"create ticket {tid[:24]}... by Boss")
+        return TrinityDecision(
+            handled=True,
+            context=TrinityContext(
+                ticket=ticket,
+                sender_role=Role.USER,
+                recipient_role=my_role,
+                new_state=State.TRIAGING,
+                history_text=store.render_history(tid),
+            ),
+        )
 
     # 情景 2: ticket 已存在，校验 transition
     if ticket is None:
         # 没有 ticket 也不是 Boss 起新单（比如某个 bot 在新话题里跨级发消息）
         return TrinityDecision(
-            handled=True,
-            reject_reason=f"⚠️ 这个话题没有 ticket，但 {sender_role.value} 不能在这里起新单。",
+            handled=True, reject_reason=f"⚠️ 这个话题没有 ticket，但 {sender_role.value} 不能在这里起新单。"
         )
 
-    result = await store.transition(
-        ticket_id=tid,
-        sender=sender_role,
-        recipient=my_role,
-        message_id=message_id,
-    )
+    result = await store.transition(ticket_id=tid, sender=sender_role, recipient=my_role, message_id=message_id)
     if not result.ok:
-        log(profile.name, "trinity", "warn",
-            f"reject transition {sender_role.value}→{my_role.value}: {result.reason}")
-        return TrinityDecision(
-            handled=True,
-            reject_reason=f"⚠️ 非法转移：{result.reason}",
-        )
+        log(profile.name, "trinity", "warn", f"reject transition {sender_role.value}→{my_role.value}: {result.reason}")
+        return TrinityDecision(handled=True, reject_reason=f"⚠️ 非法转移：{result.reason}")
 
-    log(profile.name, "trinity", "info",
-        f"transition ok {sender_role.value}→{my_role.value}, ticket={tid[:24]}... state={result.new_state.value}")
-    return TrinityDecision(handled=True, context=TrinityContext(
-        ticket=ticket,
-        sender_role=sender_role,
-        recipient_role=my_role,
-        new_state=result.new_state,
-        history_text=store.render_history(tid),
-    ))
+    log(
+        profile.name,
+        "trinity",
+        "info",
+        f"transition ok {sender_role.value}→{my_role.value}, ticket={tid[:24]}... state={result.new_state.value}",
+    )
+    return TrinityDecision(
+        handled=True,
+        context=TrinityContext(
+            ticket=ticket,
+            sender_role=sender_role,
+            recipient_role=my_role,
+            new_state=result.new_state,
+            history_text=store.render_history(tid),
+        ),
+    )
 
 
 _ZH = {

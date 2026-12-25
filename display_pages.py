@@ -30,8 +30,7 @@ def split_display_pages(text: str, budget: int = 12000) -> list[str]:
     return pages or [""]
 
 
-async def publish_full_display(client, content, *, card_id, reply_to, user_id,
-                               stopped, buttons=None):
+async def publish_full_display(client, content, *, card_id, reply_to, user_id, stopped, buttons=None):
     """Update the original card then append numbered cards in the same thread.
 
     Caller holds the run's card lock and has stopped its heartbeat. A failed
@@ -58,15 +57,20 @@ async def publish_full_display(client, content, *, card_id, reply_to, user_id,
                 return False
             if index == len(pages) - 1 and buttons:
                 await client.update_card_with_buttons(
-                    target, body, buttons, flow=all(len(b["text"]) <= 10 for b in buttons))
+                    target, body, buttons, flow=all(len(b["text"]) <= 10 for b in buttons)
+                )
         except Exception as exc:
             if stopped():
                 return False
             saved = client.save_outbox(
-                "".join(pages[index:]), kind="result", error=str(exc),
-                meta={"card_msg_id": card_id, "reply_to": reply_to, "user": user_id})
+                "".join(pages[index:]),
+                kind="result",
+                error=str(exc),
+                meta={"card_msg_id": card_id, "reply_to": reply_to, "user": user_id},
+            )
             notice = "⚠️ 完整记录发送未完成。" + (
-                "未送达内容已保存在本机待补发。" if saved else "记录保存也失败，请重试。")
+                "未送达内容已保存在本机待补发。" if saved else "记录保存也失败，请重试。"
+            )
             try:
                 if reply_to:
                     await client.reply_text(reply_to, notice)

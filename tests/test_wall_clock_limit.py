@@ -16,10 +16,7 @@ os.environ.setdefault("FEISHU_APP_SECRET", "test_app_secret")
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from bot_config import (
-    CLAUDE_WALL_CLOCK_LIMIT_DEFAULT,
-    resolve_claude_wall_clock_limit,
-)
+from bot_config import CLAUDE_WALL_CLOCK_LIMIT_DEFAULT, resolve_claude_wall_clock_limit
 
 
 @pytest.fixture(autouse=True)
@@ -173,9 +170,7 @@ def _run_print_with_clock(monkeypatch, extra_env, clock_step, max_ticks=200):
 
 
 def test_print_backend_kills_at_limit(monkeypatch):
-    err, proc = _run_print_with_clock(
-        monkeypatch, {"CLAUDE_WALL_CLOCK_LIMIT_SEC": "600"}, clock_step=100
-    )
+    err, proc = _run_print_with_clock(monkeypatch, {"CLAUDE_WALL_CLOCK_LIMIT_SEC": "600"}, clock_step=100)
     assert isinstance(err, RuntimeError), repr(err)
     assert "wall-clock 最终上限（600秒）" in str(err)
     assert proc.killed is True
@@ -183,9 +178,7 @@ def test_print_backend_kills_at_limit(monkeypatch):
 
 def test_print_backend_zero_never_kills(monkeypatch):
     """limit=0：假时钟跑到 20 万秒（>55h）也不该因 wall-clock 掐进程。"""
-    err, proc = _run_print_with_clock(
-        monkeypatch, {"CLAUDE_WALL_CLOCK_LIMIT_SEC": "0"}, clock_step=1000
-    )
+    err, proc = _run_print_with_clock(monkeypatch, {"CLAUDE_WALL_CLOCK_LIMIT_SEC": "0"}, clock_step=1000)
     assert isinstance(err, _ClockExhausted), repr(err)
     assert proc.killed is False
 

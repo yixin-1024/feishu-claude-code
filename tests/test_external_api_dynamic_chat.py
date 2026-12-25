@@ -40,16 +40,20 @@ class _Store:
 
 class _Bot:
     def __init__(self, name="main", groups=("oc_legacy",), chat_cwd=None):
-        self.profile = type("Profile", (), {
-            "name": name,
-            "app_id": f"app_{name}",
-            "app_secret": f"secret_{name}",
-            "verification_token": "",
-            "runner": "claude",
-            "allowed_open_ids": {"ou_primary"},
-            "allowed_group_chat_ids": set(groups),
-            "chat_default_cwd": dict(chat_cwd or {}),
-        })()
+        self.profile = type(
+            "Profile",
+            (),
+            {
+                "name": name,
+                "app_id": f"app_{name}",
+                "app_secret": f"secret_{name}",
+                "verification_token": "",
+                "runner": "claude",
+                "allowed_open_ids": {"ou_primary"},
+                "allowed_group_chat_ids": set(groups),
+                "chat_default_cwd": dict(chat_cwd or {}),
+            },
+        )()
         self.store = _Store()
 
 
@@ -60,20 +64,33 @@ class _Deps:
         self.continue_calls = []
         self.membership_calls = []
         self.add_calls = []
-        self.in_chat = {}            # chat_id -> (bool, detail)；缺省 (True, "")
+        self.in_chat = {}  # chat_id -> (bool, detail)；缺省 (True, "")
         self.membership_error = None
         self._n = 0
 
     async def dispatch(self, bot, **kwargs):
         self._n += 1
         self.dispatch_calls.append((bot, kwargs))
-        return {"ok": True, "thread_id": f"omt_t{self._n}", "anchor_message_id": f"om_a{self._n}",
-                "model": "", "effort": "", "agent": bot.profile.name}
+        return {
+            "ok": True,
+            "thread_id": f"omt_t{self._n}",
+            "anchor_message_id": f"om_a{self._n}",
+            "model": "",
+            "effort": "",
+            "agent": bot.profile.name,
+        }
 
     async def continue_thread(self, bot, **kwargs):
         self.continue_calls.append((bot, kwargs))
-        return {"ok": True, "thread_id": kwargs["thread_id"], "anchor_message_id": "om_reply",
-                "model": "", "effort": "", "agent": bot.profile.name, "queued": False}
+        return {
+            "ok": True,
+            "thread_id": kwargs["thread_id"],
+            "anchor_message_id": "om_reply",
+            "model": "",
+            "effort": "",
+            "agent": bot.profile.name,
+            "queued": False,
+        }
 
     async def read_thread(self, bot, **kwargs):
         return {"ok": True, "count": 0, "transcript": ""}
@@ -124,8 +141,7 @@ def _write_cfg(tmp_path, workdir, legacy_dir, *, manage=True, extra_route="") ->
         "    profile: main\n"
         "    chat_id: oc_legacy\n"
         f"    cwd: {legacy_dir}\n"
-        "    instruction: 按 runbook 抽字段\n"
-        + extra_route,
+        "    instruction: 按 runbook 抽字段\n" + extra_route,
         encoding="utf-8",
     )
     return str(path)
@@ -172,9 +188,19 @@ def api(tmp_path, monkeypatch):
 
     _setup()
     external_api._rate_hits.clear()
-    yield type("Api", (), {"deps": deps, "workdir": str(workdir), "legacy": str(legacy),
-                           "env_path": str(env_path), "setup": staticmethod(_setup),
-                           "tmp": tmp_path, "holder": holder})
+    yield type(
+        "Api",
+        (),
+        {
+            "deps": deps,
+            "workdir": str(workdir),
+            "legacy": str(legacy),
+            "env_path": str(env_path),
+            "setup": staticmethod(_setup),
+            "tmp": tmp_path,
+            "holder": holder,
+        },
+    )
     external_api._config = external_api.ApiConfig()
     external_api._deps = None
     external_api._chats = {"routes": {}, "threads": {}}
@@ -188,14 +214,14 @@ def _hdr(token=f"backend:{SECRET}", extra=None):
 
 
 def _task(payload, *, token=f"backend:{SECRET}", extra=None):
-    return external_api.handle("POST", "/api/v1/agent-tasks", _hdr(token, extra),
-                               json.dumps(payload).encode(), "127.0.0.1")
+    return external_api.handle(
+        "POST", "/api/v1/agent-tasks", _hdr(token, extra), json.dumps(payload).encode(), "127.0.0.1"
+    )
 
 
 def _register(chat_id=PARTNER_CHAT, route="partner-intake", *, token=f"backend:{SECRET}", **extra):
     body = {"route": route, "chat_id": chat_id, **extra}
-    return external_api.handle("POST", "/api/v1/chats", _hdr(token), json.dumps(body).encode(),
-                               "127.0.0.1")
+    return external_api.handle("POST", "/api/v1/chats", _hdr(token), json.dumps(body).encode(), "127.0.0.1")
 
 
 def _list(query="", token=f"backend:{SECRET}"):
@@ -203,6 +229,7 @@ def _list(query="", token=f"backend:{SECRET}"):
 
 
 # ── 配置 ──────────────────────────────────────────────────────
+
 
 def test_dynamic_route_loads_without_chat_id_and_client_flag(api):
     route = external_api._config.routes["partner-intake"]
@@ -214,13 +241,13 @@ def test_dynamic_route_loads_without_chat_id_and_client_flag(api):
 
 
 def test_non_dynamic_route_still_requires_chat_id(api, tmp_path):
-    extra = ("  broken:\n    profile: main\n"
-             f"    cwd: {api.legacy}\n    instruction: x\n")
+    extra = f"  broken:\n    profile: main\n    cwd: {api.legacy}\n    instruction: x\n"
     cfg = external_api.load_config(_write_cfg(tmp_path, api.workdir, api.legacy, extra_route=extra))
     assert "broken" not in cfg.routes
 
 
 # ── 群登记 /chats ─────────────────────────────────────────────
+
 
 def test_register_adds_allowlist_cwd_env_and_registry(api):
     code, payload = _register(name="SPX × Acme")
@@ -246,7 +273,7 @@ def test_register_is_idempotent(api):
     code, payload = _register()
     assert code == 200 and payload["created"] is False
     env = open(api.env_path, encoding="utf-8").read()
-    assert env.count(PARTNER_CHAT) == 2          # 白名单一次 + cwd 一次，不重复追加
+    assert env.count(PARTNER_CHAT) == 2  # 白名单一次 + cwd 一次，不重复追加
     assert len(_list()[1]["chats"]) == 1
 
 
@@ -299,8 +326,9 @@ def test_register_fails_when_env_cannot_be_persisted(api):
 
 def test_register_refuses_to_repoint_existing_groups(api):
     # 已映射到别的 workspace 的群（比如开发群）不能被改道成合作方目录
-    bot = _Bot(groups=("oc_legacy", "oc_devgroup", "oc_manual"),
-               chat_cwd={"oc_devgroup": "/home/yixin/workspace/spxpay"})
+    bot = _Bot(
+        groups=("oc_legacy", "oc_devgroup", "oc_manual"), chat_cwd={"oc_devgroup": "/home/yixin/workspace/spxpay"}
+    )
     api.setup(bot=bot)
     code, payload = _register(chat_id="oc_devgroup")
     assert code == 409 and "another workspace" in payload["error"]
@@ -318,11 +346,13 @@ def test_register_refuses_to_repoint_existing_groups(api):
 def test_register_refuses_chat_owned_by_another_dynamic_route(api, tmp_path):
     other_dir = tmp_path / "other-ws"
     other_dir.mkdir()
-    extra = ("  second-intake:\n    profile: main\n    dynamic_chat: true\n"
-             f"    cwd: {other_dir}\n    instruction: x\n")
+    extra = f"  second-intake:\n    profile: main\n    dynamic_chat: true\n    cwd: {other_dir}\n    instruction: x\n"
     path = _write_cfg(tmp_path, api.workdir, api.legacy, extra_route=extra)
-    text = open(path, encoding="utf-8").read().replace(
-        "routes: [partner-intake, doc-extract]", "routes: [partner-intake, doc-extract, second-intake]")
+    text = (
+        open(path, encoding="utf-8")
+        .read()
+        .replace("routes: [partner-intake, doc-extract]", "routes: [partner-intake, doc-extract, second-intake]")
+    )
     open(path, "w", encoding="utf-8").write(text)
     api.setup(path)
     assert _register()[0] == 201
@@ -365,6 +395,7 @@ def test_corrupt_registry_is_set_aside_not_silently_overwritten(api, tmp_path):
 
 # ── 动态群派发 ────────────────────────────────────────────────
 
+
 def test_dispatch_into_registered_chat(api):
     assert _register()[0] == 201
     code, payload = _task({"route": "partner-intake", "chat_id": PARTNER_CHAT, "vars": VARS})
@@ -400,6 +431,7 @@ def test_chat_must_still_be_allowlisted_when_registry_says_yes(api):
 
 # ── 续同一话题 ────────────────────────────────────────────────
 
+
 def _first_round(api):
     assert _register()[0] == 201
     code, payload = _task({"route": "partner-intake", "chat_id": PARTNER_CHAT, "vars": VARS})
@@ -409,25 +441,35 @@ def _first_round(api):
 
 def test_continue_thread_created_by_same_route_and_chat(api):
     first = _first_round(api)
-    code, payload = _task({"route": "partner-intake", "chat_id": PARTNER_CHAT,
-                           "thread_id": first["thread_id"], "vars": {**VARS, "round": "2"}})
+    code, payload = _task(
+        {
+            "route": "partner-intake",
+            "chat_id": PARTNER_CHAT,
+            "thread_id": first["thread_id"],
+            "vars": {**VARS, "round": "2"},
+        }
+    )
     assert code == 202, payload
-    assert len(api.deps.dispatch_calls) == 1          # 没有新开话题
+    assert len(api.deps.dispatch_calls) == 1  # 没有新开话题
     _bot, kwargs = api.deps.continue_calls[-1]
     assert kwargs["thread_id"] == first["thread_id"]
     assert kwargs["group_chat_id"] == PARTNER_CHAT
     assert kwargs["cwd"] == api.workdir
     assert "round=2" in kwargs["prompt"]
     assert {k: payload[k] for k in ("ok", "thread_id", "chat_id")} == {
-        "ok": True, "thread_id": first["thread_id"], "chat_id": PARTNER_CHAT}
+        "ok": True,
+        "thread_id": first["thread_id"],
+        "chat_id": PARTNER_CHAT,
+    }
     assert payload["task_id"] and payload["task_id"] != first["task_id"]
     assert payload["continued"] is True
     rec = external_api._thread_record(first["thread_id"])
     assert rec["rounds"] == 2 and rec["first_task_id"] == first["task_id"]
     assert rec["last_task_id"] == payload["task_id"]
     # 话题根消息 id（om_）也能当 thread_id 用
-    code, _ = _task({"route": "partner-intake", "chat_id": PARTNER_CHAT,
-                     "thread_id": first["anchor_message_id"], "vars": VARS})
+    code, _ = _task(
+        {"route": "partner-intake", "chat_id": PARTNER_CHAT, "thread_id": first["anchor_message_id"], "vars": VARS}
+    )
     assert code == 202
     assert api.deps.continue_calls[-1][1]["thread_id"] == first["thread_id"]
 
@@ -435,31 +477,39 @@ def test_continue_thread_created_by_same_route_and_chat(api):
 def test_continue_unknown_or_foreign_thread_is_409(api, tmp_path):
     first = _first_round(api)
     # 不存在的话题
-    code, payload = _task({"route": "partner-intake", "chat_id": PARTNER_CHAT,
-                           "thread_id": "omt_unknown", "vars": VARS})
+    code, payload = _task(
+        {"route": "partner-intake", "chat_id": PARTNER_CHAT, "thread_id": "omt_unknown", "vars": VARS}
+    )
     assert code == 409
     # 别的群（同 route）派出的话题不能在这个群续
     assert _register(chat_id=PARTNER_CHAT_2)[0] == 201
-    code, payload = _task({"route": "partner-intake", "chat_id": PARTNER_CHAT_2,
-                           "thread_id": first["thread_id"], "vars": VARS})
+    code, payload = _task(
+        {"route": "partner-intake", "chat_id": PARTNER_CHAT_2, "thread_id": first["thread_id"], "vars": VARS}
+    )
     assert code == 409 and "was not created by" in payload["error"]
     # 老 route 派出的话题（没进登记簿）也不能被动态 route 续
     code, legacy = _task({"route": "doc-extract", "prompt": "x"})
     assert code == 202
-    code, payload = _task({"route": "partner-intake", "chat_id": PARTNER_CHAT,
-                           "thread_id": legacy["thread_id"], "vars": VARS})
+    code, payload = _task(
+        {"route": "partner-intake", "chat_id": PARTNER_CHAT, "thread_id": legacy["thread_id"], "vars": VARS}
+    )
     assert code == 409
     assert api.deps.continue_calls == []
 
 
 def test_continue_thread_from_another_route_is_409(api, tmp_path):
     """同一个群里，别的 route 派出的话题也不能被本 route 续。"""
-    extra = ("  second-intake:\n    profile: main\n    dynamic_chat: true\n"
-             f"    chat_id: {PARTNER_CHAT}\n"
-             f"    cwd: {api.workdir}\n    instruction: x\n")
+    extra = (
+        "  second-intake:\n    profile: main\n    dynamic_chat: true\n"
+        f"    chat_id: {PARTNER_CHAT}\n"
+        f"    cwd: {api.workdir}\n    instruction: x\n"
+    )
     path = _write_cfg(tmp_path, api.workdir, api.legacy, extra_route=extra)
-    text = open(path, encoding="utf-8").read().replace(
-        "routes: [partner-intake, doc-extract]", "routes: [partner-intake, doc-extract, second-intake]")
+    text = (
+        open(path, encoding="utf-8")
+        .read()
+        .replace("routes: [partner-intake, doc-extract]", "routes: [partner-intake, doc-extract, second-intake]")
+    )
     open(path, "w", encoding="utf-8").write(text)
     # 该群已手工 /group add 到同一个 workspace：partner-intake 可以收编登记
     bot = _Bot(groups=("oc_legacy", PARTNER_CHAT), chat_cwd={PARTNER_CHAT: api.workdir})
@@ -468,8 +518,9 @@ def test_continue_thread_from_another_route_is_409(api, tmp_path):
     assert code == 202, other
     assert other["chat_id"] == PARTNER_CHAT
     assert _register()[0] == 201
-    code, payload = _task({"route": "partner-intake", "chat_id": PARTNER_CHAT,
-                           "thread_id": other["thread_id"], "vars": VARS})
+    code, payload = _task(
+        {"route": "partner-intake", "chat_id": PARTNER_CHAT, "thread_id": other["thread_id"], "vars": VARS}
+    )
     assert code == 409 and "was not created by route 'partner-intake'" in payload["error"]
     assert api.deps.continue_calls == []
     # 原 route 自己续是可以的
@@ -482,8 +533,9 @@ def test_thread_registry_survives_restart(api):
     external_api._chats = {"routes": {}, "threads": {}}
     external_api._state = {"idempotency": {}, "tasks": {}}
     api.setup()
-    code, payload = _task({"route": "partner-intake", "chat_id": PARTNER_CHAT,
-                           "thread_id": first["thread_id"], "vars": VARS})
+    code, payload = _task(
+        {"route": "partner-intake", "chat_id": PARTNER_CHAT, "thread_id": first["thread_id"], "vars": VARS}
+    )
     assert code == 202, payload
     assert payload["continued"] is True
 
@@ -499,8 +551,12 @@ def test_idempotent_replays_for_create_and_continue(api):
     assert len(api.deps.dispatch_calls) == 1
 
     hdr2 = {"X-Idempotency-Key": "intake-c1-2"}
-    body = {"route": "partner-intake", "chat_id": PARTNER_CHAT,
-            "thread_id": first["thread_id"], "vars": {**VARS, "round": "2"}}
+    body = {
+        "route": "partner-intake",
+        "chat_id": PARTNER_CHAT,
+        "thread_id": first["thread_id"],
+        "vars": {**VARS, "round": "2"},
+    }
     code, cont = _task(body, extra=hdr2)
     assert code == 202 and cont["continued"] is True
     code, cont_again = _task(body, extra=hdr2)
@@ -517,27 +573,42 @@ def test_continue_failure_is_reported_and_not_recorded(api):
         return {"ok": False, "error": "该话题没有派单归属记录，无法续跑"}
 
     external_api._deps.continue_thread = _fail
-    code, payload = _task({"route": "partner-intake", "chat_id": PARTNER_CHAT,
-                           "thread_id": first["thread_id"], "vars": VARS})
+    code, payload = _task(
+        {"route": "partner-intake", "chat_id": PARTNER_CHAT, "thread_id": first["thread_id"], "vars": VARS}
+    )
     assert code == 502 and payload["ok"] is False
     assert external_api._thread_record(first["thread_id"])["rounds"] == 1
 
 
 # ── 老 route 一字不改 ─────────────────────────────────────────
 
+
 def test_legacy_route_ignores_chat_and_thread_and_keeps_response_shape(api):
     code, first = _task({"route": "doc-extract", "prompt": "x"})
     assert code == 202
-    code, payload = _task({"route": "doc-extract", "prompt": "y",
-                           "chat_id": "oc_evil", "thread_id": first["thread_id"]})
+    code, payload = _task(
+        {"route": "doc-extract", "prompt": "y", "chat_id": "oc_evil", "thread_id": first["thread_id"]}
+    )
     assert code == 202, payload
     assert api.deps.continue_calls == []
     assert len(api.deps.dispatch_calls) == 2
     assert api.deps.dispatch_calls[-1][1]["group_chat_id"] == "oc_legacy"
     assert payload["chat_id"] == "oc_legacy" and payload["thread_id"] != first["thread_id"]
     assert "continued" not in payload
-    assert set(payload) == {"ok", "task_id", "route", "profile", "agent", "chat_id", "thread_id",
-                            "anchor_message_id", "workspace", "model", "effort", "deduped"}
+    assert set(payload) == {
+        "ok",
+        "task_id",
+        "route",
+        "profile",
+        "agent",
+        "chat_id",
+        "thread_id",
+        "anchor_message_id",
+        "workspace",
+        "model",
+        "effort",
+        "deduped",
+    }
     # 老 route 的话题不进动态群登记簿
     assert external_api._chats.get("threads") == {}
     # 老 route 连字段类型都不看（以前就是整个忽略的）
@@ -553,8 +624,12 @@ def test_legacy_route_works_without_new_deps(api, tmp_path):
     deps = api.deps
     external_api.configure(
         config=external_api.load_config(_write_cfg(tmp_path, api.workdir, api.legacy)),
-        deps=external_api.ExternalApiDeps(bots={"main": api.holder["bot"]}, dispatch=deps.dispatch,
-                                          read_thread=deps.read_thread, run_coro=deps.run_coro),
+        deps=external_api.ExternalApiDeps(
+            bots={"main": api.holder["bot"]},
+            dispatch=deps.dispatch,
+            read_thread=deps.read_thread,
+            run_coro=deps.run_coro,
+        ),
         state_path=str(tmp_path / "data" / "state.json"),
     )
     assert _task({"route": "doc-extract", "prompt": "x"})[0] == 202
@@ -577,20 +652,25 @@ def test_audit_flags_registered_chat_repointed_elsewhere(api):
 
 # ── HTTP 层把 query 交给 handle ───────────────────────────────
 
+
 def test_http_listener_passes_query_string(api):
-    http_server.configure(bot_loop=None, bots={"main": api.holder["bot"]},
-                          handlers=http_server.HttpHandlers(**{
-                              f: (lambda *a, **k: None) for f in
-                              http_server.HttpHandlers.__dataclass_fields__
-                          }),
-                          control_token="tok-" + SECRET)
+    http_server.configure(
+        bot_loop=None,
+        bots={"main": api.holder["bot"]},
+        handlers=http_server.HttpHandlers(
+            **{f: (lambda *a, **k: None) for f in http_server.HttpHandlers.__dataclass_fields__}
+        ),
+        control_token="tok-" + SECRET,
+    )
     cb = http_server.start_callback_server(0)
     try:
         base = f"http://127.0.0.1:{cb.server_address[1]}"
-        req = urllib.request.Request(base + "/api/v1/chats", method="POST",
-                                     data=json.dumps({"route": "partner-intake",
-                                                      "chat_id": PARTNER_CHAT}).encode(),
-                                     headers={**_hdr(), "Content-Type": "application/json"})
+        req = urllib.request.Request(
+            base + "/api/v1/chats",
+            method="POST",
+            data=json.dumps({"route": "partner-intake", "chat_id": PARTNER_CHAT}).encode(),
+            headers={**_hdr(), "Content-Type": "application/json"},
+        )
         with urllib.request.urlopen(req, timeout=3) as resp:
             assert resp.status == 201
         req = urllib.request.Request(base + "/api/v1/chats?route=doc-extract", headers=_hdr())

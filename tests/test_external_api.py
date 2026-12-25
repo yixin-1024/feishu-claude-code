@@ -33,17 +33,21 @@ class _Store:
 
 class _Bot:
     def __init__(self, name="spx", groups=("oc_group",), chat_cwd=None):
-        self.profile = type("Profile", (), {
-            "name": name,
-            "app_id": f"app_{name}",
-            "app_secret": f"secret_{name}",
-            "verification_token": "",
-            "runner": "claude",
-            "allowed_open_ids": {"ou_primary"},
-            "allowed_group_chat_ids": set(groups),
-            # 群自己的 workspace 映射（.env 里的 <PROFILE>_CHAT_CWD_<chat_id>）
-            "chat_default_cwd": dict(chat_cwd or {}),
-        })()
+        self.profile = type(
+            "Profile",
+            (),
+            {
+                "name": name,
+                "app_id": f"app_{name}",
+                "app_secret": f"secret_{name}",
+                "verification_token": "",
+                "runner": "claude",
+                "allowed_open_ids": {"ou_primary"},
+                "allowed_group_chat_ids": set(groups),
+                # 群自己的 workspace 映射（.env 里的 <PROFILE>_CHAT_CWD_<chat_id>）
+                "chat_default_cwd": dict(chat_cwd or {}),
+            },
+        )()
         self.store = _Store()
 
 
@@ -66,14 +70,9 @@ def _basic_cfg(tmp_path, workdir, **route_extra) -> str:
             "    workspace_label: spx-backend\n"
             "    model: opus\n"
             "    topic_title: 外部事件 · 抽取\n"
-            "    instruction: 按 runbook 抽字段\n"
-            + extra
+            "    instruction: 按 runbook 抽字段\n" + extra
         ),
-        clients=(
-            "  - id: backend\n"
-            "    secret_env: TEST_API_SECRET\n"
-            "    routes: [doc-extract]\n"
-        ),
+        clients=("  - id: backend\n    secret_env: TEST_API_SECRET\n    routes: [doc-extract]\n"),
     )
 
 
@@ -82,8 +81,14 @@ class _Deps:
 
     def __init__(self):
         self.calls = []
-        self.result = {"ok": True, "thread_id": "omt_new", "anchor_message_id": "om_anchor",
-                       "model": "opus", "effort": "", "agent": "spx"}
+        self.result = {
+            "ok": True,
+            "thread_id": "omt_new",
+            "anchor_message_id": "om_anchor",
+            "model": "opus",
+            "effort": "",
+            "agent": "spx",
+        }
         self.transcript = {"ok": True, "count": 2, "transcript": "[1] bot: 干完了"}
 
     async def dispatch(self, bot, **kwargs):
@@ -96,6 +101,7 @@ class _Deps:
     def run_coro(self, coro, timeout):
         # 测试里没有 bot_loop：直接把 coroutine 跑完即可
         import asyncio
+
         return asyncio.new_event_loop().run_until_complete(coro)
 
 
@@ -124,9 +130,17 @@ def api(tmp_path, monkeypatch):
 
     _setup()
     external_api._rate_hits.clear()
-    yield type("Api", (), {"deps": deps_obj, "cfg_path": cfg_path,
-                           "workdir": str(workdir), "setup": staticmethod(_setup),
-                           "tmp": tmp_path})
+    yield type(
+        "Api",
+        (),
+        {
+            "deps": deps_obj,
+            "cfg_path": cfg_path,
+            "workdir": str(workdir),
+            "setup": staticmethod(_setup),
+            "tmp": tmp_path,
+        },
+    )
     external_api._config = external_api.ApiConfig()
     external_api._deps = None
     external_api._rate_hits.clear()
@@ -140,11 +154,11 @@ def _headers(extra=None, *, token=f"backend:{SECRET}"):
 
 def _post(payload, headers=None, *, raw=None):
     body = raw if raw is not None else json.dumps(payload).encode()
-    return external_api.handle("POST", "/api/v1/agent-tasks",
-                               _headers(headers), body, "127.0.0.1")
+    return external_api.handle("POST", "/api/v1/agent-tasks", _headers(headers), body, "127.0.0.1")
 
 
 # ── 鉴权 ──────────────────────────────────────────────────────
+
 
 def test_disabled_without_config(tmp_path, monkeypatch):
     monkeypatch.delenv("TEST_API_SECRET", raising=False)
@@ -165,17 +179,24 @@ def test_missing_and_wrong_credentials_rejected(api):
     code, _ = external_api.handle("POST", "/api/v1/agent-tasks", {}, b"{}", "1.2.3.4")
     assert code == 401
     code, _ = external_api.handle(
-        "POST", "/api/v1/agent-tasks",
-        {"Authorization": "Bearer backend:wrong-secret-aaaaaaaaaaaaaaaa"}, b"{}", "1.2.3.4")
+        "POST",
+        "/api/v1/agent-tasks",
+        {"Authorization": "Bearer backend:wrong-secret-aaaaaaaaaaaaaaaa"},
+        b"{}",
+        "1.2.3.4",
+    )
     assert code == 401
     assert api.deps.calls == []
 
 
 def test_client_header_form_is_accepted(api):
     code, payload = external_api.handle(
-        "POST", "/api/v1/agent-tasks",
+        "POST",
+        "/api/v1/agent-tasks",
         {"Authorization": f"Bearer {SECRET}", "X-CC-Lark-Client": "backend"},
-        json.dumps({"route": "doc-extract", "prompt": "hi"}).encode(), "127.0.0.1")
+        json.dumps({"route": "doc-extract", "prompt": "hi"}).encode(),
+        "127.0.0.1",
+    )
     assert code == 202, payload
 
 
@@ -201,10 +222,10 @@ def test_signature_required_mode(tmp_path, monkeypatch, api):
     monkeypatch.setenv("TEST_API_SECRET", SECRET)
     path = _write_cfg(
         tmp_path,
-        routes=("  doc-extract:\n    profile: spx\n    chat_id: oc_group\n"
-                f"    cwd: {api.workdir}\n    instruction: x\n"),
-        clients=("  - id: backend\n    secret_env: TEST_API_SECRET\n"
-                 "    routes: ['*']\n    require_signature: true\n"),
+        routes=(
+            f"  doc-extract:\n    profile: spx\n    chat_id: oc_group\n    cwd: {api.workdir}\n    instruction: x\n"
+        ),
+        clients=("  - id: backend\n    secret_env: TEST_API_SECRET\n    routes: ['*']\n    require_signature: true\n"),
     )
     api.setup(path)
     body = json.dumps({"route": "doc-extract", "prompt": "hi"}).encode()
@@ -214,6 +235,7 @@ def test_signature_required_mode(tmp_path, monkeypatch, api):
 
     import hashlib
     import hmac as _hmac
+
     ts = str(int(time.time()))
     sig = _hmac.new(SECRET.encode(), f"{ts}.".encode() + body, hashlib.sha256).hexdigest()
     hdr = {"X-CC-Lark-Timestamp": ts, "X-CC-Lark-Signature": sig}
@@ -225,8 +247,7 @@ def test_signature_required_mode(tmp_path, monkeypatch, api):
 
     stale = str(int(time.time()) - 4000)
     stale_sig = _hmac.new(SECRET.encode(), f"{stale}.".encode() + body, hashlib.sha256).hexdigest()
-    code, payload = _post(
-        None, {"X-CC-Lark-Timestamp": stale, "X-CC-Lark-Signature": stale_sig}, raw=body)
+    code, payload = _post(None, {"X-CC-Lark-Timestamp": stale, "X-CC-Lark-Signature": stale_sig}, raw=body)
     assert code == 401 and "skew" in payload["error"]
 
 
@@ -234,10 +255,10 @@ def test_rate_limit(tmp_path, monkeypatch, api):
     monkeypatch.setenv("TEST_API_SECRET", SECRET)
     path = _write_cfg(
         tmp_path,
-        routes=("  doc-extract:\n    profile: spx\n    chat_id: oc_group\n"
-                f"    cwd: {api.workdir}\n    instruction: x\n"),
-        clients=("  - id: backend\n    secret_env: TEST_API_SECRET\n"
-                 "    routes: ['*']\n    rate_limit_per_min: 2\n"),
+        routes=(
+            f"  doc-extract:\n    profile: spx\n    chat_id: oc_group\n    cwd: {api.workdir}\n    instruction: x\n"
+        ),
+        clients=("  - id: backend\n    secret_env: TEST_API_SECRET\n    routes: ['*']\n    rate_limit_per_min: 2\n"),
     )
     api.setup(path)
     external_api._rate_hits.clear()
@@ -249,12 +270,19 @@ def test_rate_limit(tmp_path, monkeypatch, api):
 
 # ── 派发语义 ──────────────────────────────────────────────────
 
+
 def test_dispatch_forces_config_workspace_and_ignores_body_overrides(api):
-    code, payload = _post({
-        "route": "doc-extract", "prompt": "外部文本",
-        # 这些字段都是外部试图越权指定的，必须被完全忽略
-        "cwd": "/etc", "profile": "other", "chat_id": "oc_evil", "model": "haiku",
-    })
+    code, payload = _post(
+        {
+            "route": "doc-extract",
+            "prompt": "外部文本",
+            # 这些字段都是外部试图越权指定的，必须被完全忽略
+            "cwd": "/etc",
+            "profile": "other",
+            "chat_id": "oc_evil",
+            "model": "haiku",
+        }
+    )
     assert code == 202, payload
     bot, kwargs = api.deps.calls[-1]
     assert bot.profile.name == "spx"
@@ -275,8 +303,9 @@ def test_unknown_route_and_unknown_profile(api, tmp_path, monkeypatch):
     monkeypatch.setenv("TEST_API_SECRET", SECRET)
     path = _write_cfg(
         tmp_path,
-        routes=("  doc-extract:\n    profile: ghost\n    chat_id: oc_group\n"
-                f"    cwd: {api.workdir}\n    instruction: x\n"),
+        routes=(
+            f"  doc-extract:\n    profile: ghost\n    chat_id: oc_group\n    cwd: {api.workdir}\n    instruction: x\n"
+        ),
         clients="  - id: backend\n    secret_env: TEST_API_SECRET\n    routes: ['*']\n",
     )
     api.setup(path)
@@ -288,8 +317,10 @@ def test_chat_must_be_allowlisted_for_profile(api, tmp_path, monkeypatch):
     monkeypatch.setenv("TEST_API_SECRET", SECRET)
     path = _write_cfg(
         tmp_path,
-        routes=("  doc-extract:\n    profile: spx\n    chat_id: oc_not_allowed\n"
-                f"    cwd: {api.workdir}\n    instruction: x\n"),
+        routes=(
+            "  doc-extract:\n    profile: spx\n    chat_id: oc_not_allowed\n"
+            f"    cwd: {api.workdir}\n    instruction: x\n"
+        ),
         clients="  - id: backend\n    secret_env: TEST_API_SECRET\n    routes: ['*']\n",
     )
     api.setup(path)
@@ -302,8 +333,10 @@ def test_missing_workspace_dir_is_refused(api, tmp_path, monkeypatch):
     monkeypatch.setenv("TEST_API_SECRET", SECRET)
     path = _write_cfg(
         tmp_path,
-        routes=("  doc-extract:\n    profile: spx\n    chat_id: oc_group\n"
-                f"    cwd: {tmp_path}/ghost-dir\n    instruction: x\n"),
+        routes=(
+            "  doc-extract:\n    profile: spx\n    chat_id: oc_group\n"
+            f"    cwd: {tmp_path}/ghost-dir\n    instruction: x\n"
+        ),
         clients="  - id: backend\n    secret_env: TEST_API_SECRET\n    routes: ['*']\n",
     )
     api.setup(path)
@@ -329,10 +362,9 @@ def test_required_vars_and_template_rendering(api, tmp_path, monkeypatch):
     code, payload = _post({"route": "doc-extract", "prompt": "x"})
     assert code == 400 and "application_id" in payload["error"]
 
-    code, payload = _post({
-        "route": "doc-extract", "prompt": "看附件",
-        "vars": {"application_id": "APP-1"}, "source": "spx/kyc",
-    })
+    code, payload = _post(
+        {"route": "doc-extract", "prompt": "看附件", "vars": {"application_id": "APP-1"}, "source": "spx/kyc"}
+    )
     assert code == 202, payload
     prompt = api.deps.calls[-1][1]["prompt"]
     assert "单号 APP-1 来自 spx/kyc" in prompt and "看附件" in prompt
@@ -355,7 +387,7 @@ def test_optional_var_renders_empty_and_undeclared_var_is_config_error(api, tmp_
         clients="  - id: backend\n    secret_env: TEST_API_SECRET\n    routes: ['*']\n",
     )
     cfg = external_api.load_config(path)
-    assert sorted(cfg.routes) == ["with-optional"]      # 未声明的参数 → 加载期就拦掉
+    assert sorted(cfg.routes) == ["with-optional"]  # 未声明的参数 → 加载期就拦掉
     api.setup(path)
     assert _post({"route": "with-optional"})[0] == 202
     assert "线索 [] 结束" in api.deps.calls[-1][1]["prompt"]
@@ -367,9 +399,11 @@ def test_free_prompt_can_be_disabled(api, tmp_path, monkeypatch):
     monkeypatch.setenv("TEST_API_SECRET", SECRET)
     path = _write_cfg(
         tmp_path,
-        routes=("  doc-extract:\n    profile: spx\n    chat_id: oc_group\n"
-                f"    cwd: {api.workdir}\n    instruction: x\n"
-                "    allow_free_prompt: false\n"),
+        routes=(
+            "  doc-extract:\n    profile: spx\n    chat_id: oc_group\n"
+            f"    cwd: {api.workdir}\n    instruction: x\n"
+            "    allow_free_prompt: false\n"
+        ),
         clients="  - id: backend\n    secret_env: TEST_API_SECRET\n    routes: ['*']\n",
     )
     api.setup(path)
@@ -395,19 +429,20 @@ def test_concurrency_cap_maps_to_429(api):
 
 # ── 幂等 / 查询 ───────────────────────────────────────────────
 
+
 def test_idempotency_key_returns_first_result(api):
     first = _post({"route": "doc-extract", "prompt": "x", "idempotency_key": "evt-1"})
     assert first[0] == 202 and first[1]["deduped"] is False
     api.deps.result = {**api.deps.result, "thread_id": "omt_second"}
     second = _post({"route": "doc-extract", "prompt": "x", "idempotency_key": "evt-1"})
     assert second[0] == 200 and second[1]["deduped"] is True
-    assert second[1]["thread_id"] == "omt_new"      # 回的是第一次的话题
-    assert len(api.deps.calls) == 1                 # 没有派第二次
+    assert second[1]["thread_id"] == "omt_new"  # 回的是第一次的话题
+    assert len(api.deps.calls) == 1  # 没有派第二次
 
 
 def test_idempotency_survives_restart(api, tmp_path):
     _post({"route": "doc-extract", "prompt": "x", "idempotency_key": "evt-2"})
-    api.setup()                                     # 重新 configure = 模拟重启
+    api.setup()  # 重新 configure = 模拟重启
     code, payload = _post({"route": "doc-extract", "prompt": "x", "idempotency_key": "evt-2"})
     assert code == 200 and payload["deduped"] is True
 
@@ -415,22 +450,30 @@ def test_idempotency_survives_restart(api, tmp_path):
 def test_task_query_is_scoped_to_creator(api, tmp_path, monkeypatch):
     created = _post({"route": "doc-extract", "prompt": "x"})[1]
     code, payload = external_api.handle(
-        "GET", f"/api/v1/agent-tasks/{created['thread_id']}", _headers(), b"", "127.0.0.1")
+        "GET", f"/api/v1/agent-tasks/{created['thread_id']}", _headers(), b"", "127.0.0.1"
+    )
     assert code == 200 and "干完了" in payload["transcript"]
 
     # 换一个 client 拿同一个 thread_id → 查不到
     monkeypatch.setenv("OTHER_SECRET", SECRET[::-1])
     path = _write_cfg(
         tmp_path,
-        routes=("  doc-extract:\n    profile: spx\n    chat_id: oc_group\n"
-                f"    cwd: {api.workdir}\n    instruction: x\n"),
-        clients=("  - id: backend\n    secret_env: TEST_API_SECRET\n    routes: ['*']\n"
-                 "  - id: other\n    secret_env: OTHER_SECRET\n    routes: ['*']\n"),
+        routes=(
+            f"  doc-extract:\n    profile: spx\n    chat_id: oc_group\n    cwd: {api.workdir}\n    instruction: x\n"
+        ),
+        clients=(
+            "  - id: backend\n    secret_env: TEST_API_SECRET\n    routes: ['*']\n"
+            "  - id: other\n    secret_env: OTHER_SECRET\n    routes: ['*']\n"
+        ),
     )
     api.setup(path)
     code, _ = external_api.handle(
-        "GET", f"/api/v1/agent-tasks/{created['thread_id']}",
-        {"Authorization": f"Bearer other:{SECRET[::-1]}"}, b"", "127.0.0.1")
+        "GET",
+        f"/api/v1/agent-tasks/{created['thread_id']}",
+        {"Authorization": f"Bearer other:{SECRET[::-1]}"},
+        b"",
+        "127.0.0.1",
+    )
     assert code == 404
 
 
@@ -450,10 +493,10 @@ def test_ip_allowlist_trusts_xff_only_from_proxy(tmp_path, monkeypatch, api):
     monkeypatch.setenv("TEST_API_SECRET", SECRET)
     path = _write_cfg(
         tmp_path,
-        routes=("  doc-extract:\n    profile: spx\n    chat_id: oc_group\n"
-                f"    cwd: {api.workdir}\n    instruction: x\n"),
-        clients=("  - id: backend\n    secret_env: TEST_API_SECRET\n    routes: ['*']\n"
-                 "    allow_ips: [203.0.113.9]\n"),
+        routes=(
+            f"  doc-extract:\n    profile: spx\n    chat_id: oc_group\n    cwd: {api.workdir}\n    instruction: x\n"
+        ),
+        clients=("  - id: backend\n    secret_env: TEST_API_SECRET\n    routes: ['*']\n    allow_ips: [203.0.113.9]\n"),
     )
     monkeypatch.setenv("CC_LARK_API_TRUSTED_PROXY_IPS", "10.0.0.1")
     api.setup(path)
@@ -462,13 +505,19 @@ def test_ip_allowlist_trusts_xff_only_from_proxy(tmp_path, monkeypatch, api):
     # 直连且 IP 不在白名单 → 403
     assert external_api.handle("POST", "/api/v1/agent-tasks", _headers(), body, "8.8.8.8")[0] == 403
     # 伪造 XFF 但 peer 不是可信反代 → 仍然 403
-    assert external_api.handle(
-        "POST", "/api/v1/agent-tasks", _headers({"X-Forwarded-For": "203.0.113.9"}),
-        body, "8.8.8.8")[0] == 403
+    assert (
+        external_api.handle(
+            "POST", "/api/v1/agent-tasks", _headers({"X-Forwarded-For": "203.0.113.9"}), body, "8.8.8.8"
+        )[0]
+        == 403
+    )
     # 经可信反代带 XFF → 放行
-    assert external_api.handle(
-        "POST", "/api/v1/agent-tasks", _headers({"X-Forwarded-For": "203.0.113.9"}),
-        body, "10.0.0.1")[0] == 202
+    assert (
+        external_api.handle(
+            "POST", "/api/v1/agent-tasks", _headers({"X-Forwarded-For": "203.0.113.9"}), body, "10.0.0.1"
+        )[0]
+        == 202
+    )
 
 
 def test_bad_route_config_is_skipped_not_fatal(tmp_path, monkeypatch):
@@ -517,9 +566,10 @@ def test_audit_flags_route_whose_group_workspace_disagrees(tmp_path, monkeypatch
     bot = _Bot(groups=("oc_cclark", "oc_other"), chat_cwd={"oc_cclark": str(cclark)})
     external_api.configure(
         config=cfg,
-        deps=external_api.ExternalApiDeps(bots={"spx": bot}, dispatch=None,
-                                          read_thread=None, run_coro=None),
-        state_path=str(tmp_path / "s.json"), config_path=path)
+        deps=external_api.ExternalApiDeps(bots={"spx": bot}, dispatch=None, read_thread=None, run_coro=None),
+        state_path=str(tmp_path / "s.json"),
+        config_path=path,
+    )
     findings = external_api.audit_route_groups()
     assert len(findings) == 1, findings
     assert "wrong-group" in findings[0]
@@ -533,22 +583,23 @@ def test_reload_picks_up_new_route(api, tmp_path, monkeypatch):
     monkeypatch.setenv("TEST_API_SECRET", SECRET)
     path = _write_cfg(
         tmp_path,
-        routes=("  doc-extract:\n    profile: spx\n    chat_id: oc_group\n"
-                f"    cwd: {api.workdir}\n    instruction: x\n"),
+        routes=(
+            f"  doc-extract:\n    profile: spx\n    chat_id: oc_group\n    cwd: {api.workdir}\n    instruction: x\n"
+        ),
         clients="  - id: backend\n    secret_env: TEST_API_SECRET\n    routes: ['*']\n",
     )
     api.setup(path)
     assert _post({"route": "extra", "prompt": "x"})[0] == 404
 
     with open(path, "a", encoding="utf-8") as f:
-        f.write("  extra:\n    profile: spx\n    chat_id: oc_group\n"
-                f"    cwd: {api.workdir}\n    instruction: 新加的\n")
+        f.write(f"  extra:\n    profile: spx\n    chat_id: oc_group\n    cwd: {api.workdir}\n    instruction: 新加的\n")
     result = external_api.reload()
     assert result["ok"] and "extra" in result["routes"]
     assert _post({"route": "extra", "prompt": "x"})[0] == 202
 
 
 # ── HTTP 暴露面 ───────────────────────────────────────────────
+
 
 def _http(base, path, *, method="GET", payload=None, headers=None):
     body = json.dumps(payload).encode() if payload is not None else None
@@ -563,16 +614,17 @@ def _http(base, path, *, method="GET", payload=None, headers=None):
 @pytest.fixture
 def servers(api, monkeypatch):
     """真起 callback + control 两个 listener，验证前缀只落在公网侧。"""
-    http_server.configure(bot_loop=None, bots={"spx": _Bot()},
-                          handlers=http_server.HttpHandlers(**{
-                              f: (lambda *a, **k: None) for f in
-                              http_server.HttpHandlers.__dataclass_fields__
-                          }),
-                          control_token="tok-" + SECRET)
+    http_server.configure(
+        bot_loop=None,
+        bots={"spx": _Bot()},
+        handlers=http_server.HttpHandlers(
+            **{f: (lambda *a, **k: None) for f in http_server.HttpHandlers.__dataclass_fields__}
+        ),
+        control_token="tok-" + SECRET,
+    )
     cb = http_server.start_callback_server(0)
     ctrl = http_server.start_control_server(0)
-    yield (f"http://127.0.0.1:{cb.server_address[1]}",
-           f"http://127.0.0.1:{ctrl.server_address[1]}")
+    yield (f"http://127.0.0.1:{cb.server_address[1]}", f"http://127.0.0.1:{ctrl.server_address[1]}")
     for s in (cb, ctrl):
         s.shutdown()
         s.server_close()
@@ -580,10 +632,13 @@ def servers(api, monkeypatch):
 
 def test_public_listener_serves_api_and_hides_control(servers, api):
     public, control = servers
-    code, payload = _http(public, "/api/v1/agent-tasks", method="POST",
-                          payload={"route": "doc-extract", "prompt": "从 HTTP 来的"},
-                          headers={"Authorization": f"Bearer backend:{SECRET}",
-                                   "Content-Type": "application/json"})
+    code, payload = _http(
+        public,
+        "/api/v1/agent-tasks",
+        method="POST",
+        payload={"route": "doc-extract", "prompt": "从 HTTP 来的"},
+        headers={"Authorization": f"Bearer backend:{SECRET}", "Content-Type": "application/json"},
+    )
     assert code == 202, payload
     assert payload["thread_id"] == "omt_new"
     assert api.deps.calls[-1][1]["cwd"] == api.workdir
@@ -593,52 +648,66 @@ def test_public_listener_serves_api_and_hides_control(servers, api):
     # 公网侧仍然看不到 control 端点
     assert _http(public, "/spawn", method="POST", payload={})[0] == 404
     # control 侧不提供外部 API（它是给本机 MCP/脚本用的）
-    assert _http(control, "/api/v1/routes",
-                 headers={"Authorization": f"Bearer tok-{SECRET}"})[0] == 404
+    assert _http(control, "/api/v1/routes", headers={"Authorization": f"Bearer tok-{SECRET}"})[0] == 404
 
 
 def test_public_callback_still_works_with_api_prefix_added(servers):
     public, _ = servers
-    code, payload = _http(public, "/callback", method="POST",
-                          payload={"type": "url_verification", "challenge": "abc"},
-                          headers={"Content-Type": "application/json"})
+    code, payload = _http(
+        public,
+        "/callback",
+        method="POST",
+        payload={"type": "url_verification", "challenge": "abc"},
+        headers={"Content-Type": "application/json"},
+    )
     assert code == 200 and payload["challenge"] == "abc"
 
 
 def test_topic_post_is_short_line_not_full_prompt(api):
     """顶楼只贴一行 vars，不贴提示词全文（Charlie 2026-12-08 嫌顶楼太长）。"""
-    code, payload = _post({"route": "doc-extract", "prompt": "外部文本",
-                           "vars": {"case_id": "C1", "kind": "SUBMISSION"}})
+    code, payload = _post(
+        {"route": "doc-extract", "prompt": "外部文本", "vars": {"case_id": "C1", "kind": "SUBMISSION"}}
+    )
     assert code == 202, payload
     _bot, kwargs = api.deps.calls[-1]
     assert kwargs["show_prompt"] is False
     assert kwargs["body_header"] == "case_id: C1 · kind: SUBMISSION"
     assert "按 runbook 抽字段" not in kwargs["body_header"]
-    assert "按 runbook 抽字段" in kwargs["prompt"]   # agent 照样拿到完整提示词
+    assert "按 runbook 抽字段" in kwargs["prompt"]  # agent 照样拿到完整提示词
 
 
 def test_topic_body_template_and_validation(api, tmp_path, monkeypatch):
     monkeypatch.setenv("TEST_API_SECRET", SECRET)
-    path = _basic_cfg(tmp_path, api.workdir,
-                      required_vars="[case_id, kind, round]",
-                      topic_body='"{{vars.kind}} · 第 {{vars.round}} 轮"')
+    path = _basic_cfg(
+        tmp_path,
+        api.workdir,
+        required_vars="[case_id, kind, round]",
+        topic_body='"{{vars.kind}} · 第 {{vars.round}} 轮"',
+    )
     api.setup(path)
-    code, payload = _post({"route": "doc-extract",
-                           "vars": {"case_id": "C1", "kind": "RESUBMISSION", "round": "2"}})
+    code, payload = _post({"route": "doc-extract", "vars": {"case_id": "C1", "kind": "RESUBMISSION", "round": "2"}})
     assert code == 202, payload
     _bot, kwargs = api.deps.calls[-1]
     assert kwargs["body_header"] == "RESUBMISSION · 第 2 轮"
 
     bad = _basic_cfg(tmp_path, api.workdir, topic_body='"{{vars.nope}}"')
     with pytest.raises(ValueError):
-        external_api.Route.from_dict("x", {"profile": "spx", "chat_id": "oc_group",
-                                           "cwd": api.workdir, "instruction": "x",
-                                           "topic_body": "{{vars.nope}}"})
-    assert "doc-extract" not in external_api.load_config(bad).routes   # 坏 route 加载期就剔掉
+        external_api.Route.from_dict(
+            "x",
+            {
+                "profile": "spx",
+                "chat_id": "oc_group",
+                "cwd": api.workdir,
+                "instruction": "x",
+                "topic_body": "{{vars.nope}}",
+            },
+        )
+    assert "doc-extract" not in external_api.load_config(bad).routes  # 坏 route 加载期就剔掉
 
 
 def test_format_dispatch_body_hides_prompt():
     import dispatcher
+
     assert dispatcher._format_dispatch_body("长提示词", "一行", show_prompt=False) == "一行"
     full = dispatcher._format_dispatch_body("长提示词", "一行")
     assert "【完整任务提示词】" in full and "长提示词" in full

@@ -21,8 +21,10 @@ from tests.test_dispatcher_limit_and_codex_fallback import (  # noqa: F401  (aut
 
 pytestmark = pytest.mark.asyncio
 
-_LIMIT_TEXT = ("You've hit your usage limit. Visit https://chatgpt.com/codex/settings/usage "
-               "to purchase more credits or try again at Dec 20th, 2026 11:01 PM.")
+_LIMIT_TEXT = (
+    "You've hit your usage limit. Visit https://chatgpt.com/codex/settings/usage "
+    "to purchase more credits or try again at Dec 20th, 2026 11:01 PM."
+)
 
 
 def _limit_exc(account="alice"):
@@ -41,8 +43,9 @@ async def test_codex_limit_switches_account_and_resends(monkeypatch):
         return {"switched": "bob", "from": "alice", "kept": False, "reason": "bob 已用 10%"}
 
     monkeypatch.setattr(dispatcher, "_codex_emergency_switch", fake_switch)
-    monkeypatch.setattr(dispatcher, "_emergency_account_switch",
-                        lambda *a, **k: pytest.fail("codex 撞墙不能动 Claude 账户池"))
+    monkeypatch.setattr(
+        dispatcher, "_emergency_account_switch", lambda *a, **k: pytest.fail("codex 撞墙不能动 Claude 账户池")
+    )
 
     async def fake_run_agent(**kwargs):
         calls.append((kwargs["message"], kwargs["session_id"]))
@@ -66,8 +69,9 @@ async def test_codex_limit_midway_resumes_with_nudge(monkeypatch):
     bot = _bot()
     session = _session(session_id=None, model="gpt-5.5", runner="codex")
     calls = []
-    monkeypatch.setattr(dispatcher, "_codex_emergency_switch",
-                        lambda *a, **k: {"switched": "bob", "from": "alice", "reason": "x"})
+    monkeypatch.setattr(
+        dispatcher, "_codex_emergency_switch", lambda *a, **k: {"switched": "bob", "from": "alice", "reason": "x"}
+    )
 
     async def fake_run_agent(**kwargs):
         calls.append((kwargs["message"], kwargs["session_id"]))
@@ -87,8 +91,11 @@ async def test_codex_limit_without_spare_account_reports_error(monkeypatch):
     bot = _bot()
     session = _session(session_id="thr_1", model="gpt-5.5", runner="codex")
     calls = []
-    monkeypatch.setattr(dispatcher, "_codex_emergency_switch",
-                        lambda *a, **k: {"switched": None, "from": "alice", "reason": "只有一个已存账号"})
+    monkeypatch.setattr(
+        dispatcher,
+        "_codex_emergency_switch",
+        lambda *a, **k: {"switched": None, "from": "alice", "reason": "只有一个已存账号"},
+    )
 
     async def fake_run_agent(**kwargs):
         calls.append(1)
@@ -128,8 +135,9 @@ async def test_codex_limit_does_not_ping_pong(monkeypatch):
 async def test_claude_runner_ignores_codex_switch(monkeypatch):
     bot = _bot()
     session = _session(runner="claude")
-    monkeypatch.setattr(dispatcher, "_codex_emergency_switch",
-                        lambda *a, **k: pytest.fail("Claude runner 不该动 codex 账号"))
+    monkeypatch.setattr(
+        dispatcher, "_codex_emergency_switch", lambda *a, **k: pytest.fail("Claude runner 不该动 codex 账号")
+    )
     monkeypatch.setenv("ACCOUNT_SWITCH_ON_LIMIT", "0")
 
     async def fake_run_agent(**kwargs):

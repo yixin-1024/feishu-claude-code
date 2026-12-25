@@ -36,6 +36,7 @@ PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # ── 打桩的 Telegram HTTP 层 ──────────────────────────────────
 
+
 class FakeTransport:
     """替掉 TelegramClient._post_sync：记录所有调用，可按方法注入异常。"""
 
@@ -66,8 +67,12 @@ class FakeTransport:
 
 def _profile(**kw) -> Profile:
     base = dict(
-        name="tg", app_id="42", app_secret="42:secret", platform="telegram",
-        domain="https://api.telegram.org", default_cwd="/tmp/default",
+        name="tg",
+        app_id="42",
+        app_secret="42:secret",
+        platform="telegram",
+        domain="https://api.telegram.org",
+        default_cwd="/tmp/default",
         bot_token="42:secret",
         allowed_open_ids={"777"},
         allowed_group_chat_ids={"-100123", "-100999"},
@@ -133,8 +138,7 @@ async def _deliver(bot, msg: dict):
     await dispatcher.handle_message_async(bot, event)
 
 
-def _agent(recorder: list, reply: str = "结论：没问题", gate: asyncio.Event | None = None,
-           chunk_text: str = ""):
+def _agent(recorder: list, reply: str = "结论：没问题", gate: asyncio.Event | None = None, chunk_text: str = ""):
     async def run_agent(**kwargs):
         recorder.append(kwargs)
         cb = kwargs.get("on_text_chunk")
@@ -145,6 +149,7 @@ def _agent(recorder: list, reply: str = "结论：没问题", gate: asyncio.Even
         if cb and not chunk_text:
             await cb(reply)
         return reply, "sess-1", False
+
     return run_agent
 
 
@@ -157,12 +162,12 @@ def _last_body(bot) -> str:
 # 1. /stop 中断
 # ══════════════════════════════════════════════════════════════
 
+
 async def test_stop_in_group_keeps_progress_and_appends_marker(bot):
     """群里 /stop：卡片保留停止前流式出来的进度，并追加「任务已被停止」。"""
     gate = asyncio.Event()
     calls = []
-    with mock.patch.object(dispatcher, "run_agent",
-                           _agent(calls, gate=gate, chunk_text="已经查到 SGB 开户失败原因")):
+    with mock.patch.object(dispatcher, "run_agent", _agent(calls, gate=gate, chunk_text="已经查到 SGB 开户失败原因")):
         task = asyncio.create_task(_deliver(bot, _msg("@spx_bot 查一下")))
         await asyncio.sleep(0.05)
         assert calls, "任务没起来"
@@ -174,15 +179,13 @@ async def test_stop_in_group_keeps_progress_and_appends_marker(bot):
     assert "已经查到 SGB 开户失败原因" in body, f"停止卡把停止前的进度弄丢了：{body!r}"
     assert "任务已被停止" in body, f"没有追加停止标记：{body!r}"
     # /stop 的回执是一条独立消息
-    assert any("已发送停止请求" in p.get("text", "")
-               for p in bot.feishu._post_sync.of("sendMessage"))
+    assert any("已发送停止请求" in p.get("text", "") for p in bot.feishu._post_sync.of("sendMessage"))
 
 
 async def test_stop_in_private_chat(bot):
     gate = asyncio.Event()
     calls = []
-    with mock.patch.object(dispatcher, "run_agent",
-                           _agent(calls, gate=gate, chunk_text="私聊进度 ABC")):
+    with mock.patch.object(dispatcher, "run_agent", _agent(calls, gate=gate, chunk_text="私聊进度 ABC")):
         task = asyncio.create_task(_deliver(bot, _msg("干活", chat=PRIVATE)))
         await asyncio.sleep(0.05)
         assert calls
@@ -192,8 +195,7 @@ async def test_stop_in_private_chat(bot):
 
     body = _last_body(bot)
     assert "私聊进度 ABC" in body and "任务已被停止" in body
-    assert any("已发送停止请求" in p.get("text", "")
-               for p in bot.feishu._post_sync.of("sendMessage"))
+    assert any("已发送停止请求" in p.get("text", "") for p in bot.feishu._post_sync.of("sendMessage"))
 
 
 async def test_no_dead_zone_between_queue_and_stop(bot):
@@ -262,6 +264,7 @@ def _edits_for(bot, key: str) -> list[str]:
 # 2. 排队（per-chat 串行 / 跨 chat 并行）
 # ══════════════════════════════════════════════════════════════
 
+
 async def test_second_message_same_chat_is_queued_and_serialized(bot):
     gate = asyncio.Event()
     order: list[str] = []
@@ -278,14 +281,12 @@ async def test_second_message_same_chat_is_queued_and_serialized(bot):
         t2 = asyncio.create_task(_deliver(bot, _msg("@spx_bot 第二件")))
         await asyncio.sleep(0.05)
         assert order == ["第一件"], f"同 chat 没串行：{order}"
-        queue_notices = [p["text"] for p in bot.feishu._post_sync.of("sendMessage")
-                         if "排队中" in p.get("text", "")]
+        queue_notices = [p["text"] for p in bot.feishu._post_sync.of("sendMessage") if "排队中" in p.get("text", "")]
         assert queue_notices, "第二条没收到「📬 排队中」回执"
         assert "📬" in queue_notices[0]
         gate.set()
         await asyncio.gather(t1, t2)
-    assert len(order) == 2 and order[1].endswith("第二件"), \
-        f"排队的消息必须照跑，不能丢：{order}"
+    assert len(order) == 2 and order[1].endswith("第二件"), f"排队的消息必须照跑，不能丢：{order}"
 
 
 async def test_different_chats_do_not_block_each_other(bot):
@@ -333,6 +334,7 @@ async def test_private_and_group_are_separate_queues(bot):
 # 3. 全局并发闸门（RUN_GATE）
 # ══════════════════════════════════════════════════════════════
 
+
 async def test_gate_full_shows_queued_card_then_runs(bot, monkeypatch):
     monkeypatch.setattr(dispatcher, "RUN_GATE", RunGate(1))
     gate = asyncio.Event()
@@ -351,8 +353,7 @@ async def test_gate_full_shows_queued_card_then_runs(bot, monkeypatch):
         await asyncio.sleep(0.08)
 
         assert started == ["甲"], f"上限 1，第二个 run 也起跑了：{started}"
-        queued = [t for t in bot.feishu._post_sync.texts("editMessageText")
-                  if "排队中" in t]
+        queued = [t for t in bot.feishu._post_sync.texts("editMessageText") if "排队中" in t]
         assert queued, "闸门满时没给排队的任务写「排队中」卡片"
         assert "全局并发上限" in queued[0]
 
@@ -409,8 +410,7 @@ async def test_stop_while_queued_cancels_before_start(bot, monkeypatch):
         texts = bot.feishu._post_sync.texts("editMessageText")
         # 走真实 /stop 路径时 _announce_stopped_run 先写了停止卡，_abandon_queued_run
         # 就不再覆盖（和 Lark 同一分支）；两者任一落地都算收尾成功。
-        assert any(("已取消" in t) or ("已停止" in t) for t in texts), \
-            f"取消后没收尾卡片：{texts}"
+        assert any(("已取消" in t) or ("已停止" in t) for t in texts), f"取消后没收尾卡片：{texts}"
         gate.set()
         await t1
     assert dispatcher.RUN_GATE.running == 0 and not dispatcher.RUN_GATE.full()
@@ -420,12 +420,14 @@ async def test_stop_while_queued_cancels_before_start(bot, monkeypatch):
 # 4. 错误路径
 # ══════════════════════════════════════════════════════════════
 
+
 def _api_error(method="editMessageText", desc="Bad Request: boom"):
     return tgc.TelegramApiError(method, 400, desc)
 
 
 async def test_agent_exception_is_written_into_that_message(bot):
     """run_agent 抛异常 → 错误必须落进那条卡片，且保留出错前的进度。"""
+
     async def run_agent(**kwargs):
         await kwargs["on_text_chunk"]("已经跑到一半")
         raise RuntimeError("上游炸了")
@@ -438,15 +440,15 @@ async def test_agent_exception_is_written_into_that_message(bot):
     assert "RuntimeError" in body and "上游炸了" in body
     assert "任务没有执行完" in body
     # 卡片是 in-place edit，不触发通知 → 额外一条 ❌ 短消息（与 Lark 一致）
-    assert any("异常退出" in p.get("text", "")
-               for p in bot.feishu._post_sync.of("sendMessage"))
+    assert any("异常退出" in p.get("text", "") for p in bot.feishu._post_sync.of("sendMessage"))
 
 
 async def test_error_card_is_not_overwritten_by_heartbeat(bot):
     """心跳竞态：错误落卡之后不能再被「进行中」帧覆盖（tests/dispatcher 心跳竞态教训）。"""
+
     async def run_agent(**kwargs):
         await kwargs["on_text_chunk"]("进度")
-        await asyncio.sleep(1.2)          # 让心跳至少推一帧
+        await asyncio.sleep(1.2)  # 让心跳至少推一帧
         raise RuntimeError("炸")
 
     with mock.patch.object(dispatcher, "run_agent", run_agent):
@@ -459,6 +461,7 @@ async def test_error_card_is_not_overwritten_by_heartbeat(bot):
 
 async def test_card_patch_failure_falls_back_to_text(bot):
     """editMessageText 失败 → 回退发一条文本消息，结果不能丢。"""
+
     async def run_agent(**kwargs):
         # 占位卡已建好，从这一刻起让所有 edit 失败
         bot.feishu._post_sync.fail["editMessageText"] = _api_error()
@@ -474,6 +477,7 @@ async def test_card_patch_failure_falls_back_to_text(bot):
 async def test_text_fallback_failure_lands_in_outbox(bot, tmp_path, monkeypatch):
     """卡片 + 文本都发不出去 → 落 outbox（bot.feishu.save_outbox），结果绝不丢。"""
     import outbox as _outbox
+
     monkeypatch.setattr(_outbox, "_LOG_DIR", str(tmp_path))
 
     async def run_agent(**kwargs):
@@ -504,11 +508,11 @@ async def test_placeholder_card_failure_is_reported(bot):
 # 5. 附件（图片 / 文件 / 语音）
 # ══════════════════════════════════════════════════════════════
 
+
 def _photo(caption: str = "", **kw) -> dict:
     m = _msg("", chat=PRIVATE, **kw)
     m.pop("text")
-    m["photo"] = [{"file_id": "AgAC-small", "file_size": 100},
-                  {"file_id": "AgAC-big", "file_size": 9000}]
+    m["photo"] = [{"file_id": "AgAC-small", "file_size": 100}, {"file_id": "AgAC-big", "file_size": 9000}]
     if caption:
         m["caption"] = caption
     return m
@@ -552,8 +556,7 @@ async def test_file_download_failure_is_reported_not_silent(bot):
 
 async def test_voice_without_asr_proxy_says_why(bot, monkeypatch):
     """没有可借用的 Lark ASR 通道时要报清楚原因，而不是静默丢掉这条语音。"""
-    monkeypatch.setattr(bot.feishu, "_download_sync",
-                        lambda *a, **k: "/tmp/fake-voice.oga")
+    monkeypatch.setattr(bot.feishu, "_download_sync", lambda *a, **k: "/tmp/fake-voice.oga")
     assert bot.feishu.asr_client is None
     calls = []
     with mock.patch.object(dispatcher, "run_agent", _agent(calls)):
@@ -561,13 +564,11 @@ async def test_voice_without_asr_proxy_says_why(bot, monkeypatch):
     assert calls == []
     sends = [p["text"] for p in bot.feishu._post_sync.of("sendMessage")]
     assert any("语音转写失败" in t for t in sends), f"语音失败被静默了：{sends}"
-    assert any("ASR" in t or "CC_TG_ASR_PROFILE" in t for t in sends), \
-        f"报错没说清怎么修：{sends}"
+    assert any("ASR" in t or "CC_TG_ASR_PROFILE" in t for t in sends), f"报错没说清怎么修：{sends}"
 
 
 async def test_voice_with_asr_proxy_goes_through(bot, monkeypatch):
-    monkeypatch.setattr(bot.feishu, "_download_sync",
-                        lambda *a, **k: "/tmp/fake-voice.oga")
+    monkeypatch.setattr(bot.feishu, "_download_sync", lambda *a, **k: "/tmp/fake-voice.oga")
     asr = mock.MagicMock()
     asr.speech_to_text = mock.AsyncMock(return_value="把 SGB 的开户日志拉出来")
     bot.feishu.asr_client = asr
@@ -580,8 +581,7 @@ async def test_voice_with_asr_proxy_goes_through(bot, monkeypatch):
 
 
 async def test_photo_with_caption_carries_both_text_and_image(bot, monkeypatch):
-    monkeypatch.setattr(bot.feishu, "_download_sync",
-                        lambda *a, **k: "/tmp/fake-img.jpg")
+    monkeypatch.setattr(bot.feishu, "_download_sync", lambda *a, **k: "/tmp/fake-img.jpg")
     calls = []
     with mock.patch.object(dispatcher, "run_agent", _agent(calls)):
         await _deliver(bot, _photo(caption="看看这张报错截图"))
@@ -591,8 +591,7 @@ async def test_photo_with_caption_carries_both_text_and_image(bot, monkeypatch):
 
 
 async def test_document_caption_reaches_the_prompt(bot, monkeypatch):
-    monkeypatch.setattr(bot.feishu, "_download_sync",
-                        lambda *a, **k: "/tmp/fake-doc.pdf")
+    monkeypatch.setattr(bot.feishu, "_download_sync", lambda *a, **k: "/tmp/fake-doc.pdf")
     calls = []
     with mock.patch.object(dispatcher, "run_agent", _agent(calls)):
         await _deliver(bot, _document(caption="重点看第 3 页"))
@@ -651,6 +650,7 @@ def _cq(bot, token: str, mid: int, chat=-100123, uid=777) -> dict:
 def _submitter(pending: list):
     def submit(coro):
         pending.append(asyncio.get_running_loop().create_task(coro))
+
     return submit
 
 
@@ -695,15 +695,18 @@ async def test_resume_command_renders_inline_keyboard(bot):
 
 async def test_usage_command_renders_inline_keyboard(bot, monkeypatch):
     import commands as _cmds
-    monkeypatch.setattr(_cmds, "_get_usage", lambda chat_id: {
-        "text": "📊 用量",
-        "buttons": [
-            {"text": "● acct-a", "value": {"action": "switch_usage", "name": "acct-a",
-                                           "cid": chat_id}},
-            {"text": "🔄 刷新", "value": {"action": "run_cmd", "cmd": "/usage",
-                                          "cid": chat_id}},
-        ],
-    })
+
+    monkeypatch.setattr(
+        _cmds,
+        "_get_usage",
+        lambda chat_id: {
+            "text": "📊 用量",
+            "buttons": [
+                {"text": "● acct-a", "value": {"action": "switch_usage", "name": "acct-a", "cid": chat_id}},
+                {"text": "🔄 刷新", "value": {"action": "run_cmd", "cmd": "/usage", "cid": chat_id}},
+            ],
+        },
+    )
     await _deliver(bot, _cmd("/usage"))
     kb = _keyboard_of(bot)
     assert kb, "/usage 没渲染出账户切换按钮"
@@ -725,6 +728,7 @@ async def test_bare_slash_shows_the_command_menu(bot):
 
 def test_parse_command_tolerates_a_bare_slash():
     from commands import parse_command
+
     assert parse_command("/") is None
     assert parse_command("/  ") is None
     assert parse_command("/mode x") == ("mode", "x")
@@ -746,8 +750,7 @@ async def test_command_menu_elements_render_as_grouped_inline_keyboard(bot):
 async def test_callback_set_mode_updates_the_same_message(bot):
     await _deliver(bot, _cmd("/mode"))
     kb = _keyboard_of(bot)
-    token = next(t for t in _tokens(kb)
-                 if _peek(bot, t)["value"].get("mode") == "plan")
+    token = next(t for t in _tokens(kb) if _peek(bot, t)["value"].get("mode") == "plan")
     key, mid = _last_card_key(bot)
     before = len(_edits_for(bot, key))
 
@@ -757,16 +760,14 @@ async def test_callback_set_mode_updates_the_same_message(bot):
 
     assert (await bot.store.get_current("777", "-100123:c-100123")).permission_mode == "plan"
     after = _edits_for(bot, key)[before:]
-    assert any("plan" in t for t in after), \
-        f"点按钮后没有原地更新那条消息：{_edits_for(bot, key)}"
+    assert any("plan" in t for t in after), f"点按钮后没有原地更新那条消息：{_edits_for(bot, key)}"
     assert bot.feishu._post_sync.of("answerCallbackQuery"), "没给 Telegram 回 callback ack"
 
 
 async def test_callback_run_cmd_reaches_handle_menu_command(bot):
     await dispatcher._show_command_menu(bot, "777", "777", False, "777:1")
     kb = _keyboard_of(bot)
-    token = next(t for t in _tokens(kb)
-                 if _peek(bot, t)["value"].get("cmd") == "/mode")
+    token = next(t for t in _tokens(kb) if _peek(bot, t)["value"].get("cmd") == "/mode")
     key, mid = _last_card_key(bot)
     before = len(_edits_for(bot, key))
 
@@ -775,8 +776,7 @@ async def test_callback_run_cmd_reaches_handle_menu_command(bot):
     await asyncio.gather(*pending)
 
     edits = _edits_for(bot, key)
-    assert any("当前模式" in t for t in edits[before:]), \
-        f"run_cmd 按钮没原地重渲染：{edits}"
+    assert any("当前模式" in t for t in edits[before:]), f"run_cmd 按钮没原地重渲染：{edits}"
 
 
 async def test_callback_resume_session_reaches_handler(bot):
@@ -785,12 +785,10 @@ async def test_callback_resume_session_reaches_handler(bot):
         await _deliver(bot, _msg("@spx_bot 建个 session"))
     await _deliver(bot, _cmd("/resume"))
     kb = _keyboard_of(bot)
-    token = next(t for t in _tokens(kb)
-                 if _peek(bot, t)["value"].get("action") == "resume_session")
+    token = next(t for t in _tokens(kb) if _peek(bot, t)["value"].get("action") == "resume_session")
     key, mid = _last_card_key(bot)
 
-    with mock.patch.object(dispatcher, "handle_resume_session",
-                           new_callable=mock.AsyncMock) as h:
+    with mock.patch.object(dispatcher, "handle_resume_session", new_callable=mock.AsyncMock) as h:
         pending: list = []
         gw.handle_callback(bot, _cq(bot, token, mid), _submitter(pending))
         await asyncio.gather(*pending)
@@ -828,12 +826,12 @@ async def test_expired_callback_token_tells_the_user(bot):
 # telegram_client.py:428 的 _schedule_flush 把"丢帧"改成了"攒着 + 延迟补写"，
 # 下面两条就是钉住这个补写真的会发生（否则按钮在 TG 上看起来就是坏的）。
 
+
 async def test_fast_click_still_updates_card_under_real_throttle(bot, monkeypatch):
-    monkeypatch.setattr(tgc, "_EDIT_MIN_INTERVAL", 0.3)   # 真节流，只是缩短窗口
+    monkeypatch.setattr(tgc, "_EDIT_MIN_INTERVAL", 0.3)  # 真节流，只是缩短窗口
     await _deliver(bot, _cmd("/mode", chat=PRIVATE))
     kb = _keyboard_of(bot)
-    token = next(t for t in _tokens(kb)
-                 if _peek(bot, t)["value"].get("mode") == "plan")
+    token = next(t for t in _tokens(kb) if _peek(bot, t)["value"].get("mode") == "plan")
     key, mid = _last_card_key(bot)
     before = len(_edits_for(bot, key))
 
@@ -842,7 +840,7 @@ async def test_fast_click_still_updates_card_under_real_throttle(bot, monkeypatc
     await asyncio.gather(*pending)
 
     assert (await bot.store.get_current("777", "777")).permission_mode == "plan"
-    await asyncio.sleep(0.6)      # 等节流窗口过去，延迟补帧应当把它写出去
+    await asyncio.sleep(0.6)  # 等节流窗口过去，延迟补帧应当把它写出去
     after = _edits_for(bot, key)[before:]
     assert any("plan" in t for t in after), (
         "按钮点了、模式切了，但那条消息一个字都没变 —— 节流丢帧且没人补发。"
@@ -854,28 +852,27 @@ async def test_menu_stop_button_updates_card_under_real_throttle(bot, monkeypatc
     monkeypatch.setattr(tgc, "_EDIT_MIN_INTERVAL", 0.3)
     await dispatcher._show_command_menu(bot, "777", "777", False, "777:1")
     kb = _keyboard_of(bot)
-    token = next(t for t in _tokens(kb)
-                 if _peek(bot, t)["value"].get("cmd") == "/stop")
+    token = next(t for t in _tokens(kb) if _peek(bot, t)["value"].get("cmd") == "/stop")
     key, mid = _last_card_key(bot)
 
     pending: list = []
     gw.handle_callback(bot, _cq(bot, token, mid, chat=PRIVATE), _submitter(pending))
     await asyncio.gather(*pending)
     await asyncio.sleep(0.6)
-    assert any("没有正在运行" in t for t in _edits_for(bot, key)), \
+    assert any("没有正在运行" in t for t in _edits_for(bot, key)), (
         f"点「⏹ 停止任务」后卡片没有任何反馈：{_edits_for(bot, key)}"
+    )
 
 
 # ══════════════════════════════════════════════════════════════
 # 7. 派单 / read_thread / 定时唤醒
 # ══════════════════════════════════════════════════════════════
 
+
 async def test_dispatch_task_creates_top_post_with_its_own_thread(bot):
-    with mock.patch.object(dispatcher, "handle_spawn",
-                           new_callable=mock.AsyncMock) as spawn:
+    with mock.patch.object(dispatcher, "handle_spawn", new_callable=mock.AsyncMock) as spawn:
         result = await dispatcher.dispatch_task(
-            bot, user_id="777", group_chat_id="-100123",
-            title="查余额", prompt="去查一下 uqpay 余额",
+            bot, user_id="777", group_chat_id="-100123", title="查余额", prompt="去查一下 uqpay 余额"
         )
     assert result["ok"] is True
     thread = result["thread_id"]
@@ -894,8 +891,7 @@ async def test_dispatch_task_creates_top_post_with_its_own_thread(bot):
 async def test_read_thread_returns_transcript_of_the_child_thread(bot):
     with mock.patch.object(dispatcher, "handle_spawn", new_callable=mock.AsyncMock):
         result = await dispatcher.dispatch_task(
-            bot, user_id="777", group_chat_id="-100123",
-            title="子任务甲", prompt="去把 A 查清楚",
+            bot, user_id="777", group_chat_id="-100123", title="子任务甲", prompt="去把 A 查清楚"
         )
     thread = result["thread_id"]
     anchor_mid = int(result["anchor_message_id"].split(":")[1])
@@ -903,16 +899,14 @@ async def test_read_thread_returns_transcript_of_the_child_thread(bot):
     # 用户在子会话里追一句 + bot 在子会话里回一句
     calls = []
     with mock.patch.object(dispatcher, "run_agent", _agent(calls, reply="子会话的结论 XYZ")):
-        await _deliver(bot, _msg(
-            "补充一点", reply_to_message={"message_id": anchor_mid, "from": {"id": 42}}))
+        await _deliver(bot, _msg("补充一点", reply_to_message={"message_id": anchor_mid, "from": {"id": 42}}))
 
     out = await dispatcher.read_thread(bot, thread_id=thread)
     assert out["ok"] is True, out
     assert out["count"] >= 2
     assert "去把 A 查清楚" in out["transcript"]
     assert "补充一点" in out["transcript"]
-    assert "子会话的结论 XYZ" in out["transcript"], \
-        f"read_thread 读不回子会话的最终答案：{out['transcript']}"
+    assert "子会话的结论 XYZ" in out["transcript"], f"read_thread 读不回子会话的最终答案：{out['transcript']}"
 
 
 async def test_read_thread_on_unknown_thread_is_graceful(bot):
@@ -935,9 +929,13 @@ async def test_schedule_wake_accepts_a_telegram_profile(bot, monkeypatch):
     monkeypatch.setitem(scheduler._STATE, "spawn_fn", mock.AsyncMock())
 
     res = scheduler.schedule_wake(
-        profile="tg", chat_id="-100123", thread_id="c-100123",
-        anchor_message_id="-100123:1234", user_id="777",
-        minutes=7, note="回来看 CI 结果",
+        profile="tg",
+        chat_id="-100123",
+        thread_id="c-100123",
+        anchor_message_id="-100123:1234",
+        user_id="777",
+        minutes=7,
+        note="回来看 CI 结果",
     )
     assert res["ok"] is True, res
     assert res["job_id"].startswith("wake-")
@@ -960,8 +958,7 @@ async def test_schedule_wake_rejects_bad_args_on_telegram(bot, monkeypatch):
     monkeypatch.setitem(scheduler._STATE, "bots", {"tg": bot})
     monkeypatch.setitem(scheduler._STATE, "bot_loop", asyncio.get_running_loop())
     monkeypatch.setitem(scheduler._STATE, "spawn_fn", mock.AsyncMock())
-    common = dict(profile="tg", chat_id="-100123", thread_id="c-100123",
-                  anchor_message_id="-100123:1", user_id="777")
+    common = dict(profile="tg", chat_id="-100123", thread_id="c-100123", anchor_message_id="-100123:1", user_id="777")
     assert scheduler.schedule_wake(**common, minutes=0, note="x")["ok"] is False
     assert scheduler.schedule_wake(**common, minutes=5, note="  ")["ok"] is False
     bad = dict(common, thread_id="")
@@ -973,14 +970,19 @@ async def test_schedule_wake_rejects_bad_args_on_telegram(bot, monkeypatch):
 # ══════════════════════════════════════════════════════════════
 
 _LARK_PROFILE = Profile(
-    name="test", app_id="cli_test", app_secret="s", platform="lark",
-    domain="open.larksuite.com", default_cwd="/tmp",
+    name="test", app_id="cli_test", app_secret="s", platform="lark", domain="open.larksuite.com", default_cwd="/tmp"
 )
 
 
 def _render(profile, **over):
-    kw = dict(raw_chat_id="oc_xxx", thread_id="omt_t", user_message_id="om_y",
-              is_group=True, asker_open_id="ou_z", runner="claude")
+    kw = dict(
+        raw_chat_id="oc_xxx",
+        thread_id="omt_t",
+        user_message_id="om_y",
+        is_group=True,
+        asker_open_id="ou_z",
+        runner="claude",
+    )
     kw.update(over)
     return lark_prompts.render_lark_prompt(profile, **kw)
 
@@ -1009,8 +1011,9 @@ def test_telegram_and_lark_share_the_runtime_env_section():
     head = "【⚠️ 运行环境约束（通用）】"
     assert head in tg and head in lk
     # 唯一允许的差异是模板文件末尾的换行（telegram.md 有、default.md 没有）
-    assert _section(tg, head).rstrip("\n") == _section(lk, head).rstrip("\n"), \
+    assert _section(tg, head).rstrip("\n") == _section(lk, head).rstrip("\n"), (
         "运行环境约束段在两个渠道之间漂了（应共用 prompts/_runtime_env.md）"
+    )
 
 
 def test_telegram_and_lark_share_the_runtime_mcp_section_except_ask_cmd():
@@ -1027,45 +1030,53 @@ def test_telegram_and_lark_share_the_runtime_mcp_section_except_ask_cmd():
     # 工作域指向的是 Lark 群 oc_…，Telegram bot 往那儿建话题根本发不出去，所以那一段
     # 对 Telegram 整个不注入。比较前按同一把尺子抹掉。
     import lark_prompts
+
     _ws_block = lark_prompts._build_workspace_routing(_LARK_PROFILE)
     assert lark_prompts._build_workspace_routing(_profile()) == "", "Telegram 不该拿到工作域清单"
     if _ws_block:
         assert _ws_block in lk_norm
         lk_norm = lk_norm.replace(_ws_block, "")
     # 后半段（运行环境约束）已在上一个测试比过，这里只比 MCP 段
-    tg_mcp = tg_norm[:tg_norm.index("【⚠️ 运行环境约束（通用）】")]
-    lk_mcp = lk_norm[:lk_norm.index("【⚠️ 运行环境约束（通用）】")]
+    tg_mcp = tg_norm[: tg_norm.index("【⚠️ 运行环境约束（通用）】")]
+    lk_mcp = lk_norm[: lk_norm.index("【⚠️ 运行环境约束（通用）】")]
     assert tg_mcp == lk_mcp, "运行时 MCP 段除 ask_cmd 外还有别的漂移"
 
 
 @pytest.mark.parametrize("runner", ["claude", "codex", "opencode", "agy"])
 @pytest.mark.parametrize("is_group", [True, False])
-def test_lark_runtime_env_is_byte_identical_to_pre_refactor(tmp_path, monkeypatch,
-                                                          runner, is_group):
+def test_lark_runtime_env_is_byte_identical_to_pre_refactor(tmp_path, monkeypatch, runner, is_group):
     """重构（default.md 尾部抽成 _runtime_env.md）
     不允许改变被抽取的运行时段一个字节。正文中的云文档交付规则有独立的产品变更，
     不属于模板抽取；其契约由 test_lark_document_delivery_policy 单独覆盖。
     用 git show 重建旧模板做对照，工作区不动。"""
     old_dir = tmp_path / "old_prompts"
     old_dir.mkdir()
-    for name in ("default", "_runtime_mcp_claude", "_runtime_mcp_other",
-                 "_dispatch", "verify"):
+    for name in ("default", "_runtime_mcp_claude", "_runtime_mcp_other", "_dispatch", "verify"):
         blob = subprocess.run(
-            ["git", "show", f"HEAD:prompts/{name}.md"],
-            cwd=PROJECT_ROOT, capture_output=True, check=True).stdout
+            ["git", "show", f"HEAD:prompts/{name}.md"], cwd=PROJECT_ROOT, capture_output=True, check=True
+        ).stdout
         (old_dir / f"{name}.md").write_bytes(blob)
     # 旧 default.md 不引用 ${runtime_env_section}，但新 render_lark_prompt 无条件渲染它
     # → 旧目录也得有这个 partial 才跑得起来（本身就是下面那个 git 追踪测试要说的事）。
-    shutil.copy(os.path.join(PROJECT_ROOT, "prompts", "_runtime_env.md"),
-                old_dir / "_runtime_env.md")
+    shutil.copy(os.path.join(PROJECT_ROOT, "prompts", "_runtime_env.md"), old_dir / "_runtime_env.md")
 
     prof = Profile(
-        name="test", app_id="cli_test", app_secret="s", platform="lark",
-        domain="open.larksuite.com", default_cwd="/tmp",
+        name="test",
+        app_id="cli_test",
+        app_secret="s",
+        platform="lark",
+        domain="open.larksuite.com",
+        default_cwd="/tmp",
         dispatch_chat_id="oc_dispatch",
     )
-    kw = dict(raw_chat_id="oc_other", thread_id="", user_message_id="om_y",
-              is_group=is_group, asker_open_id="ou_z", runner=runner)
+    kw = dict(
+        raw_chat_id="oc_other",
+        thread_id="",
+        user_message_id="om_y",
+        is_group=is_group,
+        asker_open_id="ou_z",
+        runner=runner,
+    )
 
     lark_prompts.clear_cache()
     new = lark_prompts.render_lark_prompt(prof, **kw)
@@ -1076,8 +1087,8 @@ def test_lark_runtime_env_is_byte_identical_to_pre_refactor(tmp_path, monkeypatc
 
     runtime_head = "【⚠️ 运行环境约束（通用）】"
     assert runtime_head in new and runtime_head in old
-    new_runtime = new[new.index(runtime_head):]
-    old_runtime = old[old.index(runtime_head):]
+    new_runtime = new[new.index(runtime_head) :]
+    old_runtime = old[old.index(runtime_head) :]
     assert new_runtime == old_runtime, (
         f"runner={runner} is_group={is_group}：重构改变了 Lark 渲染结果\n"
         f"--- 旧 ---\n{old[-400:]}\n--- 新 ---\n{new[-400:]}"
@@ -1104,8 +1115,9 @@ def test_new_prompt_templates_are_not_gitignored(name):
     「❌ 异常退出」。所以这里钉住"没被忽略"。
     （"已提交"不在测试范围：commit 是人的动作，本测试只保证不会被静默漏掉。）
     """
-    rc = subprocess.run(["git", "check-ignore", "-q", f"prompts/{name}"],
-                        cwd=PROJECT_ROOT, capture_output=True, check=False).returncode
+    rc = subprocess.run(
+        ["git", "check-ignore", "-q", f"prompts/{name}"], cwd=PROJECT_ROOT, capture_output=True, check=False
+    ).returncode
     assert rc != 0, f"prompts/{name} 被 .gitignore 吞了（新克隆上 Lark 也会一起废）"
     assert os.path.exists(os.path.join(PROJECT_ROOT, "prompts", name))
 
@@ -1136,6 +1148,7 @@ def test_missing_runtime_env_partial_breaks_lark_too(tmp_path, monkeypatch):
 # 9. 其余对等性（去重 / 超长收尾 / 真实节流下的停止卡 / 历史附件）
 # ══════════════════════════════════════════════════════════════
 
+
 async def test_duplicate_update_is_deduped_by_composite_key(bot):
     """Telegram 重投（同一 update 再来一次）不能跑两遍 agent。"""
     calls = []
@@ -1157,12 +1170,10 @@ async def test_same_message_id_in_two_chats_is_not_deduped(bot):
 
 async def test_long_answer_is_split_without_losing_content(bot):
     long_text = "\n".join(f"第 {i} 行 内容内容内容内容内容内容" for i in range(400))
-    with mock.patch.object(dispatcher, "run_agent",
-                           _agent([], reply=long_text)):
+    with mock.patch.object(dispatcher, "run_agent", _agent([], reply=long_text)):
         await _deliver(bot, _msg("@spx_bot 出个长报告"))
     tr = bot.feishu._post_sync
-    blob = "".join(tr.texts("editMessageText")) + "".join(
-        p.get("text", "") for p in tr.of("sendMessage"))
+    blob = "".join(tr.texts("editMessageText")) + "".join(p.get("text", "") for p in tr.of("sendMessage"))
     assert "第 0 行" in blob and "第 399 行" in blob, "超长回答被截掉了"
     assert len(tr.of("sendMessage")) > 1, "超长回答没有续段消息"
 
@@ -1172,8 +1183,7 @@ async def test_stop_card_lands_even_under_real_throttle(bot, monkeypatch):
     monkeypatch.setattr(tgc, "_EDIT_MIN_INTERVAL", 1.5)
     gate = asyncio.Event()
     calls = []
-    with mock.patch.object(dispatcher, "run_agent",
-                           _agent(calls, gate=gate, chunk_text="节流下的进度 QQQ")):
+    with mock.patch.object(dispatcher, "run_agent", _agent(calls, gate=gate, chunk_text="节流下的进度 QQQ")):
         task = asyncio.create_task(_deliver(bot, _msg("@spx_bot 干活")))
         await asyncio.sleep(0.05)
         await _deliver(bot, _cmd("/stop"))
@@ -1186,8 +1196,7 @@ async def test_stop_card_lands_even_under_real_throttle(bot, monkeypatch):
 
 async def test_history_image_attachment_is_downloaded_into_context(bot, monkeypatch):
     """群历史里别人发的图片，被 @ 时要跟着上下文一起下载给 agent（Lark 已有行为）。"""
-    monkeypatch.setattr(bot.feishu, "_download_sync",
-                        lambda *a, **k: "/tmp/history-img.jpg")
+    monkeypatch.setattr(bot.feishu, "_download_sync", lambda *a, **k: "/tmp/history-img.jpg")
     # 别人发了张图（不 @ bot，只进缓冲）
     photo = _photo(uid=888)
     photo["chat"] = {"id": -100123, "type": "supergroup"}
@@ -1196,8 +1205,7 @@ async def test_history_image_attachment_is_downloaded_into_context(bot, monkeypa
     with mock.patch.object(dispatcher, "run_agent", _agent(calls)):
         await _deliver(bot, _msg("@spx_bot 看下上面那张图"))
     assert len(calls) == 1
-    assert "/tmp/history-img.jpg" in calls[0]["message"], \
-        f"历史图片没被带进上下文：{calls[0]['message']!r}"
+    assert "/tmp/history-img.jpg" in calls[0]["message"], f"历史图片没被带进上下文：{calls[0]['message']!r}"
 
 
 async def test_group_message_without_mention_still_feeds_context(bot):
@@ -1212,16 +1220,19 @@ async def test_group_message_without_mention_still_feeds_context(bot):
 async def test_dispatch_batch_completion_wakes_the_parent_on_telegram(bot):
     """子任务批次跑完 → 唤醒父 agent 并把结果内联。Telegram 没有 lark-cli 的 user
     身份，必须落到 wake_thread_internal 兜底上，不能就此断链。"""
-    with mock.patch.object(dispatcher, "_resolve_bot_open_id",
-                           new_callable=mock.AsyncMock, return_value=""):
+    with mock.patch.object(dispatcher, "_resolve_bot_open_id", new_callable=mock.AsyncMock, return_value=""):
         calls = []
         with mock.patch.object(dispatcher, "run_agent", _agent(calls)):
-            await dispatcher._dispatch_wake_parent({
-                "bot": bot, "thread": "c-100123", "anchor": "-100123:900",
-                "chat": "-100123", "user": "777",
-                "results": [("子任务甲", "t901", "结论是 A", True),
-                            ("子任务乙", "t902", "超时了", False)],
-            })
+            await dispatcher._dispatch_wake_parent(
+                {
+                    "bot": bot,
+                    "thread": "c-100123",
+                    "anchor": "-100123:900",
+                    "chat": "-100123",
+                    "user": "777",
+                    "results": [("子任务甲", "t901", "结论是 A", True), ("子任务乙", "t902", "超时了", False)],
+                }
+            )
     assert calls, "批次完成后父 agent 没被唤醒"
     prompt = calls[0]["message"]
     assert "结论是 A" in prompt and "子任务乙" in prompt and "未完成" in prompt

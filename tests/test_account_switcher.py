@@ -17,32 +17,30 @@ os.environ.setdefault("FEISHU_APP_SECRET", "test_app_secret")
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import account_switcher as accs
-from account_switcher import (
-    Account,
-    AccountSwitcher,
-    decide,
-    evaluate,
-)
+from account_switcher import Account, AccountSwitcher, decide, evaluate
 
 # ────────────────── helpers ──────────────────
 
-def mk(name, *, u5=0.1, u7=0.1, r5_in=4 * 3600, r7_in=6 * 24 * 3600,
-       s5="allowed", s7="allowed", err=None):
+
+def mk(name, *, u5=0.1, u7=0.1, r5_in=4 * 3600, r7_in=6 * 24 * 3600, s5="allowed", s7="allowed", err=None):
     """造一个已"探测过"的 Account。r5_in / r7_in 单位 = 秒（相对于 now）。"""
     now = time.time()
     return Account(
         name=name,
         access_token="tok-" + name,
-        u5h=u5, u7d=u7,
+        u5h=u5,
+        u7d=u7,
         r5h=int(now + r5_in) if r5_in is not None else None,
         r7d=int(now + r7_in) if r7_in is not None else None,
-        s5h=s5, s7d=s7,
+        s5h=s5,
+        s7d=s7,
         probe_error=err,
         probed_at=now,
     )
 
 
 # ────────────────── evaluate (打分 + 硬筛) ──────────────────
+
 
 def test_evaluate_normal_scoring():
     a = mk("foo", u5=0.2, u7=0.3)
@@ -139,15 +137,19 @@ def _fake_urlopen_factory(responses):
     class FakeResp:
         def __init__(self, headers):
             self.headers = headers
+
         def __enter__(self):
             return self
+
         def __exit__(self, *a):
             return False
+
         def read(self):
             return b'{"id":"x"}'
 
     def _open(req, *_a, **_kw):
         import urllib.error
+
         idx = calls["n"]
         calls["n"] += 1
         if idx >= len(responses):
@@ -157,10 +159,7 @@ def _fake_urlopen_factory(responses):
         if code is None:
             return FakeResp(r["headers"])
         # 模拟 HTTPError
-        err = urllib.error.HTTPError(
-            url="x", code=code, msg="err",
-            hdrs=r.get("headers") or {}, fp=None,
-        )
+        err = urllib.error.HTTPError(url="x", code=code, msg="err", hdrs=r.get("headers") or {}, fp=None)
         # urlopen 抛 HTTPError
         raise err
 
@@ -169,18 +168,28 @@ def _fake_urlopen_factory(responses):
 
 def test_probe_one_force_refreshes_on_401(monkeypatch, tmp_path):
     """access_token 本地未过期但服务端 401 → force refresh + retry probe 拿到 quota。"""
-    monkeypatch.setattr(accs, "ACCOUNTS_DIR", _make_account_dir(tmp_path, {
-        "reg": {"claudeAiOauth": {
-            "accessToken": "sk-ant-oat01-revoked",
-            "refreshToken": "rt-old",
-            "expiresAt": int((time.time() + 3 * 3600) * 1000),
-        }},
-    }))
+    monkeypatch.setattr(
+        accs,
+        "ACCOUNTS_DIR",
+        _make_account_dir(
+            tmp_path,
+            {
+                "reg": {
+                    "claudeAiOauth": {
+                        "accessToken": "sk-ant-oat01-revoked",
+                        "refreshToken": "rt-old",
+                        "expiresAt": int((time.time() + 3 * 3600) * 1000),
+                    }
+                }
+            },
+        ),
+    )
 
     # mock OAuth refresh endpoint → 返回新 token
     def fake_refresh(name, *, force=False, sync_keychain=False):
         # 模拟 refresh 成功，写新 token 回 reg.json
         import json as _json
+
         path = os.path.join(accs.ACCOUNTS_DIR, "reg.json")
         d = _json.load(open(path))
         d["claudeAiOauth"]["accessToken"] = "sk-ant-oat01-fresh"
@@ -189,23 +198,31 @@ def test_probe_one_force_refreshes_on_401(monkeypatch, tmp_path):
         with open(path, "w") as f:
             _json.dump(d, f)
         return (True, "ok")
+
     refresh_calls = []
+
     def _track(name, *, force=False, sync_keychain=False):
         refresh_calls.append((name, force))
         return fake_refresh(name, force=force, sync_keychain=sync_keychain)
+
     monkeypatch.setattr(accs, "_refresh_account_inplace", _track)
 
     # 第一次 urlopen 401，第二次 200 + ratelimit headers
-    fake_open, _ = _fake_urlopen_factory([
-        {"http_code": 401, "headers": {}},
-        {"headers": {
-            "anthropic-ratelimit-unified-5h-utilization": "0.10",
-            "anthropic-ratelimit-unified-7d-utilization": "0.20",
-            "anthropic-ratelimit-unified-5h-status": "allowed",
-            "anthropic-ratelimit-unified-7d-status": "allowed",
-        }},
-    ])
+    fake_open, _ = _fake_urlopen_factory(
+        [
+            {"http_code": 401, "headers": {}},
+            {
+                "headers": {
+                    "anthropic-ratelimit-unified-5h-utilization": "0.10",
+                    "anthropic-ratelimit-unified-7d-utilization": "0.20",
+                    "anthropic-ratelimit-unified-5h-status": "allowed",
+                    "anthropic-ratelimit-unified-7d-status": "allowed",
+                }
+            },
+        ]
+    )
     import urllib.request
+
     monkeypatch.setattr(urllib.request, "urlopen", fake_open)
 
     acc = accs.load_account("reg")
@@ -218,18 +235,31 @@ def test_probe_one_force_refreshes_on_401(monkeypatch, tmp_path):
 
 def test_probe_one_401_then_refresh_also_fails_reports_relogin(monkeypatch, tmp_path):
     """access_token 401 + refresh_token 也被服务端废 → probe_error 明示需要重 login。"""
-    monkeypatch.setattr(accs, "ACCOUNTS_DIR", _make_account_dir(tmp_path, {
-        "reg": {"claudeAiOauth": {
-            "accessToken": "sk-ant-oat01-dead",
-            "refreshToken": "rt-dead",
-            "expiresAt": int((time.time() + 3 * 3600) * 1000),
-        }},
-    }))
-    monkeypatch.setattr(accs, "_refresh_account_inplace",
-                        lambda name, *, force=False, sync_keychain=False: (False, "HTTP 400: invalid_grant"))
+    monkeypatch.setattr(
+        accs,
+        "ACCOUNTS_DIR",
+        _make_account_dir(
+            tmp_path,
+            {
+                "reg": {
+                    "claudeAiOauth": {
+                        "accessToken": "sk-ant-oat01-dead",
+                        "refreshToken": "rt-dead",
+                        "expiresAt": int((time.time() + 3 * 3600) * 1000),
+                    }
+                }
+            },
+        ),
+    )
+    monkeypatch.setattr(
+        accs,
+        "_refresh_account_inplace",
+        lambda name, *, force=False, sync_keychain=False: (False, "HTTP 400: invalid_grant"),
+    )
 
     fake_open, _ = _fake_urlopen_factory([{"http_code": 401, "headers": {}}])
     import urllib.request
+
     monkeypatch.setattr(urllib.request, "urlopen", fake_open)
 
     acc = accs.load_account("reg")
@@ -241,16 +271,26 @@ def test_probe_one_401_then_refresh_also_fails_reports_relogin(monkeypatch, tmp_
 
 def test_probe_one_529_overloaded_not_reported_as_missing_headers(monkeypatch, tmp_path):
     """Anthropic 过载 529（无 unified header）应报"服务不可用"，别误判成账户拿不到 header。"""
-    monkeypatch.setattr(accs, "ACCOUNTS_DIR", _make_account_dir(tmp_path, {
-        "reg": {"claudeAiOauth": {
-            "accessToken": "sk-ant-oat01-live",
-            "refreshToken": "rt",
-            "expiresAt": int((time.time() + 3 * 3600) * 1000),
-        }},
-    }))
+    monkeypatch.setattr(
+        accs,
+        "ACCOUNTS_DIR",
+        _make_account_dir(
+            tmp_path,
+            {
+                "reg": {
+                    "claudeAiOauth": {
+                        "accessToken": "sk-ant-oat01-live",
+                        "refreshToken": "rt",
+                        "expiresAt": int((time.time() + 3 * 3600) * 1000),
+                    }
+                }
+            },
+        ),
+    )
     # 529 且响应里没有任何 rate-limit header（Anthropic 过载时的真实形态）
     fake_open, _ = _fake_urlopen_factory([{"http_code": 529, "headers": {}}])
     import urllib.request
+
     monkeypatch.setattr(urllib.request, "urlopen", fake_open)
 
     acc = accs.load_account("reg")
@@ -264,30 +304,44 @@ def test_probe_one_529_overloaded_not_reported_as_missing_headers(monkeypatch, t
 
 def test_refresh_account_force_bypasses_fast_path(monkeypatch, tmp_path):
     """force=True 时不应因为 expiresAt 还远就 short-circuit。"""
-    monkeypatch.setattr(accs, "ACCOUNTS_DIR", _make_account_dir(tmp_path, {
-        "reg": {"claudeAiOauth": {
-            "accessToken": "old",
-            "refreshToken": "rt",
-            "expiresAt": int((time.time() + 10 * 3600) * 1000),  # 还远着呢
-        }},
-    }))
+    monkeypatch.setattr(
+        accs,
+        "ACCOUNTS_DIR",
+        _make_account_dir(
+            tmp_path,
+            {
+                "reg": {
+                    "claudeAiOauth": {
+                        "accessToken": "old",
+                        "refreshToken": "rt",
+                        "expiresAt": int((time.time() + 10 * 3600) * 1000),  # 还远着呢
+                    }
+                }
+            },
+        ),
+    )
 
     # 不真打网络 — mock urlopen 给个新 token 响应
     class _R:
-        def __enter__(self): return self
-        def __exit__(self, *a): return False
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
         def read(self):
-            return json.dumps({
-                "access_token": "new",
-                "refresh_token": "new-rt",
-                "expires_in": 3600,
-                "scope": "user:inference",
-            }).encode()
+            return json.dumps(
+                {"access_token": "new", "refresh_token": "new-rt", "expires_in": 3600, "scope": "user:inference"}
+            ).encode()
+
     import urllib.request
+
     called = {"n": 0}
+
     def _open(req, *a, **k):
         called["n"] += 1
         return _R()
+
     monkeypatch.setattr(urllib.request, "urlopen", _open)
 
     ok, msg = accs._refresh_account_inplace("reg", force=True)
@@ -302,11 +356,9 @@ def test_refresh_account_force_bypasses_fast_path(monkeypatch, tmp_path):
 
 # ────────────────── decide ──────────────────
 
+
 def test_decide_keeps_current_when_no_clear_winner():
-    accs_ = {
-        "cur": mk("cur", u5=0.4, u7=0.3),
-        "alt": mk("alt", u5=0.3, u7=0.3),
-    }
+    accs_ = {"cur": mk("cur", u5=0.4, u7=0.3), "alt": mk("alt", u5=0.3, u7=0.3)}
     # 当前 5h=0.4 < 0.7 阈值 → 即使候选稍好也不切
     assert decide(accs_, current_name="cur") is None
 
@@ -330,10 +382,7 @@ def test_decide_switches_when_candidate_clearly_better_and_5h_tight():
 
 def test_decide_no_switch_when_5h_not_tight_even_if_candidate_better():
     # 候选明显更好，但当前 5h<0.7 → 不抖动
-    accs_ = {
-        "cur": mk("cur", u5=0.5, u7=0.4),
-        "alt": mk("alt", u5=0.0, u7=0.0),
-    }
+    accs_ = {"cur": mk("cur", u5=0.5, u7=0.4), "alt": mk("alt", u5=0.0, u7=0.0)}
     assert decide(accs_, current_name="cur") is None
 
 
@@ -367,15 +416,13 @@ def test_decide_user_scenario_5h_about_to_reset_with_headroom_preferred():
     # 解读：5h 即将 reset 的账户即使 5h 已用了一些也优先（因为很快补满），
     # 实际比的是 7d。这里造一个 5h 已用 60% 但 20 分钟后 reset 的账户 a，
     # 和一个 5h 全空但 7d 略多的账户 b，应该是 a 胜（h5 被视为满 + 7d 更宽）。
-    accs_ = {
-        "a": mk("a", u5=0.6, u7=0.2, r5_in=20 * 60),
-        "b": mk("b", u5=0.05, u7=0.35, r5_in=4 * 3600),
-    }
+    accs_ = {"a": mk("a", u5=0.6, u7=0.2, r5_in=20 * 60), "b": mk("b", u5=0.05, u7=0.35, r5_in=4 * 3600)}
     chosen = decide(accs_, current_name=None)
     assert chosen == "a"
 
 
 # ────────────────── AccountSwitcher.maybe_switch 流程 ──────────────────
+
 
 @pytest.fixture
 def isolated_state(monkeypatch, tmp_path):
@@ -410,9 +457,7 @@ def test_manual_switch_resyncs_records_state_and_holds_auto(isolated_state, monk
     assert accs._last_spawn_probe_at >= before
 
 
-def test_manual_switch_same_account_resyncs_without_reapplying_snapshot(
-    isolated_state, monkeypatch
-):
+def test_manual_switch_same_account_resyncs_without_reapplying_snapshot(isolated_state, monkeypatch):
     monkeypatch.setattr(accs, "_DEFAULT_SWITCHER", None)
     monkeypatch.setattr(accs, "current_account_name", lambda: "info")
     resync = MagicMock(return_value=("resynced", "info"))
@@ -444,11 +489,7 @@ def test_manual_switch_failure_does_not_write_state(isolated_state, monkeypatch)
 def test_manual_hold_blocks_even_emergency_auto_switch(isolated_state, monkeypatch):
     isolated_state.write_text(json.dumps({"manual_hold_until": time.time() + 1800}))
     sw = AccountSwitcher(enabled=True)
-    monkeypatch.setattr(
-        accs,
-        "probe_all",
-        lambda: pytest.fail("manual hold should skip probing and auto-switching"),
-    )
+    monkeypatch.setattr(accs, "probe_all", lambda: pytest.fail("manual hold should skip probing and auto-switching"))
 
     assert sw.maybe_switch() is None
 
@@ -466,12 +507,14 @@ def test_maybe_switch_skips_when_cooldown_active(isolated_state):
     isolated_state.write_text(json.dumps({"last_switch_at": time.time() - 300}))
     sw = AccountSwitcher(enabled=True, cooldown_sec=1800)
     fake_probes = {
-        "cur": mk("cur", u5=0.75, u7=0.5),   # usable 但 5h 偏紧
+        "cur": mk("cur", u5=0.75, u7=0.5),  # usable 但 5h 偏紧
         "alt": mk("alt", u5=0.05, u7=0.05),  # 明显更优
     }
-    with patch.object(accs, "probe_all", return_value=fake_probes), \
-         patch.object(accs, "current_account_name", return_value="cur"), \
-         patch.object(accs, "use_account") as sw_call:
+    with (
+        patch.object(accs, "probe_all", return_value=fake_probes),
+        patch.object(accs, "current_account_name", return_value="cur"),
+        patch.object(accs, "use_account") as sw_call,
+    ):
         assert sw.maybe_switch() is None
         sw_call.assert_not_called()
 
@@ -482,13 +525,17 @@ def test_maybe_switch_proceeds_despite_active_children(isolated_state):
     sent = []
     sw = AccountSwitcher(send_fn=lambda t: sent.append(t), enabled=True)
     fake_probes = {
-        "cur": mk("cur", u5=0.75, u7=0.5),   # usable 但 5h 偏紧
+        "cur": mk("cur", u5=0.75, u7=0.5),  # usable 但 5h 偏紧
         "alt": mk("alt", u5=0.05, u7=0.05),  # 明显更优
     }
-    with patch.object(accs, "probe_all", return_value=fake_probes), \
-         patch.object(accs, "current_account_name", return_value="cur"), \
-         patch.object(accs, "auto_stash_identity_for_current", return_value=("noop", None)), \
-         patch.object(accs, "use_account", return_value=(True, "switched to alt (team/default_claude_max_5x)")) as sw_call:
+    with (
+        patch.object(accs, "probe_all", return_value=fake_probes),
+        patch.object(accs, "current_account_name", return_value="cur"),
+        patch.object(accs, "auto_stash_identity_for_current", return_value=("noop", None)),
+        patch.object(
+            accs, "use_account", return_value=(True, "switched to alt (team/default_claude_max_5x)")
+        ) as sw_call,
+    ):
         out = sw.maybe_switch()
     assert out == "alt"
     sw_call.assert_called_once_with("alt")
@@ -499,19 +546,19 @@ def test_maybe_switch_emergency_bypasses_cooldown(isolated_state):
     # 这是修复「当前账户挂了一直不换」的核心保证。
     isolated_state.write_text(json.dumps({"last_switch_at": time.time() - 60}))
     sent = []
-    sw = AccountSwitcher(
-        send_fn=lambda t: sent.append(t),
-        enabled=True,
-        cooldown_sec=1800,
-    )
+    sw = AccountSwitcher(send_fn=lambda t: sent.append(t), enabled=True, cooldown_sec=1800)
     fake_probes = {
         "cur": mk("cur", u5=1.01, u7=0.1, r5_in=50 * 60),  # 5h 爆、50min 后才 reset → unusable
         "alt": mk("alt", u5=0.06, u7=0.1),
     }
-    with patch.object(accs, "probe_all", return_value=fake_probes), \
-         patch.object(accs, "current_account_name", return_value="cur"), \
-         patch.object(accs, "auto_stash_identity_for_current", return_value=("noop", None)), \
-         patch.object(accs, "use_account", return_value=(True, "switched to alt (team/default_claude_max_5x)")) as sw_call:
+    with (
+        patch.object(accs, "probe_all", return_value=fake_probes),
+        patch.object(accs, "current_account_name", return_value="cur"),
+        patch.object(accs, "auto_stash_identity_for_current", return_value=("noop", None)),
+        patch.object(
+            accs, "use_account", return_value=(True, "switched to alt (team/default_claude_max_5x)")
+        ) as sw_call,
+    ):
         out = sw.maybe_switch()
     assert out == "alt"
     sw_call.assert_called_once_with("alt")
@@ -548,13 +595,12 @@ def test_maybe_switch_before_spawn_invokes_and_throttles():
 def test_maybe_switch_no_action_when_current_healthy(isolated_state):
     sent = []
     sw = AccountSwitcher(send_fn=lambda t: sent.append(t), enabled=True)
-    fake_probes = {
-        "cur": mk("cur", u5=0.2, u7=0.2),
-        "alt": mk("alt", u5=0.1, u7=0.1),
-    }
-    with patch.object(accs, "probe_all", return_value=fake_probes), \
-         patch.object(accs, "current_account_name", return_value="cur"), \
-         patch.object(accs, "use_account") as sw_call:
+    fake_probes = {"cur": mk("cur", u5=0.2, u7=0.2), "alt": mk("alt", u5=0.1, u7=0.1)}
+    with (
+        patch.object(accs, "probe_all", return_value=fake_probes),
+        patch.object(accs, "current_account_name", return_value="cur"),
+        patch.object(accs, "use_account") as sw_call,
+    ):
         assert sw.maybe_switch() is None
         sw_call.assert_not_called()
     assert sent == []
@@ -567,10 +613,14 @@ def test_maybe_switch_executes_and_notifies(isolated_state):
         "cur": mk("cur", u5=0.1, u7=0.99),  # 7d 爆
         "alt": mk("alt", u5=0.1, u7=0.1),
     }
-    with patch.object(accs, "probe_all", return_value=fake_probes), \
-         patch.object(accs, "current_account_name", return_value="cur"), \
-         patch.object(accs, "auto_stash_identity_for_current", return_value=("noop", None)), \
-         patch.object(accs, "use_account", return_value=(True, "switched to alt (team/default_claude_max_5x)")) as sw_call:
+    with (
+        patch.object(accs, "probe_all", return_value=fake_probes),
+        patch.object(accs, "current_account_name", return_value="cur"),
+        patch.object(accs, "auto_stash_identity_for_current", return_value=("noop", None)),
+        patch.object(
+            accs, "use_account", return_value=(True, "switched to alt (team/default_claude_max_5x)")
+        ) as sw_call,
+    ):
         out = sw.maybe_switch()
     assert out == "alt"
     sw_call.assert_called_once_with("alt")
@@ -584,14 +634,13 @@ def test_maybe_switch_executes_and_notifies(isolated_state):
 def test_maybe_switch_handles_claude_switch_failure(isolated_state):
     sent = []
     sw = AccountSwitcher(send_fn=lambda t: sent.append(t), enabled=True)
-    fake_probes = {
-        "cur": mk("cur", u5=0.1, u7=0.99),
-        "alt": mk("alt", u5=0.1, u7=0.1),
-    }
-    with patch.object(accs, "probe_all", return_value=fake_probes), \
-         patch.object(accs, "current_account_name", return_value="cur"), \
-         patch.object(accs, "auto_stash_identity_for_current", return_value=("noop", None)), \
-         patch.object(accs, "use_account", return_value=(False, "boom")):
+    fake_probes = {"cur": mk("cur", u5=0.1, u7=0.99), "alt": mk("alt", u5=0.1, u7=0.1)}
+    with (
+        patch.object(accs, "probe_all", return_value=fake_probes),
+        patch.object(accs, "current_account_name", return_value="cur"),
+        patch.object(accs, "auto_stash_identity_for_current", return_value=("noop", None)),
+        patch.object(accs, "use_account", return_value=(False, "boom")),
+    ):
         out = sw.maybe_switch()
     assert out is None
     assert any("失败" in t for t in sent)
@@ -617,8 +666,11 @@ def test_maybe_switch_concurrent_only_runs_once(isolated_state):
         return {"cur": mk("cur", u5=0.1, u7=0.1)}
 
     results = []
-    with patch.object(accs, "probe_all", side_effect=slow_probe), \
-         patch.object(accs, "current_account_name", return_value="cur"):
+    with (
+        patch.object(accs, "probe_all", side_effect=slow_probe),
+        patch.object(accs, "current_account_name", return_value="cur"),
+    ):
+
         def runner():
             results.append(sw.maybe_switch())
 
@@ -637,13 +689,10 @@ def test_maybe_switch_concurrent_only_runs_once(isolated_state):
 
 # ────────────────── render_matrix 烟雾测 ──────────────────
 
+
 def test_render_matrix_with_accounts():
     sw = AccountSwitcher()
-    accs_ = {
-        "cur": mk("cur", u5=0.6, u7=0.3),
-        "alt": mk("alt", u5=0.1, u7=0.1),
-        "dead": mk("dead", err="auth 401"),
-    }
+    accs_ = {"cur": mk("cur", u5=0.6, u7=0.3), "alt": mk("alt", u5=0.1, u7=0.1), "dead": mk("dead", err="auth 401")}
     accs_["dead"].u5h = None
     accs_["dead"].u7d = None
     out = sw.render_matrix(accs_, current="cur")
@@ -661,13 +710,12 @@ def test_render_matrix_empty():
 
 # ────────────────── /usage 渲染（多账户路径）──────────────────
 
+
 def test_get_usage_multi_account(monkeypatch):
     """/usage 在保存了多账户时应展示当前账户详尽 + 其他账户简表。"""
     import commands
-    fake_probes = {
-        "via": mk("via", u5=0.29, u7=0.10),
-        "reg": mk("reg", u5=0.93, u7=0.21),
-    }
+
+    fake_probes = {"via": mk("via", u5=0.29, u7=0.10), "reg": mk("reg", u5=0.93, u7=0.21)}
     monkeypatch.setattr(accs, "probe_all", lambda: fake_probes)
     monkeypatch.setattr(accs, "current_account_name", lambda: "via")
     monkeypatch.delenv("ACCOUNT_AUTO_SWITCH", raising=False)
@@ -689,12 +737,20 @@ def test_get_usage_multi_account(monkeypatch):
 def test_get_usage_falls_back_when_no_accounts(monkeypatch):
     """没保存账户时退回老视图（只有当前 keychain 单账户）。"""
     import commands
+
     monkeypatch.setattr(accs, "probe_all", dict)
     monkeypatch.setattr(
-        commands, "fetch_quota_headers",
-        lambda: {"ok": True, "u5h": 0.4, "u7d": 0.2,
-                 "r5h": int(time.time() + 3600), "r7d": int(time.time() + 86400),
-                 "s5h": "allowed", "s7d": "allowed"},
+        commands,
+        "fetch_quota_headers",
+        lambda: {
+            "ok": True,
+            "u5h": 0.4,
+            "u7d": 0.2,
+            "r5h": int(time.time() + 3600),
+            "r7d": int(time.time() + 86400),
+            "s5h": "allowed",
+            "s7d": "allowed",
+        },
     )
     out = commands._get_usage()
     assert "Claude 用量" in out
@@ -705,10 +761,8 @@ def test_get_usage_falls_back_when_no_accounts(monkeypatch):
 def test_get_usage_shows_recommend_switch_when_alt_clearly_better(monkeypatch):
     """当前 5h 90% + 候选很空 → "（推荐切换）" 提示。"""
     import commands
-    fake_probes = {
-        "cur": mk("cur", u5=0.90, u7=0.60),
-        "alt": mk("alt", u5=0.05, u7=0.05),
-    }
+
+    fake_probes = {"cur": mk("cur", u5=0.90, u7=0.60), "alt": mk("alt", u5=0.05, u7=0.05)}
     monkeypatch.setattr(accs, "probe_all", lambda: fake_probes)
     monkeypatch.setattr(accs, "current_account_name", lambda: "cur")
     out = commands._get_usage()
@@ -718,15 +772,12 @@ def test_get_usage_shows_recommend_switch_when_alt_clearly_better(monkeypatch):
 def test_get_usage_appends_switch_buttons_when_chat_id(monkeypatch):
     """传 chat_id 时 /usage 返回 dict，底部带每个账户的切换按钮。"""
     import commands
-    fake_probes = {
-        "via": mk("via", u5=0.29, u7=0.10),
-        "reg": mk("reg", u5=0.93, u7=0.21),
-    }
+
+    fake_probes = {"via": mk("via", u5=0.29, u7=0.10), "reg": mk("reg", u5=0.93, u7=0.21)}
     monkeypatch.setattr(accs, "probe_all", lambda: fake_probes)
     monkeypatch.setattr(accs, "current_account_name", lambda: "via")
     monkeypatch.setattr(
-        accs, "list_accounts_summary",
-        lambda: [{"name": "via", "active": True}, {"name": "reg", "active": False}],
+        accs, "list_accounts_summary", lambda: [{"name": "via", "active": True}, {"name": "reg", "active": False}]
     )
     out = commands._get_usage("oc_test_chat")
     assert isinstance(out, dict)
@@ -744,6 +795,7 @@ def test_get_usage_appends_switch_buttons_when_chat_id(monkeypatch):
 def test_get_usage_no_buttons_without_chat_id(monkeypatch):
     """不传 chat_id → 保持纯文本（向后兼容）。"""
     import commands
+
     monkeypatch.setattr(accs, "probe_all", lambda: {"via": mk("via", u5=0.29, u7=0.10)})
     monkeypatch.setattr(accs, "current_account_name", lambda: "via")
     out = commands._get_usage()
@@ -753,15 +805,11 @@ def test_get_usage_no_buttons_without_chat_id(monkeypatch):
 def test_get_usage_single_account_only_refresh_button(monkeypatch):
     """保存单个账户时：不用切换，底部只出现刷新按钮，且不出现切换提示。"""
     import commands
-    fake_probes = {
-        "via": mk("via", u5=0.29, u7=0.10),
-    }
+
+    fake_probes = {"via": mk("via", u5=0.29, u7=0.10)}
     monkeypatch.setattr(accs, "probe_all", lambda: fake_probes)
     monkeypatch.setattr(accs, "current_account_name", lambda: "via")
-    monkeypatch.setattr(
-        accs, "list_accounts_summary",
-        lambda: [{"name": "via", "active": True}],
-    )
+    monkeypatch.setattr(accs, "list_accounts_summary", lambda: [{"name": "via", "active": True}])
     out = commands._get_usage("oc_test_chat")
     assert isinstance(out, dict)
     assert "点按钮切换" not in out["text"]
@@ -773,20 +821,31 @@ def test_get_usage_single_account_only_refresh_button(monkeypatch):
 def test_get_usage_no_accounts_appends_refresh_button_when_chat_id(monkeypatch):
     """没保存账户（退回老路径）且传了 chat_id 时：返回 dict 并附带刷新按钮。"""
     import commands
+
     monkeypatch.setattr(accs, "probe_all", dict)
     monkeypatch.setattr(
-        commands, "fetch_quota_headers",
-        lambda: {"ok": True, "u5h": 0.4, "u7d": 0.2,
-                 "r5h": int(time.time() + 3600), "r7d": int(time.time() + 86400),
-                 "s5h": "allowed", "s7d": "allowed"},
+        commands,
+        "fetch_quota_headers",
+        lambda: {
+            "ok": True,
+            "u5h": 0.4,
+            "u7d": 0.2,
+            "r5h": int(time.time() + 3600),
+            "r7d": int(time.time() + 86400),
+            "s5h": "allowed",
+            "s7d": "allowed",
+        },
     )
     out = commands._get_usage("oc_test_chat")
     assert isinstance(out, dict)
     assert "Claude 用量" in out["text"]
-    assert out["buttons"] == [{"text": "🔄 刷新", "value": {"action": "run_cmd", "cmd": "/usage", "cid": "oc_test_chat"}}]
+    assert out["buttons"] == [
+        {"text": "🔄 刷新", "value": {"action": "run_cmd", "cmd": "/usage", "cid": "oc_test_chat"}}
+    ]
 
 
 # ────────────────── decode_security_stdout (hex 兜底) ──────────────────
+
 
 def test_decode_security_stdout_passthrough_json():
     raw = '{"claudeAiOauth": {"accessToken": "sk-ant-oat01-abc"}}\n'
@@ -802,6 +861,7 @@ def test_decode_security_stdout_unhexes_when_hex_only():
     out = accs.decode_security_stdout(hexed + "\n")
     assert out == payload
     import json
+
     assert json.loads(out)["claudeAiOauth"]["accessToken"].startswith("sk-ant-oat01-")
 
 
@@ -839,9 +899,9 @@ def test_credentials_backend_follows_platform(monkeypatch):
     assert accs.credentials_store_label() == accs.CREDENTIALS_FILE
 
 
-@pytest.mark.parametrize("forced,expected", [
-    ("file", "file"), ("keychain", "keychain"), ("KeyChain", "keychain"), ("bogus", None),
-])
+@pytest.mark.parametrize(
+    "forced,expected", [("file", "file"), ("keychain", "keychain"), ("KeyChain", "keychain"), ("bogus", None)]
+)
 def test_credentials_backend_env_override(monkeypatch, forced, expected):
     """CC_LARK_CRED_BACKEND 强制指定（headless macOS 用得上）；无效值忽略回落平台默认。"""
     monkeypatch.setattr(accs.sys, "platform", "darwin")
@@ -904,17 +964,16 @@ def test_write_credentials_file_reports_error(monkeypatch, tmp_path):
 def test_use_account_on_file_backend_writes_creds_and_identity(monkeypatch, tmp_path):
     """Linux 上 /switch 的完整落地：凭证文件 + ~/.claude.json identity 都要换。"""
     saved = {
-        "claudeAiOauth": {"accessToken": "sk-ant-oat01-target", "subscriptionType": "max",
-                          "rateLimitTier": "default"},
-        "_meta": {"schema_version": 2,
-                  "identity": {"oauthAccount": {"accountUuid": "uuid-target"},
-                               "userID": "user-target"}},
+        "claudeAiOauth": {"accessToken": "sk-ant-oat01-target", "subscriptionType": "max", "rateLimitTier": "default"},
+        "_meta": {
+            "schema_version": 2,
+            "identity": {"oauthAccount": {"accountUuid": "uuid-target"}, "userID": "user-target"},
+        },
     }
     monkeypatch.setattr(accs, "ACCOUNTS_DIR", _make_account_dir(tmp_path, {"target": saved}))
     creds = tmp_path / ".credentials.json"
     identity = tmp_path / ".claude.json"
-    identity.write_text(json.dumps({"oauthAccount": {"accountUuid": "uuid-old"},
-                                    "userID": "user-old", "keepMe": 1}))
+    identity.write_text(json.dumps({"oauthAccount": {"accountUuid": "uuid-old"}, "userID": "user-old", "keepMe": 1}))
     monkeypatch.setattr(accs, "CREDENTIALS_FILE", str(creds))
     monkeypatch.setattr(accs, "IDENTITY_PATH", str(identity))
     monkeypatch.setattr(accs, "_CLAUDE_LOCK_DIR", str(tmp_path / "claude.lock"))
@@ -946,11 +1005,9 @@ def _make_account_dir(tmp_path, files: dict[str, dict]) -> str:
 
 
 def test_ensure_keychain_intact_no_op_when_blob_complete(monkeypatch, tmp_path):
-    monkeypatch.setattr(accs, "_read_keychain_blob",
-                        lambda: '{"claudeAiOauth": {"accessToken": "sk-ant-oat01-ok"}}')
+    monkeypatch.setattr(accs, "_read_keychain_blob", lambda: '{"claudeAiOauth": {"accessToken": "sk-ant-oat01-ok"}}')
     write_calls = []
-    monkeypatch.setattr(accs, "_write_keychain_blob",
-                        lambda blob: write_calls.append(blob) or (True, ""))
+    monkeypatch.setattr(accs, "_write_keychain_blob", lambda blob: write_calls.append(blob) or (True, ""))
     status, name = accs.ensure_keychain_intact()
     assert status == "ok"
     assert name is None
@@ -959,23 +1016,30 @@ def test_ensure_keychain_intact_no_op_when_blob_complete(monkeypatch, tmp_path):
 
 def test_ensure_keychain_intact_restores_from_last_switch_to(monkeypatch, tmp_path):
     """blob 缺 claudeAiOauth → 优先用 state.last_switch_to 恢复。"""
-    monkeypatch.setattr(accs, "ACCOUNTS_DIR", _make_account_dir(tmp_path, {
-        "reg": {"claudeAiOauth": {"accessToken": "sk-ant-oat01-reg-tok"}, "mcpOAuth": {"x": 1}},
-        "via": {"claudeAiOauth": {"accessToken": "sk-ant-oat01-via-tok"}},
-    }))
+    monkeypatch.setattr(
+        accs,
+        "ACCOUNTS_DIR",
+        _make_account_dir(
+            tmp_path,
+            {
+                "reg": {"claudeAiOauth": {"accessToken": "sk-ant-oat01-reg-tok"}, "mcpOAuth": {"x": 1}},
+                "via": {"claudeAiOauth": {"accessToken": "sk-ant-oat01-via-tok"}},
+            },
+        ),
+    )
     state_file = tmp_path / "state.json"
     state_file.write_text(json.dumps({"last_switch_to": "reg"}))
     monkeypatch.setattr(accs, "STATE_FILE", str(state_file))
     monkeypatch.setattr(accs, "STATE_DIR", str(tmp_path))
 
     # 模拟 wiped keychain（只有 mcpOAuth）
-    monkeypatch.setattr(accs, "_read_keychain_blob",
-                        lambda: '{"mcpOAuth": {"x": 1}}')
+    monkeypatch.setattr(accs, "_read_keychain_blob", lambda: '{"mcpOAuth": {"x": 1}}')
     written = {}
 
     def fake_write(blob):
         written["blob"] = blob
         return (True, "")
+
     monkeypatch.setattr(accs, "_write_keychain_blob", fake_write)
 
     status, name = accs.ensure_keychain_intact()
@@ -987,10 +1051,13 @@ def test_ensure_keychain_intact_restores_from_last_switch_to(monkeypatch, tmp_pa
 
 def test_ensure_keychain_intact_falls_back_to_newest_when_no_state(monkeypatch, tmp_path):
     """state 里没有 last_switch_to → 用 mtime 最新的 saved 文件。"""
-    acc_dir = _make_account_dir(tmp_path, {
-        "old": {"claudeAiOauth": {"accessToken": "sk-ant-oat01-old"}},
-        "new": {"claudeAiOauth": {"accessToken": "sk-ant-oat01-new"}},
-    })
+    acc_dir = _make_account_dir(
+        tmp_path,
+        {
+            "old": {"claudeAiOauth": {"accessToken": "sk-ant-oat01-old"}},
+            "new": {"claudeAiOauth": {"accessToken": "sk-ant-oat01-new"}},
+        },
+    )
     # 让 new.json 的 mtime 比 old.json 新
     os.utime(os.path.join(acc_dir, "old.json"), (time.time() - 3600, time.time() - 3600))
     os.utime(os.path.join(acc_dir, "new.json"), (time.time(), time.time()))
@@ -1004,6 +1071,7 @@ def test_ensure_keychain_intact_falls_back_to_newest_when_no_state(monkeypatch, 
     def _w(blob):
         written.setdefault("blob", blob)
         return (True, "")
+
     monkeypatch.setattr(accs, "_write_keychain_blob", _w)
 
     status, name = accs.ensure_keychain_intact()
@@ -1018,8 +1086,9 @@ def test_ensure_keychain_intact_no_active_when_dir_empty(monkeypatch, tmp_path):
     monkeypatch.setattr(accs, "STATE_FILE", str(tmp_path / "s.json"))
     monkeypatch.setattr(accs, "STATE_DIR", str(tmp_path))
     monkeypatch.setattr(accs, "_read_keychain_blob", lambda: None)
-    monkeypatch.setattr(accs, "_write_keychain_blob",
-                        lambda blob: (_ for _ in ()).throw(AssertionError("should not write")))
+    monkeypatch.setattr(
+        accs, "_write_keychain_blob", lambda blob: (_ for _ in ()).throw(AssertionError("should not write"))
+    )
     status, name = accs.ensure_keychain_intact()
     assert status == "no_active"
     assert name is None
@@ -1030,10 +1099,10 @@ def test_ensure_keychain_intact_skips_when_env_pinned(monkeypatch, tmp_path):
     monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "sk-ant-oat01-pinned")
     monkeypatch.setattr(accs, "ACCOUNTS_DIR", str(tmp_path / "empty"))
     os.makedirs(str(tmp_path / "empty"))
-    monkeypatch.setattr(accs, "_read_keychain_blob",
-                        lambda: '{"mcpOAuth": {}, "claudeAiOauth": {"accessToken": ""}}')
-    monkeypatch.setattr(accs, "_write_keychain_blob",
-                        lambda blob: (_ for _ in ()).throw(AssertionError("should not write")))
+    monkeypatch.setattr(accs, "_read_keychain_blob", lambda: '{"mcpOAuth": {}, "claudeAiOauth": {"accessToken": ""}}')
+    monkeypatch.setattr(
+        accs, "_write_keychain_blob", lambda blob: (_ for _ in ()).throw(AssertionError("should not write"))
+    )
     status, name = accs.ensure_keychain_intact()
     assert status == "pinned"
     assert name == "CLAUDE_CODE_OAUTH_TOKEN"
@@ -1041,10 +1110,17 @@ def test_ensure_keychain_intact_skips_when_env_pinned(monkeypatch, tmp_path):
 
 def test_ensure_keychain_intact_skips_saved_files_without_oauth(monkeypatch, tmp_path):
     """saved 文件本身不含 claudeAiOauth 的应该被跳过。"""
-    monkeypatch.setattr(accs, "ACCOUNTS_DIR", _make_account_dir(tmp_path, {
-        "broken": {"mcpOAuth": {"x": 1}},  # 缺 claudeAiOauth
-        "good": {"claudeAiOauth": {"accessToken": "sk-ant-oat01-good"}},
-    }))
+    monkeypatch.setattr(
+        accs,
+        "ACCOUNTS_DIR",
+        _make_account_dir(
+            tmp_path,
+            {
+                "broken": {"mcpOAuth": {"x": 1}},  # 缺 claudeAiOauth
+                "good": {"claudeAiOauth": {"accessToken": "sk-ant-oat01-good"}},
+            },
+        ),
+    )
     # state 指向 broken，应该跳过去用 good
     state_file = tmp_path / "state.json"
     state_file.write_text(json.dumps({"last_switch_to": "broken"}))
@@ -1056,6 +1132,7 @@ def test_ensure_keychain_intact_skips_saved_files_without_oauth(monkeypatch, tmp
     def _w(blob):
         written.setdefault("blob", blob)
         return (True, "")
+
     monkeypatch.setattr(accs, "_write_keychain_blob", _w)
     status, name = accs.ensure_keychain_intact()
     assert status == "restored"
@@ -1064,14 +1141,15 @@ def test_ensure_keychain_intact_skips_saved_files_without_oauth(monkeypatch, tmp
 
 
 def test_ensure_keychain_intact_propagates_write_error(monkeypatch, tmp_path):
-    monkeypatch.setattr(accs, "ACCOUNTS_DIR", _make_account_dir(tmp_path, {
-        "reg": {"claudeAiOauth": {"accessToken": "sk-ant-oat01-reg"}},
-    }))
+    monkeypatch.setattr(
+        accs,
+        "ACCOUNTS_DIR",
+        _make_account_dir(tmp_path, {"reg": {"claudeAiOauth": {"accessToken": "sk-ant-oat01-reg"}}}),
+    )
     monkeypatch.setattr(accs, "STATE_FILE", str(tmp_path / "s.json"))
     monkeypatch.setattr(accs, "STATE_DIR", str(tmp_path))
     monkeypatch.setattr(accs, "_read_keychain_blob", lambda: None)
-    monkeypatch.setattr(accs, "_write_keychain_blob",
-                        lambda blob: (False, "permission denied"))
+    monkeypatch.setattr(accs, "_write_keychain_blob", lambda blob: (False, "permission denied"))
     status, msg = accs.ensure_keychain_intact()
     assert status == "error"
     assert "permission" in msg
@@ -1079,16 +1157,26 @@ def test_ensure_keychain_intact_propagates_write_error(monkeypatch, tmp_path):
 
 def test_ensure_keychain_intact_strips_meta_before_writing_keychain(monkeypatch, tmp_path):
     """v2 saved file 含 _meta，写 keychain 前必须 strip 掉，否则可能 confuse CLI。"""
-    monkeypatch.setattr(accs, "ACCOUNTS_DIR", _make_account_dir(tmp_path, {
-        "reg": {
-            "claudeAiOauth": {"accessToken": "sk-ant-oat01-reg-tok"},
-            "mcpOAuth": {"foo": "bar"},
-            "_meta": {"schema_version": 2, "identity": {
-                "oauthAccount": {"accountUuid": "uuid-reg", "emailAddress": "reg@example.com"},
-                "userID": "uid-reg",
-            }},
-        },
-    }))
+    monkeypatch.setattr(
+        accs,
+        "ACCOUNTS_DIR",
+        _make_account_dir(
+            tmp_path,
+            {
+                "reg": {
+                    "claudeAiOauth": {"accessToken": "sk-ant-oat01-reg-tok"},
+                    "mcpOAuth": {"foo": "bar"},
+                    "_meta": {
+                        "schema_version": 2,
+                        "identity": {
+                            "oauthAccount": {"accountUuid": "uuid-reg", "emailAddress": "reg@example.com"},
+                            "userID": "uid-reg",
+                        },
+                    },
+                }
+            },
+        ),
+    )
     state_file = tmp_path / "state.json"
     state_file.write_text(json.dumps({"last_switch_to": "reg"}))
     monkeypatch.setattr(accs, "STATE_FILE", str(state_file))
@@ -1096,13 +1184,11 @@ def test_ensure_keychain_intact_strips_meta_before_writing_keychain(monkeypatch,
     monkeypatch.setattr(accs, "_read_keychain_blob", lambda: None)
 
     written = {}
-    monkeypatch.setattr(accs, "_write_keychain_blob",
-                        lambda blob: (written.setdefault("blob", blob), (True, ""))[1])
+    monkeypatch.setattr(accs, "_write_keychain_blob", lambda blob: (written.setdefault("blob", blob), (True, ""))[1])
 
     # patch_identity 也 mock，不真碰 ~/.claude.json
     patched = {}
-    monkeypatch.setattr(accs, "_patch_identity",
-                        lambda ident: (patched.setdefault("ident", ident), (True, "ok"))[1])
+    monkeypatch.setattr(accs, "_patch_identity", lambda ident: (patched.setdefault("ident", ident), (True, "ok"))[1])
 
     status, _name = accs.ensure_keychain_intact()
     assert status == "restored"
@@ -1121,19 +1207,21 @@ def test_ensure_keychain_intact_strips_meta_before_writing_keychain(monkeypatch,
 
 def test_save_current_account_writes_schema_v2_with_identity(monkeypatch, tmp_path):
     monkeypatch.setattr(accs, "ACCOUNTS_DIR", str(tmp_path / "accounts"))
-    monkeypatch.setattr(accs, "_read_keychain_blob",
-                        lambda: json.dumps({
-                            "claudeAiOauth": {
-                                "accessToken": "sk-ant-oat01-foo",
-                                "subscriptionType": "team",
-                                "rateLimitTier": "default_claude_max_5x",
-                            },
-                            "mcpOAuth": {"x": 1},
-                        }))
-    ident = {
-        "oauthAccount": {"accountUuid": "uuid-foo", "emailAddress": "foo@example.com"},
-        "userID": "uid-foo",
-    }
+    monkeypatch.setattr(
+        accs,
+        "_read_keychain_blob",
+        lambda: json.dumps(
+            {
+                "claudeAiOauth": {
+                    "accessToken": "sk-ant-oat01-foo",
+                    "subscriptionType": "team",
+                    "rateLimitTier": "default_claude_max_5x",
+                },
+                "mcpOAuth": {"x": 1},
+            }
+        ),
+    )
+    ident = {"oauthAccount": {"accountUuid": "uuid-foo", "emailAddress": "foo@example.com"}, "userID": "uid-foo"}
     monkeypatch.setattr(accs, "_read_identity", lambda: ident)
 
     ok, msg = accs.save_current_account("foo")
@@ -1149,8 +1237,9 @@ def test_save_current_account_writes_schema_v2_with_identity(monkeypatch, tmp_pa
 
 def test_save_current_account_warns_when_identity_missing(monkeypatch, tmp_path):
     monkeypatch.setattr(accs, "ACCOUNTS_DIR", str(tmp_path / "accounts"))
-    monkeypatch.setattr(accs, "_read_keychain_blob",
-                        lambda: json.dumps({"claudeAiOauth": {"accessToken": "sk-ant-oat01-bar"}}))
+    monkeypatch.setattr(
+        accs, "_read_keychain_blob", lambda: json.dumps({"claudeAiOauth": {"accessToken": "sk-ant-oat01-bar"}})
+    )
     monkeypatch.setattr(accs, "_read_identity", lambda: None)
 
     ok, msg = accs.save_current_account("bar")
@@ -1162,8 +1251,7 @@ def test_save_current_account_warns_when_identity_missing(monkeypatch, tmp_path)
 
 def test_save_current_account_rejects_invalid_name(monkeypatch, tmp_path):
     monkeypatch.setattr(accs, "ACCOUNTS_DIR", str(tmp_path / "accounts"))
-    monkeypatch.setattr(accs, "_read_keychain_blob",
-                        lambda: json.dumps({"claudeAiOauth": {"accessToken": "x"}}))
+    monkeypatch.setattr(accs, "_read_keychain_blob", lambda: json.dumps({"claudeAiOauth": {"accessToken": "x"}}))
     monkeypatch.setattr(accs, "_read_identity", lambda: None)
     ok, msg = accs.save_current_account("bad name with spaces")
     assert not ok and "name must" in msg
@@ -1184,18 +1272,13 @@ def test_use_account_writes_keychain_and_patches_identity(monkeypatch, tmp_path)
     blob = {
         "claudeAiOauth": {"accessToken": "sk-ant-oat01-reg", "subscriptionType": "team", "rateLimitTier": "t1"},
         "mcpOAuth": {"a": 1},
-        "_meta": {"schema_version": 2, "identity": {
-            "oauthAccount": {"accountUuid": "uuid-reg"},
-            "userID": "uid-reg",
-        }},
+        "_meta": {"schema_version": 2, "identity": {"oauthAccount": {"accountUuid": "uuid-reg"}, "userID": "uid-reg"}},
     }
     monkeypatch.setattr(accs, "ACCOUNTS_DIR", _make_account_dir(tmp_path, {"reg": blob}))
     written_kc = {}
-    monkeypatch.setattr(accs, "_write_keychain_blob",
-                        lambda b: (written_kc.setdefault("blob", b), (True, ""))[1])
+    monkeypatch.setattr(accs, "_write_keychain_blob", lambda b: (written_kc.setdefault("blob", b), (True, ""))[1])
     patched = {}
-    monkeypatch.setattr(accs, "_patch_identity",
-                        lambda ident: (patched.setdefault("ident", ident), (True, "ok"))[1])
+    monkeypatch.setattr(accs, "_patch_identity", lambda ident: (patched.setdefault("ident", ident), (True, "ok"))[1])
 
     ok, msg = accs.use_account("reg")
     assert ok, msg
@@ -1207,13 +1290,14 @@ def test_use_account_writes_keychain_and_patches_identity(monkeypatch, tmp_path)
 
 def test_use_account_warns_when_identity_missing_in_saved_file(monkeypatch, tmp_path):
     """v1 schema saved file 没 identity → use 仍写 keychain，但 msg 带 warn 且不 patch identity。"""
-    monkeypatch.setattr(accs, "ACCOUNTS_DIR", _make_account_dir(tmp_path, {
-        "old": {"claudeAiOauth": {"accessToken": "sk-ant-oat01-old"}},
-    }))
+    monkeypatch.setattr(
+        accs,
+        "ACCOUNTS_DIR",
+        _make_account_dir(tmp_path, {"old": {"claudeAiOauth": {"accessToken": "sk-ant-oat01-old"}}}),
+    )
     monkeypatch.setattr(accs, "_write_keychain_blob", lambda b: (True, ""))
     patch_calls = []
-    monkeypatch.setattr(accs, "_patch_identity",
-                        lambda ident: (patch_calls.append(ident), (True, "ok"))[1])
+    monkeypatch.setattr(accs, "_patch_identity", lambda ident: (patch_calls.append(ident), (True, "ok"))[1])
     ok, msg = accs.use_account("old")
     assert ok
     assert "identity missing" in msg
@@ -1228,14 +1312,17 @@ def test_use_account_unknown_name(monkeypatch, tmp_path):
 
 def test_auto_stash_identity_writes_into_v1_file(monkeypatch, tmp_path):
     """当前 keychain = 某 v1 saved 账户 + ~/.claude.json 有 identity → 自动 stash 回该文件。"""
-    monkeypatch.setattr(accs, "ACCOUNTS_DIR", _make_account_dir(tmp_path, {
-        "via": {"claudeAiOauth": {"accessToken": "sk-ant-oat01-viatok"}},
-    }))
+    monkeypatch.setattr(
+        accs,
+        "ACCOUNTS_DIR",
+        _make_account_dir(tmp_path, {"via": {"claudeAiOauth": {"accessToken": "sk-ant-oat01-viatok"}}}),
+    )
     monkeypatch.setattr(accs, "current_account_name", lambda: "via")
-    monkeypatch.setattr(accs, "_read_identity", lambda: {
-        "oauthAccount": {"accountUuid": "uuid-via", "emailAddress": "via@example.com"},
-        "userID": "uid-via",
-    })
+    monkeypatch.setattr(
+        accs,
+        "_read_identity",
+        lambda: {"oauthAccount": {"accountUuid": "uuid-via", "emailAddress": "via@example.com"}, "userID": "uid-via"},
+    )
     st, nm = accs.auto_stash_identity_for_current()
     assert st == "stashed" and nm == "via"
     saved = json.loads(open(os.path.join(accs.ACCOUNTS_DIR, "via.json")).read())
@@ -1246,12 +1333,19 @@ def test_auto_stash_identity_writes_into_v1_file(monkeypatch, tmp_path):
 
 def test_auto_stash_identity_noop_when_already_has(monkeypatch, tmp_path):
     """saved file 已带 identity → 不重复写。"""
-    monkeypatch.setattr(accs, "ACCOUNTS_DIR", _make_account_dir(tmp_path, {
-        "via": {
-            "claudeAiOauth": {"accessToken": "sk-ant-oat01-vtok"},
-            "_meta": {"identity": {"oauthAccount": {"accountUuid": "uuid-via"}, "userID": "uid"}},
-        },
-    }))
+    monkeypatch.setattr(
+        accs,
+        "ACCOUNTS_DIR",
+        _make_account_dir(
+            tmp_path,
+            {
+                "via": {
+                    "claudeAiOauth": {"accessToken": "sk-ant-oat01-vtok"},
+                    "_meta": {"identity": {"oauthAccount": {"accountUuid": "uuid-via"}, "userID": "uid"}},
+                }
+            },
+        ),
+    )
     monkeypatch.setattr(accs, "current_account_name", lambda: "via")
     monkeypatch.setattr(accs, "_read_identity", lambda: {"oauthAccount": {"accountUuid": "other"}})
     st, _ = accs.auto_stash_identity_for_current()
@@ -1272,17 +1366,20 @@ def test_auto_stash_identity_noop_when_no_current(monkeypatch, tmp_path):
 def test_patch_identity_atomic_partial_overwrite(monkeypatch, tmp_path):
     """只覆盖 _IDENTITY_KEYS 这两个字段，其它字段原样保留。"""
     ip = tmp_path / "claude.json"
-    ip.write_text(json.dumps({
-        "userID": "old-uid",
-        "oauthAccount": {"accountUuid": "old", "emailAddress": "old@x.com"},
-        "settings": {"theme": "dark"},   # 不该被动
-        "cachedStuff": [1, 2, 3],
-    }))
+    ip.write_text(
+        json.dumps(
+            {
+                "userID": "old-uid",
+                "oauthAccount": {"accountUuid": "old", "emailAddress": "old@x.com"},
+                "settings": {"theme": "dark"},  # 不该被动
+                "cachedStuff": [1, 2, 3],
+            }
+        )
+    )
     monkeypatch.setattr(accs, "IDENTITY_PATH", str(ip))
-    ok, msg = accs._patch_identity({
-        "oauthAccount": {"accountUuid": "new", "emailAddress": "new@x.com"},
-        "userID": "new-uid",
-    })
+    ok, msg = accs._patch_identity(
+        {"oauthAccount": {"accountUuid": "new", "emailAddress": "new@x.com"}, "userID": "new-uid"}
+    )
     assert ok, msg
     after = json.loads(ip.read_text())
     assert after["userID"] == "new-uid"
@@ -1315,9 +1412,9 @@ def test_strip_meta_keeps_only_keychain_keys():
 
 
 def test_remove_account(monkeypatch, tmp_path):
-    monkeypatch.setattr(accs, "ACCOUNTS_DIR", _make_account_dir(tmp_path, {
-        "foo": {"claudeAiOauth": {"accessToken": "t"}},
-    }))
+    monkeypatch.setattr(
+        accs, "ACCOUNTS_DIR", _make_account_dir(tmp_path, {"foo": {"claudeAiOauth": {"accessToken": "t"}}})
+    )
     ok, _ = accs.remove_account("foo")
     assert ok
     assert not os.path.exists(os.path.join(accs.ACCOUNTS_DIR, "foo.json"))
@@ -1326,13 +1423,20 @@ def test_remove_account(monkeypatch, tmp_path):
 
 
 def test_list_accounts_summary_marks_active_and_identity(monkeypatch, tmp_path):
-    monkeypatch.setattr(accs, "ACCOUNTS_DIR", _make_account_dir(tmp_path, {
-        "via": {
-            "claudeAiOauth": {"accessToken": "via-tok", "subscriptionType": "team", "rateLimitTier": "t1"},
-            "_meta": {"identity": {"oauthAccount": {"emailAddress": "via@x.com"}, "userID": "u"}},
-        },
-        "reg": {"claudeAiOauth": {"accessToken": "reg-tok"}},  # v1, no identity
-    }))
+    monkeypatch.setattr(
+        accs,
+        "ACCOUNTS_DIR",
+        _make_account_dir(
+            tmp_path,
+            {
+                "via": {
+                    "claudeAiOauth": {"accessToken": "via-tok", "subscriptionType": "team", "rateLimitTier": "t1"},
+                    "_meta": {"identity": {"oauthAccount": {"emailAddress": "via@x.com"}, "userID": "u"}},
+                },
+                "reg": {"claudeAiOauth": {"accessToken": "reg-tok"}},  # v1, no identity
+            },
+        ),
+    )
     monkeypatch.setattr(accs, "current_account_name", lambda: "via")
     rows = {r["name"]: r for r in accs.list_accounts_summary()}
     assert rows["via"]["active"] is True and rows["via"]["has_identity"] is True
@@ -1342,14 +1446,27 @@ def test_list_accounts_summary_marks_active_and_identity(monkeypatch, tmp_path):
 
 # ───────── current_account_name: 指纹优先 + accountUuid 回退（脱节修复）─────────
 
+
 def test_current_account_name_fingerprint_takes_priority(monkeypatch, tmp_path):
     """keychain token 跟某快照指纹一致 → 直接匹配（identity 缺失也行）。"""
-    monkeypatch.setattr(accs, "ACCOUNTS_DIR", _make_account_dir(tmp_path, {
-        "cha": {"claudeAiOauth": {"accessToken": "sk-ant-oat01-LIVEtoken-aaaaaa"},
-                "_meta": {"identity": {"oauthAccount": {"accountUuid": "uuid-boss"}}}},
-    }))
-    monkeypatch.setattr(accs, "_read_keychain_blob",
-                        lambda: json.dumps({"claudeAiOauth": {"accessToken": "sk-ant-oat01-LIVEtoken-aaaaaa"}}))
+    monkeypatch.setattr(
+        accs,
+        "ACCOUNTS_DIR",
+        _make_account_dir(
+            tmp_path,
+            {
+                "cha": {
+                    "claudeAiOauth": {"accessToken": "sk-ant-oat01-LIVEtoken-aaaaaa"},
+                    "_meta": {"identity": {"oauthAccount": {"accountUuid": "uuid-boss"}}},
+                }
+            },
+        ),
+    )
+    monkeypatch.setattr(
+        accs,
+        "_read_keychain_blob",
+        lambda: json.dumps({"claudeAiOauth": {"accessToken": "sk-ant-oat01-LIVEtoken-aaaaaa"}}),
+    )
     monkeypatch.setattr(accs, "_read_identity", lambda: None)
     assert accs.current_account_name() == "cha"
 
@@ -1357,27 +1474,54 @@ def test_current_account_name_fingerprint_takes_priority(monkeypatch, tmp_path):
 def test_current_account_name_uuid_fallback_when_fingerprint_misses(monkeypatch, tmp_path):
     """token 被 CLI 轮换、指纹全 miss 时，用 ~/.claude.json 的 accountUuid 兜底识别。
     这是消除状态栏「未识别」的核心。"""
-    monkeypatch.setattr(accs, "ACCOUNTS_DIR", _make_account_dir(tmp_path, {
-        "cha": {"claudeAiOauth": {"accessToken": "sk-ant-oat01-stale-boss"},
-                "_meta": {"identity": {"oauthAccount": {"accountUuid": "uuid-boss"}}}},
-        "reg": {"claudeAiOauth": {"accessToken": "sk-ant-oat01-stale-yixin"},
-                "_meta": {"identity": {"oauthAccount": {"accountUuid": "uuid-yixin"}}}},
-    }))
-    monkeypatch.setattr(accs, "_read_keychain_blob",
-                        lambda: json.dumps({"claudeAiOauth": {"accessToken": "sk-ant-oat01-LIVE-rotated-token"}}))
-    monkeypatch.setattr(accs, "_read_identity",
-                        lambda: {"oauthAccount": {"accountUuid": "uuid-boss"}})
+    monkeypatch.setattr(
+        accs,
+        "ACCOUNTS_DIR",
+        _make_account_dir(
+            tmp_path,
+            {
+                "cha": {
+                    "claudeAiOauth": {"accessToken": "sk-ant-oat01-stale-boss"},
+                    "_meta": {"identity": {"oauthAccount": {"accountUuid": "uuid-boss"}}},
+                },
+                "reg": {
+                    "claudeAiOauth": {"accessToken": "sk-ant-oat01-stale-yixin"},
+                    "_meta": {"identity": {"oauthAccount": {"accountUuid": "uuid-yixin"}}},
+                },
+            },
+        ),
+    )
+    monkeypatch.setattr(
+        accs,
+        "_read_keychain_blob",
+        lambda: json.dumps({"claudeAiOauth": {"accessToken": "sk-ant-oat01-LIVE-rotated-token"}}),
+    )
+    monkeypatch.setattr(accs, "_read_identity", lambda: {"oauthAccount": {"accountUuid": "uuid-boss"}})
     assert accs.current_account_name() == "cha"
 
 
 def test_current_account_name_uuid_ambiguous_prefers_last_switch_to(monkeypatch, tmp_path):
     """同一 uuid 命中多档（迁移/串号期）→ 优先 last_switch_to。"""
-    monkeypatch.setattr(accs, "ACCOUNTS_DIR", _make_account_dir(tmp_path, {
-        "cha": {"claudeAiOauth": {"accessToken": "a"}, "_meta": {"identity": {"oauthAccount": {"accountUuid": "dup"}}}},
-        "spx": {"claudeAiOauth": {"accessToken": "b"}, "_meta": {"identity": {"oauthAccount": {"accountUuid": "dup"}}}},
-    }))
-    monkeypatch.setattr(accs, "_read_keychain_blob",
-                        lambda: json.dumps({"claudeAiOauth": {"accessToken": "live-rotated"}}))
+    monkeypatch.setattr(
+        accs,
+        "ACCOUNTS_DIR",
+        _make_account_dir(
+            tmp_path,
+            {
+                "cha": {
+                    "claudeAiOauth": {"accessToken": "a"},
+                    "_meta": {"identity": {"oauthAccount": {"accountUuid": "dup"}}},
+                },
+                "spx": {
+                    "claudeAiOauth": {"accessToken": "b"},
+                    "_meta": {"identity": {"oauthAccount": {"accountUuid": "dup"}}},
+                },
+            },
+        ),
+    )
+    monkeypatch.setattr(
+        accs, "_read_keychain_blob", lambda: json.dumps({"claudeAiOauth": {"accessToken": "live-rotated"}})
+    )
     monkeypatch.setattr(accs, "_read_identity", lambda: {"oauthAccount": {"accountUuid": "dup"}})
     monkeypatch.setattr(accs, "_load_state", lambda: {"last_switch_to": "spx"})
     assert accs.current_account_name() == "spx"
@@ -1385,16 +1529,24 @@ def test_current_account_name_uuid_ambiguous_prefers_last_switch_to(monkeypatch,
 
 # ───────── save_current_account: 身份守卫（防串号）─────────
 
+
 def test_save_current_account_identity_guard_refuses_cross_account(monkeypatch, tmp_path):
     """目标档已绑 info，当前 keychain 是 boss → 拒绝覆盖，文件不动。"""
-    monkeypatch.setattr(accs, "ACCOUNTS_DIR", _make_account_dir(tmp_path, {
-        "spx": {"claudeAiOauth": {"accessToken": "old-info"},
-                "_meta": {"identity": {"oauthAccount": {"accountUuid": "uuid-info"}}}},
-    }))
-    monkeypatch.setattr(accs, "_read_keychain_blob",
-                        lambda: json.dumps({"claudeAiOauth": {"accessToken": "sk-boss"}}))
-    monkeypatch.setattr(accs, "_read_identity",
-                        lambda: {"oauthAccount": {"accountUuid": "uuid-boss"}})
+    monkeypatch.setattr(
+        accs,
+        "ACCOUNTS_DIR",
+        _make_account_dir(
+            tmp_path,
+            {
+                "spx": {
+                    "claudeAiOauth": {"accessToken": "old-info"},
+                    "_meta": {"identity": {"oauthAccount": {"accountUuid": "uuid-info"}}},
+                }
+            },
+        ),
+    )
+    monkeypatch.setattr(accs, "_read_keychain_blob", lambda: json.dumps({"claudeAiOauth": {"accessToken": "sk-boss"}}))
+    monkeypatch.setattr(accs, "_read_identity", lambda: {"oauthAccount": {"accountUuid": "uuid-boss"}})
     ok, msg = accs.save_current_account("spx")
     assert not ok and "refuse" in msg
     saved = json.loads(open(os.path.join(accs.ACCOUNTS_DIR, "spx.json")).read())
@@ -1403,14 +1555,29 @@ def test_save_current_account_identity_guard_refuses_cross_account(monkeypatch, 
 
 def test_save_current_account_guard_allows_same_account(monkeypatch, tmp_path):
     """同账号刷新覆盖自己的档 → 放行。"""
-    monkeypatch.setattr(accs, "ACCOUNTS_DIR", _make_account_dir(tmp_path, {
-        "cha": {"claudeAiOauth": {"accessToken": "old-boss"},
-                "_meta": {"identity": {"oauthAccount": {"accountUuid": "uuid-boss"}}}},
-    }))
-    monkeypatch.setattr(accs, "_read_keychain_blob",
-                        lambda: json.dumps({"claudeAiOauth": {"accessToken": "sk-new-boss", "subscriptionType": "team"}}))
-    monkeypatch.setattr(accs, "_read_identity",
-                        lambda: {"oauthAccount": {"accountUuid": "uuid-boss", "emailAddress": "boss@x.com"}, "userID": "u"})
+    monkeypatch.setattr(
+        accs,
+        "ACCOUNTS_DIR",
+        _make_account_dir(
+            tmp_path,
+            {
+                "cha": {
+                    "claudeAiOauth": {"accessToken": "old-boss"},
+                    "_meta": {"identity": {"oauthAccount": {"accountUuid": "uuid-boss"}}},
+                }
+            },
+        ),
+    )
+    monkeypatch.setattr(
+        accs,
+        "_read_keychain_blob",
+        lambda: json.dumps({"claudeAiOauth": {"accessToken": "sk-new-boss", "subscriptionType": "team"}}),
+    )
+    monkeypatch.setattr(
+        accs,
+        "_read_identity",
+        lambda: {"oauthAccount": {"accountUuid": "uuid-boss", "emailAddress": "boss@x.com"}, "userID": "u"},
+    )
     ok, msg = accs.save_current_account("cha")
     assert ok, msg
     saved = json.loads(open(os.path.join(accs.ACCOUNTS_DIR, "cha.json")).read())
@@ -1419,29 +1586,48 @@ def test_save_current_account_guard_allows_same_account(monkeypatch, tmp_path):
 
 def test_save_current_account_force_bypasses_guard(monkeypatch, tmp_path):
     """guard_identity=False 时允许改绑（手动 --force 场景）。"""
-    monkeypatch.setattr(accs, "ACCOUNTS_DIR", _make_account_dir(tmp_path, {
-        "spx": {"claudeAiOauth": {"accessToken": "old-info"},
-                "_meta": {"identity": {"oauthAccount": {"accountUuid": "uuid-info"}}}},
-    }))
-    monkeypatch.setattr(accs, "_read_keychain_blob",
-                        lambda: json.dumps({"claudeAiOauth": {"accessToken": "sk-boss"}}))
-    monkeypatch.setattr(accs, "_read_identity",
-                        lambda: {"oauthAccount": {"accountUuid": "uuid-boss"}})
+    monkeypatch.setattr(
+        accs,
+        "ACCOUNTS_DIR",
+        _make_account_dir(
+            tmp_path,
+            {
+                "spx": {
+                    "claudeAiOauth": {"accessToken": "old-info"},
+                    "_meta": {"identity": {"oauthAccount": {"accountUuid": "uuid-info"}}},
+                }
+            },
+        ),
+    )
+    monkeypatch.setattr(accs, "_read_keychain_blob", lambda: json.dumps({"claudeAiOauth": {"accessToken": "sk-boss"}}))
+    monkeypatch.setattr(accs, "_read_identity", lambda: {"oauthAccount": {"accountUuid": "uuid-boss"}})
     ok, _ = accs.save_current_account("spx", guard_identity=False)
     assert ok
 
 
 # ───────── resync_current_from_keychain（回收 CLI 轮换）─────────
 
+
 def test_resync_current_from_keychain_captures_rotation(monkeypatch, tmp_path):
-    monkeypatch.setattr(accs, "ACCOUNTS_DIR", _make_account_dir(tmp_path, {
-        "cha": {"claudeAiOauth": {"accessToken": "sk-ant-oat01-stale"},
-                "_meta": {"identity": {"oauthAccount": {"accountUuid": "uuid-boss"}}}},
-    }))
-    monkeypatch.setattr(accs, "_read_keychain_blob",
-                        lambda: json.dumps({"claudeAiOauth": {"accessToken": "sk-ant-oat01-FRESH-rotated"}}))
-    monkeypatch.setattr(accs, "_read_identity",
-                        lambda: {"oauthAccount": {"accountUuid": "uuid-boss"}})
+    monkeypatch.setattr(
+        accs,
+        "ACCOUNTS_DIR",
+        _make_account_dir(
+            tmp_path,
+            {
+                "cha": {
+                    "claudeAiOauth": {"accessToken": "sk-ant-oat01-stale"},
+                    "_meta": {"identity": {"oauthAccount": {"accountUuid": "uuid-boss"}}},
+                }
+            },
+        ),
+    )
+    monkeypatch.setattr(
+        accs,
+        "_read_keychain_blob",
+        lambda: json.dumps({"claudeAiOauth": {"accessToken": "sk-ant-oat01-FRESH-rotated"}}),
+    )
+    monkeypatch.setattr(accs, "_read_identity", lambda: {"oauthAccount": {"accountUuid": "uuid-boss"}})
     status, name = accs.resync_current_from_keychain()
     assert status == "resynced" and name == "cha"
     saved = json.loads(open(os.path.join(accs.ACCOUNTS_DIR, "cha.json")).read())
@@ -1450,14 +1636,21 @@ def test_resync_current_from_keychain_captures_rotation(monkeypatch, tmp_path):
 
 def test_resync_current_noop_when_already_synced(monkeypatch, tmp_path):
     same = "sk-ant-oat01-samesame-token-here"
-    monkeypatch.setattr(accs, "ACCOUNTS_DIR", _make_account_dir(tmp_path, {
-        "cha": {"claudeAiOauth": {"accessToken": same},
-                "_meta": {"identity": {"oauthAccount": {"accountUuid": "uuid-boss"}}}},
-    }))
-    monkeypatch.setattr(accs, "_read_keychain_blob",
-                        lambda: json.dumps({"claudeAiOauth": {"accessToken": same}}))
-    monkeypatch.setattr(accs, "_read_identity",
-                        lambda: {"oauthAccount": {"accountUuid": "uuid-boss"}})
+    monkeypatch.setattr(
+        accs,
+        "ACCOUNTS_DIR",
+        _make_account_dir(
+            tmp_path,
+            {
+                "cha": {
+                    "claudeAiOauth": {"accessToken": same},
+                    "_meta": {"identity": {"oauthAccount": {"accountUuid": "uuid-boss"}}},
+                }
+            },
+        ),
+    )
+    monkeypatch.setattr(accs, "_read_keychain_blob", lambda: json.dumps({"claudeAiOauth": {"accessToken": same}}))
+    monkeypatch.setattr(accs, "_read_identity", lambda: {"oauthAccount": {"accountUuid": "uuid-boss"}})
     status, name = accs.resync_current_from_keychain()
     assert status == "noop" and name == "cha"
 
@@ -1470,6 +1663,7 @@ def test_resync_current_noop_when_no_current(monkeypatch, tmp_path):
 
 
 # ───────── 跨进程凭证锁 ~/.claude.lock ─────────
+
 
 def test_claude_dir_lock_acquires_and_releases(monkeypatch, tmp_path):
     lock_dir = str(tmp_path / "claude.lock")

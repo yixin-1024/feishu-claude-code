@@ -8,12 +8,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import claude_context
 import qoder_runner
-from claude_context import (
-    build_claude_context_brief,
-    claude_memory_dir,
-    claude_project_slug,
-    link_claude_skills,
-)
+from claude_context import build_claude_context_brief, claude_memory_dir, claude_project_slug, link_claude_skills
 
 
 def _skill(root, name, desc="does things"):
@@ -35,8 +30,7 @@ def _fake_home(tmp_path, monkeypatch):
 
 
 def test_project_slug_matches_claude_code():
-    assert claude_project_slug("/Users/me/Desktop/workspace/payment/spx") == \
-        "-Users-me-Desktop-workspace-payment-spx"
+    assert claude_project_slug("/Users/me/Desktop/workspace/payment/spx") == "-Users-me-Desktop-workspace-payment-spx"
     assert claude_project_slug("/home/yixin/feishu-claude-code") == "-home-yixin-feishu-claude-code"
     assert claude_project_slug("/home/a/.b_c") == "-home-a--b-c"
 
@@ -47,16 +41,16 @@ def test_link_claude_skills_only_adds_what_qoder_cannot_see(tmp_path, monkeypatc
     _skill(claude / "skills", "bg-job")
     _skill(agents, "lark-im")
     (claude / "skills" / "lark-im").symlink_to(agents / "lark-im")  # 已在 ~/.agents/skills
-    (claude / "skills" / "_shared").mkdir()                          # 公共目录，不是 skill
-    (claude / "skills" / "notes").mkdir()                            # 没有 SKILL.md
+    (claude / "skills" / "_shared").mkdir()  # 公共目录，不是 skill
+    (claude / "skills" / "notes").mkdir()  # 没有 SKILL.md
     qroot = tmp_path / "qoder" / "skills"
-    _skill(qroot, "bg-job")                                          # 用户自己放的同名 qoder skill
+    _skill(qroot, "bg-job")  # 用户自己放的同名 qoder skill
 
     created = link_claude_skills(str(qroot))
 
     assert created == ["spxpay-config"]
     assert os.path.realpath(qroot / "spxpay-config") == os.path.realpath(claude / "skills" / "spxpay-config")
-    assert not (qroot / "bg-job").is_symlink()   # 不覆盖用户自己的
+    assert not (qroot / "bg-job").is_symlink()  # 不覆盖用户自己的
     assert not (qroot / "lark-im").exists()
     assert not (qroot / "_shared").exists()
     # 幂等
@@ -73,7 +67,7 @@ def test_brief_has_global_rules_project_rules_memory_and_project_skills(tmp_path
     sub.mkdir(parents=True)
     (proj / "CLAUDE.md").write_text("spx rules")
     (sub / "CLAUDE.md").write_text("svc rules")
-    (sub / "AGENTS.md").symlink_to(sub / "CLAUDE.md")   # qoder 会自己加载，不重复提示
+    (sub / "AGENTS.md").symlink_to(sub / "CLAUDE.md")  # qoder 会自己加载，不重复提示
     _skill(sub / ".claude" / "skills", "fullstack-feature-delivery", "端到端交付")
     mem = tmp_path / "home" / ".claude" / "projects" / claude_project_slug(str(sub)) / "memory"
     mem.mkdir(parents=True)
@@ -131,9 +125,14 @@ def test_qoder_runner_appends_brief_and_links_skills(tmp_path, monkeypatch):
             return b""
 
     class _In:
-        def write(self, d): pass
-        async def drain(self): pass
-        def close(self): pass
+        def write(self, d):
+            pass
+
+        async def drain(self):
+            pass
+
+        def close(self):
+            pass
 
     class _Proc:
         stdin, stdout, stderr, pid, returncode = _In(), _Out(), _Err(), 1, None
@@ -147,10 +146,11 @@ def test_qoder_runner_appends_brief_and_links_skills(tmp_path, monkeypatch):
         return _Proc()
 
     monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec)
-    asyncio.run(qoder_runner.run_qoder(
-        message="hi", cwd=str(tmp_path), append_system_prompt="LARK RULES",
-        config_dir=str(qhome),
-    ))
+    asyncio.run(
+        qoder_runner.run_qoder(
+            message="hi", cwd=str(tmp_path), append_system_prompt="LARK RULES", config_dir=str(qhome)
+        )
+    )
 
     cmd = captured["cmd"]
     prompt = cmd[cmd.index("--append-system-prompt") + 1]
@@ -176,9 +176,7 @@ def test_global_rules_expand_import_lines(tmp_path, monkeypatch):
     gm = claude / "global-memory"
     gm.mkdir()
     (gm / "MEMORY.md").write_text("- [称呼](feedback/call_user.md) — 叫 yixin")
-    (claude / "CLAUDE.md").write_text(
-        f"# 全局\n规则A\n\n@{gm / 'MEMORY.md'}\n\n```\n@{gm / 'MEMORY.md'}\n```\n"
-    )
+    (claude / "CLAUDE.md").write_text(f"# 全局\n规则A\n\n@{gm / 'MEMORY.md'}\n\n```\n@{gm / 'MEMORY.md'}\n```\n")
     cwd = tmp_path / "home" / "p"
     cwd.mkdir()
 
@@ -187,7 +185,7 @@ def test_global_rules_expand_import_lines(tmp_path, monkeypatch):
     assert "规则A" in brief
     assert "叫 yixin" in brief
     assert f"相对链接都相对 {gm}" in brief
-    assert brief.count("叫 yixin") == 1   # 代码块里的 @ 行不展开
+    assert brief.count("叫 yixin") == 1  # 代码块里的 @ 行不展开
 
 
 def test_imports_mode_skips_rules_body_but_keeps_global_memory(tmp_path, monkeypatch):
@@ -262,13 +260,13 @@ def test_codex_loaded_claude_mds_follows_codex_project_doc_rules(tmp_path, monke
     other = sub / "agents"
     other.mkdir(parents=True)
     (repo / ".git").mkdir()
-    (tmp_path / "CLAUDE.md").write_text("仓库外面的")    # git 根以上，codex 不读
+    (tmp_path / "CLAUDE.md").write_text("仓库外面的")  # git 根以上，codex 不读
     (repo / "CLAUDE.md").write_text("root")
     (sub / "CLAUDE.md").write_text("svc")
     (other / "CLAUDE.md").write_text("x")
-    (other / "AGENTS.md").write_text("y")               # 有 AGENTS.md 时 codex 读它，不读 CLAUDE.md
+    (other / "AGENTS.md").write_text("y")  # 有 AGENTS.md 时 codex 读它，不读 CLAUDE.md
 
-    assert codex_runner.codex_loaded_claude_mds(str(other)) == []   # 没配 fallback
+    assert codex_runner.codex_loaded_claude_mds(str(other)) == []  # 没配 fallback
 
     (codex_home / "config.toml").write_text('project_doc_fallback_filenames = ["CLAUDE.md"]\n')
     loaded = codex_runner.codex_loaded_claude_mds(str(other))
@@ -284,9 +282,15 @@ def test_codex_loaded_claude_mds_follows_codex_project_doc_rules(tmp_path, monke
 
 def _agent_profile(name, runner):
     from bot_config import Profile
+
     return Profile(
-        name=name, app_id="a", app_secret="b", platform="lark",
-        domain="https://open.larksuite.com", default_cwd="/tmp", runner=runner,
+        name=name,
+        app_id="a",
+        app_secret="b",
+        platform="lark",
+        domain="https://open.larksuite.com",
+        default_cwd="/tmp",
+        runner=runner,
         default_model="gpt-6.2-astra" if runner == "codex" else "gemini-4-neon",
     )
 
@@ -320,14 +324,20 @@ def test_agent_runner_gives_agy_full_brief_only_on_new_session(tmp_path, monkeyp
     monkeypatch.setattr(agent_runner, "run_agy", fake_agy)
     prof = _agent_profile("ctxtestgemini", "agy")
     for sid in (None, "conv"):
-        asyncio.run(agent_runner.run_agent(
-            profile=prof, runner="agy", message="hi", session_id=sid, cwd=str(cwd),
-            append_system_prompt="LARK PROMPT",
-        ))
+        asyncio.run(
+            agent_runner.run_agent(
+                profile=prof,
+                runner="agy",
+                message="hi",
+                session_id=sid,
+                cwd=str(cwd),
+                append_system_prompt="LARK PROMPT",
+            )
+        )
 
     first, later = seen
     assert first.startswith("LARK PROMPT") and "研究记忆索引" in first
-    assert "研究全局规矩" not in first          # memory 模式不贴全局规则正文
+    assert "研究全局规矩" not in first  # memory 模式不贴全局规则正文
     assert "研究记忆索引" not in later and str(research) in later
 
 
@@ -350,17 +360,11 @@ def test_agent_runner_codex_uses_claude_env_file_dir_and_full_on_app_server(tmp_
     prof.claude_env_file = str(env_file)
 
     monkeypatch.setenv("CTXTESTCODEX_CODEX_TRANSPORT", "app-server")
-    asyncio.run(agent_runner.run_agent(
-        profile=prof, runner="codex", message="hi", session_id="t1", cwd=str(cwd),
-    ))
+    asyncio.run(agent_runner.run_agent(profile=prof, runner="codex", message="hi", session_id="t1", cwd=str(cwd)))
     monkeypatch.setenv("CTXTESTCODEX_CODEX_TRANSPORT", "exec")
-    asyncio.run(agent_runner.run_agent(
-        profile=prof, runner="codex", message="hi", session_id="t1", cwd=str(cwd),
-    ))
+    asyncio.run(agent_runner.run_agent(profile=prof, runner="codex", message="hi", session_id="t1", cwd=str(cwd)))
     monkeypatch.setenv("CTXTESTCODEX_CLAUDE_CONTEXT", "off")
-    asyncio.run(agent_runner.run_agent(
-        profile=prof, runner="codex", message="hi", session_id=None, cwd=str(cwd),
-    ))
+    asyncio.run(agent_runner.run_agent(profile=prof, runner="codex", message="hi", session_id=None, cwd=str(cwd)))
 
     app_server, exec_resume, off = seen
     assert "研究全局规矩" in app_server and "研究记忆索引" in app_server

@@ -16,7 +16,7 @@ def strip_lark_mentions(text: str, mentions) -> str:
     """Remove Lark mention placeholders from text before sending it to agents."""
     if not text:
         return ""
-    for m in (mentions or []):
+    for m in mentions or []:
         key = getattr(m, "key", "") or ""
         if key:
             text = text.replace(key, "")

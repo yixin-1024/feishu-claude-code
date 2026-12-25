@@ -40,10 +40,7 @@ def test_parse_flat_json():
 
 def test_parse_dotenv():
     text = "ANTHROPIC_BASE_URL=https://x\nANTHROPIC_MODEL=foo\n# comment\n"
-    assert _parse_claude_env_text(text) == {
-        "ANTHROPIC_BASE_URL": "https://x",
-        "ANTHROPIC_MODEL": "foo",
-    }
+    assert _parse_claude_env_text(text) == {"ANTHROPIC_BASE_URL": "https://x", "ANTHROPIC_MODEL": "foo"}
 
 
 def test_parse_empty():
@@ -141,10 +138,7 @@ def test_extra_env_injected_and_model_overridden(monkeypatch):
         captured["cmd"] = list(args)
         captured["env"] = kwargs.get("env")
         return _FakeProc(
-            [
-                b'{"type":"system","session_id":"sid_1"}\n',
-                b'{"type":"result","session_id":"sid_1","result":"ok"}\n',
-            ]
+            [b'{"type":"system","session_id":"sid_1"}\n', b'{"type":"result","session_id":"sid_1","result":"ok"}\n']
         )
 
     monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec)
@@ -172,11 +166,7 @@ def test_no_extra_env_keeps_original_model(monkeypatch):
     async def fake_exec(*args, **kwargs):
         captured["cmd"] = list(args)
         captured["env"] = kwargs.get("env")
-        return _FakeProc(
-            [
-                b'{"type":"result","session_id":"s","result":"ok"}\n',
-            ]
-        )
+        return _FakeProc([b'{"type":"result","session_id":"s","result":"ok"}\n'])
 
     monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec)
     asyncio.run(run_claude("hi", model="claude-opus-4-6"))

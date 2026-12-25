@@ -2,6 +2,7 @@
 Integration tests for group chat functionality.
 Tests message handling, session isolation, and chat detection.
 """
+
 import os
 from unittest.mock import MagicMock
 
@@ -24,6 +25,7 @@ def session_store():
 
 
 # ── Test extract_chat_info ──────────────────────────────────
+
 
 def test_extract_chat_info_private_chat():
     """Test extracting chat info from private chat message"""
@@ -60,6 +62,7 @@ def test_extract_chat_info_group_chat():
 
 
 # ── Test session isolation ──────────────────────────────────
+
 
 @pytest.mark.asyncio
 async def test_session_isolation_private_vs_group(session_store):
@@ -113,6 +116,7 @@ async def test_multiple_users_in_same_group(session_store):
 
 
 # ── Test session operations with chat_id ──────────────────
+
 
 @pytest.mark.asyncio
 async def test_set_permission_mode_with_chat_id(session_store):

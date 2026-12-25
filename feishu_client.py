@@ -124,6 +124,7 @@ def _invalid_at_value(err: BaseException) -> str:
 def defuse_card_ats(card: dict, only_ids: set | None = None) -> dict:
     """整张卡 markdown 里的 @ 降成纯文字（返回新卡，不动原卡）。only_ids 同 literal_at_text。"""
     import card_ui
+
     card = copy.deepcopy(card)
     for el in card_ui.iter_elements((card.get("body") or {}).get("elements") or []):
         if el.get("tag") == "markdown" and isinstance(el.get("content"), str):
@@ -183,6 +184,7 @@ MESSAGE_GONE_CODES = frozenset({230011})
 
 def _is_table_limit_error(err: BaseException) -> bool:
     import card_ui
+
     return card_ui.is_table_limit_error(err)
 
 
@@ -241,6 +243,7 @@ def _sanitize_filename(name: str) -> str:
 # 设 LARK_CARD_MODE=v1 即可把卡片临时降级成 v1 schema 顶着，
 # 等官方修好 2.0 再切回 v2（默认），业务代码零改动。
 
+
 def _use_v1_card() -> bool:
     """是否把卡片降级成 v1 schema（默认否，用 2.0）"""
     return _card_mode() == "v1"
@@ -264,8 +267,7 @@ def _downgrade_button(btn: dict) -> dict:
         "type": btn.get("type", "default"),
     }
     if out["type"] not in ("default", "primary", "danger"):
-        out["type"] = "primary" if "primary" in out["type"] else (
-            "danger" if "danger" in out["type"] else "default")
+        out["type"] = "primary" if "primary" in out["type"] else ("danger" if "danger" in out["type"] else "default")
     if "size" in btn:
         out["size"] = btn["size"]
     value = _callback_value(btn)
@@ -288,8 +290,7 @@ def _downgrade_select(sel: dict) -> dict:
 
 
 # v1 能放进 action 行的交互元素
-_V1_ACTION_TAGS = {"button", "select_static", "overflow", "date_picker",
-                   "picker_time", "picker_datetime"}
+_V1_ACTION_TAGS = {"button", "select_static", "overflow", "date_picker", "picker_time", "picker_datetime"}
 
 
 def _downgrade_action_item(el: dict) -> dict:
@@ -307,7 +308,7 @@ def _downgrade_element(el: dict) -> list:
         # v1 无 flow 列布局：列里的按钮 / 下拉收拢成一个 action 行，其余元素逐个降级
         actions, others = [], []
         for col in el.get("columns", []):
-            for sub in (col.get("elements") or []):
+            for sub in col.get("elements") or []:
                 if sub.get("tag") in _V1_ACTION_TAGS:
                     actions.append(_downgrade_action_item(sub))
                 else:
@@ -330,10 +331,20 @@ def _downgrade_element(el: dict) -> list:
         return out
     if tag == "table":
         import card_ui
+
         text = card_ui.table_markdown(el)
         return [{"tag": "div", "text": {"tag": "lark_md", "content": text}}] if text else []
-    if tag in ("chart", "person", "person_list", "input", "multi_select_static",
-               "select_person", "multi_select_person", "checker", "select_img"):
+    if tag in (
+        "chart",
+        "person",
+        "person_list",
+        "input",
+        "multi_select_static",
+        "select_person",
+        "multi_select_person",
+        "checker",
+        "select_img",
+    ):
         return []  # v1 不认，降级时直接丢掉（v1 只是 2.0 故障时的保命模式）
     if tag == "hr":
         return [{"tag": "hr"}]
@@ -385,7 +396,7 @@ def _card_dict(content: str, loading: bool = False) -> dict:
             current_chunk = ""
 
             # 按换行符分割
-            lines = content.split('\n')
+            lines = content.split("\n")
 
             for line in lines:
                 # 如果单行就超过限制，强制截断
@@ -397,7 +408,7 @@ def _card_dict(content: str, loading: bool = False) -> dict:
 
                     # 强制分割长行
                     for i in range(0, len(line), MAX_CHUNK_SIZE):
-                        chunks.append(line[i:i + MAX_CHUNK_SIZE])
+                        chunks.append(line[i : i + MAX_CHUNK_SIZE])
                     continue
 
                 # 检查加上这行是否会超过限制
@@ -409,7 +420,7 @@ def _card_dict(content: str, loading: bool = False) -> dict:
                 else:
                     # 未超过限制，追加到当前块
                     if current_chunk:
-                        current_chunk += '\n' + line
+                        current_chunk += "\n" + line
                     else:
                         current_chunk = line
 
@@ -434,11 +445,26 @@ def _corner_title_row(title: str, corner: str) -> dict:
         "flex_mode": "none",
         "horizontal_spacing": "8px",
         "columns": [
-            {"tag": "column", "width": "weighted", "weight": 1, "vertical_align": "center",
-             "elements": [{"tag": "markdown", "content": normalize_lark_md(title)}]},
-            {"tag": "column", "width": "auto", "vertical_align": "center",
-             "elements": [{"tag": "markdown", "text_align": "right", "text_size": "notation",
-                           "content": normalize_lark_md(f"<font color='grey'>{corner}</font>")}]},
+            {
+                "tag": "column",
+                "width": "weighted",
+                "weight": 1,
+                "vertical_align": "center",
+                "elements": [{"tag": "markdown", "content": normalize_lark_md(title)}],
+            },
+            {
+                "tag": "column",
+                "width": "auto",
+                "vertical_align": "center",
+                "elements": [
+                    {
+                        "tag": "markdown",
+                        "text_align": "right",
+                        "text_size": "notation",
+                        "content": normalize_lark_md(f"<font color='grey'>{corner}</font>"),
+                    }
+                ],
+            },
         ],
     }
 
@@ -458,19 +484,19 @@ def _select_from_buttons(buttons: list[dict], spec: dict) -> tuple[dict | None, 
     for btn in buttons:
         value = btn.get("value") if isinstance(btn.get("value"), dict) else {}
         cmd = str(value.get("cmd") or "")
-        if (value.get("action") == "run_cmd" and prefix and cmd.startswith(prefix)
-                and cmd not in keep):
+        if value.get("action") == "run_cmd" and prefix and cmd.startswith(prefix) and cmd not in keep:
             picked.append((btn, cmd))
         else:
             rest.append(btn)
     if len(picked) < 2:
         return None, buttons
-    base = {k: v for k, v in picked[0][0]["value"].items()
-            if k in ("cid", "profile", "_cc_uid")}
+    base = {k: v for k, v in picked[0][0]["value"].items() if k in ("cid", "profile", "_cc_uid")}
     value = {"action": "run_cmd_select", "opts": [cmd for _, cmd in picked], **base}
     import card_ui
+
     dropdown = card_ui.select(
-        [(btn["text"], cmd) for btn, cmd in picked], value,
+        [(btn["text"], cmd) for btn, cmd in picked],
+        value,
         placeholder=spec.get("placeholder") or "请选择",
         initial=spec.get("initial") or "",
     )
@@ -483,8 +509,14 @@ def _card_json(content: str, loading: bool = False) -> str:
 
 
 class FeishuClient:
-    def __init__(self, client: lark.Client, app_id: str = "", app_secret: str = "",
-                 domain: str = "https://open.feishu.cn", label: str = ""):
+    def __init__(
+        self,
+        client: lark.Client,
+        app_id: str = "",
+        app_secret: str = "",
+        domain: str = "https://open.feishu.cn",
+        label: str = "",
+    ):
         self.client = client
         self._app_id = app_id
         self._app_secret = app_secret
@@ -518,21 +550,14 @@ class FeishuClient:
         # 抵消飞书对紧邻两次 message patch 偶发乱序/合并导致完成态卡片停在流式快照
         # （带 `⏱ 计时`）不翻完成态的问题。见 update_card_final。<=0 关闭。
         try:
-            self._FINAL_CONFIRM_DELAY = float(
-                os.getenv("LARK_CARD_FINAL_CONFIRM_DELAY", "0.6") or "0.6"
-            )
+            self._FINAL_CONFIRM_DELAY = float(os.getenv("LARK_CARD_FINAL_CONFIRM_DELAY", "0.6") or "0.6")
         except ValueError:
             self._FINAL_CONFIRM_DELAY = 0.6
 
     def _signed_action_value(self, value: dict, message_id: str) -> dict:
         """Sign a callback value and bind it to its intended user + card message."""
         user_id = value.get("_cc_uid", "") if isinstance(value, dict) else ""
-        return sign_action_value(
-            value,
-            self._app_secret,
-            user_id=user_id,
-            message_id=message_id,
-        )
+        return sign_action_value(value, self._app_secret, user_id=user_id, message_id=message_id)
 
     def _protect_card_elements(self, elements: list[dict], message_id: str) -> list[dict]:
         """Sign every callback value (buttons, dropdowns, form submits …) in an
@@ -584,8 +609,9 @@ class FeishuClient:
         """查这条 interactive 消息 update_card 之后的最终文本（没有则空串）。"""
         return self._card_text_cache.get(message_id, "")
 
-    def save_outbox(self, content: str, *, kind: str = "result", error: str = "",
-                    meta: dict | None = None) -> str | None:
+    def save_outbox(
+        self, content: str, *, kind: str = "result", error: str = "", meta: dict | None = None
+    ) -> str | None:
         """发送彻底失败时，把内容落到本 bot 的 outbox 文件，避免结果丢失。永不抛异常。"""
         return outbox.record(self.label, content, kind=kind, error=error, meta=meta)
 
@@ -614,6 +640,7 @@ class FeishuClient:
         def _fetch() -> str | None:
             import ssl
             import urllib.request
+
             ctx = ssl.create_default_context()
             token_body = json.dumps({"app_id": self._app_id, "app_secret": self._app_secret}).encode()
             token_req = urllib.request.Request(
@@ -625,8 +652,7 @@ class FeishuClient:
             with urllib.request.urlopen(token_req, context=ctx, timeout=10) as r:
                 token = json.loads(r.read())["tenant_access_token"]
             info_req = urllib.request.Request(
-                f"{self._domain}/open-apis/bot/v3/info",
-                headers={"Authorization": f"Bearer {token}"},
+                f"{self._domain}/open-apis/bot/v3/info", headers={"Authorization": f"Bearer {token}"}
             )
             with urllib.request.urlopen(info_req, context=ctx, timeout=10) as r:
                 data = json.loads(r.read())
@@ -678,19 +704,26 @@ class FeishuClient:
                     raise
                 if _is_invalid_at_error(e):
                     # 同上：卡片里 @ 了 Lark 不认的 id，要先把它降成纯文字（_patch_capping_tables）
-                    print(f"[retry] {op} 卡片里有无效的 @（{_invalid_at_value(e) or '?'}），"
-                          "原样重发没用，不再重试", flush=True)
+                    print(
+                        f"[retry] {op} 卡片里有无效的 @（{_invalid_at_value(e) or '?'}），原样重发没用，不再重试",
+                        flush=True,
+                    )
                     raise
                 # 带上是哪个 bot、这一次等了多久：13 个 bot 分属 Lark / 飞书两个域名，日志里只有
                 # 「update 第 1 次失败: ConnectTimeout」的话，分不清是哪边的网络、卡了几秒。
                 who = f"[{self.label}] " if getattr(self, "label", "") else ""
                 took = f"（{time.monotonic() - t_attempt:.1f}s）"
                 if attempt < max_retries:
-                    print(f"[retry] {who}{op} 第 {attempt + 1} 次失败{took}，{delay:.1f}s 后重试: {_err_desc(e)}", flush=True)
+                    print(
+                        f"[retry] {who}{op} 第 {attempt + 1} 次失败{took}，{delay:.1f}s 后重试: {_err_desc(e)}",
+                        flush=True,
+                    )
                     await asyncio.sleep(delay)
                     delay *= 2  # 指数退避
                 else:
-                    print(f"[retry] {who}{op} 已达最大重试次数 {max_retries + 1}，放弃{took}: {_err_desc(e)}", flush=True)
+                    print(
+                        f"[retry] {who}{op} 已达最大重试次数 {max_retries + 1}，放弃{took}: {_err_desc(e)}", flush=True
+                    )
 
         raise last_error
 
@@ -735,8 +768,10 @@ class FeishuClient:
                 if ids is None:
                     return False  # 整张卡的 @ 都降了还被拒：不是 @ 的问题，救不了
                 ids = ids | {bad} if (bad and bad not in ids and len(ids) < 3) else None
-            print(f"[card] 卡片里有无效的 @（{bad or '?'}），"
-                  f"{'这个 id' if ids else '整张卡'}的 @ 降成纯文字后重发", flush=True)
+            print(
+                f"[card] 卡片里有无效的 @（{bad or '?'}），{'这个 id' if ids else '整张卡'}的 @ 降成纯文字后重发",
+                flush=True,
+            )
             self._at_defused.pop(message_id, None)
             self._remember_bounded(self._at_defused, message_id, ids)
             return True
@@ -752,6 +787,7 @@ class FeishuClient:
         """按这张卡被拒时记下的毛病改内容：表格太多的减表格，@ 无效的降成纯文字。"""
         if message_id in self._table_capped:
             import card_ui
+
             card = card_ui.cap_tables(card)
         if message_id in self._at_defused:
             card = defuse_card_ats(card, self._at_defused[message_id])
@@ -850,11 +886,7 @@ class FeishuClient:
             req = (
                 PatchMessageRequest.builder()
                 .message_id(message_id)
-                .request_body(
-                    PatchMessageRequestBody.builder()
-                    .content(_card_json(content, loading=False))
-                    .build()
-                )
+                .request_body(PatchMessageRequestBody.builder().content(_card_json(content, loading=False)).build())
                 .build()
             )
             resp = await self.client.im.v1.message.apatch(req)
@@ -866,8 +898,7 @@ class FeishuClient:
         except Exception as e:
             if not _is_invalid_at_error(e):
                 raise
-            print(f"[card] 卡片里有无效的 @（{_invalid_at_value(e) or '?'}），"
-                  "@ 降成纯文字后重发", flush=True)
+            print(f"[card] 卡片里有无效的 @（{_invalid_at_value(e) or '?'}），@ 降成纯文字后重发", flush=True)
             content = literal_at_text(content)
             await self._retry_with_backoff(_update, max_retries=3)
         self._remember_card_text(message_id, content)
@@ -905,6 +936,7 @@ class FeishuClient:
         body = dict(card.get("body") or {})
         elements = self._protect_card_elements(body.get("elements") or [], message_id)
         import card_ui
+
         for el in card_ui.iter_elements(elements):
             if el.get("tag") == "markdown" and isinstance(el.get("content"), str):
                 el["content"] = normalize_lark_md(el["content"])
@@ -960,32 +992,30 @@ class FeishuClient:
     # + 递增 sequence（客户端本地打字机）→ card.settings 关流式恢复交互。
     # 参考 GabrielZhu123456/feishu-claude-code 的实现，适配本仓库的 message_id 路由。
 
-    async def _create_streaming_card(self, open_id: str = "", reply_to: str = "",
-                                     element_id: str = "md_stream") -> str:
+    async def _create_streaming_card(self, open_id: str = "", reply_to: str = "", element_id: str = "md_stream") -> str:
         """建 CardKit 流式卡并发送/回复，登记后返回 message_id。"""
         from lark_oapi.api.cardkit.v1.model import CreateCardRequest, CreateCardRequestBody
 
-        card_json = json.dumps({
-            "schema": "2.0",
-            "config": {
-                "streaming_mode": True,
-                "streaming_config": {
-                    "print_frequency_ms": {"default": 30},
-                    "print_step": {"default": 2},
-                    "print_strategy": "fast",
+        card_json = json.dumps(
+            {
+                "schema": "2.0",
+                "config": {
+                    "streaming_mode": True,
+                    "streaming_config": {
+                        "print_frequency_ms": {"default": 30},
+                        "print_step": {"default": 2},
+                        "print_strategy": "fast",
+                    },
                 },
+                "body": {"elements": [{"tag": "markdown", "element_id": element_id, "content": "⏳ 思考中..."}]},
             },
-            "body": {"elements": [
-                {"tag": "markdown", "element_id": element_id, "content": "⏳ 思考中..."},
-            ]},
-        }, ensure_ascii=False)
+            ensure_ascii=False,
+        )
 
         async def _create():
             req = (
                 CreateCardRequest.builder()
-                .request_body(
-                    CreateCardRequestBody.builder().type("card_json").data(card_json).build()
-                )
+                .request_body(CreateCardRequestBody.builder().type("card_json").data(card_json).build())
                 .build()
             )
             resp = await self.client.cardkit.v1.card.acreate(req)
@@ -999,18 +1029,17 @@ class FeishuClient:
         dedup = _dedup_id()
         if reply_to:
             msg_id = await self._retry_with_backoff(
-                lambda: self._send_card_entity(card_ref, reply_to=reply_to, dedup=dedup),
-                max_retries=2)
+                lambda: self._send_card_entity(card_ref, reply_to=reply_to, dedup=dedup), max_retries=2
+            )
         else:
             msg_id = await self._retry_with_backoff(
-                lambda: self._send_card_entity(card_ref, open_id=open_id, dedup=dedup),
-                max_retries=2)
+                lambda: self._send_card_entity(card_ref, open_id=open_id, dedup=dedup), max_retries=2
+            )
 
         self._register_streaming(msg_id, card_id, element_id)
         return msg_id
 
-    async def _send_card_entity(self, card_ref: str, open_id: str = "", reply_to: str = "",
-                                dedup: str = "") -> str:
+    async def _send_card_entity(self, card_ref: str, open_id: str = "", reply_to: str = "", dedup: str = "") -> str:
         """把已建好的卡片实体作为消息发出（主动发或回复）。dedup：见 _dedup_id。"""
         dedup = dedup or _dedup_id()
         if reply_to:
@@ -1018,8 +1047,7 @@ class FeishuClient:
                 ReplyMessageRequest.builder()
                 .message_id(reply_to)
                 .request_body(
-                    ReplyMessageRequestBody.builder().msg_type("interactive").content(card_ref)
-                    .uuid(dedup).build()
+                    ReplyMessageRequestBody.builder().msg_type("interactive").content(card_ref).uuid(dedup).build()
                 )
                 .build()
             )
@@ -1032,8 +1060,11 @@ class FeishuClient:
             .receive_id_type("open_id")
             .request_body(
                 CreateMessageRequestBody.builder()
-                .receive_id(open_id).msg_type("interactive").content(card_ref)
-                .uuid(dedup).build()
+                .receive_id(open_id)
+                .msg_type("interactive")
+                .content(card_ref)
+                .uuid(dedup)
+                .build()
             )
             .build()
         )
@@ -1044,10 +1075,8 @@ class FeishuClient:
 
     async def _stream_update_text(self, message_id: str, content: str):
         """流式更新文本（全量内容 + 递增 sequence）。"""
-        from lark_oapi.api.cardkit.v1.model import (
-            ContentCardElementRequest,
-            ContentCardElementRequestBody,
-        )
+        from lark_oapi.api.cardkit.v1.model import ContentCardElementRequest, ContentCardElementRequestBody
+
         nxt = self._next_seq(message_id)
         if not nxt:
             return
@@ -1059,9 +1088,7 @@ class FeishuClient:
                 ContentCardElementRequest.builder()
                 .card_id(card_id)
                 .element_id(element_id)
-                .request_body(
-                    ContentCardElementRequestBody.builder().content(content).sequence(seq).build()
-                )
+                .request_body(ContentCardElementRequestBody.builder().content(content).sequence(seq).build())
                 .build()
             )
             resp = await self.client.cardkit.v1.card_element.acontent(req)
@@ -1070,8 +1097,7 @@ class FeishuClient:
 
         await self._retry_with_backoff(_update, max_retries=1)
 
-    async def finalize_streaming_card(self, message_id: str, buttons: list[dict] | None = None,
-                                      flow: bool = False):
+    async def finalize_streaming_card(self, message_id: str, buttons: list[dict] | None = None, flow: bool = False):
         """关闭流式模式（恢复交互/转发），可选追加按钮，然后注销登记。
 
         非流式卡或未登记的 message_id：no-op。永不抛异常——收尾失败不该影响主流程。
@@ -1082,6 +1108,7 @@ class FeishuClient:
         card_id = st["card_id"]
         try:
             from lark_oapi.api.cardkit.v1.model import SettingsCardRequest, SettingsCardRequestBody
+
             st["seq"] += 1
             seq = st["seq"]
 
@@ -1106,41 +1133,45 @@ class FeishuClient:
             if buttons:
                 st["seq"] += 1
                 await self._streaming_add_buttons(
-                    card_id, buttons, flow=flow, sequence=st["seq"], message_id=message_id,
+                    card_id, buttons, flow=flow, sequence=st["seq"], message_id=message_id
                 )
         except Exception as e:
             print(f"[cardkit] finalize 失败 msg={message_id[:12]}: {e}", flush=True)
         finally:
             self._streaming_cards.pop(message_id, None)
 
-    async def _streaming_add_buttons(self, card_id: str, buttons: list[dict], flow: bool = False,
-                                     sequence: int = 1, message_id: str = ""):
+    async def _streaming_add_buttons(
+        self, card_id: str, buttons: list[dict], flow: bool = False, sequence: int = 1, message_id: str = ""
+    ):
         """流式结束后给卡片追加按钮元素。sequence 为必填（缺则 99992402 校验失败）。"""
-        from lark_oapi.api.cardkit.v1.model import (
-            CreateCardElementRequest,
-            CreateCardElementRequestBody,
-        )
+        from lark_oapi.api.cardkit.v1.model import CreateCardElementRequest, CreateCardElementRequestBody
+
         btn_elements = []
         for i, btn in enumerate(buttons):
             signed_value = self._signed_action_value(btn["value"], message_id)
-            btn_elements.append({
-                "tag": "button",
-                "text": {"tag": "plain_text", "content": btn["text"]},
-                "type": "default",
-                "size": "small",
-                "name": f"btn_{i}",
-                "value": signed_value,
-                "behaviors": [{"type": "callback", "value": signed_value}],
-            })
+            btn_elements.append(
+                {
+                    "tag": "button",
+                    "text": {"tag": "plain_text", "content": btn["text"]},
+                    "type": "default",
+                    "size": "small",
+                    "name": f"btn_{i}",
+                    "value": signed_value,
+                    "behaviors": [{"type": "callback", "value": signed_value}],
+                }
+            )
         if not btn_elements:
             return
         if len(btn_elements) == 1 and not flow:
             new_elements = [btn_elements[0]]
         else:
-            new_elements = [{
-                "tag": "column_set", "flex_mode": "flow",
-                "columns": [{"tag": "column", "width": "auto", "elements": [b]} for b in btn_elements],
-            }]
+            new_elements = [
+                {
+                    "tag": "column_set",
+                    "flex_mode": "flow",
+                    "columns": [{"tag": "column", "width": "auto", "elements": [b]} for b in btn_elements],
+                }
+            ]
         # SDK 1.5.3：elements 是「元素列表的 JSON 字符串」，type=append 追加到卡片末尾
         elements_json = json.dumps(new_elements, ensure_ascii=False)
 
@@ -1165,25 +1196,17 @@ class FeishuClient:
 
     async def download_image(self, message_id: str, image_key: str) -> str:
         """下载飞书图片到临时文件，返回本地路径（不阻塞事件循环）"""
-        return await asyncio.to_thread(
-            self._download_resource_sync, message_id, image_key, "image", ""
-        )
+        return await asyncio.to_thread(self._download_resource_sync, message_id, image_key, "image", "")
 
-    async def download_file(
-        self, message_id: str, file_key: str, msg_type: str = "file", file_name: str = "",
-    ) -> str:
+    async def download_file(self, message_id: str, file_key: str, msg_type: str = "file", file_name: str = "") -> str:
         """下载飞书文件/音频/视频到临时文件，返回本地路径。
 
         msg_type: 原始消息类型（file/audio/media/sticker/image），决定 API 的 type 参数
         file_name: 原始文件名（用于保留后缀和可读性）
         """
-        return await asyncio.to_thread(
-            self._download_resource_sync, message_id, file_key, msg_type, file_name
-        )
+        return await asyncio.to_thread(self._download_resource_sync, message_id, file_key, msg_type, file_name)
 
-    def _download_resource_sync(
-        self, message_id: str, resource_key: str, msg_type: str, file_name: str,
-    ) -> str:
+    def _download_resource_sync(self, message_id: str, resource_key: str, msg_type: str, file_name: str) -> str:
         """同步下载逻辑，在线程池中执行。统一处理 image/file/audio/media。"""
         import ssl
         import urllib.request
@@ -1216,9 +1239,7 @@ class FeishuClient:
         else:
             # 无 file_name 时用 msg_type 作前缀；图片后缀根据 Content-Type 确定
             default_ext = ".jpg" if api_type == "image" else ".bin"
-            tmp_path = os.path.join(
-                tmp_dir, f"feishu-{msg_type}-{uuid.uuid4().hex[:8]}{default_ext}"
-            )
+            tmp_path = os.path.join(tmp_dir, f"feishu-{msg_type}-{uuid.uuid4().hex[:8]}{default_ext}")
 
         with urllib.request.urlopen(req, context=ctx, timeout=30) as r:
             if api_type == "image" and not file_name:
@@ -1246,13 +1267,13 @@ class FeishuClient:
     @staticmethod
     def _find_ffmpeg() -> str:
         import shutil
+
         # launchd / systemd 环境的 PATH 往往很窄（没有 homebrew、也可能没有
         # /usr/local/bin），按常见安装位置兜底：前两条 macOS，后两条 Linux 发行版包。
         found = shutil.which("ffmpeg")
         if found:
             return found
-        for cand in ("/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg",
-                     "/usr/bin/ffmpeg", "/snap/bin/ffmpeg"):
+        for cand in ("/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg", "/usr/bin/ffmpeg", "/snap/bin/ffmpeg"):
             if os.path.exists(cand):
                 return cand
         raise RuntimeError("未找到 ffmpeg（语音转写需要它把 opus 解码成 pcm）")
@@ -1266,9 +1287,24 @@ class FeishuClient:
         import uuid
 
         proc = subprocess.run(
-            [self._find_ffmpeg(), "-y", "-loglevel", "error",
-             "-i", audio_path, "-f", "s16le", "-ar", "16000", "-ac", "1", "-"],
-            capture_output=True, timeout=30, check=False,
+            [
+                self._find_ffmpeg(),
+                "-y",
+                "-loglevel",
+                "error",
+                "-i",
+                audio_path,
+                "-f",
+                "s16le",
+                "-ar",
+                "16000",
+                "-ac",
+                "1",
+                "-",
+            ],
+            capture_output=True,
+            timeout=30,
+            check=False,
         )
         if proc.returncode != 0 or not proc.stdout:
             raise RuntimeError(f"ffmpeg 解码失败: {proc.stderr.decode(errors='replace')[:200]}")
@@ -1292,21 +1328,13 @@ class FeishuClient:
         else:
             fid = fid[:16]
 
-        body = json.dumps({
-            "speech": {"speech": speech_b64},
-            "config": {
-                "file_id": fid,
-                "format": "pcm",
-                "engine_type": "16k_auto",
-            },
-        }).encode()
+        body = json.dumps(
+            {"speech": {"speech": speech_b64}, "config": {"file_id": fid, "format": "pcm", "engine_type": "16k_auto"}}
+        ).encode()
         req = urllib.request.Request(
             f"{self._domain}/open-apis/speech_to_text/v1/speech/file_recognize",
             data=body,
-            headers={
-                "Authorization": f"Bearer {token}",
-                "Content-Type": "application/json",
-            },
+            headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
             method="POST",
         )
         with urllib.request.urlopen(req, context=ctx, timeout=30) as r:
@@ -1320,13 +1348,13 @@ class FeishuClient:
         """通过 GET /im/v1/messages/{id} 拿这条消息所在的 thread_id（话题群里专用）。
         用于 /spawn 兜底：dispatcher Claude 偶尔会把 anchor 的 message_id 当 thread_id 传过来，
         我们识别出 om_xxx 形式后调本方法换成真正的 omt_xxx。"""
+
         def _http() -> str:
             import ssl
             import urllib.request
+
             ctx = ssl.create_default_context()
-            token_body = json.dumps({
-                "app_id": self._app_id, "app_secret": self._app_secret
-            }).encode()
+            token_body = json.dumps({"app_id": self._app_id, "app_secret": self._app_secret}).encode()
             token_req = urllib.request.Request(
                 f"{self._domain}/open-apis/auth/v3/tenant_access_token/internal",
                 data=token_body,
@@ -1336,8 +1364,7 @@ class FeishuClient:
             with urllib.request.urlopen(token_req, context=ctx, timeout=30) as r:
                 token = json.loads(r.read())["tenant_access_token"]
             req = urllib.request.Request(
-                f"{self._domain}/open-apis/im/v1/messages/{message_id}",
-                headers={"Authorization": f"Bearer {token}"},
+                f"{self._domain}/open-apis/im/v1/messages/{message_id}", headers={"Authorization": f"Bearer {token}"}
             )
             with urllib.request.urlopen(req, context=ctx, timeout=30) as r:
                 data = json.loads(r.read())
@@ -1353,15 +1380,15 @@ class FeishuClient:
 
         返回 (是否在群, 说明)。Lark 回非 0 code（群不存在 / id 非法 / 无权限）按「不在群」
         处理并把 code+msg 带回去 —— 调用方要 fail-closed；网络异常照常抛出。"""
+
         def _http() -> tuple[bool, str]:
             import ssl
             import urllib.error
             import urllib.parse
             import urllib.request
+
             ctx = ssl.create_default_context()
-            token_body = json.dumps({
-                "app_id": self._app_id, "app_secret": self._app_secret
-            }).encode()
+            token_body = json.dumps({"app_id": self._app_id, "app_secret": self._app_secret}).encode()
             token_req = urllib.request.Request(
                 f"{self._domain}/open-apis/auth/v3/tenant_access_token/internal",
                 data=token_body,
@@ -1371,8 +1398,7 @@ class FeishuClient:
             with urllib.request.urlopen(token_req, context=ctx, timeout=15) as r:
                 token = json.loads(r.read())["tenant_access_token"]
             req = urllib.request.Request(
-                f"{self._domain}/open-apis/im/v1/chats/"
-                f"{urllib.parse.quote(chat_id, safe='')}/members/is_in_chat",
+                f"{self._domain}/open-apis/im/v1/chats/{urllib.parse.quote(chat_id, safe='')}/members/is_in_chat",
                 headers={"Authorization": f"Bearer {token}"},
             )
             try:
@@ -1392,7 +1418,7 @@ class FeishuClient:
         return await asyncio.to_thread(_http)
 
     async def list_thread_messages(
-        self, thread_id: str, limit: int = 200, tail: bool = False, stop_at: str = "",
+        self, thread_id: str, limit: int = 200, tail: bool = False, stop_at: str = ""
     ) -> list:
         """列出话题里的消息，返回 Message 对象列表，按创建时间升序。
 
@@ -1470,15 +1496,10 @@ class FeishuClient:
         missing = [i for i in ids if i not in self._name_cache]
 
         for chunk_start in range(0, len(missing), 50):  # 接口单次上限 50
-            chunk = missing[chunk_start:chunk_start + 50]
+            chunk = missing[chunk_start : chunk_start + 50]
 
             def _fetch(c=chunk):
-                req = (
-                    BatchUserRequest.builder()
-                    .user_ids(c)
-                    .user_id_type("open_id")
-                    .build()
-                )
+                req = BatchUserRequest.builder().user_ids(c).user_id_type("open_id").build()
                 return self.client.contact.v3.user.batch(req)
 
             try:
@@ -1513,13 +1534,22 @@ class FeishuClient:
 
         return result
 
-    async def update_card_with_buttons(self, message_id: str, content: str, buttons: list[dict],
-                                      flow: bool = False, corner: str = "", after: str = "",
-                                      *, head: dict | None = None, summary: str = "",
-                                      body: list[dict] | None = None,
-                                      select: dict | None = None,
-                                      lead: list[dict] | None = None,
-                                      trail: list[dict] | None = None):
+    async def update_card_with_buttons(
+        self,
+        message_id: str,
+        content: str,
+        buttons: list[dict],
+        flow: bool = False,
+        corner: str = "",
+        after: str = "",
+        *,
+        head: dict | None = None,
+        summary: str = "",
+        body: list[dict] | None = None,
+        select: dict | None = None,
+        lead: list[dict] | None = None,
+        trail: list[dict] | None = None,
+    ):
         """更新卡片内容并附加操作按钮。flow=True 时横排自动换行，False 时竖排。
 
         corner：非空时把 content 第一行当标题，标题右边放这行灰色小字（/all 的刷新时间）。
@@ -1550,8 +1580,11 @@ class FeishuClient:
         if body is not None:
             base = {"schema": "2.0", "body": {"elements": copy.deepcopy(body)}}
         else:
-            base = _card_dict(content) if (content.strip() or not title_row) else {
-                "schema": "2.0", "body": {"elements": []}}
+            base = (
+                _card_dict(content)
+                if (content.strip() or not title_row)
+                else {"schema": "2.0", "body": {"elements": []}}
+            )
         if title_row:
             base["body"]["elements"].insert(0, title_row)
         if lead:
@@ -1620,11 +1653,7 @@ class FeishuClient:
             req = (
                 PatchMessageRequest.builder()
                 .message_id(message_id)
-                .request_body(
-                    PatchMessageRequestBody.builder()
-                    .content(card_content)
-                    .build()
-                )
+                .request_body(PatchMessageRequestBody.builder().content(card_content).build())
                 .build()
             )
             resp = await self.client.im.v1.message.apatch(req)
@@ -1649,20 +1678,13 @@ class FeishuClient:
         for el in elements:
             if isinstance(el, dict) and el.get("tag") == "markdown":
                 el["content"] = normalize_lark_md(el.get("content") or "")
-        card_content = _serialize_card({
-            "schema": "2.0",
-            "body": {"elements": elements},
-        })
+        card_content = _serialize_card({"schema": "2.0", "body": {"elements": elements}})
 
         async def _update():
             req = (
                 PatchMessageRequest.builder()
                 .message_id(message_id)
-                .request_body(
-                    PatchMessageRequestBody.builder()
-                    .content(card_content)
-                    .build()
-                )
+                .request_body(PatchMessageRequestBody.builder().content(card_content).build())
                 .build()
             )
             resp = await self.client.im.v1.message.apatch(req)
@@ -1712,9 +1734,7 @@ class FeishuClient:
 
         return await self._retry_with_backoff(_reply, max_retries=2)
 
-    async def reply_post(
-        self, message_id: str, title: str, body_text: str,
-    ) -> str:
+    async def reply_post(self, message_id: str, title: str, body_text: str) -> str:
         """post（富文本）格式 reply 一条已有消息。同 thread / reply 链下挂。
 
         用于 inbox case session：同一 case 后续派单都 reply 到首条顶楼下，
@@ -1724,12 +1744,7 @@ class FeishuClient:
         正文和标题里的 <at> 按字面显示（见 literal_at_text），不会 @ 到人。
         """
         line: list[dict] = [{"tag": "text", "text": literal_at_text(body_text)}]
-        content_payload = {
-            "zh_cn": {
-                "title": literal_at_text(title),
-                "content": [line],
-            }
-        }
+        content_payload = {"zh_cn": {"title": literal_at_text(title), "content": [line]}}
 
         dedup = _dedup_id()
 
@@ -1753,9 +1768,7 @@ class FeishuClient:
 
         return await self._retry_with_backoff(_do, max_retries=2)
 
-    async def send_post_to_chat(
-        self, chat_id: str, title: str, body_text: str, mention_open_id: str = "",
-    ) -> str:
+    async def send_post_to_chat(self, chat_id: str, title: str, body_text: str, mention_open_id: str = "") -> str:
         """往群里发一条 post（富文本）顶楼消息，可选 @ 一个 user。
 
         话题群（dispatch group）里把它当 anchor 用：返回的 message_id 是 om_xxx，
@@ -1770,12 +1783,7 @@ class FeishuClient:
             line.append({"tag": "text", "text": " "})
         line.append({"tag": "text", "text": literal_at_text(body_text)})
 
-        content_payload = {
-            "zh_cn": {
-                "title": literal_at_text(title),
-                "content": [line],
-            }
-        }
+        content_payload = {"zh_cn": {"title": literal_at_text(title), "content": [line]}}
         dedup = _dedup_id()
 
         async def _post():

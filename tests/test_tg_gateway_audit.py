@@ -26,12 +26,18 @@ from dispatcher import extract_chat_info
 
 # ── fixtures ────────────────────────────────────────────────
 
-def _bot(*, users=("777",), groups=("-100123", "-100999"), bot_id=42,
-         username="spx_bot", **profile_kw) -> BotInstance:
+
+def _bot(*, users=("777",), groups=("-100123", "-100999"), bot_id=42, username="spx_bot", **profile_kw) -> BotInstance:
     profile = Profile(
-        name="tg", app_id="42", app_secret="42:secret", platform="telegram",
-        domain="https://api.telegram.org", default_cwd="/tmp", bot_token="42:secret",
-        allowed_open_ids=set(users), allowed_group_chat_ids=set(groups),
+        name="tg",
+        app_id="42",
+        app_secret="42:secret",
+        platform="telegram",
+        domain="https://api.telegram.org",
+        default_cwd="/tmp",
+        bot_token="42:secret",
+        allowed_open_ids=set(users),
+        allowed_group_chat_ids=set(groups),
         **profile_kw,
     )
     bot = BotInstance(profile)
@@ -74,19 +80,18 @@ def _poller(bot, batches, started_at=1700000000):
     async def on_message(b, ev):  # pragma: no cover — 只取协程不真跑
         pass
 
-    poller = gw.TgPoller(bot, submit=submit, on_message=on_message,
-                         touch=lambda: None, started_at=started_at)
+    poller = gw.TgPoller(bot, submit=submit, on_message=on_message, touch=lambda: None, started_at=started_at)
     return poller, submitted
 
 
 def _texts(bot, thread_id):
     return [
-        (m.chat_id, json.loads(m.body.content).get("text", ""))
-        for m in bot.feishu.buffer.thread_messages(thread_id)
+        (m.chat_id, json.loads(m.body.content).get("text", "")) for m in bot.feishu.buffer.thread_messages(thread_id)
     ]
 
 
 # ── BUG 1：合成 thread id 没带 chat 作用域 → 跨群串上下文 ──────
+
 
 def test_bug_forum_topic_thread_id_is_not_chat_scoped():
     """两个不同群的 topic 7 都被翻成 thread `f7`。
@@ -100,22 +105,31 @@ def test_bug_forum_topic_thread_id_is_not_chat_scoped():
     是常态而不是巧合。
     """
     bot = _bot()
-    a = gw.build_event(bot, _msg(
-        message_id=11, chat={"id": -100123, "type": "supergroup"},
-        text="A 群机密：prod db 密码是 hunter2",
-        is_topic_message=True, message_thread_id=7,
-    ))
-    b = gw.build_event(bot, _msg(
-        message_id=12, chat={"id": -100999, "type": "supergroup"},
-        text="@spx_bot B 群随便问点别的",
-        is_topic_message=True, message_thread_id=7,
-    ))
+    a = gw.build_event(
+        bot,
+        _msg(
+            message_id=11,
+            chat={"id": -100123, "type": "supergroup"},
+            text="A 群机密：prod db 密码是 hunter2",
+            is_topic_message=True,
+            message_thread_id=7,
+        ),
+    )
+    b = gw.build_event(
+        bot,
+        _msg(
+            message_id=12,
+            chat={"id": -100999, "type": "supergroup"},
+            text="@spx_bot B 群随便问点别的",
+            is_topic_message=True,
+            message_thread_id=7,
+        ),
+    )
     assert a.event.message.thread_id != b.event.message.thread_id, (
         f"两个群的 topic 7 拿到同一个 thread id: {a.event.message.thread_id}"
     )
     # 期望：B 群那条 thread 里只看得到 B 群的消息
-    leaked = [t for chat, t in _texts(bot, b.event.message.thread_id)
-              if chat != "-100999"]
+    leaked = [t for chat, t in _texts(bot, b.event.message.thread_id) if chat != "-100999"]
     assert leaked == [], f"B 群 session 里混进了别的群的消息: {leaked}"
 
 
@@ -131,20 +145,28 @@ def test_dispatch_child_thread_id_is_chat_scoped():
     bot = _bot()
     for chat in ("-100123", "-100999"):
         bot.feishu.buffer.record(
-            message_id=f"{chat}:80", chat_id=chat,
+            message_id=f"{chat}:80",
+            chat_id=chat,
             thread_id=new_thread_id(chat, 80),
-            user_id="42", is_bot=True, content='{"text": "%s 的子会话顶楼"}' % chat,
+            user_id="42",
+            is_bot=True,
+            content='{"text": "%s 的子会话顶楼"}' % chat,
         )
-    ev = gw.build_event(bot, _msg(
-        message_id=81, chat={"id": -100999, "type": "supergroup"},
-        text="继续", reply_to_message={"message_id": 80, "from": {"id": 42}},
-    ))
-    leaked = [t for chat, t in _texts(bot, ev.event.message.thread_id)
-              if chat != "-100999"]
+    ev = gw.build_event(
+        bot,
+        _msg(
+            message_id=81,
+            chat={"id": -100999, "type": "supergroup"},
+            text="继续",
+            reply_to_message={"message_id": 80, "from": {"id": 42}},
+        ),
+    )
+    leaked = [t for chat, t in _texts(bot, ev.event.message.thread_id) if chat != "-100999"]
     assert leaked == [], f"B 群子会话里混进了 A 群子会话的记录: {leaked}"
 
 
 # ── BUG 2：先记缓冲后过白名单 ───────────────────────────────
+
 
 def test_bug_unauthorized_message_is_persisted_before_acl():
     """任何陌生人私聊 bot，正文都会被写进 ~/.feishu-claude/tg/<profile>.jsonl。
@@ -155,14 +177,13 @@ def test_bug_unauthorized_message_is_persisted_before_acl():
     """
     bot = _bot()
     gw._revealed.clear()
-    stranger = _msg(message_id=1, chat={"id": 999, "type": "private"},
-                    text="A" * 200)
+    stranger = _msg(message_id=1, chat={"id": 999, "type": "private"}, text="A" * 200)
     stranger["from"] = {"id": 999, "first_name": "陌生人"}
     poller, _submitted = _poller(bot, [[{"update_id": 1, "message": stranger}]])
     poller.poll_once()
 
-    assert list(bot.feishu.buffer._threads.keys()) == [], (
-        "未授权会话被建了缓冲桶: " + str(list(bot.feishu.buffer._threads.keys()))
+    assert list(bot.feishu.buffer._threads.keys()) == [], "未授权会话被建了缓冲桶: " + str(
+        list(bot.feishu.buffer._threads.keys())
     )
     assert bot.feishu.buffer._names == {}, "未授权用户名被记住了"
     on_disk = ""
@@ -191,6 +212,7 @@ def test_safe_unauthorized_message_never_reaches_dispatcher():
 
 # ── BUG 3：update_id 缺失/畸形会让 offset 倒退 ───────────────
 
+
 def test_bug_missing_update_id_rewinds_offset():
     """update 里没有 update_id 时 offset 直接回到 1 = 整个积压队列被无限重投。
 
@@ -208,22 +230,32 @@ def test_bug_missing_update_id_rewinds_offset():
 def test_bug_non_numeric_update_id_aborts_whole_batch():
     """update_id 不是数字时 int() 在 try 之外抛出 → 整批未处理且 offset 不动。"""
     bot = _bot()
-    poller, _ = _poller(bot, [[
-        {"update_id": "??", "message": _msg(text="@spx_bot hi")},
-        {"update_id": 902, "message": _msg(message_id=6, text="@spx_bot hi2")},
-    ]])
+    poller, _ = _poller(
+        bot,
+        [
+            [
+                {"update_id": "??", "message": _msg(text="@spx_bot hi")},
+                {"update_id": 902, "message": _msg(message_id=6, text="@spx_bot hi2")},
+            ]
+        ],
+    )
     poller.offset = 900
-    poller.poll_once()          # 期望：跳过畸形的那条，第二条照常处理
+    poller.poll_once()  # 期望：跳过畸形的那条，第二条照常处理
     assert poller.offset == 903
 
 
 def test_safe_unknown_update_kind_still_advances_offset():
     """my_chat_member / edited_message 这类不处理的 update 也必须确认掉。"""
     bot = _bot()
-    poller, submitted = _poller(bot, [[
-        {"update_id": 100, "my_chat_member": {"chat": {"id": -100123}}},
-        {"update_id": 101, "edited_message": _msg(text="@spx_bot typo fixed")},
-    ]])
+    poller, submitted = _poller(
+        bot,
+        [
+            [
+                {"update_id": 100, "my_chat_member": {"chat": {"id": -100123}}},
+                {"update_id": 101, "edited_message": _msg(text="@spx_bot typo fixed")},
+            ]
+        ],
+    )
     assert poller.poll_once() == 0
     assert poller.offset == 102
     assert submitted == []
@@ -231,16 +263,17 @@ def test_safe_unknown_update_kind_still_advances_offset():
 
 def test_safe_one_broken_update_does_not_sink_the_batch():
     bot = _bot()
-    poller, submitted = _poller(bot, [[
-        {"update_id": 10, "message": {"totally": "broken"}},
-        {"update_id": 11, "message": _msg(text="@spx_bot hi")},
-    ]])
+    poller, submitted = _poller(
+        bot,
+        [[{"update_id": 10, "message": {"totally": "broken"}}, {"update_id": 11, "message": _msg(text="@spx_bot hi")}]],
+    )
     poller.poll_once()
     assert len(submitted) == 1
     assert poller.offset == 12
 
 
 # ── BUG 4：子会话 thread 在锚点消失后静默塌回群主线 ──────────
+
 
 def test_reply_falls_back_to_the_main_line_when_no_trace_of_a_child_thread():
     """缓冲里连子会话的**桶**都没有了 → 回复它落回群主线，这是有意的取舍。
@@ -254,10 +287,14 @@ def test_reply_falls_back_to_the_main_line_when_no_trace_of_a_child_thread():
     选前者。
     """
     bot = _bot()
-    ev = gw.build_event(bot, _msg(
-        message_id=81, text="继续（回复一条已经没有痕迹的 bot 消息）",
-        reply_to_message={"message_id": 80, "from": {"id": 42, "is_bot": True}},
-    ))
+    ev = gw.build_event(
+        bot,
+        _msg(
+            message_id=81,
+            text="继续（回复一条已经没有痕迹的 bot 消息）",
+            reply_to_message={"message_id": 80, "from": {"id": 42, "is_bot": True}},
+        ),
+    )
     assert ev.event.message.thread_id == "c-100123"
 
 
@@ -265,21 +302,24 @@ def test_safe_reply_to_normal_group_message_stays_on_main_line():
     """普通回复（非 t* 分支）仍归群主线 —— 这条是对的，别被上面的修法带跑。"""
     bot = _bot()
     bot.feishu.buffer.record(
-        message_id="-100123:70", chat_id="-100123", thread_id="c-100123",
-        user_id="777", content='{"text": "群里聊到一半"}',
+        message_id="-100123:70",
+        chat_id="-100123",
+        thread_id="c-100123",
+        user_id="777",
+        content='{"text": "群里聊到一半"}',
     )
-    ev = gw.build_event(bot, _msg(
-        message_id=71, text="@spx_bot 接着说",
-        reply_to_message={"message_id": 70, "from": {"id": 777}},
-    ))
+    ev = gw.build_event(
+        bot, _msg(message_id=71, text="@spx_bot 接着说", reply_to_message={"message_id": 70, "from": {"id": 777}})
+    )
     assert ev.event.message.thread_id == "c-100123"
 
 
 def test_safe_forum_topic_and_main_line_are_separate_sessions():
     """论坛 topic 和群主线必须是两个 session（否则丢/串上下文）。"""
     bot = _bot()
-    topic = gw.build_event(bot, _msg(message_id=20, text="@spx_bot 在 topic 里",
-                                     is_topic_message=True, message_thread_id=9))
+    topic = gw.build_event(
+        bot, _msg(message_id=20, text="@spx_bot 在 topic 里", is_topic_message=True, message_thread_id=9)
+    )
     main = gw.build_event(bot, _msg(message_id=21, text="@spx_bot 在主线"))
     # thread id 带 chat 作用域（f<chat>#<topic>）：不带的话两个群的同号 topic 会
     # 撞进同一个上下文桶
@@ -292,14 +332,20 @@ def test_safe_non_forum_reply_thread_id_is_ignored():
     """非论坛超级群里 Telegram 也会给回复带 message_thread_id，不能当 topic 用，
     否则同一个群的每条回复链都会被切成一个独立 session（丢上下文）。"""
     bot = _bot()
-    ev = gw.build_event(bot, _msg(
-        message_id=22, text="@spx_bot 回复链", message_thread_id=15,
-        reply_to_message={"message_id": 15, "from": {"id": 888}},
-    ))
+    ev = gw.build_event(
+        bot,
+        _msg(
+            message_id=22,
+            text="@spx_bot 回复链",
+            message_thread_id=15,
+            reply_to_message={"message_id": 15, "from": {"id": 888}},
+        ),
+    )
     assert ev.event.message.thread_id == "c-100123"
 
 
 # ── BUG 5：bot_id=0（getMe 失败）时 @ 判定全放 ────────────────
+
 
 def test_bug_zero_bot_id_marks_every_message_as_mention():
     """getMe 失败时 bot_id 留 0（main.py:231 只打一行 warn 就继续起轮询），
@@ -313,12 +359,11 @@ def test_bug_zero_bot_id_marks_every_message_as_mention():
     """
     bot = _bot(bot_id=0, username="")
     ev = gw.build_event(bot, _msg(text="我们自己聊聊，别叫 bot"))
-    assert ev.event.message.mentions == [], (
-        "bot_id=0 时把普通闲聊也判成了 @ 到我"
-    )
+    assert ev.event.message.mentions == [], "bot_id=0 时把普通闲聊也判成了 @ 到我"
 
 
 # ── BUG 6：photo 只按 file_size 排序 ────────────────────────
+
 
 def test_bug_photo_without_file_size_picks_the_thumbnail():
     """Bot API 的 PhotoSize.file_size 是 Optional。缺失时 `_photo_file_id` 的
@@ -327,18 +372,20 @@ def test_bug_photo_without_file_size_picks_the_thumbnail():
 
     修法：排序键改成 (file_size, width*height) 取最大。
     """
-    assert gw._photo_file_id([
-        {"file_id": "thumb", "width": 90, "height": 60},
-        {"file_id": "mid", "width": 320, "height": 240},
-        {"file_id": "full", "width": 1280, "height": 960},
-    ]) == "full"
+    assert (
+        gw._photo_file_id(
+            [
+                {"file_id": "thumb", "width": 90, "height": 60},
+                {"file_id": "mid", "width": 320, "height": 240},
+                {"file_id": "full", "width": 1280, "height": 960},
+            ]
+        )
+        == "full"
+    )
 
 
 def test_safe_photo_with_file_size_picks_the_largest():
-    assert gw._photo_file_id([
-        {"file_id": "small", "file_size": 100},
-        {"file_id": "big", "file_size": 900},
-    ]) == "big"
+    assert gw._photo_file_id([{"file_id": "small", "file_size": 100}, {"file_id": "big", "file_size": 900}]) == "big"
 
 
 # ── BUG 7：相册（media_group）不聚合 ────────────────────────
@@ -369,17 +416,16 @@ def test_bug_media_group_album_is_not_aggregated():
     async def on_message(b, ev):  # pragma: no cover
         pass
 
-    poller = gw.TgPoller(bot, submit=submit, on_message=on_message,
-                         touch=lambda: None, started_at=1700000000)
+    poller = gw.TgPoller(bot, submit=submit, on_message=on_message, touch=lambda: None, started_at=1700000000)
     for mid, cap in ((1, "@spx_bot 这三张一起看"), (2, ""), (3, "")):
-        msg = _msg(message_id=mid, text=None, caption=cap or None,
-                   photo=[{"file_id": f"p{mid}", "file_size": 900}])
+        msg = _msg(message_id=mid, text=None, caption=cap or None, photo=[{"file_id": f"p{mid}", "file_size": 900}])
         msg["media_group_id"] = "MG1"
-        assert poller.deliver(msg) is False        # 攒着，等同组到齐
+        assert poller.deliver(msg) is False  # 攒着，等同组到齐
     assert poller.flush_albums(force=True) == 1
     assert len(submitted) == 1, f"一次相册被翻成了 {len(submitted)} 条独立任务"
 
     from feishu_post import extract_post_image_keys, parse_post_content
+
     recorded = bot.feishu.buffer.thread_messages("c-100123")
     assert len(recorded) == 1
     assert extract_post_image_keys(recorded[0].body.content) == ["p1", "p2", "p3"]
@@ -404,6 +450,7 @@ def test_bug_anonymous_admin_message_is_silently_dropped():
     anon["sender_chat"] = {"id": -100123, "type": "supergroup", "title": "群"}
     import contextlib
     import io
+
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):
         ev = gw.build_event(bot, anon)
@@ -421,6 +468,7 @@ def test_safe_channel_post_is_dropped():
 
 # ── BUG 9：callback token 无 TTL / 无一次性 / 不校验来源卡片 ──
 
+
 def test_bug_callback_token_can_be_replayed():
     """Lark 侧一次点击要过 verify_action_value（HMAC + 30 天 TTL + `_cc_mid`
     绑定被点消息）再过 claim_event(event_id) 幂等门（dispatcher.py:2666）。
@@ -435,10 +483,14 @@ def test_bug_callback_token_can_be_replayed():
     """
     bot = _bot()
     token = bot.feishu._register_callback(
-        {"action": "run_cmd", "cmd": "/new", "cid": "-100123:c-100123",
-         "profile": "tg", "_cc_uid": "777"}, "-100123:9")
-    cq = {"id": "cq1", "data": token, "from": {"id": 777},
-          "message": {"message_id": 9, "chat": {"id": -100123, "type": "supergroup"}}}
+        {"action": "run_cmd", "cmd": "/new", "cid": "-100123:c-100123", "profile": "tg", "_cc_uid": "777"}, "-100123:9"
+    )
+    cq = {
+        "id": "cq1",
+        "data": token,
+        "from": {"id": 777},
+        "message": {"message_id": 9, "chat": {"id": -100123, "type": "supergroup"}},
+    }
 
     def submit(coro):
         coro.close()
@@ -458,9 +510,12 @@ def test_safe_callback_acl_and_owner_binding_hold():
 
     def press(value, user_id, chat=None):
         token = bot.feishu._register_callback(value, "-100123:9")
-        cq = {"id": "cq", "data": token, "from": {"id": user_id},
-              "message": {"message_id": 9,
-                          "chat": chat or {"id": -100123, "type": "supergroup"}}}
+        cq = {
+            "id": "cq",
+            "data": token,
+            "from": {"id": user_id},
+            "message": {"message_id": 9, "chat": chat or {"id": -100123, "type": "supergroup"}},
+        }
         with mock.patch("dispatcher.handle_menu_command") as handler:
             gw.handle_callback(bot, cq, submit)
         return handler.call_count
@@ -472,8 +527,7 @@ def test_safe_callback_acl_and_owner_binding_hold():
     # 别的 bot 的按钮
     assert press({**base, "profile": "other", "_cc_uid": "777"}, 777) == 0
     # 白名单外的群里点（伪造不了 chat，但确认 ACL 真的按被点消息所在群判）
-    assert press({**base, "profile": "tg", "_cc_uid": "666"}, 666,
-                 chat={"id": -100555, "type": "supergroup"}) == 0
+    assert press({**base, "profile": "tg", "_cc_uid": "666"}, 666, chat={"id": -100555, "type": "supergroup"}) == 0
 
 
 def test_safe_unknown_callback_token_only_acks():
@@ -484,20 +538,30 @@ def test_safe_unknown_callback_token_only_acks():
         acked.append(coro)
         coro.close()
 
-    gw.handle_callback(bot, {
-        "id": "cq", "data": "forged-token", "from": {"id": 777},
-        "message": {"message_id": 9, "chat": {"id": -100123, "type": "supergroup"}},
-    }, submit)
+    gw.handle_callback(
+        bot,
+        {
+            "id": "cq",
+            "data": "forged-token",
+            "from": {"id": 777},
+            "message": {"message_id": 9, "chat": {"id": -100123, "type": "supergroup"}},
+        },
+        submit,
+    )
     assert len(acked) == 1
 
 
 # ── BUG 10：改错字 = 完全无响应 ─────────────────────────────
 
-@pytest.mark.xfail(strict=False, reason="已知限制（有意不支持）：编辑消息不触发 bot。"
-                                        "edited_message 的 message_id 与原消息相同，"
-                                        "当新消息投进去会被 _is_duplicate_event(TTL 120s) "
-                                        "吞掉；要支持得给去重键带上 edit_date。"
-                                        "README「已知边界」里已写明：改错字请重发一条。")
+
+@pytest.mark.xfail(
+    strict=False,
+    reason="已知限制（有意不支持）：编辑消息不触发 bot。"
+    "edited_message 的 message_id 与原消息相同，"
+    "当新消息投进去会被 _is_duplicate_event(TTL 120s) "
+    "吞掉；要支持得给去重键带上 edit_date。"
+    "README「已知边界」里已写明：改错字请重发一条。",
+)
 def test_bug_edited_message_is_unsubscribed_and_unhandled():
     """用户把 `@spx_bot 帮我看下 foo.py` 里的错字改掉 → Telegram 只产生
     edited_message，而 poll_once 的 allowed_updates 只订了 message /
@@ -510,18 +574,15 @@ def test_bug_edited_message_is_unsubscribed_and_unhandled():
     编辑，请重发一条"。
     """
     bot = _bot()
-    poller, submitted = _poller(bot, [[
-        {"update_id": 200, "edited_message": _msg(text="@spx_bot 帮我看下 bar.py")},
-    ]])
+    poller, submitted = _poller(bot, [[{"update_id": 200, "edited_message": _msg(text="@spx_bot 帮我看下 bar.py")}]])
     poller.poll_once()
     req = bot.feishu._post_sync.requests[0]
-    assert "edited_message" in (req.get("allowed_updates") or []), (
-        "没订阅 edited_message，用户改错字后 bot 永远收不到"
-    )
+    assert "edited_message" in (req.get("allowed_updates") or []), "没订阅 edited_message，用户改错字后 bot 永远收不到"
     assert submitted, "edited_message 收到了也没人处理"
 
 
 # ── BUG 11：@ 正则没有左边界 ────────────────────────────────
+
 
 def test_bug_mention_regex_has_no_left_boundary():
     """`ops@spx_bot.com`（或任何 `xxx@<username>` 形式）会被判成 @ 到 bot。
@@ -537,8 +598,7 @@ def test_safe_mention_right_boundary_is_exact():
     for text in ("@spx_bot2 hi", "@spx_botx", "@spx_bot_dev 上"):
         assert gw._mentions_for(text, {}, "spx_bot", 42, True) == [], text
     for text in ("@spx_bot hi", "@SPX_BOT hi", "看 @spx_bot，来一下", "@spx_bot"):
-        assert [m.id.open_id for m in
-                gw._mentions_for(text, {}, "spx_bot", 42, True)] == ["42"], text
+        assert [m.id.open_id for m in gw._mentions_for(text, {}, "spx_bot", 42, True)] == ["42"], text
 
 
 def test_safe_mention_key_is_strippable_verbatim():
@@ -554,15 +614,20 @@ def test_safe_mention_key_is_strippable_verbatim():
 def test_safe_caption_mention_and_command_use_caption_entities():
     """图片说明里的 @ 和 /cmd 走 caption / caption_entities，不能漏。"""
     bot = _bot()
-    ev = gw.build_event(bot, _msg(
-        text=None, caption="@spx_bot 这个报错什么意思",
-        photo=[{"file_id": "big", "file_size": 900}]))
+    ev = gw.build_event(
+        bot, _msg(text=None, caption="@spx_bot 这个报错什么意思", photo=[{"file_id": "big", "file_size": 900}])
+    )
     assert [m.id.open_id for m in ev.event.message.mentions] == ["42"]
 
-    ev2 = gw.build_event(bot, _msg(
-        text=None, caption="/ws", caption_entities=[
-            {"type": "bot_command", "offset": 0, "length": 3}],
-        document={"file_id": "d1", "file_name": "a.txt"}))
+    ev2 = gw.build_event(
+        bot,
+        _msg(
+            text=None,
+            caption="/ws",
+            caption_entities=[{"type": "bot_command", "offset": 0, "length": 3}],
+            document={"file_id": "d1", "file_name": "a.txt"},
+        ),
+    )
     assert [m.id.open_id for m in ev2.event.message.mentions] == ["42"]
 
 
@@ -570,47 +635,46 @@ def test_safe_slash_command_routing():
     """裸 /cmd 算 @（命令菜单点出来的就是裸的）；/cmd@别的bot 不算。"""
     bot = _bot()
     ents = [{"type": "bot_command", "offset": 0, "length": 6}]
-    assert gw.build_event(bot, _msg(text="/usage", entities=ents)
-                          ).event.message.mentions
-    assert gw.build_event(bot, _msg(text="/usage@other_bot", entities=ents)
-                          ).event.message.mentions == []
-    assert gw.build_event(bot, _msg(text="/usage@SPX_BOT", entities=ents)
-                          ).event.message.mentions
+    assert gw.build_event(bot, _msg(text="/usage", entities=ents)).event.message.mentions
+    assert gw.build_event(bot, _msg(text="/usage@other_bot", entities=ents)).event.message.mentions == []
+    assert gw.build_event(bot, _msg(text="/usage@SPX_BOT", entities=ents)).event.message.mentions
     # 命令不在句首（引用别人的命令）不算
-    assert gw.build_event(
-        bot, _msg(text="别发 /usage 了",
-                  entities=[{"type": "bot_command", "offset": 3, "length": 6}]),
-    ).event.message.mentions == []
+    assert (
+        gw.build_event(
+            bot, _msg(text="别发 /usage 了", entities=[{"type": "bot_command", "offset": 3, "length": 6}])
+        ).event.message.mentions
+        == []
+    )
 
 
 def test_safe_forged_mention_cannot_bypass_acl():
     """伪造 text_mention / reply_to.from.id 都过不了白名单这道门。"""
     bot = _bot()
     forged = _msg(
-        chat={"id": -100555, "type": "supergroup"},   # 群不在白名单
+        chat={"id": -100555, "type": "supergroup"},  # 群不在白名单
         text="/new",
-        entities=[{"type": "text_mention", "offset": 0, "length": 4,
-                   "user": {"id": 42}}],
+        entities=[{"type": "text_mention", "offset": 0, "length": 4, "user": {"id": 42}}],
         reply_to_message={"message_id": 1, "from": {"id": 42}},
     )
-    forged["from"] = {"id": 999, "first_name": "外人"}   # 人也不在白名单
+    forged["from"] = {"id": 999, "first_name": "外人"}  # 人也不在白名单
     ev = gw.build_event(bot, forged)
     assert [m.id.open_id for m in ev.event.message.mentions] == ["42"]  # @ 判定成立
-    assert gw.acl_reject(bot.profile, "999", "-100555", True)           # 但照样被拒
-    assert gw.acl_reject(bot.profile, "777", "-100555", True)           # 群不在白名单
-    assert gw.acl_reject(bot.profile, "999", "-100123", True)           # 人不在白名单
+    assert gw.acl_reject(bot.profile, "999", "-100555", True)  # 但照样被拒
+    assert gw.acl_reject(bot.profile, "777", "-100555", True)  # 群不在白名单
+    assert gw.acl_reject(bot.profile, "999", "-100123", True)  # 人不在白名单
 
 
 # ── ACL 回归锁 ──────────────────────────────────────────────
+
 
 def test_safe_acl_matrix():
     bot = _bot()
     p = bot.profile
     assert gw.acl_reject(p, "777", "777", False) == ""
     assert gw.acl_reject(p, "777", "-100123", True) == ""
-    assert gw.acl_reject(p, "888", "-100123", True)   # 用户不在白名单
-    assert gw.acl_reject(p, "777", "-100555", True)   # 群不在白名单
-    assert gw.acl_reject(p, "888", "888", False)      # 私聊也要过用户白名单
+    assert gw.acl_reject(p, "888", "-100123", True)  # 用户不在白名单
+    assert gw.acl_reject(p, "777", "-100555", True)  # 群不在白名单
+    assert gw.acl_reject(p, "888", "888", False)  # 私聊也要过用户白名单
 
 
 def test_safe_empty_allowlist_denies_everything():
@@ -649,12 +713,10 @@ def test_safe_reveal_is_private_only_and_once():
     gw._revealed.clear()
     dm = _msg(message_id=1, chat={"id": 999, "type": "private"}, text="hi")
     dm["from"] = {"id": 999, "first_name": "陌生人"}
-    grp = _msg(message_id=2, chat={"id": -100555, "type": "supergroup"},
-               text="@spx_bot hi")
-    poller, submitted = _poller(bot, [
-        [{"update_id": 1, "message": dm}],
-        [{"update_id": 2, "message": dm}, {"update_id": 3, "message": grp}],
-    ])
+    grp = _msg(message_id=2, chat={"id": -100555, "type": "supergroup"}, text="@spx_bot hi")
+    poller, submitted = _poller(
+        bot, [[{"update_id": 1, "message": dm}], [{"update_id": 2, "message": dm}, {"update_id": 3, "message": grp}]]
+    )
     poller.poll_once()
     assert len(submitted) == 1
     poller.poll_once()
@@ -680,13 +742,13 @@ def test_bug_revealed_set_is_shared_across_profiles():
 
 # ── 离线堆积 / grace ────────────────────────────────────────
 
+
 def test_safe_stale_backlog_is_dropped_but_confirmed():
     bot = _bot()
     stale = _msg(message_id=7, text="@spx_bot 三小时前")
     stale["date"] = 1700000000 - 3 * 3600
     fresh = _msg(message_id=8, text="@spx_bot 刚说的")
-    poller, submitted = _poller(
-        bot, [[{"update_id": 1, "message": stale}, {"update_id": 2, "message": fresh}]])
+    poller, submitted = _poller(bot, [[{"update_id": 1, "message": stale}, {"update_id": 2, "message": fresh}]])
     poller.poll_once()
     assert len(submitted) == 1
     assert poller.offset == 3
@@ -699,8 +761,7 @@ def test_safe_stale_backlog_grace_boundary():
     inside["date"] = 1700000000 - (gw._START_GRACE_SEC - 5)
     outside = _msg(message_id=10, text="@spx_bot 边界外")
     outside["date"] = 1700000000 - (gw._START_GRACE_SEC + 5)
-    poller, submitted = _poller(bot, [[
-        {"update_id": 1, "message": inside}, {"update_id": 2, "message": outside}]])
+    poller, submitted = _poller(bot, [[{"update_id": 1, "message": inside}, {"update_id": 2, "message": outside}]])
     poller.poll_once()
     assert len(submitted) == 1
 
@@ -716,13 +777,22 @@ def test_safe_stale_callback_query_has_no_grace_but_fails_closed():
         acked.append(coro)
         coro.close()
 
-    poller, _ = _poller(bot, [[{
-        "update_id": 1,
-        "callback_query": {"id": "cq", "data": "token-from-before-restart",
-                           "from": {"id": 777},
-                           "message": {"message_id": 9,
-                                       "chat": {"id": -100123, "type": "supergroup"}}},
-    }]])
+    poller, _ = _poller(
+        bot,
+        [
+            [
+                {
+                    "update_id": 1,
+                    "callback_query": {
+                        "id": "cq",
+                        "data": "token-from-before-restart",
+                        "from": {"id": 777},
+                        "message": {"message_id": 9, "chat": {"id": -100123, "type": "supergroup"}},
+                    },
+                }
+            ]
+        ],
+    )
     poller.submit = submit
     with mock.patch("dispatcher.handle_menu_command") as handler:
         poller.poll_once()
@@ -732,6 +802,7 @@ def test_safe_stale_callback_query_has_no_grace_but_fails_closed():
 
 
 # ── 消息类型 → dispatcher 分支 ──────────────────────────────
+
 
 def test_safe_every_produced_type_has_a_dispatcher_branch():
     """网关只会产出 text/image/post/audio/file 这 5 种；_extract_message_text（从
@@ -766,8 +837,7 @@ def test_safe_audio_duration_unit_round_trips():
 
 def test_safe_file_caption_reaches_the_prompt():
     bot = _bot()
-    ev = gw.build_event(bot, _msg(
-        text=None, caption="看下第三页", document={"file_id": "d", "file_name": "r.pdf"}))
+    ev = gw.build_event(bot, _msg(text=None, caption="看下第三页", document={"file_id": "d", "file_name": "r.pdf"}))
     body = json.loads(ev.event.message.content)
     assert body["file_name"] == "r.pdf" and body["caption"] == "看下第三页"
 
@@ -776,8 +846,7 @@ def test_safe_post_json_is_lark_shaped():
     from feishu_post import extract_post_image_keys, parse_post_content
 
     bot = _bot()
-    ev = gw.build_event(bot, _msg(
-        text=None, caption="这是什么错", photo=[{"file_id": "big", "file_size": 900}]))
+    ev = gw.build_event(bot, _msg(text=None, caption="这是什么错", photo=[{"file_id": "big", "file_size": 900}]))
     raw = json.loads(ev.event.message.content)
     assert set(raw) == {"zh_cn"} and set(raw["zh_cn"]) == {"title", "content"}
     assert parse_post_content(ev.event.message.content) == "这是什么错[图片]"
@@ -790,20 +859,22 @@ def test_bug_voice_caption_is_dropped():
     顺带：`msg.get("voice") or msg.get("audio")` 把音乐文件也当语音送去转写，
     更合理的是 audio 有 file_name 时走 file 分支。"""
     bot = _bot()
-    ev = gw.build_event(bot, _msg(
-        text=None, caption="这段是客户原话",
-        voice={"file_id": "v", "duration": 5}))
+    ev = gw.build_event(bot, _msg(text=None, caption="这段是客户原话", voice={"file_id": "v", "duration": 5}))
     assert json.loads(ev.event.message.content).get("caption") == "这段是客户原话"
 
 
 def test_safe_video_note_and_nameless_document_get_a_filename():
     bot = _bot()
-    assert json.loads(gw.build_event(bot, _msg(
-        text=None, video_note={"file_id": "vn"})).event.message.content
-    )["file_name"] == "video.mp4"
-    assert json.loads(gw.build_event(bot, _msg(
-        text=None, document={"file_id": "d"})).event.message.content
-    )["file_name"] == "file"
+    assert (
+        json.loads(gw.build_event(bot, _msg(text=None, video_note={"file_id": "vn"})).event.message.content)[
+            "file_name"
+        ]
+        == "video.mp4"
+    )
+    assert (
+        json.loads(gw.build_event(bot, _msg(text=None, document={"file_id": "d"})).event.message.content)["file_name"]
+        == "file"
+    )
 
 
 def test_safe_empty_text_is_harmless():
@@ -837,11 +908,19 @@ def test_safe_service_message_is_dropped_entirely():
 def test_safe_event_shape_matches_what_dispatcher_reads():
     """dispatcher 只读这几个字段；少一个就是 AttributeError 或串台。"""
     bot = _bot()
-    ev = gw.build_event(bot, _msg(
-        text="@spx_bot hi", reply_to_message={"message_id": 4, "from": {"id": 42}}))
+    ev = gw.build_event(bot, _msg(text="@spx_bot hi", reply_to_message={"message_id": 4, "from": {"id": 42}}))
     m = ev.event.message
-    for attr in ("message_id", "chat_id", "chat_type", "thread_id", "message_type",
-                 "content", "mentions", "parent_id", "create_time"):
+    for attr in (
+        "message_id",
+        "chat_id",
+        "chat_type",
+        "thread_id",
+        "message_type",
+        "content",
+        "mentions",
+        "parent_id",
+        "create_time",
+    ):
         assert hasattr(m, attr), attr
     assert m.message_id == "-100123:5" and m.parent_id == "-100123:4"
     assert m.chat_type == "group" and m.create_time == "1700000000000"

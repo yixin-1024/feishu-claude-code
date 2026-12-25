@@ -27,8 +27,7 @@ from bot_instance import BotInstance
 def _bot() -> BotInstance:
     bot = BotInstance.__new__(BotInstance)
     bot.profile = Profile(
-        name="test", app_id="cli_x", app_secret="s",
-        platform="lark", domain="open.larksuite.com", default_cwd="/tmp",
+        name="test", app_id="cli_x", app_secret="s", platform="lark", domain="open.larksuite.com", default_cwd="/tmp"
     )
     bot.feishu = mock.AsyncMock()
     bot.feishu.reply_card = mock.AsyncMock(return_value="card_id_1")
@@ -46,8 +45,7 @@ def _bot() -> BotInstance:
 
 def _session(session_id=None, model="claude-opus-5[1m]", runner="claude"):
     return mock.Mock(
-        session_id=session_id, model=model, effort=None, cwd="/tmp",
-        permission_mode="bypassPermissions", runner=runner,
+        session_id=session_id, model=model, effort=None, cwd="/tmp", permission_mode="bypassPermissions", runner=runner
     )
 
 
@@ -61,8 +59,14 @@ def _limit_exc(session_id="sid_rl", text="You've hit your session limit · reset
 async def _run(bot, session, fake_run_agent, chat_id="c1", text="帮我查一下余额"):
     with mock.patch.object(dispatcher, "run_agent", fake_run_agent):
         await dispatcher._run_and_display(
-            bot, user_id="u1", chat_id=chat_id, is_group=True,
-            text=text, card_msg_id="card_id_1", session=session, notify_msg_id="msg_orig",
+            bot,
+            user_id="u1",
+            chat_id=chat_id,
+            is_group=True,
+            text=text,
+            card_msg_id="card_id_1",
+            session=session,
+            notify_msg_id="msg_orig",
         )
 
 
@@ -72,8 +76,7 @@ def _notices(bot):
 
 def _owner_dms(bot):
     """切号通报：私聊 owner 的 (open_id, 正文)。"""
-    return [(c.args[0], c.args[1]) for c in bot.feishu.send_text_to_user.await_args_list
-            if len(c.args) > 1]
+    return [(c.args[0], c.args[1]) for c in bot.feishu.send_text_to_user.await_args_list if len(c.args) > 1]
 
 
 @pytest.fixture(autouse=True)
@@ -96,8 +99,7 @@ async def test_rate_limit_switches_account_and_resumes_same_session(monkeypatch)
 
     def fake_switch(*_a, **_k):
         switch_calls.append(1)
-        return {"switched": "reg", "from": "mar", "reason": "5h 已用 12% / 7d 已用 40%",
-                "current_reset_epoch": None}
+        return {"switched": "reg", "from": "mar", "reason": "5h 已用 12% / 7d 已用 40%", "current_reset_epoch": None}
 
     monkeypatch.setattr(dispatcher, "_emergency_account_switch", fake_switch)
 
@@ -125,10 +127,13 @@ async def test_runs_log_counts_usage_wall_hits(monkeypatch):
     """撞墙后切号续跑不算进 retries：2026-12-22 晚 14 个会话同时撞墙、全部自动续上，
     runs.jsonl 里每行都是 retries=0，看不出来。单记一列 limit_hits。"""
     import json
+
     bot = _bot()
-    monkeypatch.setattr(dispatcher, "_emergency_account_switch",
-                        lambda *_a, **_k: {"switched": "reg", "from": "mar", "reason": "ok",
-                                           "current_reset_epoch": None})
+    monkeypatch.setattr(
+        dispatcher,
+        "_emergency_account_switch",
+        lambda *_a, **_k: {"switched": "reg", "from": "mar", "reason": "ok", "current_reset_epoch": None},
+    )
     calls = []
 
     async def walled_once(**kwargs):
@@ -155,9 +160,11 @@ async def test_rate_limit_without_spare_account_schedules_wake_at_reset(monkeypa
     session = _session()
     reset_at = time.time() + 30 * 60
 
-    monkeypatch.setattr(dispatcher, "_emergency_account_switch",
-                        lambda *_a, **_k: {"switched": None, "from": "mar", "reason": "无可切换账户",
-                                 "current_reset_epoch": reset_at})
+    monkeypatch.setattr(
+        dispatcher,
+        "_emergency_account_switch",
+        lambda *_a, **_k: {"switched": None, "from": "mar", "reason": "无可切换账户", "current_reset_epoch": reset_at},
+    )
     wakes = []
 
     def fake_schedule_wake(**kw):
@@ -185,12 +192,15 @@ async def test_rate_limit_without_spare_account_schedules_wake_at_reset(monkeypa
 async def test_rate_limit_wake_falls_back_to_parsing_reset_text(monkeypatch):
     bot = _bot()
     session = _session()
-    monkeypatch.setattr(dispatcher, "_emergency_account_switch",
-                        lambda *_a, **_k: {"switched": None, "from": None, "reason": "没有 saved 账户",
-                                 "current_reset_epoch": None})
+    monkeypatch.setattr(
+        dispatcher,
+        "_emergency_account_switch",
+        lambda *_a, **_k: {"switched": None, "from": None, "reason": "没有 saved 账户", "current_reset_epoch": None},
+    )
     wakes = []
-    monkeypatch.setattr(scheduler, "schedule_wake",
-                        lambda **kw: wakes.append(kw) or {"ok": True, "fire_at_local": "x", "job_id": "j"})
+    monkeypatch.setattr(
+        scheduler, "schedule_wake", lambda **kw: wakes.append(kw) or {"ok": True, "fire_at_local": "x", "job_id": "j"}
+    )
 
     async def fake_run_agent(**kwargs):
         raise _limit_exc("sid_rl", text="You've hit your session limit · resets 11pm (Asia/Shanghai)")
@@ -202,8 +212,11 @@ async def test_rate_limit_wake_falls_back_to_parsing_reset_text(monkeypatch):
 async def test_rate_limit_in_private_chat_has_no_wake(monkeypatch):
     bot = _bot()
     session = _session()
-    monkeypatch.setattr(dispatcher, "_emergency_account_switch",
-                        lambda *_a, **_k: {"switched": None, "from": "mar", "reason": "x", "current_reset_epoch": time.time() + 600})
+    monkeypatch.setattr(
+        dispatcher,
+        "_emergency_account_switch",
+        lambda *_a, **_k: {"switched": None, "from": "mar", "reason": "x", "current_reset_epoch": time.time() + 600},
+    )
     called = []
     monkeypatch.setattr(scheduler, "schedule_wake", lambda **kw: called.append(kw))
 
@@ -218,6 +231,7 @@ async def test_rate_limit_in_private_chat_has_no_wake(monkeypatch):
 def test_parse_reset_minutes():
     from datetime import datetime
     from zoneinfo import ZoneInfo
+
     tz = ZoneInfo("Asia/Shanghai")
     now = datetime(2026, 9, 2, 11, 0, tzinfo=tz).timestamp()
     assert dispatcher._parse_reset_minutes("hit your session limit · resets 12:20pm (Asia/Shanghai)", now) == 82
@@ -235,9 +249,10 @@ def test_rate_limit_detection():
     assert dispatcher._limit_detail(_limit_exc()).startswith("You've hit your session limit")
 
 
-def _auth_exc(session_id="sid_auth",
-              text='API Error: 401 {"type":"error","error":{"type":"authentication_error",'
-                   '"message":"OAuth token revoked"}}'):
+def _auth_exc(
+    session_id="sid_auth",
+    text='API Error: 401 {"type":"error","error":{"type":"authentication_error","message":"OAuth token revoked"}}',
+):
     """凭证被另一台机器的 refresh 顶掉 / 被吊销 —— 不带任何用量墙文案。"""
     exc = RuntimeError(text)
     exc.cc_session_id = session_id
@@ -256,8 +271,7 @@ async def test_auth_failure_switches_account_and_resumes_same_session(monkeypatc
 
     def fake_switch(*_a, **_k):
         switch_calls.append(1)
-        return {"switched": "info", "from": "mar", "reason": "5h 已用 3% / 7d 已用 1%",
-                "current_reset_epoch": None}
+        return {"switched": "info", "from": "mar", "reason": "5h 已用 3% / 7d 已用 1%", "current_reset_epoch": None}
 
     monkeypatch.setattr(dispatcher, "_emergency_account_switch", fake_switch)
 
@@ -285,8 +299,9 @@ async def test_auth_failure_does_not_switch_when_credentials_pinned(monkeypatch)
     bot = _bot()
     session = _session()
     calls, switch_calls = [], []
-    monkeypatch.setattr(dispatcher, "_emergency_account_switch",
-                        lambda *_a, **_k: switch_calls.append(1) or {"switched": "info"})
+    monkeypatch.setattr(
+        dispatcher, "_emergency_account_switch", lambda *_a, **_k: switch_calls.append(1) or {"switched": "info"}
+    )
 
     async def fake_run_agent(**kwargs):
         calls.append(kwargs["session_id"])
@@ -303,9 +318,11 @@ async def test_auth_failure_without_spare_account_hints_sync(monkeypatch):
     monkeypatch.delenv("CLAUDE_CODE_OAUTH_TOKEN", raising=False)
     bot = _bot()
     session = _session()
-    monkeypatch.setattr(dispatcher, "_emergency_account_switch",
-                        lambda *_a, **_k: {"switched": None, "from": "mar", "reason": "无可切换账户",
-                                 "current_reset_epoch": None})
+    monkeypatch.setattr(
+        dispatcher,
+        "_emergency_account_switch",
+        lambda *_a, **_k: {"switched": None, "from": "mar", "reason": "无可切换账户", "current_reset_epoch": None},
+    )
     wakes = []
     monkeypatch.setattr(scheduler, "schedule_wake", lambda **kw: wakes.append(kw) or {"ok": True})
 
@@ -321,8 +338,7 @@ async def test_auth_failure_without_spare_account_hints_sync(monkeypatch):
 
 def test_auth_failure_detection(monkeypatch):
     assert dispatcher._is_auth_failure_error(_auth_exc())
-    assert dispatcher._is_auth_failure_error(
-        RuntimeError("400 Refresh token not found or invalid"))
+    assert dispatcher._is_auth_failure_error(RuntimeError("400 Refresh token not found or invalid"))
     assert not dispatcher._is_auth_failure_error(_limit_exc())
     assert not dispatcher._is_rate_limit_error(_auth_exc())
     monkeypatch.delenv("CLAUDE_CODE_OAUTH_TOKEN", raising=False)

@@ -81,8 +81,12 @@ def emit(m: dict) -> None:
 
 
 def user_message(client_id, text) -> list:
-    item = {"type": "userMessage", "id": f"um-{client_id}", "clientId": client_id,
-            "content": [{"type": "text", "text": text, "text_elements": []}]}
+    item = {
+        "type": "userMessage",
+        "id": f"um-{client_id}",
+        "clientId": client_id,
+        "content": [{"type": "text", "text": text, "text_elements": []}],
+    }
     base = {"threadId": state["thread"], "turnId": state["turn"]}
     return [
         {"method": "item/started", "params": {**base, "item": item, "startedAtMs": 1}},
@@ -113,8 +117,15 @@ def handle_turn_request(msg: dict) -> str:
 
 
 def finish_interrupted() -> None:
-    emit({"method": "turn/completed", "params": {"threadId": state["thread"], "turn": {
-        "id": state["turn"], "items": [], "status": "interrupted", "error": None}}})
+    emit(
+        {
+            "method": "turn/completed",
+            "params": {
+                "threadId": state["thread"],
+                "turn": {"id": state["turn"], "items": [], "status": "interrupted", "error": None},
+            },
+        }
+    )
 
 
 def run_turn(turn: dict) -> None:
@@ -191,8 +202,15 @@ while True:
         if idx < len(turns):
             run_turn(turns[idx])
         else:
-            emit({"method": "turn/completed", "params": {"threadId": state["thread"], "turn": {
-                "id": state["turn"], "items": [], "status": "completed"}}})
+            emit(
+                {
+                    "method": "turn/completed",
+                    "params": {
+                        "threadId": state["thread"],
+                        "turn": {"id": state["turn"], "items": [], "status": "completed"},
+                    },
+                }
+            )
         state["turn"] = None
     elif method in ("turn/steer", "turn/interrupt"):
         send({"id": rid, "error": {"code": -32600, "message": "no active turn"}})

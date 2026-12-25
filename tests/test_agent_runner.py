@@ -20,7 +20,8 @@ def _profile(runner="codex"):
         default_model=(
             "gpt-5.1-codex-max"
             if runner == "codex"
-            else "google/gemini-3.1-pro-preview" if runner == "opencode"
+            else "google/gemini-3.1-pro-preview"
+            if runner == "opencode"
             else "claude-sonnet-4-6"
         ),
     )
@@ -40,15 +41,17 @@ def test_run_agent_dispatches_to_codex(monkeypatch):
     monkeypatch.setattr("agent_runner.run_codex", fake_codex)
     monkeypatch.setattr("agent_runner.run_claude", fake_claude)
 
-    text, sid, fallback = asyncio.run(run_agent(
-        profile=_profile("codex"),
-        runner="codex",
-        message="hi",
-        model="gpt-5.1-codex-max",
-        cwd="/tmp",
-        should_stop=should_stop,
-        wake_context={"CC_LARK_THREAD_ID": "omt_1"},
-    ))
+    text, sid, fallback = asyncio.run(
+        run_agent(
+            profile=_profile("codex"),
+            runner="codex",
+            message="hi",
+            model="gpt-5.1-codex-max",
+            cwd="/tmp",
+            should_stop=should_stop,
+            wake_context={"CC_LARK_THREAD_ID": "omt_1"},
+        )
+    )
 
     assert text == "ok"
     assert sid == "thread_1"
@@ -77,13 +80,9 @@ def test_run_agent_dispatches_to_opencode(monkeypatch):
     monkeypatch.setattr("agent_runner.run_codex", fake_codex)
 
     profile = _profile("opencode")
-    text, sid, fallback = asyncio.run(run_agent(
-        profile=profile,
-        runner="opencode",
-        message="hi",
-        model="google/gemini-3.1-pro-preview",
-        cwd="/tmp",
-    ))
+    text, sid, fallback = asyncio.run(
+        run_agent(profile=profile, runner="opencode", message="hi", model="google/gemini-3.1-pro-preview", cwd="/tmp")
+    )
 
     assert text == "ok"
     assert sid == "ses_1"
@@ -114,13 +113,9 @@ def test_run_agent_dispatches_to_mimo(monkeypatch):
     profile.mimo_provider = "quotio"
     profile.mimo_base_url = "http://127.0.0.1:8317/v1"
     profile.mimo_api_key = "k"
-    text, sid, fallback = asyncio.run(run_agent(
-        profile=profile,
-        runner="mimo",
-        message="hi",
-        model="quotio/claude-opus-4-8",
-        cwd="/tmp",
-    ))
+    text, sid, fallback = asyncio.run(
+        run_agent(profile=profile, runner="mimo", message="hi", model="quotio/claude-opus-4-8", cwd="/tmp")
+    )
 
     assert text == "ok"
     assert sid == "ses_mimo_1"
@@ -139,24 +134,25 @@ def test_run_agent_merges_wake_context_into_claude_env(monkeypatch):
         return "ok", "sid_1", False
 
     monkeypatch.setattr("agent_runner.run_claude", fake_claude)
-    monkeypatch.setattr("agent_runner.load_claude_extra_env", lambda _profile: {
-        "ANTHROPIC_MODEL": "claude-sonnet-4-6",
-        "EXISTING": "1",
-    })
+    monkeypatch.setattr(
+        "agent_runner.load_claude_extra_env", lambda _profile: {"ANTHROPIC_MODEL": "claude-sonnet-4-6", "EXISTING": "1"}
+    )
 
-    text, sid, fallback = asyncio.run(run_agent(
-        profile=_profile("claude"),
-        runner="claude",
-        message="hi",
-        model="claude-opus-4-8",
-        cwd="/tmp",
-        wake_context={
-            "CC_LARK_CLI_PROFILE": "work",
-            "CC_LARK_MESSAGE_ID": "om_1",
-            "CC_LARK_CONTROL_PORT": "9982",
-            "CC_LARK_CONTROL_TOKEN": "secret-token",
-        },
-    ))
+    text, sid, fallback = asyncio.run(
+        run_agent(
+            profile=_profile("claude"),
+            runner="claude",
+            message="hi",
+            model="claude-opus-4-8",
+            cwd="/tmp",
+            wake_context={
+                "CC_LARK_CLI_PROFILE": "work",
+                "CC_LARK_MESSAGE_ID": "om_1",
+                "CC_LARK_CONTROL_PORT": "9982",
+                "CC_LARK_CONTROL_TOKEN": "secret-token",
+            },
+        )
+    )
 
     assert text == "ok"
     assert sid == "sid_1"
@@ -177,20 +173,14 @@ def test_run_agent_applies_profile_claude_runner(monkeypatch):
         return "ok", "sid_1", False
 
     monkeypatch.setattr("agent_runner.run_claude", fake_claude)
-    monkeypatch.setattr("agent_runner.load_claude_extra_env", lambda _profile: {
-        "CLAUDE_RUNNER": "pty",
-    })
+    monkeypatch.setattr("agent_runner.load_claude_extra_env", lambda _profile: {"CLAUDE_RUNNER": "pty"})
 
     profile = _profile("claude")
     profile.claude_runner = "print"
 
-    text, sid, fallback = asyncio.run(run_agent(
-        profile=profile,
-        runner="claude",
-        message="hi",
-        model="claude-opus-4-8",
-        cwd="/tmp",
-    ))
+    text, sid, fallback = asyncio.run(
+        run_agent(profile=profile, runner="claude", message="hi", model="claude-opus-4-8", cwd="/tmp")
+    )
 
     assert text == "ok"
     assert sid == "sid_1"
@@ -218,15 +208,17 @@ def test_run_agent_dispatches_to_grok(monkeypatch):
     profile = _profile("grok")
     profile.grok_api_key = "sk-test"
     profile.grok_api_key_env = "WOWAPI_API_KEY"
-    text, sid, fallback = asyncio.run(run_agent(
-        profile=profile,
-        runner="grok",
-        message="hi",
-        model="wow-gpt",
-        effort="high",
-        cwd="/tmp",
-        wake_context={"CC_LARK_THREAD_ID": "omt_grok"},
-    ))
+    text, sid, fallback = asyncio.run(
+        run_agent(
+            profile=profile,
+            runner="grok",
+            message="hi",
+            model="wow-gpt",
+            effort="high",
+            cwd="/tmp",
+            wake_context={"CC_LARK_THREAD_ID": "omt_grok"},
+        )
+    )
 
     assert text == "ok"
     assert sid == "01a01f72-e413-77c1-b4fa-9bd4f61ba9f7"
@@ -262,15 +254,17 @@ def test_run_agent_dispatches_to_maka(monkeypatch):
     profile.maka_base_url = "https://api.wowapi.ai/v1"
     profile.maka_connection = "env-deepseek"
     profile.maka_max_steps = 8
-    text, sid, fallback = asyncio.run(run_agent(
-        profile=profile,
-        runner="maka",
-        message="hi",
-        model="deepseek-v4-flash",
-        effort="high",
-        cwd="/tmp",
-        wake_context={"CC_LARK_THREAD_ID": "omt_maka"},
-    ))
+    text, sid, fallback = asyncio.run(
+        run_agent(
+            profile=profile,
+            runner="maka",
+            message="hi",
+            model="deepseek-v4-flash",
+            effort="high",
+            cwd="/tmp",
+            wake_context={"CC_LARK_THREAD_ID": "omt_maka"},
+        )
+    )
 
     assert (text, sid, fallback) == ("ok", "sess-maka", False)
     assert captured["model"] == "deepseek-v4-flash"
@@ -303,15 +297,17 @@ def test_run_agent_dispatches_to_agy(monkeypatch):
     profile.agy_api_key = "AIza-test"
     profile.agy_proxy = "http://127.0.0.1:7899"
     profile.agy_print_timeout = "24h"
-    text, sid, fallback = asyncio.run(run_agent(
-        profile=profile,
-        runner="agy",
-        message="hi",
-        model="gemini-3.8-flash",
-        effort="high",
-        cwd="/tmp",
-        wake_context={"CC_LARK_THREAD_ID": "omt_agy"},
-    ))
+    text, sid, fallback = asyncio.run(
+        run_agent(
+            profile=profile,
+            runner="agy",
+            message="hi",
+            model="gemini-3.8-flash",
+            effort="high",
+            cwd="/tmp",
+            wake_context={"CC_LARK_THREAD_ID": "omt_agy"},
+        )
+    )
 
     assert (text, sid, fallback) == ("ok", "conv-agy", False)
     assert captured["model"] == "gemini-3.8-flash"
@@ -338,10 +334,9 @@ def test_run_agent_agy_uses_profile_default_effort(monkeypatch):
     env_key = f"{profile.name.upper()}_AGY_EFFORT"
 
     def run(effort):
-        return asyncio.run(run_agent(
-            profile=profile, runner="agy", message="hi",
-            model="gemini-4-hydrogen", effort=effort, cwd="/tmp",
-        ))
+        return asyncio.run(
+            run_agent(profile=profile, runner="agy", message="hi", model="gemini-4-hydrogen", effort=effort, cwd="/tmp")
+        )
 
     monkeypatch.setenv(env_key, "XHigh")
     run(None)

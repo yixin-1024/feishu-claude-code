@@ -35,15 +35,12 @@ import uuid
 from collections.abc import Callable
 
 from bot_config import PERMISSION_MODE, resolve_claude_wall_clock_limit
-from claude_runner import (
-    _extract_text_content,
-    _fire_callback,
-    _has_children,
-    is_fatal_error_text,
-)
+from claude_runner import _extract_text_content, _fire_callback, _has_children, is_fatal_error_text
 
 IDLE_TIMEOUT = 300  # 无输出且无子进程 → 视为挂死
-STUCK_CHILD_TIMEOUT = int(os.getenv("STUCK_CHILD_TIMEOUT_SEC", "3600"))  # 有子进程但 grok 端持续无输出（tail -f / npm run dev 类）
+STUCK_CHILD_TIMEOUT = int(
+    os.getenv("STUCK_CHILD_TIMEOUT_SEC", "3600")
+)  # 有子进程但 grok 端持续无输出（tail -f / npm run dev 类）
 _CHECK_INTERVAL = 30
 
 # grok 的 --reasoning-effort 档位（比 Claude 多 none / minimal 两档）
@@ -56,9 +53,7 @@ GROK_CONFIG_PATH = os.path.expanduser("~/.grok/config.toml")
 DEFAULT_DISALLOWED_TOOLS = "Agent"
 
 # grok 认的权限模式；其余值一律落到 bypassPermissions（bot 场景无人值守）
-GROK_PERMISSION_MODES = (
-    "default", "acceptEdits", "auto", "dontAsk", "bypassPermissions", "plan",
-)
+GROK_PERMISSION_MODES = ("default", "acceptEdits", "auto", "dontAsk", "bypassPermissions", "plan")
 
 
 def resolve_grok_bin(configured: str | None = None) -> str:
@@ -96,7 +91,7 @@ def ensure_cc_lark_mcp(config_path: str = GROK_CONFIG_PATH) -> bool:
     block = (
         "\n# ── cc-lark 运行时 MCP（wake_me_in / dispatch_task / …）──────────\n"
         "# 不配 env：per-turn 的 CC_LARK_* 由 bot 放进 grok 进程环境，MCP 子进程继承。\n"
-        "# 在非 bot 的交互式 grok 会话里调用会明确报 \"no thread context\"，无副作用。\n"
+        '# 在非 bot 的交互式 grok 会话里调用会明确报 "no thread context"，无副作用。\n'
         "[mcp_servers.cc-lark]\n"
         f"command = {json.dumps(sys.executable)}\n"
         f"args = [{json.dumps(cc_server)}]\n"
@@ -126,9 +121,7 @@ def _normalize_effort(effort: str | None) -> str | None:
     if not e:
         return None
     if e not in GROK_EFFORT_LEVELS:
-        raise ValueError(
-            f"invalid Grok effort {e!r}; expected one of {list(GROK_EFFORT_LEVELS)}"
-        )
+        raise ValueError(f"invalid Grok effort {e!r}; expected one of {list(GROK_EFFORT_LEVELS)}")
     return e
 
 
@@ -173,16 +166,13 @@ async def run_grok(  # noqa: C901
     if (extra_env or {}).get("CC_LARK_THREAD_ID") and os.getenv("CC_LARK_WAKE_MCP", "1") != "0":
         try:
             ensure_cc_lark_mcp(
-                os.path.join(os.path.expanduser(grok_home), "config.toml")
-                if grok_home else GROK_CONFIG_PATH
+                os.path.join(os.path.expanduser(grok_home), "config.toml") if grok_home else GROK_CONFIG_PATH
             )
         except OSError as exc:
             print(f"[run_grok] cc-mcp 注册跳过: {type(exc).__name__}: {exc}", flush=True)
 
     resolved_effort = _normalize_effort(effort)
-    resolved_mode = _normalize_permission_mode(
-        permission_mode, dangerously_skip_permissions
-    )
+    resolved_mode = _normalize_permission_mode(permission_mode, dangerously_skip_permissions)
     idle_limit = idle_timeout_sec if idle_timeout_sec > 0 else IDLE_TIMEOUT
 
     async def _run_once(  # noqa: C901
@@ -195,10 +185,13 @@ async def run_grok(  # noqa: C901
 
         cmd = [
             resolve_grok_bin(grok_bin),
-            "--prompt-file", prompt_path,
-            "--output-format", "streaming-messages-json",
+            "--prompt-file",
+            prompt_path,
+            "--output-format",
+            "streaming-messages-json",
             "--include-partial-messages",
-            "--permission-mode", resolved_mode,
+            "--permission-mode",
+            resolved_mode,
             "--verbatim",  # prompt 原样发送，别让 CLI 二次加工
         ]
         deny_tools = os.getenv("CC_LARK_GROK_DISALLOWED_TOOLS", DEFAULT_DISALLOWED_TOOLS).strip()
@@ -262,9 +255,7 @@ async def run_grok(  # noqa: C901
                     )
 
                 try:
-                    raw_line = await asyncio.wait_for(
-                        proc.stdout.readline(), timeout=_CHECK_INTERVAL
-                    )
+                    raw_line = await asyncio.wait_for(proc.stdout.readline(), timeout=_CHECK_INTERVAL)
                     idle_seconds = 0
                 except TimeoutError:
                     idle_seconds += _CHECK_INTERVAL
@@ -278,9 +269,7 @@ async def run_grok(  # noqa: C901
                                 f"Grok 执行超时（{threshold}秒有子进程但 Grok 端无任何新输出），已终止进程。"
                                 f"常见原因：tail -f / watch / npm run dev 等永不退出的阻塞命令。"
                             ) from None
-                        raise RuntimeError(
-                            f"Grok 执行超时（{threshold}秒无输出且无活跃子进程），已终止进程"
-                        ) from None
+                        raise RuntimeError(f"Grok 执行超时（{threshold}秒无输出且无活跃子进程），已终止进程") from None
                     continue
 
                 if not raw_line:  # EOF

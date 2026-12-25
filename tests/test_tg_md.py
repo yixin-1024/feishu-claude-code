@@ -33,10 +33,7 @@ def test_bullets_and_rule():
 
 def test_code_block_keeps_literals():
     out = render_html("```python\nx = a * b  # <tag> & 'q'\n```")
-    assert out == (
-        '<pre><code class="language-python">'
-        "x = a * b  # &lt;tag&gt; &amp; 'q'</code></pre>"
-    )
+    assert out == ("<pre><code class=\"language-python\">x = a * b  # &lt;tag&gt; &amp; 'q'</code></pre>")
 
 
 def test_unclosed_fence_is_still_a_block():
@@ -78,9 +75,7 @@ def test_blockquote():
 
 
 def test_snake_case_not_italicised():
-    assert render_html("函数 do_something_now 不该变斜体") == (
-        "函数 do_something_now 不该变斜体"
-    )
+    assert render_html("函数 do_something_now 不该变斜体") == ("函数 do_something_now 不该变斜体")
 
 
 def test_split_md_keeps_chunks_under_limit():
@@ -119,7 +114,7 @@ def test_tail_md_keeps_tail_and_reopens_the_fence():
     assert out.startswith("…（前文略）")
     assert "r499" in out
     assert out.split("\n")[1] == "```py"
-    assert render_html(out).startswith("…（前文略）\n<pre><code class=\"language-py\">")
+    assert render_html(out).startswith('…（前文略）\n<pre><code class="language-py">')
 
 
 def test_tail_md_reopens_tilde_fence_with_tildes():
@@ -133,6 +128,7 @@ def test_tail_md_passthrough_when_short():
 
 
 # ── 交叉嵌套（拿真 Telegram parser 校过的回归）─────────────────
+
 
 def test_triple_star_is_bold_italic_not_crossed_tags():
     """`***x***` 曾渲染成 <b><i>x</b></i>，Telegram 直接 400 整条发不出去。"""
@@ -153,9 +149,7 @@ def test_unbalanced_result_falls_back_to_plain_escaped_line():
 
 def test_underscore_emphasis_is_literal():
     """这是个写代码的 bot：`__init__` / `_private` 必须原样，不能被当强调。"""
-    assert render_html("__init__ 和 _private_ 与 ___x___") == (
-        "__init__ 和 _private_ 与 ___x___"
-    )
+    assert render_html("__init__ 和 _private_ 与 ___x___") == ("__init__ 和 _private_ 与 ___x___")
 
 
 def test_italic_works_next_to_cjk():
@@ -171,4 +165,4 @@ def test_italic_not_applied_to_identifiers_or_globs():
 
 def test_bold_next_to_chinese_punctuation():
     """Lark 那边要修 flanking，Telegram 这边 ** 没有边界约束，直接就该成立。"""
-    assert render_html('她说你**“狡辩”**；') == "她说你<b>“狡辩”</b>；"
+    assert render_html("她说你**“狡辩”**；") == "她说你<b>“狡辩”</b>；"

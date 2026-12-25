@@ -51,8 +51,9 @@ def _bots(sids):
 
 def test_missing_files_are_marked_and_live_sessions_summarized(monkeypatch):
     bots = _bots(["dead1", "dead2", "live1"])
-    monkeypatch.setattr(session_store, "_find_session_file",
-                        lambda sid: f"/tmp/{sid}.jsonl" if sid.startswith("live") else None)
+    monkeypatch.setattr(
+        session_store, "_find_session_file", lambda sid: f"/tmp/{sid}.jsonl" if sid.startswith("live") else None
+    )
     monkeypatch.setattr(session_store, "_get_api_token", lambda: "tok")
     calls = []
     monkeypatch.setattr(runtime, "generate_summary", lambda sid, token=None: calls.append(sid) or "查余额")
@@ -73,11 +74,13 @@ def test_missing_files_are_marked_and_live_sessions_summarized(monkeypatch):
 
 def test_no_token_only_marks_missing_without_hitting_api(monkeypatch):
     bots = _bots(["dead1", "live1"])
-    monkeypatch.setattr(session_store, "_find_session_file",
-                        lambda sid: f"/tmp/{sid}.jsonl" if sid.startswith("live") else None)
+    monkeypatch.setattr(
+        session_store, "_find_session_file", lambda sid: f"/tmp/{sid}.jsonl" if sid.startswith("live") else None
+    )
     monkeypatch.setattr(session_store, "_get_api_token", lambda: None)
-    monkeypatch.setattr(runtime, "generate_summary",
-                        lambda sid, token=None: (_ for _ in ()).throw(AssertionError("不该调 API")))
+    monkeypatch.setattr(
+        runtime, "generate_summary", lambda sid, token=None: (_ for _ in ()).throw(AssertionError("不该调 API"))
+    )
     stats = runtime._summary_pass(bots, sleep_fn=lambda s: None)
     summ = bots["spx"].store._data["u1"]["summaries"]
     assert summ["dead1"] == runtime.SUMMARY_MISSING_MARK and "live1" not in summ
@@ -91,8 +94,7 @@ def test_get_api_token_reads_keychain_via_account_switcher(monkeypatch):
     import account_switcher
 
     monkeypatch.setattr(session_store.os.path, "isfile", lambda p: False)  # 没有 credentials 文件
-    monkeypatch.setattr(account_switcher, "_load_env_tokens",
-                        lambda: {"active": "", "fable_active": "", "tokens": {}})
+    monkeypatch.setattr(account_switcher, "_load_env_tokens", lambda: {"active": "", "fable_active": "", "tokens": {}})
     monkeypatch.delenv("CLAUDE_CODE_OAUTH_TOKEN", raising=False)
     monkeypatch.setattr(session_store.sys, "platform", "darwin")
     far = int(session_store.datetime.now().timestamp() * 1000) + 3_600_000
@@ -110,20 +112,22 @@ def test_get_api_token_falls_back_to_env_token_pool(monkeypatch):
     import account_switcher
 
     monkeypatch.setattr(session_store.os.path, "isfile", lambda p: False)
-    monkeypatch.setattr(account_switcher, "_load_env_tokens",
-                        lambda: {"active": "M1", "fable_active": "M1",
-                                 "tokens": {"M1": "sk-ant-oat01-pool", "P1": "sk-other"}})
+    monkeypatch.setattr(
+        account_switcher,
+        "_load_env_tokens",
+        lambda: {"active": "M1", "fable_active": "M1", "tokens": {"M1": "sk-ant-oat01-pool", "P1": "sk-other"}},
+    )
     assert session_store._get_api_token() == "sk-ant-oat01-pool"
 
     # 池子空 → 退到进程 env；再没有，非 Mac 不去碰 keychain
-    monkeypatch.setattr(account_switcher, "_load_env_tokens",
-                        lambda: {"active": "", "fable_active": "", "tokens": {}})
+    monkeypatch.setattr(account_switcher, "_load_env_tokens", lambda: {"active": "", "fable_active": "", "tokens": {}})
     monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "sk-env")
     assert session_store._get_api_token() == "sk-env"
     monkeypatch.delenv("CLAUDE_CODE_OAUTH_TOKEN")
     monkeypatch.setattr(session_store.sys, "platform", "linux")
-    monkeypatch.setattr(account_switcher, "_read_keychain_blob",
-                        lambda: (_ for _ in ()).throw(AssertionError("Linux 不该读 keychain")))
+    monkeypatch.setattr(
+        account_switcher, "_read_keychain_blob", lambda: (_ for _ in ()).throw(AssertionError("Linux 不该读 keychain"))
+    )
     assert session_store._get_api_token() is None
 
 
@@ -132,6 +136,7 @@ def test_stdout_log_file_follows_systemd_append(tmp_path, monkeypatch):
     f = tmp_path / "cc-lark.log"
     f.write_text("x")
     import os as _os
+
     monkeypatch.setattr(_os, "readlink", lambda p: str(f))
     monkeypatch.delenv("CC_LARK_LOG_PATH", raising=False)
     assert runtime._stdout_log_file() == str(f)
@@ -156,6 +161,7 @@ def test_rotate_log_copytruncate(tmp_path):
 
 def test_disk_alerts_once_per_day_and_rearm(monkeypatch):
     from collections import namedtuple
+
     U = namedtuple("U", "total used free")
     monkeypatch.setattr(runtime, "_disk_paths", lambda: ["/"])
     runtime._disk_alerted_at.clear()
@@ -163,9 +169,9 @@ def test_disk_alerts_once_per_day_and_rearm(monkeypatch):
     ok = lambda p: U(100 * 1024**3, 50 * 1024**3, 50 * 1024**3)
     msgs = runtime.disk_alerts(90, now=1000, usage_fn=full)
     assert len(msgs) == 1 and "95%" in msgs[0] and "5.0G" in msgs[0]
-    assert runtime.disk_alerts(90, now=2000, usage_fn=full) == []        # 同一天不重复
+    assert runtime.disk_alerts(90, now=2000, usage_fn=full) == []  # 同一天不重复
     assert len(runtime.disk_alerts(90, now=1000 + 86401, usage_fn=full)) == 1
-    assert runtime.disk_alerts(90, now=200000, usage_fn=ok) == []        # 回落 → 重新武装
+    assert runtime.disk_alerts(90, now=200000, usage_fn=ok) == []  # 回落 → 重新武装
     assert len(runtime.disk_alerts(90, now=200100, usage_fn=full)) == 1
 
 
@@ -184,12 +190,12 @@ def test_sweep_attachments_only_removes_own_expired_downloads(tmp_path, monkeypa
         os.utime(p, (now - age_days * day, now - age_days * day))
         return p
 
-    old_named = make("feishu-fcfa7e-disclaimer-v2.pdf", 9, size=100)   # 带原文件名
-    old_image = make("feishu-image-e63f6c0c.png", 8, size=50)          # 图片：类型 + 8 位 hex
+    old_named = make("feishu-fcfa7e-disclaimer-v2.pdf", 9, size=100)  # 带原文件名
+    old_image = make("feishu-image-e63f6c0c.png", 8, size=50)  # 图片：类型 + 8 位 hex
     old_tg = make("tg-photo-0a1b2c3d.jpg", 30, size=7)
     fresh = make("feishu-ab1666-报告.docx", 2)
-    foreign = make("payorder-omt_184d-42.json", 40)                    # 别的 agent 的草稿
-    lookalike = make("feishu-notes.txt", 40)                           # 前缀像，但不是下载命名
+    foreign = make("payorder-omt_184d-42.json", 40)  # 别的 agent 的草稿
+    lookalike = make("feishu-notes.txt", 40)  # 前缀像，但不是下载命名
     lookalike_tg = make("tg-cli-debug.log", 40)
     a_dir = make("feishu-aaaaaa-unzipped", 40, is_dir=True)
 
@@ -219,15 +225,27 @@ def test_attachment_names_match_what_the_clients_write():
     import telegram_client
 
     src = inspect.getsource(feishu_client) + inspect.getsource(telegram_client)
-    for template in ('f"feishu-{uuid.uuid4().hex[:6]}-{safe_name}"',
-                     'f"feishu-{msg_type}-{uuid.uuid4().hex[:8]}{default_ext}"',
-                     'f"tg-{uuid.uuid4().hex[:6]}-{safe}"',
-                     'f"tg-{msg_type}-{uuid.uuid4().hex[:8]}{ext}"'):
+    for template in (
+        'f"feishu-{uuid.uuid4().hex[:6]}-{safe_name}"',
+        'f"feishu-{msg_type}-{uuid.uuid4().hex[:8]}{default_ext}"',
+        'f"tg-{uuid.uuid4().hex[:6]}-{safe}"',
+        'f"tg-{msg_type}-{uuid.uuid4().hex[:8]}{ext}"',
+    ):
         assert template in src, template
-    for name in ("feishu-44ec4a-26小教2班教育见习材料收集.zip", "feishu-image-2e2a8874.jpg",
-                 "feishu-file-0011aabb.bin", "feishu-sticker-0011aabb.webp",
-                 "tg-9f775c-backtest.zip", "tg-image-5a5f465d.png"):
+    for name in (
+        "feishu-44ec4a-26小教2班教育见习材料收集.zip",
+        "feishu-image-2e2a8874.jpg",
+        "feishu-file-0011aabb.bin",
+        "feishu-sticker-0011aabb.webp",
+        "tg-9f775c-backtest.zip",
+        "tg-image-5a5f465d.png",
+    ):
         assert runtime._ATTACHMENT_NAME_RE.match(name), name
-    for name in ("feishu-claude-code", "feishu-notes.txt", "tg-allowed-main.json",
-                 "payorder-omt_1.json", "xfeishu-image-2e2a8874.jpg"):
+    for name in (
+        "feishu-claude-code",
+        "feishu-notes.txt",
+        "tg-allowed-main.json",
+        "payorder-omt_1.json",
+        "xfeishu-image-2e2a8874.jpg",
+    ):
         assert not runtime._ATTACHMENT_NAME_RE.match(name), name

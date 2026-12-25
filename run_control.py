@@ -42,7 +42,10 @@ def _descendant_pids(pid) -> list[int]:
         try:
             out = subprocess.run(
                 ["pgrep", "-P", ",".join(str(p) for p in frontier)],
-                capture_output=True, text=True, timeout=3, check=False,
+                capture_output=True,
+                text=True,
+                timeout=3,
+                check=False,
             ).stdout
         except Exception:
             break
@@ -222,10 +225,7 @@ async def stop_run(
             # SIGKILL 后理论上会立即退出，但磁盘/内核异常时 wait 仍可能卡死。
             # /restart 不能因此永远停在“中断任务”阶段。
             try:
-                await asyncio.wait_for(
-                    proc.wait(),
-                    timeout=max(_KILL_WAIT_TIMEOUT_SECONDS, grace_seconds),
-                )
+                await asyncio.wait_for(proc.wait(), timeout=max(_KILL_WAIT_TIMEOUT_SECONDS, grace_seconds))
             except TimeoutError:
                 pass
 
@@ -269,7 +269,7 @@ class RunGate:
 
     def __init__(self, limit: int, max_wait: float = 0):
         self.limit = limit
-        self.max_wait = max_wait      # 排队上限秒数，0 = 一直等
+        self.max_wait = max_wait  # 排队上限秒数，0 = 一直等
         self._sem: asyncio.Semaphore | None = None
         self.running = 0
         self.waiting = 0
@@ -296,12 +296,7 @@ class RunGate:
             s += f"，{self.waiting} 排队"
         return s
 
-    async def acquire(
-        self,
-        *,
-        timeout: float | None = None,
-        abort: Callable[[], bool] | None = None,
-    ) -> str:
+    async def acquire(self, *, timeout: float | None = None, abort: Callable[[], bool] | None = None) -> str:
         """占一个名额。返回 "ok" / "timeout" / "aborted"。只有 "ok" 才需要 release()。
 
         timeout 不传时用 self.max_wait（0 = 一直等）。
@@ -313,23 +308,18 @@ class RunGate:
             timeout = self.max_wait
 
         sem = self._semaphore()
-        if not sem.locked():          # 有空位：直接拿，不必起等待 task
+        if not sem.locked():  # 有空位：直接拿，不必起等待 task
             await sem.acquire()
             self.running += 1
             return "ok"
 
         acq = asyncio.ensure_future(sem.acquire())
-        watcher = (
-            asyncio.ensure_future(self._watch_abort(abort))
-            if abort is not None else None
-        )
+        watcher = asyncio.ensure_future(self._watch_abort(abort)) if abort is not None else None
         waiters = [acq] + ([watcher] if watcher else [])
         self.waiting += 1
         try:
             done, _pending = await asyncio.wait(
-                waiters,
-                timeout=timeout if timeout and timeout > 0 else None,
-                return_when=asyncio.FIRST_COMPLETED,
+                waiters, timeout=timeout if timeout and timeout > 0 else None, return_when=asyncio.FIRST_COMPLETED
             )
         finally:
             self.waiting -= 1

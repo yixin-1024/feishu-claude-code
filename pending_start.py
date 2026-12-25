@@ -27,8 +27,7 @@ _CURRENT: ContextVar[str] = ContextVar("cc_lark_pending_start", default="")
 _busy = 0
 
 # 会写进磁盘的字段（bot 对象之类的只留在内存里）
-FIELDS = ("user_id", "chat_id", "is_group", "thread_id", "anchor", "card_msg_id",
-          "prompt", "raw", "spawn")
+FIELDS = ("user_id", "chat_id", "is_group", "thread_id", "anchor", "card_msg_id", "prompt", "raw", "spawn")
 
 
 @contextmanager
@@ -79,8 +78,11 @@ def restore(rec: dict | None) -> None:
 
 def snapshot() -> list[dict]:
     """还在册、该落盘的。persisted = 磁盘上本来就有续跑记录，再写一条就跑两遍了。"""
-    return [r for r in _ENTRIES.values()
-            if not r.get("persisted") and r.get("user_id") and (r.get("prompt") or r.get("raw"))]
+    return [
+        r
+        for r in _ENTRIES.values()
+        if not r.get("persisted") and r.get("user_id") and (r.get("prompt") or r.get("raw"))
+    ]
 
 
 @contextmanager
@@ -95,10 +97,12 @@ def busy():
 
 def busy_call(fn):
     """整个协程都算 busy（只给很快就返回的用）。"""
+
     @functools.wraps(fn)
     async def _wrapped(*args, **kwargs):
         with busy():
             return await fn(*args, **kwargs)
+
     return _wrapped
 
 
@@ -108,8 +112,17 @@ def is_busy() -> bool:
 
 # ── 原始消息 ⇄ 可落盘的 dict（还没来得及取正文时，重启后照原消息重走一遍）──────
 
-_MSG_FIELDS = ("message_id", "message_type", "content", "chat_id", "chat_type", "thread_id",
-               "root_id", "parent_id", "create_time")
+_MSG_FIELDS = (
+    "message_id",
+    "message_type",
+    "content",
+    "chat_id",
+    "chat_type",
+    "thread_id",
+    "root_id",
+    "parent_id",
+    "create_time",
+)
 
 
 def pack_message(msg: Any) -> dict:
@@ -119,8 +132,11 @@ def pack_message(msg: Any) -> dict:
     out: dict = {f: _s(getattr(msg, f, "")) for f in _MSG_FIELDS}
     mentions = getattr(msg, "mentions", None)
     out["mentions"] = [
-        {"key": _s(getattr(m, "key", "")), "name": _s(getattr(m, "name", "")),
-         "open_id": _s(getattr(getattr(m, "id", None), "open_id", ""))}
+        {
+            "key": _s(getattr(m, "key", "")),
+            "name": _s(getattr(m, "name", "")),
+            "open_id": _s(getattr(getattr(m, "id", None), "open_id", "")),
+        }
         for m in (mentions if isinstance(mentions, (list, tuple)) else ())
     ]
     return out
@@ -129,8 +145,9 @@ def pack_message(msg: Any) -> dict:
 def unpack_message(raw: dict) -> SimpleNamespace:
     msg = SimpleNamespace(**{f: raw.get(f) or None for f in _MSG_FIELDS})
     msg.mentions = [
-        SimpleNamespace(key=m.get("key") or "", name=m.get("name") or "",
-                        id=SimpleNamespace(open_id=m.get("open_id") or ""))
+        SimpleNamespace(
+            key=m.get("key") or "", name=m.get("name") or "", id=SimpleNamespace(open_id=m.get("open_id") or "")
+        )
         for m in raw.get("mentions") or []
     ] or None
     return msg

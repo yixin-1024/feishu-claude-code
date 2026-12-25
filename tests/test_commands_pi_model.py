@@ -1,4 +1,5 @@
 """pi 的 /model 面板：本地几家一家一个按钮，当前那款带 ●，正文报余额；按钮能切到另一家。"""
+
 import os
 from types import SimpleNamespace
 

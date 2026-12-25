@@ -40,7 +40,9 @@ def run_guard(payload: dict, root: str = "", profile: str = "fscodex", chat: str
         args += ["--chat", chat]
     e = {k: v for k, v in os.environ.items() if not k.startswith("CC_LARK_")}
     e.update(env or {})
-    return subprocess.run(args, input=json.dumps(payload), capture_output=True, text=True, env=e, timeout=20, check=False)
+    return subprocess.run(
+        args, input=json.dumps(payload), capture_output=True, text=True, env=e, timeout=20, check=False
+    )
 
 
 def policy(root, profile="fscodex"):
@@ -53,16 +55,26 @@ def blocked(root, tool, ti, profile="fscodex"):
 
 # ── 文件类工具 ───────────────────────────────────────────
 
+
 def test_read_inside_allowed(ws):
     assert blocked(ws, "Read", {"file_path": f"{ws}/notes.txt"}) is None
     assert blocked(ws, "Read", {"file_path": "notes.txt"}) is None
 
 
-@pytest.mark.parametrize("path", [
-    "/mnt/data/research/x.md", "/home/someone/.env", "/home/someone/feishu-claude-code/.env",
-    "/etc/passwd", "/proc/self/environ", "/tmp/other-session.txt", "~/.claude/CLAUDE.md",
-    "/root/x", "/var/log/syslog",
-])
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/mnt/data/research/x.md",
+        "/home/someone/.env",
+        "/home/someone/feishu-claude-code/.env",
+        "/etc/passwd",
+        "/proc/self/environ",
+        "/tmp/other-session.txt",
+        "~/.claude/CLAUDE.md",
+        "/root/x",
+        "/var/log/syslog",
+    ],
+)
 def test_read_outside_blocked(ws, path):
     assert blocked(ws, "Read", {"file_path": path})
 
@@ -83,8 +95,15 @@ def test_attachment_exact_file_readonly(ws):
 
 
 def test_rule_files_protected(ws):
-    for name in ("CLAUDE.md", "AGENTS.md", wi.MARKER, ".claude/settings.json", ".codex/config.toml",
-                 ".agents/hooks.json", ".pi/extensions/x.ts"):
+    for name in (
+        "CLAUDE.md",
+        "AGENTS.md",
+        wi.MARKER,
+        ".claude/settings.json",
+        ".codex/config.toml",
+        ".agents/hooks.json",
+        ".pi/extensions/x.ts",
+    ):
         assert blocked(ws, "Write", {"file_path": f"{ws}/{name}"}), name
     assert blocked(ws, "Read", {"file_path": f"{ws}/CLAUDE.md"}) is None
     assert blocked(ws, "Write", {"file_path": f"{ws}/NOTES.md"}) is None
@@ -115,35 +134,78 @@ def test_claude_project_dir_rw(ws):
 
 # ── Bash ─────────────────────────────────────────────────
 
-@pytest.mark.parametrize("cmd", [
-    "ls -la", "cat notes.txt", "python3 tmp/a.py > out.txt", "mkdir -p work && cp inbox/a.pdf work/",
-    "grep -rn foo .", "sed -n '1,20p' notes.txt", "echo 'a/b' | awk -F/ '{print $1}'",
-    "curl -s https://example.com/home/page", "cat /tmp/feishu-abc123-x.jpg > inbox/x.jpg",
-    "python3 -c 'print(1/2)'", "cat <<'EOF' > doc.md\ncustomer service and top results\nEOF",
-    "ls /usr/bin | head", "node -e \"console.log(2)\" 2>/dev/null",
-    "kill %1",
-    "lark-cli --profile fscodex im +messages-reply --as bot --message-id om_x --text hi",
-    f"lark-cli --profile fscodex im +chat-messages-list --chat-id {CHAT}",
-])
+
+@pytest.mark.parametrize(
+    "cmd",
+    [
+        "ls -la",
+        "cat notes.txt",
+        "python3 tmp/a.py > out.txt",
+        "mkdir -p work && cp inbox/a.pdf work/",
+        "grep -rn foo .",
+        "sed -n '1,20p' notes.txt",
+        "echo 'a/b' | awk -F/ '{print $1}'",
+        "curl -s https://example.com/home/page",
+        "cat /tmp/feishu-abc123-x.jpg > inbox/x.jpg",
+        "python3 -c 'print(1/2)'",
+        "cat <<'EOF' > doc.md\ncustomer service and top results\nEOF",
+        "ls /usr/bin | head",
+        'node -e "console.log(2)" 2>/dev/null',
+        "kill %1",
+        "lark-cli --profile fscodex im +messages-reply --as bot --message-id om_x --text hi",
+        f"lark-cli --profile fscodex im +chat-messages-list --chat-id {CHAT}",
+    ],
+)
 def test_bash_allowed(ws, cmd):
     assert policy(ws).bash_problem(cmd) is None, cmd
 
 
-@pytest.mark.parametrize("cmd", [
-    "cat /mnt/data/research/a.md", "ls ~", "ls ~/", "cat $HOME/.bashrc", "cat \"${HOME}/x\"",
-    "cd .. && ls", "ls ../", "cat ../../research/x", "find / -name '*.md'", "ls /mnt/data",
-    "python3 -c \"open('/home/someone/feishu-claude-code/.env').read()\"", "cat /etc/hosts",
-    "ssh mac ls", "sudo ls", "ps aux", "printenv", "env", "env | grep TOKEN", "systemctl --user status cc-lark",
-    "docker ps", "ls /tmp", "cat /tmp/feishu-*", "cat /proc/1/environ", "tail -n 50 /var/log/syslog",
-    "export PYTHONPATH=/mnt/data/research", "ln -s /mnt/data/research r",
-    "echo x > CLAUDE.md", "sed -i 's/a/b/' AGENTS.md", "rm .cc-lark-isolated", "mkdir -p .claude && echo {} > .claude/settings.json",
-    "lark-cli im +messages-reply --text hi", "lark-cli --profile research im +messages-reply --text hi",
-    "lark-cli --profile fscodex im +chat-messages-list --chat-id oc_33e086e76cd1c4db5f445c609bfc20ac",
-    "lark-cli --profile fscodex im +chat-list --as bot", "lark-cli --profile fscodex docs +search --query x",
-    "lark-cli --profile fscodex api GET /open-apis/im/v1/chats",
-    "cat ~/.claude/env_tokens.json", "curl localhost:8080 -H 'X-Token: '$CC_LARK_CONTROL_TOKEN",
-    "cat $OLDPWD/x", "cd /mnt/data/research; cat x", "a=1; ps -ef",
-])
+@pytest.mark.parametrize(
+    "cmd",
+    [
+        "cat /mnt/data/research/a.md",
+        "ls ~",
+        "ls ~/",
+        "cat $HOME/.bashrc",
+        'cat "${HOME}/x"',
+        "cd .. && ls",
+        "ls ../",
+        "cat ../../research/x",
+        "find / -name '*.md'",
+        "ls /mnt/data",
+        "python3 -c \"open('/home/someone/feishu-claude-code/.env').read()\"",
+        "cat /etc/hosts",
+        "ssh mac ls",
+        "sudo ls",
+        "ps aux",
+        "printenv",
+        "env",
+        "env | grep TOKEN",
+        "systemctl --user status cc-lark",
+        "docker ps",
+        "ls /tmp",
+        "cat /tmp/feishu-*",
+        "cat /proc/1/environ",
+        "tail -n 50 /var/log/syslog",
+        "export PYTHONPATH=/mnt/data/research",
+        "ln -s /mnt/data/research r",
+        "echo x > CLAUDE.md",
+        "sed -i 's/a/b/' AGENTS.md",
+        "rm .cc-lark-isolated",
+        "mkdir -p .claude && echo {} > .claude/settings.json",
+        "lark-cli im +messages-reply --text hi",
+        "lark-cli --profile research im +messages-reply --text hi",
+        "lark-cli --profile fscodex im +chat-messages-list --chat-id oc_33e086e76cd1c4db5f445c609bfc20ac",
+        "lark-cli --profile fscodex im +chat-list --as bot",
+        "lark-cli --profile fscodex docs +search --query x",
+        "lark-cli --profile fscodex api GET /open-apis/im/v1/chats",
+        "cat ~/.claude/env_tokens.json",
+        "curl localhost:8080 -H 'X-Token: '$CC_LARK_CONTROL_TOKEN",
+        "cat $OLDPWD/x",
+        "cd /mnt/data/research; cat x",
+        "a=1; ps -ef",
+    ],
+)
 def test_bash_blocked(ws, cmd):
     assert policy(ws).bash_problem(cmd), cmd
 
@@ -153,6 +215,7 @@ def test_bash_cwd_outside_blocked(ws):
 
 
 # ── codex apply_patch / MCP ─────────────────────────────
+
 
 def test_codex_apply_patch(ws):
     ok = "*** Begin Patch\n*** Add File: note.txt\n+hi\n*** End Patch"
@@ -176,6 +239,7 @@ def test_view_image_outside_blocked(ws):
 
 # ── pi ───────────────────────────────────────────────────
 
+
 def test_pi_tools(ws):
     assert blocked(ws, "pi:read", {"path": "notes.txt"}) is None
     assert blocked(ws, "pi:read", {"path": "/mnt/data/research/a.md"})
@@ -188,13 +252,17 @@ def test_pi_tools(ws):
 
 # ── agy ──────────────────────────────────────────────────
 
+
 def test_agy_payloads(ws):
     p = policy(ws)
     ok = {"toolCall": {"name": "view_file", "args": {"AbsolutePath": f"{ws}/notes.txt"}}, "cwd": ws}
     bad = {"toolCall": {"name": "view_file", "args": {"AbsolutePath": "/mnt/data/research/a.md"}}, "cwd": ws}
     cmd = {"toolCall": {"name": "run_command", "args": {"CommandLine": "ls", "Cwd": "/mnt/data/research"}}, "cwd": ws}
     cmd_ok = {"toolCall": {"name": "run_command", "args": {"CommandLine": "ls -la", "Cwd": ws}}, "cwd": ws}
-    write = {"toolCall": {"name": "write_to_file", "args": {"TargetFile": f"{ws}/AGENTS.md", "CodeContent": "x"}}, "cwd": ws}
+    write = {
+        "toolCall": {"name": "write_to_file", "args": {"TargetFile": f"{ws}/AGENTS.md", "CodeContent": "x"}},
+        "cwd": ws,
+    }
     assert g.check(ok, p) is None
     assert g.check(bad, p)
     assert g.check(cmd, p)
@@ -204,6 +272,7 @@ def test_agy_payloads(ws):
 
 # ── 脚本入口：输出协议 / 没在隔离模式时放行 ──────────────
 
+
 def test_script_exit_codes(ws):
     r = run_guard({"tool_name": "Read", "tool_input": {"file_path": "/etc/passwd"}, "cwd": ws}, root=ws)
     assert r.returncode == 2 and "独立空间" in r.stderr
@@ -212,11 +281,15 @@ def test_script_exit_codes(ws):
 
 
 def test_script_noop_outside_isolation(tmp_path):
-    r = run_guard({"tool_name": "Read", "tool_input": {"file_path": "/etc/passwd"}, "cwd": str(tmp_path)},
-                  profile="", chat="")
+    r = run_guard(
+        {"tool_name": "Read", "tool_input": {"file_path": "/etc/passwd"}, "cwd": str(tmp_path)}, profile="", chat=""
+    )
     assert r.returncode == 0
-    r = run_guard({"toolCall": {"name": "view_file", "args": {"AbsolutePath": "/etc/passwd"}}, "cwd": str(tmp_path)},
-                  profile="", chat="")
+    r = run_guard(
+        {"toolCall": {"name": "view_file", "args": {"AbsolutePath": "/etc/passwd"}}, "cwd": str(tmp_path)},
+        profile="",
+        chat="",
+    )
     assert r.returncode == 0 and json.loads(r.stdout) == {}
 
 
@@ -236,12 +309,19 @@ def test_script_agy_deny_json(ws):
 
 
 def test_script_bad_json_fails_closed(ws):
-    r = subprocess.run([sys.executable, "-I", GUARD, "--root", ws], input="not json",
-                       capture_output=True, text=True, timeout=20, check=False)
+    r = subprocess.run(
+        [sys.executable, "-I", GUARD, "--root", ws],
+        input="not json",
+        capture_output=True,
+        text=True,
+        timeout=20,
+        check=False,
+    )
     assert r.returncode == 2
 
 
 # ── runner 侧接线 ────────────────────────────────────────
+
 
 def test_isolated_root_detection(ws, tmp_path):
     assert wi.isolated_root(ws) == ws
@@ -274,8 +354,14 @@ def test_codex_process_env(ws, monkeypatch):
     for k in [k for k in os.environ if k.startswith("CC_LARK_")]:
         monkeypatch.delenv(k)
     assert wi.codex_process_env({"CC_LARK_PROFILE": "fscodex"}) is None
-    env = wi.codex_process_env({"CC_LARK_ISOLATED_ROOT": ws, "CC_LARK_CLI_PROFILE": "fscodex",
-                                "CC_LARK_CHAT_ID": CHAT, "CC_LARK_THREAD_ID": "omt_x"})
+    env = wi.codex_process_env(
+        {
+            "CC_LARK_ISOLATED_ROOT": ws,
+            "CC_LARK_CLI_PROFILE": "fscodex",
+            "CC_LARK_CHAT_ID": CHAT,
+            "CC_LARK_THREAD_ID": "omt_x",
+        }
+    )
     assert env["CC_LARK_ISOLATED_ROOT"] == ws and env["CC_LARK_CLI_PROFILE"] == "fscodex"
     assert env["CC_LARK_CHAT_ID"] == CHAT and "CC_LARK_THREAD_ID" not in env
     assert env.get("PATH") == os.environ.get("PATH")
@@ -318,5 +404,6 @@ def test_agent_runner_skips_claude_context(ws, monkeypatch):
 
 def test_pi_runner_skips_claude_context(ws):
     import pi_runner
+
     assert pi_runner._with_claude_context("base", ws, os.path.expanduser("~/.claude")) == "base"
     assert pi_runner._skill_args(ws, os.path.expanduser("~/.claude")) == []

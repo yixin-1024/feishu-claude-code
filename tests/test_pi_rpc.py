@@ -38,10 +38,18 @@ class Run:
         self.text, self.tools, self.results, self.status, self.started, self.usage = [], [], [], [], [], {}
         self.input = None
         self.ready = asyncio.Event()
-        self.task = asyncio.ensure_future(pi_runner.run_pi(
-            message=message, on_text_chunk=self.text.append, on_input_ready=self._attach,
-            on_tool_use=lambda n, i: self.tools.append((n, i)), on_usage=self.usage.update,
-            on_status=lambda *a: self.status.append(a), on_process_start=self._proc, **kw))
+        self.task = asyncio.ensure_future(
+            pi_runner.run_pi(
+                message=message,
+                on_text_chunk=self.text.append,
+                on_input_ready=self._attach,
+                on_tool_use=lambda n, i: self.tools.append((n, i)),
+                on_usage=self.usage.update,
+                on_status=lambda *a: self.status.append(a),
+                on_process_start=self._proc,
+                **kw,
+            )
+        )
 
     def _proc(self, proc):
         self.proc = proc
@@ -189,6 +197,7 @@ async def test_recalled_message_is_taken_back(real):
 @needs_pi
 async def test_messages_around_the_finish_line_are_never_lost(real):
     """收尾前后几毫秒里塞插话：要么进了任务，要么返回空让调用方排队，不能石沉大海。"""
+
     async def one(delay):
         r = Run("你好", **real)
         await r.until(lambda: r.text)

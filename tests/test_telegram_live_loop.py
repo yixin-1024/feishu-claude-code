@@ -55,15 +55,14 @@ class Live:
                 return value
             await asyncio.sleep(0.05)
         raise AssertionError(
-            f"等 {what} 超时（{timeout}s）。当前 chat 内容: "
-            f"{self.api.texts_of(GROUP)} / {self.api.texts_of(DM)}"
+            f"等 {what} 超时（{timeout}s）。当前 chat 内容: {self.api.texts_of(GROUP)} / {self.api.texts_of(DM)}"
         )
 
     async def texts(self, chat_id, count: int, timeout: float = 15.0) -> list[str]:
         return await self.wait_for(
-            lambda: (self.api.texts_of(chat_id)
-                     if len(self.api.texts_of(chat_id)) >= count else None),
-            timeout=timeout, what=f"chat {chat_id} 出现 {count} 条消息",
+            lambda: self.api.texts_of(chat_id) if len(self.api.texts_of(chat_id)) >= count else None,
+            timeout=timeout,
+            what=f"chat {chat_id} 出现 {count} 条消息",
         )
 
     async def settle(self, seconds: float = 1.2):
@@ -78,10 +77,15 @@ async def live(monkeypatch, tmp_path):
     monkeypatch.setattr(telegram_client, "API_ROOT", root)
 
     profile = Profile(
-        name="tglive", app_id="8976773826", app_secret="8976773826:x",
-        platform="telegram", domain="https://api.telegram.org",
-        default_cwd=str(tmp_path / "default"), bot_token="8976773826:x",
-        allowed_open_ids={str(USER)}, allowed_group_chat_ids={str(GROUP)},
+        name="tglive",
+        app_id="8976773826",
+        app_secret="8976773826:x",
+        platform="telegram",
+        domain="https://api.telegram.org",
+        default_cwd=str(tmp_path / "default"),
+        bot_token="8976773826:x",
+        allowed_open_ids={str(USER)},
+        allowed_group_chat_ids={str(GROUP)},
         chat_default_cwd={str(GROUP): str(tmp_path / "proj-a")},
     )
     bot = BotInstance(profile)
@@ -114,10 +118,12 @@ def stub_runner(recorder: list, reply: str = "结论：没问题", *, delay: flo
         if chunk:
             await chunk(reply)
         return reply, "sess-live", False
+
     return run_agent
 
 
 # ── 基本闭环 ─────────────────────────────────────────────────
+
 
 async def test_bot_identity_and_command_menu(live):
     assert live.bot.feishu.bot_username == "SPX_STG_bot"
@@ -131,16 +137,14 @@ async def test_private_message_full_round_trip(live):
     with mock.patch.object(dispatcher, "run_agent", stub_runner(calls, "在的，说吧")):
         live.api.user_message(text="在吗", chat={"id": DM, "type": "private"})
         await live.texts(DM, 1)
-        await live.wait_for(lambda: "在的，说吧" in texts_now(live, DM),
-                            what="终态正文落到那条消息里")
+        await live.wait_for(lambda: "在的，说吧" in texts_now(live, DM), what="终态正文落到那条消息里")
     assert len(calls) == 1
     # ✅ 收尾 ping 在终态确认写之后才发，等它落地再断言。
     # 注意它不是裸 "✅"：Telegram 会把只含 emoji 的消息放大成贴纸尺寸（手机上占半屏），
     # 所以客户端给这几条带外提示配了词。
     await live.wait_for(
-        lambda: any(c["text"].startswith("✅")
-                    for c in live.api.method_calls("sendMessage")),
-        what="收尾 ✅ ping")
+        lambda: any(c["text"].startswith("✅") for c in live.api.method_calls("sendMessage")), what="收尾 ✅ ping"
+    )
     sends = live.api.method_calls("sendMessage")
     # 只有一条占位消息，正文靠 edit 原地长出来（不是每帧新发一条）
     assert sends[0]["text"] == "⏳ 思考中..."
@@ -169,8 +173,7 @@ async def test_group_mention_replies_in_thread_and_streams_in_place(live):
     calls = []
     with mock.patch.object(dispatcher, "run_agent", stub_runner(calls, "看完了，没问题")):
         msg = live.api.user_message(text="@SPX_STG_bot 看一下")
-        await live.wait_for(lambda: "看完了，没问题" in texts_now(live, GROUP),
-                            what="群里出现终态回复")
+        await live.wait_for(lambda: "看完了，没问题" in texts_now(live, GROUP), what="群里出现终态回复")
     placeholder = live.api.method_calls("sendMessage")[0]
     assert placeholder["reply_parameters"]["message_id"] == msg["message_id"]
     assert live.api.method_calls("editMessageText"), "应该 edit 占位消息"
@@ -182,8 +185,7 @@ async def test_context_watermark_across_turns(live):
     calls = []
     with mock.patch.object(dispatcher, "run_agent", stub_runner(calls, "收到")):
         live.api.user_message(text="SGB 开户失败了")
-        live.api.user_message(text="报错是 address 缺字段",
-                              from_user={"id": 888, "first_name": "Charlie"})
+        live.api.user_message(text="报错是 address 缺字段", from_user={"id": 888, "first_name": "Charlie"})
         live.api.user_message(text="@SPX_STG_bot 帮我看看")
         await live.wait_for(lambda: len(calls) >= 1, what="第一轮被触发")
         await live.wait_for(lambda: "收到" in texts_now(live, GROUP), what="第一轮收尾")
@@ -203,14 +205,14 @@ async def test_context_watermark_across_turns(live):
 async def test_slash_command_answers_without_calling_the_agent(live):
     calls = []
     with mock.patch.object(dispatcher, "run_agent", stub_runner(calls)):
-        live.api.user_message(
-            text="/ws", entities=[{"type": "bot_command", "offset": 0, "length": 3}])
+        live.api.user_message(text="/ws", entities=[{"type": "bot_command", "offset": 0, "length": 3}])
         await live.wait_for(lambda: live.api.texts_of(GROUP), what="/ws 的回复")
     assert calls == []
     assert "proj-a" in live.api.texts_of(GROUP)[0]
 
 
 # ── 长内容 / 故障注入 ────────────────────────────────────────
+
 
 async def test_long_answer_is_split_into_continuation_messages(live):
     long_reply = "\n".join(f"### 第 {i} 节\n正文 **{i}** 与 `code{i}`" for i in range(300))
@@ -221,7 +223,9 @@ async def test_long_answer_is_split_into_continuation_messages(live):
         # 消息显示的是正文**尾巴**，末节早就在里面了。首节 + 末节都在 = 分页已按序发全。
         await live.wait_for(
             lambda: "第 0 节" in texts_now(live, GROUP) and "第 299 节" in texts_now(live, GROUP),
-            timeout=25, what="首节和末节都落地")
+            timeout=25,
+            what="首节和末节都落地",
+        )
         texts = live.api.texts_of(GROUP)
     assert len(texts) >= 2, "超长正文应该续段而不是被截断"
     joined = "".join(texts)
@@ -238,8 +242,9 @@ async def test_rate_limit_on_edit_is_survived(live):
     live.api.fail_once("editMessageText", 429, "Too Many Requests", retry_after=0.2)
     with mock.patch.object(dispatcher, "run_agent", stub_runner([], "撞了限流也要送到")):
         live.api.user_message(text="@SPX_STG_bot hi")
-        await live.wait_for(lambda: "撞了限流也要送到" in texts_now(live, GROUP),
-                            timeout=25, what="429 之后终态仍然落地")
+        await live.wait_for(
+            lambda: "撞了限流也要送到" in texts_now(live, GROUP), timeout=25, what="429 之后终态仍然落地"
+        )
 
 
 async def test_placeholder_send_failure_does_not_wedge_the_poller(live):
@@ -250,43 +255,40 @@ async def test_placeholder_send_failure_does_not_wedge_the_poller(live):
         live.api.user_message(text="@SPX_STG_bot 第一条")
         await live.settle(2.0)
         live.api.user_message(text="@SPX_STG_bot 第二条")
-        await live.wait_for(lambda: "第二条 OK" in texts_now(live, GROUP),
-                            timeout=25, what="第二条正常处理")
+        await live.wait_for(lambda: "第二条 OK" in texts_now(live, GROUP), timeout=25, what="第二条正常处理")
 
 
 # ── 按钮 ─────────────────────────────────────────────────────
 
+
 async def test_button_click_round_trip(live):
     with mock.patch.object(dispatcher, "run_agent", stub_runner([])):
-        live.api.user_message(
-            text="/mode", entities=[{"type": "bot_command", "offset": 0, "length": 5}])
+        live.api.user_message(text="/mode", entities=[{"type": "bot_command", "offset": 0, "length": 5}])
         await live.wait_for(
-            lambda: any(m.get("reply_markup") for m in live.api.sent),
-            what="/mode 渲染出 inline keyboard")
+            lambda: any(m.get("reply_markup") for m in live.api.sent), what="/mode 渲染出 inline keyboard"
+        )
     card = [m for m in live.api.sent if m.get("reply_markup")][-1]
     rows = card["reply_markup"]["inline_keyboard"]
     tokens = [c["callback_data"] for row in rows for c in row]
     assert tokens and all(len(t.encode()) <= 64 for t in tokens)
 
     live.api.user_click(GROUP, card["message_id"], tokens[0])
-    await live.wait_for(lambda: live.api.method_calls("answerCallbackQuery"),
-                        what="callback 被回执")
-    await live.wait_for(lambda: "已切换" in texts_now(live, GROUP),
-                        what="点按钮后原地更新那条消息")
+    await live.wait_for(lambda: live.api.method_calls("answerCallbackQuery"), what="callback 被回执")
+    await live.wait_for(lambda: "已切换" in texts_now(live, GROUP), what="点按钮后原地更新那条消息")
     session = await live.bot.store.get_current(str(USER), f"{GROUP}:c{GROUP}")
     assert session.permission_mode  # 模式被真的写进 session
 
 
 async def test_expired_button_is_rejected_not_executed(live):
     live.api.user_click(GROUP, 5001, "no-such-token")
-    await live.wait_for(lambda: live.api.method_calls("answerCallbackQuery"),
-                        what="过期按钮也要回执")
+    await live.wait_for(lambda: live.api.method_calls("answerCallbackQuery"), what="过期按钮也要回执")
     ack = live.api.method_calls("answerCallbackQuery")[0]
     assert "过期" in ack["text"]
     assert live.api.texts_of(GROUP) == []
 
 
 # ── 附件 ─────────────────────────────────────────────────────
+
 
 async def test_incoming_photo_is_downloaded_and_path_reaches_the_agent(live, tmp_path):
     png = tmp_path / "shot.png"
@@ -295,8 +297,7 @@ async def test_incoming_photo_is_downloaded_and_path_reaches_the_agent(live, tmp
     calls = []
     with mock.patch.object(dispatcher, "run_agent", stub_runner(calls, "图看到了")):
         live.api.user_message(
-            caption="@SPX_STG_bot 这个报错什么意思",
-            photo=[{"file_id": "photo-file-1", "file_size": 999}],
+            caption="@SPX_STG_bot 这个报错什么意思", photo=[{"file_id": "photo-file-1", "file_size": 999}]
         )
         await live.wait_for(lambda: len(calls) >= 1, what="图片消息被处理")
     prompt = calls[0]["message"]
@@ -332,9 +333,22 @@ async def test_tg_cli_sends_files_through_the_same_api(live, tmp_path, monkeypat
     repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
     out = subprocess.run(
-        [sys.executable, os.path.join(repo, "tg-cli"), "--profile", "e2e",
-         "send", "--image", str(img), "--caption", "对比图"],
-        env=env, capture_output=True, text=True, timeout=30, check=False,
+        [
+            sys.executable,
+            os.path.join(repo, "tg-cli"),
+            "--profile",
+            "e2e",
+            "send",
+            "--image",
+            str(img),
+            "--caption",
+            "对比图",
+        ],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
     )
     assert out.returncode == 0, out.stderr
     payload = live.api.method_calls("sendPhoto")
@@ -344,9 +358,12 @@ async def test_tg_cli_sends_files_through_the_same_api(live, tmp_path, monkeypat
     assert json.loads(payload[0]["reply_parameters"])["message_id"] == 4242
 
     out = subprocess.run(
-        [sys.executable, os.path.join(repo, "tg-cli"), "--profile", "e2e",
-         "send", "--file", str(img)],
-        env=env, capture_output=True, text=True, timeout=30, check=False,
+        [sys.executable, os.path.join(repo, "tg-cli"), "--profile", "e2e", "send", "--file", str(img)],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
     )
     assert out.returncode == 0, out.stderr
     assert live.api.method_calls("sendDocument")

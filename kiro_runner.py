@@ -51,12 +51,7 @@ from collections.abc import Callable
 
 from bot_config import resolve_claude_wall_clock_limit
 from claude_context import build_claude_context_brief, link_claude_skills
-from claude_runner import (
-    _fire_callback,
-    _has_children,
-    cc_lark_mcp_config,
-    is_fatal_error_text,
-)
+from claude_runner import _fire_callback, _has_children, cc_lark_mcp_config, is_fatal_error_text
 
 IDLE_TIMEOUT = 600  # 无输出且无子进程 → 视为挂死
 STUCK_CHILD_TIMEOUT = int(os.getenv("STUCK_CHILD_TIMEOUT_SEC", "3600"))
@@ -83,6 +78,7 @@ def _kill_tree(proc) -> None:
         proc.kill()
     except ProcessLookupError:
         pass
+
 
 # kiro-cli --effort（2.28.0 help 里的例子）；模型不支持推理时 CLI 只在 stderr 警告一句
 KIRO_EFFORT_LEVELS = ("low", "medium", "high", "xhigh", "max")
@@ -156,9 +152,7 @@ def _normalize_effort(effort: str | None) -> str | None:
     if not e or e in ("auto", "default"):
         return None
     if e not in KIRO_EFFORT_LEVELS:
-        raise ValueError(
-            f"invalid Kiro effort {e!r}; expected one of {list(KIRO_EFFORT_LEVELS)}"
-        )
+        raise ValueError(f"invalid Kiro effort {e!r}; expected one of {list(KIRO_EFFORT_LEVELS)}")
     return e
 
 
@@ -191,8 +185,11 @@ def list_kiro_models(kiro_bin: str | None = None, timeout: float = 30.0) -> list
     try:
         out = subprocess.run(
             [resolve_kiro_bin(kiro_bin), "chat", "--list-models", "--format", "json"],
-            capture_output=True, text=True, timeout=timeout,
-            env=dict(os.environ, CC_LARK_MIRROR_OFF="1"), check=False,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            env=dict(os.environ, CC_LARK_MIRROR_OFF="1"),
+            check=False,
         )
         models = json.loads(out.stdout or "{}").get("models") or []
     except Exception:
@@ -255,9 +252,13 @@ def fetch_kiro_plan_usage(kiro_bin: str | None = None, timeout: float = 40.0) ->
     fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 50, 140, 0, 0))
     proc = subprocess.Popen(
         [resolve_kiro_bin(kiro_bin), "chat", "--agent-engine", "v2"],
-        stdin=slave, stdout=slave, stderr=slave, cwd=KIRO_USAGE_CWD,
+        stdin=slave,
+        stdout=slave,
+        stderr=slave,
+        cwd=KIRO_USAGE_CWD,
         env=dict(os.environ, TERM="xterm-256color", CC_LARK_MIRROR_OFF="1"),
-        start_new_session=True, close_fds=True,
+        start_new_session=True,
+        close_fds=True,
     )
     os.close(slave)
     buf = bytearray()
@@ -377,10 +378,7 @@ def _picked_user_mcp_servers(path: str | None = None) -> dict:
 
 
 def write_temp_agent(
-    system_prompt: str,
-    mcp_cfg: dict | None,
-    agents_dir: str = KIRO_AGENTS_DIR,
-    trust_all: bool = True,
+    system_prompt: str, mcp_cfg: dict | None, agents_dir: str = KIRO_AGENTS_DIR, trust_all: bool = True
 ) -> tuple[str, str]:
     """写本轮的临时 agent 配置，返回 (agent 名, 文件路径)。"""
     os.makedirs(agents_dir, exist_ok=True)
@@ -495,7 +493,8 @@ async def run_kiro(  # noqa: C901
     # /effort 没覆盖时用 profile 默认（KIRO_EFFORT）；session 里只存覆盖值
     resolved_effort = _normalize_effort(effort) or default_effort((extra_env or {}).get("CC_LARK_PROFILE"))
     trust_all = bool(dangerously_skip_permissions) or (permission_mode or "").lower() in (
-        "bypasspermissions", "bypass_permissions",
+        "bypasspermissions",
+        "bypass_permissions",
     )
     idle_limit = idle_timeout_sec if idle_timeout_sec > 0 else IDLE_TIMEOUT
     mcp_cfg = cc_lark_mcp_config(extra_env, log_tag="run_kiro")
@@ -504,10 +503,14 @@ async def run_kiro(  # noqa: C901
 
     async def _run_once(active_session_id: str | None) -> tuple[str, str | None, int | None, str]:  # noqa: C901
         cmd = [
-            resolve_kiro_bin(kiro_bin), "chat",
-            "--agent-engine", "v2",
-            "--output-format", "stream-json",
-            "--agent", agent_name,
+            resolve_kiro_bin(kiro_bin),
+            "chat",
+            "--agent-engine",
+            "v2",
+            "--output-format",
+            "stream-json",
+            "--agent",
+            agent_name,
         ]
         if trust_all:
             cmd.append("--trust-all-tools")
@@ -639,8 +642,10 @@ async def run_kiro(  # noqa: C901
 
                 elif etype == "runError":
                     msg = str(body.get("message") or "unknown error")
-                    if active_session_id and body.get("stage") == "init" and any(
-                        m in msg for m in _RESUME_FAILED_MARKS
+                    if (
+                        active_session_id
+                        and body.get("stage") == "init"
+                        and any(m in msg for m in _RESUME_FAILED_MARKS)
                     ):
                         raise _ResumeFailed(msg)
                     exc = RuntimeError(f"Kiro 执行出错：{msg}")

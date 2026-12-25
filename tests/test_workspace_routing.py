@@ -24,8 +24,8 @@ import dispatcher
 import http_server
 import workspaces
 
-CALLER_CHAT = "oc_cclark"          # 调用方（主 agent）所在的群
-KYT_CHAT = "oc_kyt"                # 另一个工作域的群
+CALLER_CHAT = "oc_cclark"  # 调用方（主 agent）所在的群
+KYT_CHAT = "oc_kyt"  # 另一个工作域的群
 PARENT_THREAD = "omt_parent"
 PARENT_ANCHOR = "om_parent"
 NEW_THREAD = "omt_child"
@@ -39,12 +39,32 @@ def ws_file(tmp_path, monkeypatch):
     for d in (kyt_dir, cclark_dir):
         d.mkdir(parents=True)
     path = tmp_path / "workspaces.json"
-    path.write_text(json.dumps({"workspaces": [
-        {"name": "kyt", "aliases": ["链上", "KYT-bot"], "chat_id": KYT_CHAT,
-         "chat_name": "kyt", "cwd": str(kyt_dir), "desc": "链上风控"},
-        {"name": "cc-lark", "aliases": ["机器人"], "chat_id": CALLER_CHAT,
-         "chat_name": "cc-lark", "cwd": str(cclark_dir), "desc": "机器人底座"},
-    ]}, ensure_ascii=False), encoding="utf-8")
+    path.write_text(
+        json.dumps(
+            {
+                "workspaces": [
+                    {
+                        "name": "kyt",
+                        "aliases": ["链上", "KYT-bot"],
+                        "chat_id": KYT_CHAT,
+                        "chat_name": "kyt",
+                        "cwd": str(kyt_dir),
+                        "desc": "链上风控",
+                    },
+                    {
+                        "name": "cc-lark",
+                        "aliases": ["机器人"],
+                        "chat_id": CALLER_CHAT,
+                        "chat_name": "cc-lark",
+                        "cwd": str(cclark_dir),
+                        "desc": "机器人底座",
+                    },
+                ]
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
     monkeypatch.setenv("CC_LARK_WORKSPACES_FILE", str(path))
     workspaces._CACHE.clear()
     yield NS(path=str(path), kyt_dir=str(kyt_dir), cclark_dir=str(cclark_dir))
@@ -52,6 +72,7 @@ def ws_file(tmp_path, monkeypatch):
 
 
 # ── 路由表本身 ────────────────────────────────────────────────
+
 
 def test_resolve_by_name_is_case_and_separator_insensitive(ws_file):
     # 用户是**用嘴说**这些名字的，"CC Lark" / "cc-lark" / "cclark" 必须是同一个
@@ -76,7 +97,7 @@ def test_resolve_unknown_names_the_options(ws_file):
     ws, err = workspaces.resolve("payments-v2")
     assert ws is None
     assert "payments-v2" in err and "kyt" in err and "cc-lark" in err
-    assert "当前群" in err          # 告诉模型省略参数就是原行为
+    assert "当前群" in err  # 告诉模型省略参数就是原行为
 
 
 def test_load_never_raises_on_missing_or_broken_config(tmp_path, monkeypatch):
@@ -95,12 +116,19 @@ def test_load_never_raises_on_missing_or_broken_config(tmp_path, monkeypatch):
 def test_load_skips_half_written_entries(tmp_path, monkeypatch):
     """缺名字/缺群/重名的条目直接丢掉——半条配置制造的歧义比没有配置更糟。"""
     p = tmp_path / "w.json"
-    p.write_text(json.dumps({"workspaces": [
-        {"name": "kyt", "chat_id": "oc_1"},
-        {"name": "KYT", "chat_id": "oc_2"},      # 重名（归一化后同名）→ 丢
-        {"name": "no-chat"},                     # 缺 chat_id → 丢
-        {"chat_id": "oc_3"},                     # 缺 name → 丢
-    ]}), encoding="utf-8")
+    p.write_text(
+        json.dumps(
+            {
+                "workspaces": [
+                    {"name": "kyt", "chat_id": "oc_1"},
+                    {"name": "KYT", "chat_id": "oc_2"},  # 重名（归一化后同名）→ 丢
+                    {"name": "no-chat"},  # 缺 chat_id → 丢
+                    {"chat_id": "oc_3"},  # 缺 name → 丢
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
     monkeypatch.setenv("CC_LARK_WORKSPACES_FILE", str(p))
     workspaces._CACHE.clear()
     assert [w.name for w in workspaces.load()] == ["kyt"]
@@ -132,6 +160,7 @@ def test_dispatch_tool_schema_exposes_workspace_param():
 
 
 # ── MCP 工具层：解析 + payload ────────────────────────────────
+
 
 @pytest.fixture
 def mcp_env(monkeypatch):
@@ -188,10 +217,10 @@ def test_workspace_name_is_sent_to_the_bot(monkeypatch, mcp_env, ws_file):
     result = cc_mcp_server._tool_dispatch_task({"prompt": "查一下", "workspace": "链上"})
 
     assert result["isError"] is False
-    assert captured["body"]["workspace"] == "kyt"        # 别名已归一成规范名
-    assert captured["body"]["chat_id"] == CALLER_CHAT    # 调用方自己的群照旧带上（父上下文）
+    assert captured["body"]["workspace"] == "kyt"  # 别名已归一成规范名
+    assert captured["body"]["chat_id"] == CALLER_CHAT  # 调用方自己的群照旧带上（父上下文）
     text = result["content"][0]["text"]
-    assert "kyt" in text and ws_file.kyt_dir in text     # 回执要说清派到哪儿了
+    assert "kyt" in text and ws_file.kyt_dir in text  # 回执要说清派到哪儿了
 
 
 def test_unknown_workspace_fails_before_any_dispatch(monkeypatch, mcp_env, ws_file):
@@ -201,16 +230,16 @@ def test_unknown_workspace_fails_before_any_dispatch(monkeypatch, mcp_env, ws_fi
 
     assert result["isError"] is True
     assert "spx" in result["content"][0]["text"]
-    assert "kyt" in result["content"][0]["text"]         # 把可选项摆出来
-    assert captured == {}                                # 一个请求都没发出去
+    assert "kyt" in result["content"][0]["text"]  # 把可选项摆出来
+    assert captured == {}  # 一个请求都没发出去
 
 
 def test_schedule_cron_also_routes(monkeypatch, mcp_env, ws_file):
-    captured = _fake_http(monkeypatch, {"ok": True, "name": "agent_cron_1", "cron": "0 9 * * *",
-                                        "next_run": "2026-09-17 09:00"})
+    captured = _fake_http(
+        monkeypatch, {"ok": True, "name": "agent_cron_1", "cron": "0 9 * * *", "next_run": "2026-09-17 09:00"}
+    )
 
-    result = cc_mcp_server._tool_schedule_cron(
-        {"cron": "0 9 * * *", "prompt": "体检", "workspace": "KYT"})
+    result = cc_mcp_server._tool_schedule_cron({"cron": "0 9 * * *", "prompt": "体检", "workspace": "KYT"})
 
     assert result["isError"] is False
     assert captured["body"]["workspace"] == "kyt"
@@ -219,11 +248,17 @@ def test_schedule_cron_also_routes(monkeypatch, mcp_env, ws_file):
 
 # ── HTTP 层：权威解析 + 群成员校验 ────────────────────────────
 
+
 class _Bot:
     def __init__(self, name="spx", runner="claude", groups=(CALLER_CHAT, KYT_CHAT)):
-        self.profile = NS(name=name, runner=runner, app_id=f"app_{name}",
-                          dispatch_model="", default_model="",
-                          allowed_group_chat_ids=set(groups))
+        self.profile = NS(
+            name=name,
+            runner=runner,
+            app_id=f"app_{name}",
+            dispatch_model="",
+            default_model="",
+            allowed_group_chat_ids=set(groups),
+        )
         self.store = NS(find_primary_user=lambda: f"ou_{name}")
         self.feishu = NS(
             reply_text=AsyncMock(return_value="om_note"),
@@ -241,24 +276,23 @@ def _drive_resolve(payload, monkeypatch, bots, endpoint="dispatch"):
         _respond=lambda code, data: responses.append((code, data)),
         _mcp_respond=lambda ep, prof, result: responses.append((400, result)),
     )
-    fake_self._resolve_bot_by_profile = (
-        lambda name: http_server._CardCallbackHandler._resolve_bot_by_profile(fake_self, name)
+    fake_self._resolve_bot_by_profile = lambda name: http_server._CardCallbackHandler._resolve_bot_by_profile(
+        fake_self, name
     )
     p, bot, target = http_server._CardCallbackHandler._resolve_dispatch_family(
-        fake_self, endpoint, json.dumps(payload).encode(),
+        fake_self, endpoint, json.dumps(payload).encode()
     )
     return p, bot, target, responses
 
 
 def test_http_resolves_workspace_to_its_chat_and_cwd(monkeypatch, ws_file):
     p, _bot, _target, responses = _drive_resolve(
-        {"profile": "spx", "chat_id": CALLER_CHAT, "workspace": "链上", "prompt": "x"},
-        monkeypatch, {"spx": _Bot()},
+        {"profile": "spx", "chat_id": CALLER_CHAT, "workspace": "链上", "prompt": "x"}, monkeypatch, {"spx": _Bot()}
     )
 
     assert responses == []
-    assert p["chat_id"] == KYT_CHAT             # 目标群被改写成工作域的群
-    assert p["cwd"] == ws_file.kyt_dir          # 工作目录由路由表钉死
+    assert p["chat_id"] == KYT_CHAT  # 目标群被改写成工作域的群
+    assert p["cwd"] == ws_file.kyt_dir  # 工作目录由路由表钉死
     assert p["workspace"] == "kyt"
     assert p["_caller_chat_id"] == CALLER_CHAT  # 父上下文仍指向调用方自己的群
 
@@ -266,17 +300,16 @@ def test_http_resolves_workspace_to_its_chat_and_cwd(monkeypatch, ws_file):
 def test_http_ignores_a_client_supplied_cwd(monkeypatch, ws_file):
     """cwd 以路由表为准：客户端传什么都不作数（权威解析只有一处）。"""
     p, *_ = _drive_resolve(
-        {"profile": "spx", "chat_id": CALLER_CHAT, "workspace": "kyt",
-         "cwd": "/etc", "prompt": "x"},
-        monkeypatch, {"spx": _Bot()},
+        {"profile": "spx", "chat_id": CALLER_CHAT, "workspace": "kyt", "cwd": "/etc", "prompt": "x"},
+        monkeypatch,
+        {"spx": _Bot()},
     )
     assert p["cwd"] == ws_file.kyt_dir
 
 
 def test_http_without_workspace_changes_nothing(monkeypatch, ws_file):
     p, _bot, _target, responses = _drive_resolve(
-        {"profile": "spx", "chat_id": CALLER_CHAT, "prompt": "x"},
-        monkeypatch, {"spx": _Bot()},
+        {"profile": "spx", "chat_id": CALLER_CHAT, "prompt": "x"}, monkeypatch, {"spx": _Bot()}
     )
     assert responses == []
     assert p["chat_id"] == CALLER_CHAT and p["cwd"] == "" and p["workspace"] == ""
@@ -284,8 +317,7 @@ def test_http_without_workspace_changes_nothing(monkeypatch, ws_file):
 
 def test_http_rejects_unknown_workspace(monkeypatch, ws_file):
     p, _bot, _target, responses = _drive_resolve(
-        {"profile": "spx", "chat_id": CALLER_CHAT, "workspace": "nope", "prompt": "x"},
-        monkeypatch, {"spx": _Bot()},
+        {"profile": "spx", "chat_id": CALLER_CHAT, "workspace": "nope", "prompt": "x"}, monkeypatch, {"spx": _Bot()}
     )
     assert p is None
     assert responses and "未知工作域" in responses[0][1]["error"]
@@ -295,7 +327,8 @@ def test_http_rejects_when_the_bot_is_not_in_the_target_group(monkeypatch, ws_fi
     """bot 不在目标群就当场拒绝，别等 Lark 回 230002、更别静默派到别处。"""
     p, _bot, _target, responses = _drive_resolve(
         {"profile": "spx", "chat_id": CALLER_CHAT, "workspace": "kyt", "prompt": "x"},
-        monkeypatch, {"spx": _Bot(groups=(CALLER_CHAT,))},
+        monkeypatch,
+        {"spx": _Bot(groups=(CALLER_CHAT,))},
     )
     assert p is None
     err = responses[0][1]["error"]
@@ -306,9 +339,7 @@ def test_http_rejects_when_the_cross_agent_bot_is_not_in_the_target_group(monkey
     """跨 agent + 跨群：校验的是**真正去建话题的那个 bot**，不是调用方。"""
     bots = {"spx": _Bot(), "gpt": _Bot("gpt", "codex", groups=(CALLER_CHAT,))}
     p, _bot, _target, responses = _drive_resolve(
-        {"profile": "spx", "chat_id": CALLER_CHAT, "workspace": "kyt",
-         "agent": "gpt", "prompt": "x"},
-        monkeypatch, bots,
+        {"profile": "spx", "chat_id": CALLER_CHAT, "workspace": "kyt", "agent": "gpt", "prompt": "x"}, monkeypatch, bots
     )
     assert p is None
     assert "gpt" in responses[0][1]["error"]
@@ -316,15 +347,15 @@ def test_http_rejects_when_the_cross_agent_bot_is_not_in_the_target_group(monkey
 
 def test_http_rejects_workspace_whose_directory_is_gone(monkeypatch, tmp_path, ws_file):
     p = tmp_path / "w2.json"
-    p.write_text(json.dumps({"workspaces": [
-        {"name": "kyt", "chat_id": KYT_CHAT, "cwd": str(tmp_path / "deleted")},
-    ]}), encoding="utf-8")
+    p.write_text(
+        json.dumps({"workspaces": [{"name": "kyt", "chat_id": KYT_CHAT, "cwd": str(tmp_path / "deleted")}]}),
+        encoding="utf-8",
+    )
     monkeypatch.setenv("CC_LARK_WORKSPACES_FILE", str(p))
     workspaces._CACHE.clear()
 
     payload, _bot, _target, responses = _drive_resolve(
-        {"profile": "spx", "chat_id": CALLER_CHAT, "workspace": "kyt", "prompt": "x"},
-        monkeypatch, {"spx": _Bot()},
+        {"profile": "spx", "chat_id": CALLER_CHAT, "workspace": "kyt", "prompt": "x"}, monkeypatch, {"spx": _Bot()}
     )
     assert payload is None
     assert "目录不存在" in responses[0][1]["error"]
@@ -333,23 +364,27 @@ def test_http_rejects_workspace_whose_directory_is_gone(monkeypatch, tmp_path, w
 def test_workspace_default_agent_applies_only_when_caller_is_silent(monkeypatch, tmp_path):
     p = tmp_path / "w3.json"
     (tmp_path / "kyt").mkdir()
-    p.write_text(json.dumps({"workspaces": [
-        {"name": "kyt", "chat_id": KYT_CHAT, "cwd": str(tmp_path / "kyt"), "agent": "gpt"},
-    ]}), encoding="utf-8")
+    p.write_text(
+        json.dumps(
+            {"workspaces": [{"name": "kyt", "chat_id": KYT_CHAT, "cwd": str(tmp_path / "kyt"), "agent": "gpt"}]}
+        ),
+        encoding="utf-8",
+    )
     monkeypatch.setenv("CC_LARK_WORKSPACES_FILE", str(p))
     workspaces._CACHE.clear()
     bots = {"spx": _Bot(), "gpt": _Bot("gpt", "codex")}
 
     _, _, target, responses = _drive_resolve(
-        {"profile": "spx", "chat_id": CALLER_CHAT, "workspace": "kyt", "prompt": "x"},
-        monkeypatch, bots)
+        {"profile": "spx", "chat_id": CALLER_CHAT, "workspace": "kyt", "prompt": "x"}, monkeypatch, bots
+    )
     assert responses == [] and target.profile.name == "gpt"
 
     # 调用方点名了 agent → 以调用方为准，工作域默认值不许覆盖
     _, _, target2, responses2 = _drive_resolve(
-        {"profile": "spx", "chat_id": CALLER_CHAT, "workspace": "kyt",
-         "agent": "claude", "prompt": "x"},
-        monkeypatch, bots)
+        {"profile": "spx", "chat_id": CALLER_CHAT, "workspace": "kyt", "agent": "claude", "prompt": "x"},
+        monkeypatch,
+        bots,
+    )
     assert responses2 == [] and target2.profile.runner == "claude"
 
 
@@ -366,15 +401,22 @@ def test_handover_refuses_cross_workspace(monkeypatch, ws_file):
     for attr in ("_resolve_bot_by_profile", "_resolve_dispatch_family", "_handle_handover_task"):
         setattr(fake_self, attr, getattr(http_server._CardCallbackHandler, attr).__get__(fake_self))
 
-    fake_self._handle_handover_task(json.dumps({
-        "profile": "spx", "chat_id": CALLER_CHAT, "workspace": "kyt",
-        "brief": {"goal": "g", "completed": "c", "remaining": "r"},
-    }).encode())
+    fake_self._handle_handover_task(
+        json.dumps(
+            {
+                "profile": "spx",
+                "chat_id": CALLER_CHAT,
+                "workspace": "kyt",
+                "brief": {"goal": "g", "completed": "c", "remaining": "r"},
+            }
+        ).encode()
+    )
 
     assert responses and "不支持跨工作域" in responses[0][1]["error"]
 
 
 # ── 整链路：MCP 工具 → HTTP control → dispatcher ──────────────
+
 
 @pytest.fixture
 def fake_dispatch_world(monkeypatch):
@@ -406,7 +448,8 @@ async def _drain():
 
 
 async def test_end_to_end_dispatch_lands_in_the_other_groups_workspace(
-        monkeypatch, mcp_env, ws_file, fake_dispatch_world):
+    monkeypatch, mcp_env, ws_file, fake_dispatch_world
+):
     bot = _Bot()
     monkeypatch.setattr(http_server, "_bots", {"spx": bot})
     monkeypatch.setattr(http_server, "_bot_loop", asyncio.get_running_loop())
@@ -417,8 +460,7 @@ async def test_end_to_end_dispatch_lands_in_the_other_groups_workspace(
     monkeypatch.setenv("CC_LARK_CONTROL_TOKEN", "test-ws-token")
     try:
         result = await asyncio.to_thread(
-            cc_mcp_server._tool_dispatch_task,
-            {"prompt": "查一笔链上交易", "workspace": "链上", "title": "KYT 排查"},
+            cc_mcp_server._tool_dispatch_task, {"prompt": "查一笔链上交易", "workspace": "链上", "title": "KYT 排查"}
         )
         await _drain()
     finally:
@@ -436,15 +478,21 @@ async def test_end_to_end_dispatch_lands_in_the_other_groups_workspace(
     assert set(dispatcher._DISPATCH_CHILDREN) <= {KYT_CHAT}
 
 
-async def test_parent_batch_is_tracked_in_the_callers_group_not_the_targets(
-        monkeypatch, ws_file, fake_dispatch_world):
+async def test_parent_batch_is_tracked_in_the_callers_group_not_the_targets(monkeypatch, ws_file, fake_dispatch_world):
     """跨群派发时父 thread 仍在调用方的群里：批次收口要 resume 的是父 session，
     chat 取成子会话那个群就会拼出一个不存在的 chat_key，父 agent 永远醒不过来。"""
     bot = _Bot()
     result = await dispatcher.dispatch_task(
-        bot, user_id="ou_me", group_chat_id=KYT_CHAT, title="t", prompt="p",
-        parent_thread=PARENT_THREAD, parent_anchor=PARENT_ANCHOR,
-        parent_chat=CALLER_CHAT, cwd=os.getcwd(), workspace="kyt",
+        bot,
+        user_id="ou_me",
+        group_chat_id=KYT_CHAT,
+        title="t",
+        prompt="p",
+        parent_thread=PARENT_THREAD,
+        parent_anchor=PARENT_ANCHOR,
+        parent_chat=CALLER_CHAT,
+        cwd=os.getcwd(),
+        workspace="kyt",
     )
     assert result["ok"] is True
     # 批次登记在返回时就已落下（子会话还没跑完，条目还在）
@@ -458,8 +506,13 @@ async def test_parent_chat_defaults_to_the_target_group(monkeypatch, fake_dispat
     """不传 parent_chat（同群派发 / 老调用方）时行为与从前逐字一致。"""
     bot = _Bot()
     await dispatcher.dispatch_task(
-        bot, user_id="ou_me", group_chat_id=CALLER_CHAT, title="t", prompt="p",
-        parent_thread=PARENT_THREAD, parent_anchor=PARENT_ANCHOR,
+        bot,
+        user_id="ou_me",
+        group_chat_id=CALLER_CHAT,
+        title="t",
+        prompt="p",
+        parent_thread=PARENT_THREAD,
+        parent_anchor=PARENT_ANCHOR,
     )
     assert dispatcher._DISPATCH_PARENTS[PARENT_THREAD]["chat"] == CALLER_CHAT
     await _drain()
@@ -470,8 +523,7 @@ def test_telegram_session_cannot_route_to_a_lark_workspace(monkeypatch, ws_file)
     tg = _Bot("tg", groups=("*",))
     tg.profile.is_telegram = True
     p, _bot, _target, responses = _drive_resolve(
-        {"profile": "tg", "chat_id": "-100123", "workspace": "kyt", "prompt": "x"},
-        monkeypatch, {"tg": tg},
+        {"profile": "tg", "chat_id": "-100123", "workspace": "kyt", "prompt": "x"}, monkeypatch, {"tg": tg}
     )
     assert p is None
     assert "Telegram" in responses[0][1]["error"]
@@ -480,10 +532,11 @@ def test_telegram_session_cannot_route_to_a_lark_workspace(monkeypatch, ws_file)
 def test_telegram_prompt_never_mentions_workspaces(monkeypatch):
     """system prompt 同理：别告诉 Telegram 侧一个它用不了的参数。"""
     import lark_prompts
+
     lark = NS(is_telegram=False)
     tg = NS(is_telegram=True)
     assert lark_prompts._build_workspace_routing(tg) == ""
-    if workspaces.load():                       # 本机配了表才有东西可比
+    if workspaces.load():  # 本机配了表才有东西可比
         assert "workspace" in lark_prompts._build_workspace_routing(lark)
 
 
@@ -493,7 +546,7 @@ def test_stale_bot_that_ignores_workspace_is_called_out(monkeypatch, mcp_env, ws
     它不回显 workspace，据此识破并在回执里顶一行警告；但**不报 isError**：
     子会话真的已经派出去了，报错只会引诱模型再派一遍。
     """
-    _fake_http(monkeypatch, _OK)                     # 老响应里没有 workspace 字段
+    _fake_http(monkeypatch, _OK)  # 老响应里没有 workspace 字段
 
     result = cc_mcp_server._tool_dispatch_task({"prompt": "查一下", "workspace": "kyt"})
 
@@ -508,5 +561,4 @@ def test_no_stale_warning_when_the_bot_echoes_the_workspace(monkeypatch, mcp_env
     assert "路由未生效" not in result["content"][0]["text"]
     # 没要求路由时当然也不该警告
     _fake_http(monkeypatch, _OK)
-    assert "路由未生效" not in cc_mcp_server._tool_dispatch_task(
-        {"prompt": "x"})["content"][0]["text"]
+    assert "路由未生效" not in cc_mcp_server._tool_dispatch_task({"prompt": "x"})["content"][0]["text"]

@@ -41,8 +41,7 @@ class FakeInput:
 def _bot():
     bot = BotInstance.__new__(BotInstance)
     bot.profile = Profile(
-        name="test", app_id="cli_x", app_secret="s",
-        platform="lark", domain="open.larksuite.com", default_cwd="/tmp",
+        name="test", app_id="cli_x", app_secret="s", platform="lark", domain="open.larksuite.com", default_cwd="/tmp"
     )
     bot.feishu = mock.AsyncMock()
     bot.active_runs = ActiveRunRegistry()
@@ -65,15 +64,16 @@ def _running(bot, run_input):
 @pytest.fixture
 def no_ctx(monkeypatch):
     """话题上下文原样返回（另一个用例单独测带附件的上下文）。"""
+
     async def fake_ctx(bot, user_id, chat_id, thread_id, msg, text):
         return text
+
     monkeypatch.setattr(dispatcher, "_attach_thread_context", fake_ctx)
 
 
 async def _call(bot, msg, lock=None):
     lock = lock or asyncio.Lock()
-    return await dispatcher._inject_or_steer(
-        bot, "ou_user", CHAT, True, "omt_thread", msg, lock)
+    return await dispatcher._inject_or_steer(bot, "ou_user", CHAT, True, "omt_thread", msg, lock)
 
 
 async def test_plain_message_is_injected_with_next(no_ctx):
@@ -81,7 +81,7 @@ async def test_plain_message_is_injected_with_next(no_ctx):
     fi = FakeInput()
     run = _running(bot, fi)
     assert await _call(bot, _msg("顺便把结果发我邮箱")) is True
-    (body, prio), = fi.sent
+    ((body, prio),) = fi.sent
     assert prio == "next"
     assert "顺便把结果发我邮箱" in body and dispatcher._INJECT_FRAME in body
     assert "消息 id: om_new" in body  # 新消息自己的回复锚点
@@ -235,6 +235,7 @@ def replies(monkeypatch):
 
     async def fake_reply(bot, user_id, is_group, msg_id, reply):
         sent.append((msg_id, reply))
+
     monkeypatch.setattr(dispatcher, "_send_command_reply", fake_reply)
     return sent
 
@@ -284,6 +285,7 @@ async def test_recall_cancels_pending_injection(no_ctx):
 
 def test_passthrough_covers_print_mode_builtins():
     from passthrough import is_builtin_passthrough
+
     for t in ("/compact", "/goal 测试全过", "/goal clear", "/context", "/recap", "/skill-doctor"):
         assert is_builtin_passthrough(t), t
     for t in ("/goals", "看下 /context", "/btw 你好", "/contextual"):

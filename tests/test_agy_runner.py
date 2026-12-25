@@ -71,58 +71,120 @@ CID = "d6774357-e4ff-4afe-a711-caeb9a790bfb"
 
 # 真实 `agy -p ... --output-format stream-json` 的行（gemini-3.8-flash）
 STREAM_LINES = [
-    json.dumps({
-        "event": "init",
-        "conversation_id": CID,
-        "init": {"model": "gemini-3.8-flash", "cwd": "/tmp", "tools": ["view_file"],
-                 "permission_mode": "always-proceed"},
-    }).encode() + b"\n",
-    json.dumps({
-        "event": "step_update",
-        "step_update": {"conversation_id": CID, "step_index": 0, "state": "DONE",
-                        "step_type": "user_input"},
-    }).encode() + b"\n",
-    json.dumps({
-        "event": "step_update",
-        "step_update": {"conversation_id": CID, "step_index": 1, "state": "ACTIVE",
-                        "step_type": "tool", "tool_name": "view_file",
-                        "tool_info": {"name": "view_file",
-                                      "parameters": {"AbsolutePath": "/tmp/sample.txt"}}},
-    }).encode() + b"\n",
-    json.dumps({
-        "event": "step_update",
-        "step_update": {"conversation_id": CID, "step_index": 1, "state": "DONE",
-                        "step_type": "tool", "tool_name": "view_file",
-                        "tool_info": {"name": "view_file",
-                                      "parameters": {"AbsolutePath": "/tmp/sample.txt"},
-                                      "output": "1 lines"}},
-    }).encode() + b"\n",
-    json.dumps({
-        "event": "step_update",
-        "step_update": {"conversation_id": CID, "step_index": 2, "state": "ACTIVE",
-                        "step_type": "agent_response", "text_delta": "hello "},
-    }).encode() + b"\n",
-    json.dumps({
-        "event": "step_update",
-        "step_update": {"conversation_id": CID, "step_index": 2, "state": "DONE",
-                        "step_type": "agent_response", "text_delta": "world"},
-    }).encode() + b"\n",
-    json.dumps({
-        "event": "result",
-        "result": {"conversation_id": CID, "status": "SUCCESS", "response": "hello world",
-                   "duration_seconds": 1.5, "num_turns": 1,
-                   "usage": {"input_tokens": 9143, "output_tokens": 12, "thinking_tokens": 30,
-                             "cache_read_tokens": 8198, "total_tokens": 9185}},
-    }).encode() + b"\n",
+    json.dumps(
+        {
+            "event": "init",
+            "conversation_id": CID,
+            "init": {
+                "model": "gemini-3.8-flash",
+                "cwd": "/tmp",
+                "tools": ["view_file"],
+                "permission_mode": "always-proceed",
+            },
+        }
+    ).encode()
+    + b"\n",
+    json.dumps(
+        {
+            "event": "step_update",
+            "step_update": {"conversation_id": CID, "step_index": 0, "state": "DONE", "step_type": "user_input"},
+        }
+    ).encode()
+    + b"\n",
+    json.dumps(
+        {
+            "event": "step_update",
+            "step_update": {
+                "conversation_id": CID,
+                "step_index": 1,
+                "state": "ACTIVE",
+                "step_type": "tool",
+                "tool_name": "view_file",
+                "tool_info": {"name": "view_file", "parameters": {"AbsolutePath": "/tmp/sample.txt"}},
+            },
+        }
+    ).encode()
+    + b"\n",
+    json.dumps(
+        {
+            "event": "step_update",
+            "step_update": {
+                "conversation_id": CID,
+                "step_index": 1,
+                "state": "DONE",
+                "step_type": "tool",
+                "tool_name": "view_file",
+                "tool_info": {
+                    "name": "view_file",
+                    "parameters": {"AbsolutePath": "/tmp/sample.txt"},
+                    "output": "1 lines",
+                },
+            },
+        }
+    ).encode()
+    + b"\n",
+    json.dumps(
+        {
+            "event": "step_update",
+            "step_update": {
+                "conversation_id": CID,
+                "step_index": 2,
+                "state": "ACTIVE",
+                "step_type": "agent_response",
+                "text_delta": "hello ",
+            },
+        }
+    ).encode()
+    + b"\n",
+    json.dumps(
+        {
+            "event": "step_update",
+            "step_update": {
+                "conversation_id": CID,
+                "step_index": 2,
+                "state": "DONE",
+                "step_type": "agent_response",
+                "text_delta": "world",
+            },
+        }
+    ).encode()
+    + b"\n",
+    json.dumps(
+        {
+            "event": "result",
+            "result": {
+                "conversation_id": CID,
+                "status": "SUCCESS",
+                "response": "hello world",
+                "duration_seconds": 1.5,
+                "num_turns": 1,
+                "usage": {
+                    "input_tokens": 9143,
+                    "output_tokens": 12,
+                    "thinking_tokens": 30,
+                    "cache_read_tokens": 8198,
+                    "total_tokens": 9185,
+                },
+            },
+        }
+    ).encode()
+    + b"\n",
 ]
 
 ERROR_LINES = [
-    json.dumps({
-        "event": "result",
-        "result": {"conversation_id": "", "status": "ERROR", "response": "",
-                   "error": "Eligibility check failed: Your current account is not eligible.",
-                   "usage": {}},
-    }).encode() + b"\n",
+    json.dumps(
+        {
+            "event": "result",
+            "result": {
+                "conversation_id": "",
+                "status": "ERROR",
+                "response": "",
+                "error": "Eligibility check failed: Your current account is not eligible.",
+                "usage": {},
+            },
+        }
+    ).encode()
+    + b"\n"
 ]
 
 
@@ -284,10 +346,7 @@ _REAL_STEP_USAGES = [
     {"input_tokens": 4238, "output_tokens": 42, "cache_read_tokens": 16303, "total_tokens": 4280},
     {"input_tokens": 5526, "output_tokens": 1, "cache_read_tokens": 16263, "total_tokens": 5527},
 ]
-_REAL_RESULT_USAGE = {
-    "input_tokens": 54235, "output_tokens": 446,
-    "cache_read_tokens": 113975, "total_tokens": 54681,
-}
+_REAL_RESULT_USAGE = {"input_tokens": 54235, "output_tokens": 446, "cache_read_tokens": 113975, "total_tokens": 54681}
 
 
 def test_usage_takes_context_from_last_step_not_cumulative_result():
@@ -372,9 +431,7 @@ def test_extract_agy_log_error_400_invalid_key(tmp_path):
 
 
 def test_extract_agy_log_error_rst_stream():
-    extracted = _extract_agy_log_error(
-        stderr_text="Received a RST_STREAM with error code 2 (INTERNAL_ERROR)"
-    )
+    extracted = _extract_agy_log_error(stderr_text="Received a RST_STREAM with error code 2 (INTERNAL_ERROR)")
     assert "RST_STREAM" in extracted
 
 
@@ -387,22 +444,25 @@ def test_extract_agy_log_error_stderr_fallback():
 
 def test_run_agy_includes_raw_error_from_log(monkeypatch, tmp_path):
     captured = {}
-    error_event = json.dumps({
-        "event": "result",
-        "result": {
-            "status": "ERROR",
-            "error": "Agent execution terminated due to error.",
-            "conversation_id": "test-cid-123",
-        },
-    }).encode("utf-8") + b"\n"
+    error_event = (
+        json.dumps(
+            {
+                "event": "result",
+                "result": {
+                    "status": "ERROR",
+                    "error": "Agent execution terminated due to error.",
+                    "conversation_id": "test-cid-123",
+                },
+            }
+        ).encode("utf-8")
+        + b"\n"
+    )
 
     _patch_exec(monkeypatch, FakeProc([error_event]), captured)
 
     # 模拟在 _extract_agy_log_error 命中 503
     monkeypatch.setattr(
-        agy_runner,
-        "_extract_agy_log_error",
-        lambda *args, **kwargs: "Error 503 (UNAVAILABLE): Model high demand",
+        agy_runner, "_extract_agy_log_error", lambda *args, **kwargs: "Error 503 (UNAVAILABLE): Model high demand"
     )
 
     with pytest.raises(RuntimeError) as exc:
@@ -415,21 +475,22 @@ def test_run_agy_includes_raw_error_from_log(monkeypatch, tmp_path):
 
 def test_run_agy_interrupted_stream_diagnostic(monkeypatch):
     captured = {}
-    interrupted_event = json.dumps({
-        "event": "result",
-        "result": {
-            "status": "ERROR",
-            "error": "The stream was interrupted. Please continue the task you were working on.",
-            "conversation_id": "test-cid-456",
-        },
-    }).encode("utf-8") + b"\n"
+    interrupted_event = (
+        json.dumps(
+            {
+                "event": "result",
+                "result": {
+                    "status": "ERROR",
+                    "error": "The stream was interrupted. Please continue the task you were working on.",
+                    "conversation_id": "test-cid-456",
+                },
+            }
+        ).encode("utf-8")
+        + b"\n"
+    )
 
     _patch_exec(monkeypatch, FakeProc([interrupted_event]), captured)
-    monkeypatch.setattr(
-        agy_runner,
-        "_extract_agy_log_error",
-        lambda *args, **kwargs: "",
-    )
+    monkeypatch.setattr(agy_runner, "_extract_agy_log_error", lambda *args, **kwargs: "")
 
     with pytest.raises(RuntimeError) as exc:
         asyncio.run(run_agy(message="hi", cwd="/tmp"))
@@ -445,21 +506,18 @@ def test_run_agy_success_with_interrupted_stream_text_in_response_does_not_raise
         "The upstream connection closed unexpectedly because the session context was too large. "
         "To resolve it, please reset the session and continue with fresh context."
     )
-    success_event = json.dumps({
-        "event": "result",
-        "result": {
-            "status": "SUCCESS",
-            "response": explanation,
-            "conversation_id": "test-cid-789",
-        },
-    }).encode("utf-8") + b"\n"
+    success_event = (
+        json.dumps(
+            {
+                "event": "result",
+                "result": {"status": "SUCCESS", "response": explanation, "conversation_id": "test-cid-789"},
+            }
+        ).encode("utf-8")
+        + b"\n"
+    )
 
     _patch_exec(monkeypatch, FakeProc([success_event]), captured)
-    monkeypatch.setattr(
-        agy_runner,
-        "_extract_agy_log_error",
-        lambda *args, **kwargs: "",
-    )
+    monkeypatch.setattr(agy_runner, "_extract_agy_log_error", lambda *args, **kwargs: "")
 
     text, cid, used_fresh = asyncio.run(run_agy(message="why this error", cwd="/tmp"))
     assert text == explanation
@@ -479,35 +537,41 @@ def test_is_fatal_error_text_recognizes_resource_exhausted_and_429():
 def test_run_agy_stale_history_error_contamination_suppressed(monkeypatch):
     """验证 agy CLI 历史步骤扫描污染时，若本轮 agent_response 已经 DONE 且 exit_code=0，应忽略假错误正常返回"""
     captured = {}
-    step_done_event = json.dumps({
-        "event": "step_update",
-        "step_update": {
-            "conversation_id": "test-cid-probe",
-            "step_index": 876,
-            "state": "DONE",
-            "step_type": "agent_response",
-            "text_delta": "AGY_PROBE_OK\n",
-        },
-    }).encode("utf-8") + b"\n"
+    step_done_event = (
+        json.dumps(
+            {
+                "event": "step_update",
+                "step_update": {
+                    "conversation_id": "test-cid-probe",
+                    "step_index": 876,
+                    "state": "DONE",
+                    "step_type": "agent_response",
+                    "text_delta": "AGY_PROBE_OK\n",
+                },
+            }
+        ).encode("utf-8")
+        + b"\n"
+    )
 
-    stale_error_result_event = json.dumps({
-        "event": "result",
-        "result": {
-            "conversation_id": "test-cid-probe",
-            "status": "ERROR",
-            "response": "AGY_PROBE_OK\n",
-            "error": "The stream was interrupted. Please continue the task you were working on.",
-        },
-    }).encode("utf-8") + b"\n"
+    stale_error_result_event = (
+        json.dumps(
+            {
+                "event": "result",
+                "result": {
+                    "conversation_id": "test-cid-probe",
+                    "status": "ERROR",
+                    "response": "AGY_PROBE_OK\n",
+                    "error": "The stream was interrupted. Please continue the task you were working on.",
+                },
+            }
+        ).encode("utf-8")
+        + b"\n"
+    )
 
     fake_proc = FakeProc([step_done_event, stale_error_result_event])
     fake_proc.returncode = 0
     _patch_exec(monkeypatch, fake_proc, captured)
-    monkeypatch.setattr(
-        agy_runner,
-        "_extract_agy_log_error",
-        lambda *args, **kwargs: "",
-    )
+    monkeypatch.setattr(agy_runner, "_extract_agy_log_error", lambda *args, **kwargs: "")
 
     text, cid, used_fresh = asyncio.run(run_agy(message="probe", cwd="/tmp"))
     assert text == "AGY_PROBE_OK"
@@ -518,35 +582,41 @@ def test_run_agy_stale_history_error_contamination_suppressed(monkeypatch):
 def test_run_agy_stale_user_location_contamination_suppressed(monkeypatch):
     """验证会话历史中曾出现 400 User location 假错误时，新一轮正常生成完毕不应被历史错误污染拖入重试循环"""
     captured = {}
-    step_done_event = json.dumps({
-        "event": "step_update",
-        "step_update": {
-            "conversation_id": "test-cid-loc",
-            "step_index": 999,
-            "state": "DONE",
-            "step_type": "agent_response",
-            "text_delta": "FINAL_ANSWER_OK\n",
-        },
-    }).encode("utf-8") + b"\n"
+    step_done_event = (
+        json.dumps(
+            {
+                "event": "step_update",
+                "step_update": {
+                    "conversation_id": "test-cid-loc",
+                    "step_index": 999,
+                    "state": "DONE",
+                    "step_type": "agent_response",
+                    "text_delta": "FINAL_ANSWER_OK\n",
+                },
+            }
+        ).encode("utf-8")
+        + b"\n"
+    )
 
-    stale_error_result_event = json.dumps({
-        "event": "result",
-        "result": {
-            "conversation_id": "test-cid-loc",
-            "status": "ERROR",
-            "response": "FINAL_ANSWER_OK\n",
-            "error": "calling model: FAILED_PRECONDITION (code 400): User location is not supported for the API use.",
-        },
-    }).encode("utf-8") + b"\n"
+    stale_error_result_event = (
+        json.dumps(
+            {
+                "event": "result",
+                "result": {
+                    "conversation_id": "test-cid-loc",
+                    "status": "ERROR",
+                    "response": "FINAL_ANSWER_OK\n",
+                    "error": "calling model: FAILED_PRECONDITION (code 400): User location is not supported for the API use.",
+                },
+            }
+        ).encode("utf-8")
+        + b"\n"
+    )
 
     fake_proc = FakeProc([step_done_event, stale_error_result_event])
     fake_proc.returncode = 0
     _patch_exec(monkeypatch, fake_proc, captured)
-    monkeypatch.setattr(
-        agy_runner,
-        "_extract_agy_log_error",
-        lambda *args, **kwargs: "",
-    )
+    monkeypatch.setattr(agy_runner, "_extract_agy_log_error", lambda *args, **kwargs: "")
 
     text, cid, used_fresh = asyncio.run(run_agy(message="probe", cwd="/tmp"))
     assert text == "FINAL_ANSWER_OK"
@@ -557,47 +627,58 @@ def test_run_agy_stale_user_location_contamination_suppressed(monkeypatch):
 def test_run_agy_tool_error_does_not_block_stale_history_suppression(monkeypatch):
     """验证工具执行报错（如 grep 退出码 1）不应作为致命 step 错误阻碍历史旧错误模版的净化"""
     captured = {}
-    tool_err_event = json.dumps({
-        "event": "step_update",
-        "step_update": {
-            "conversation_id": "test-cid-tool-err",
-            "step_index": 100,
-            "state": "ERROR",
-            "step_type": "tool",
-            "tool_name": "run_command",
-            "tool_info": {"name": "run_command", "parameters": {"CommandLine": "grep nonexistent"}},
-        },
-    }).encode("utf-8") + b"\n"
+    tool_err_event = (
+        json.dumps(
+            {
+                "event": "step_update",
+                "step_update": {
+                    "conversation_id": "test-cid-tool-err",
+                    "step_index": 100,
+                    "state": "ERROR",
+                    "step_type": "tool",
+                    "tool_name": "run_command",
+                    "tool_info": {"name": "run_command", "parameters": {"CommandLine": "grep nonexistent"}},
+                },
+            }
+        ).encode("utf-8")
+        + b"\n"
+    )
 
-    step_done_event = json.dumps({
-        "event": "step_update",
-        "step_update": {
-            "conversation_id": "test-cid-tool-err",
-            "step_index": 101,
-            "state": "DONE",
-            "step_type": "agent_response",
-            "text_delta": "RECOVERED_AFTER_TOOL_ERROR\n",
-        },
-    }).encode("utf-8") + b"\n"
+    step_done_event = (
+        json.dumps(
+            {
+                "event": "step_update",
+                "step_update": {
+                    "conversation_id": "test-cid-tool-err",
+                    "step_index": 101,
+                    "state": "DONE",
+                    "step_type": "agent_response",
+                    "text_delta": "RECOVERED_AFTER_TOOL_ERROR\n",
+                },
+            }
+        ).encode("utf-8")
+        + b"\n"
+    )
 
-    stale_error_result_event = json.dumps({
-        "event": "result",
-        "result": {
-            "conversation_id": "test-cid-tool-err",
-            "status": "ERROR",
-            "response": "RECOVERED_AFTER_TOOL_ERROR\n",
-            "error": "The stream was interrupted. Please continue the task you were working on.",
-        },
-    }).encode("utf-8") + b"\n"
+    stale_error_result_event = (
+        json.dumps(
+            {
+                "event": "result",
+                "result": {
+                    "conversation_id": "test-cid-tool-err",
+                    "status": "ERROR",
+                    "response": "RECOVERED_AFTER_TOOL_ERROR\n",
+                    "error": "The stream was interrupted. Please continue the task you were working on.",
+                },
+            }
+        ).encode("utf-8")
+        + b"\n"
+    )
 
     fake_proc = FakeProc([tool_err_event, step_done_event, stale_error_result_event])
     fake_proc.returncode = 0
     _patch_exec(monkeypatch, fake_proc, captured)
-    monkeypatch.setattr(
-        agy_runner,
-        "_extract_agy_log_error",
-        lambda *args, **kwargs: "",
-    )
+    monkeypatch.setattr(agy_runner, "_extract_agy_log_error", lambda *args, **kwargs: "")
 
     text, cid, used_fresh = asyncio.run(run_agy(message="probe", cwd="/tmp"))
     assert text == "RECOVERED_AFTER_TOOL_ERROR"
@@ -609,31 +690,40 @@ def test_run_agy_tool_error_does_not_block_stale_history_suppression(monkeypatch
 # 本轮日志里一条 503 都没有，agy 却在 result 里回灌了 step 33 留下的旧 503，
 # 于是整轮被判失败 + dispatcher 白白重试 3 次。
 _STALE_503 = (
-    "API error (attempt 1): UNAVAILABLE (code 503): "
-    "No capacity available for model gemini-3.8-flash-high on the server"
+    "API error (attempt 1): UNAVAILABLE (code 503): No capacity available for model gemini-3.8-flash-high on the server"
 )
 
 
 def _stale_503_stream(cid):
-    step_done_event = json.dumps({
-        "event": "step_update",
-        "step_update": {
-            "conversation_id": cid,
-            "step_index": 75,
-            "state": "DONE",
-            "step_type": "agent_response",
-            "text_delta": "DOC_CREATED_OK\n",
-        },
-    }).encode("utf-8") + b"\n"
-    result_event = json.dumps({
-        "event": "result",
-        "result": {
-            "conversation_id": cid,
-            "status": "ERROR",
-            "response": "DOC_CREATED_OK\n",
-            "error": _STALE_503,
-        },
-    }).encode("utf-8") + b"\n"
+    step_done_event = (
+        json.dumps(
+            {
+                "event": "step_update",
+                "step_update": {
+                    "conversation_id": cid,
+                    "step_index": 75,
+                    "state": "DONE",
+                    "step_type": "agent_response",
+                    "text_delta": "DOC_CREATED_OK\n",
+                },
+            }
+        ).encode("utf-8")
+        + b"\n"
+    )
+    result_event = (
+        json.dumps(
+            {
+                "event": "result",
+                "result": {
+                    "conversation_id": cid,
+                    "status": "ERROR",
+                    "response": "DOC_CREATED_OK\n",
+                    "error": _STALE_503,
+                },
+            }
+        ).encode("utf-8")
+        + b"\n"
+    )
     return [step_done_event, result_event]
 
 
@@ -663,25 +753,35 @@ def test_run_agy_stale_503_absent_from_run_log_suppressed(monkeypatch):
 def test_run_agy_stale_error_with_only_streamed_full_text_suppressed(monkeypatch):
     """当回答全由 text_delta 流式生成（result.response 为空且 step 仅 ACTIVE 未 DONE），若日志查无此错，仍应判定为历史污染并返回 full_text"""
     captured = {}
-    step_active_event = json.dumps({
-        "event": "step_update",
-        "step_update": {
-            "conversation_id": "test-cid-streamed-only",
-            "step_index": 80,
-            "state": "ACTIVE",
-            "step_type": "agent_response",
-            "text_delta": "STREAMED_TEXT_ONLY_OK\n",
-        },
-    }).encode("utf-8") + b"\n"
-    stale_error_result_event = json.dumps({
-        "event": "result",
-        "result": {
-            "conversation_id": "test-cid-streamed-only",
-            "status": "ERROR",
-            "response": "",
-            "error": _STALE_503,
-        },
-    }).encode("utf-8") + b"\n"
+    step_active_event = (
+        json.dumps(
+            {
+                "event": "step_update",
+                "step_update": {
+                    "conversation_id": "test-cid-streamed-only",
+                    "step_index": 80,
+                    "state": "ACTIVE",
+                    "step_type": "agent_response",
+                    "text_delta": "STREAMED_TEXT_ONLY_OK\n",
+                },
+            }
+        ).encode("utf-8")
+        + b"\n"
+    )
+    stale_error_result_event = (
+        json.dumps(
+            {
+                "event": "result",
+                "result": {
+                    "conversation_id": "test-cid-streamed-only",
+                    "status": "ERROR",
+                    "response": "",
+                    "error": _STALE_503,
+                },
+            }
+        ).encode("utf-8")
+        + b"\n"
+    )
     fake_proc = FakeProc([step_active_event, stale_error_result_event])
     fake_proc.returncode = 0
     _patch_exec(monkeypatch, fake_proc, captured)
@@ -733,19 +833,22 @@ def test_run_agy_no_run_log_keeps_error(monkeypatch):
 
 
 def test_error_seen_in_run_log_ignores_attempt_prefix_and_weak_phrases():
-    assert agy_runner._error_seen_in_run_log(
-        _STALE_503,
-        "run.go:389] Run: attempt 3 failed (UNAVAILABLE (code 503): No capacity "
-        "available for model gemini-3.8-flash-high on the server), retrying in 4s",
-    ) is True
+    assert (
+        agy_runner._error_seen_in_run_log(
+            _STALE_503,
+            "run.go:389] Run: attempt 3 failed (UNAVAILABLE (code 503): No capacity "
+            "available for model gemini-3.8-flash-high on the server), retrying in 4s",
+        )
+        is True
+    )
     assert agy_runner._error_seen_in_run_log(_STALE_503, "everything is fine\n") is False
     # 没有辨识度的错误（纯状态字）无从对账 → 当成真错误
     assert agy_runner._error_seen_in_run_log("ERROR", "everything is fine\n") is True
     # URL 中的 path 参数不应作为匹配项，避免误伤包含正常请求 URL 的日志
     conn_reset_err = (
-        'API error (attempt 2): request failed: Post '
+        "API error (attempt 2): request failed: Post "
         '"https://daily-cloudcode-pa.googleapis.com/v1internal:streamGenerateContent?alt=sse": '
-        'read tcp 198.18.0.1:53387->172.217.117.4:443: read: connection reset by peer'
+        "read tcp 198.18.0.1:53387->172.217.117.4:443: read: connection reset by peer"
     )
     normal_rpc_log = (
         "I0918 13:11:55.091308 678 http_helpers.go:299] URL: "
@@ -753,17 +856,14 @@ def test_error_seen_in_run_log_ignores_attempt_prefix_and_weak_phrases():
         "Trace: 0x8d703be15eb8269d ResponseID: BMisavvLIb3U9tMPjZfz2Qs\n"
     )
     assert agy_runner._error_seen_in_run_log(conn_reset_err, normal_rpc_log) is False
-    assert agy_runner._error_seen_in_run_log(
-        conn_reset_err, normal_rpc_log + "connection reset by peer\n"
-    ) is True
-
+    assert agy_runner._error_seen_in_run_log(conn_reset_err, normal_rpc_log + "connection reset by peer\n") is True
 
 
 def test_extract_agy_log_error_unexpected_eof():
     """验证从日志中提取 unexpected EOF 原始网络错误"""
     sample_log = (
         "2026-09-05T13:05:29.123Z [agent] Run: attempt 1 failed "
-        "(doRequest: error sending request: Post \"https://generativelanguage.googleapis.com/.../streamGenerateContent\": unexpected EOF), retrying in 1s\n"
+        '(doRequest: error sending request: Post "https://generativelanguage.googleapis.com/.../streamGenerateContent": unexpected EOF), retrying in 1s\n'
     )
     extracted = _extract_agy_log_error(stderr_text=sample_log)
     assert "unexpected EOF" in extracted
@@ -810,9 +910,7 @@ def test_ensure_bot_home_creates_dirs_and_skill_link(monkeypatch, tmp_path):
     (src / "demo").mkdir(parents=True)
     monkeypatch.setattr(agy_runner, "AGY_BOT_HOME", str(home))
     monkeypatch.setattr(agy_runner, "AGY_HOME", str(groot / "antigravity-cli"))
-    monkeypatch.setattr(
-        agy_runner, "AGY_MCP_CONFIG_PATH", str(groot / "config" / "mcp_config.json")
-    )
+    monkeypatch.setattr(agy_runner, "AGY_MCP_CONFIG_PATH", str(groot / "config" / "mcp_config.json"))
     monkeypatch.setattr(agy_runner, "AGY_SKILLS_LINK", str(groot / "config" / "skills"))
     monkeypatch.setattr(agy_runner, "AGY_SKILLS_SRC", str(src))
 
@@ -863,9 +961,7 @@ def test_run_agy_skips_api_key_when_going_oauth(monkeypatch):
     captured = {}
     _patch_exec(monkeypatch, FakeProc(STREAM_LINES), captured)
 
-    asyncio.run(
-        run_agy(message="hi", cwd="/tmp", api_key="AIza-test", model_provider="")
-    )
+    asyncio.run(run_agy(message="hi", cwd="/tmp", api_key="AIza-test", model_provider=""))
 
     assert "GEMINI_API_KEY" not in captured["env"]
 
@@ -875,9 +971,7 @@ def test_run_agy_injects_api_key_when_going_api_key(monkeypatch):
     captured = {}
     _patch_exec(monkeypatch, FakeProc(STREAM_LINES), captured)
 
-    asyncio.run(
-        run_agy(message="hi", cwd="/tmp", api_key="AIza-test", model_provider="gemini")
-    )
+    asyncio.run(run_agy(message="hi", cwd="/tmp", api_key="AIza-test", model_provider="gemini"))
 
     assert captured["env"]["GEMINI_API_KEY"] == "AIza-test"
 
@@ -887,15 +981,7 @@ def test_run_agy_respects_custom_api_key_env_name(monkeypatch):
     captured = {}
     _patch_exec(monkeypatch, FakeProc(STREAM_LINES), captured)
 
-    asyncio.run(
-        run_agy(
-            message="hi",
-            cwd="/tmp",
-            api_key="AIza-test",
-            api_key_env="GOOGLE_API_KEY",
-            model_provider="",
-        )
-    )
+    asyncio.run(run_agy(message="hi", cwd="/tmp", api_key="AIza-test", api_key_env="GOOGLE_API_KEY", model_provider=""))
 
     assert "GOOGLE_API_KEY" not in captured["env"]
     assert "GEMINI_API_KEY" not in captured["env"]
@@ -904,6 +990,7 @@ def test_run_agy_respects_custom_api_key_env_name(monkeypatch):
 # ── 上游随机抽风的就地重试 ──────────────────────────────────────────────
 # 见 agy_runner 尾部长注释：daily-cloudcode-pa 会随机对约半数请求回
 # 400 "User location is not supported"，与地区/额度/鉴权都无关。
+
 
 def _fake_once(monkeypatch, outcomes):
     """按 outcomes 顺序返回结果或抛异常；记录每次收到的 kwargs。"""
@@ -940,9 +1027,7 @@ def test_is_flaky_upstream_error_matches_location_400():
 
 
 def test_run_agy_retries_flaky_location_error_then_succeeds(monkeypatch):
-    calls = _fake_once(
-        monkeypatch, [_location_error(), _location_error(), ("pong", CID, False)]
-    )
+    calls = _fake_once(monkeypatch, [_location_error(), _location_error(), ("pong", CID, False)])
 
     text, _cid, _ = asyncio.run(run_agy(message="hi", cwd="/tmp"))
 
@@ -972,9 +1057,7 @@ def test_run_agy_gives_up_after_retry_budget(monkeypatch):
 def test_run_agy_resumes_same_conversation_on_retry(monkeypatch):
     """重试必须续用上一次建好的 conversation，否则本轮已写入的用户消息/上下文
     会被丢掉，等于每次抽风都重开一个空会话。"""
-    calls = _fake_once(
-        monkeypatch, [_location_error(session_id="conv-abc"), ("pong", "conv-abc", False)]
-    )
+    calls = _fake_once(monkeypatch, [_location_error(session_id="conv-abc"), ("pong", "conv-abc", False)])
 
     asyncio.run(run_agy(message="hi", cwd="/tmp", session_id=None))
 
@@ -1025,14 +1108,11 @@ def test_extract_agy_log_error_still_reports_real_auth_failure(tmp_path):
     就把错误吞成空——那会让用户拿到一句没有信息量的失败。"""
     log = tmp_path / "run.log"
     log.write_text(
-        "E0910 00:19:29.7 errorreport.go:224] error getting token source: "
-        "You are not logged into Antigravity.\n",
+        "E0910 00:19:29.7 errorreport.go:224] error getting token source: You are not logged into Antigravity.\n",
         encoding="utf-8",
     )
 
-    got = agy_runner._extract_agy_log_error(
-        log_file=str(log), stderr_text="error: not authenticated"
-    )
+    got = agy_runner._extract_agy_log_error(log_file=str(log), stderr_text="error: not authenticated")
 
     assert got  # 必须还有东西可报
 
@@ -1040,6 +1120,7 @@ def test_extract_agy_log_error_still_reports_real_auth_failure(tmp_path):
 # ── agy 内置的第三方模型（Claude Opus/Sonnet 4.6、GPT-OSS）────────────────
 # `agy models` 实测：它们没有 -high/-medium/-low 档位变体，传 --effort 会报
 # `--effort is not supported for model "..."` 且 **exit code 仍是 0**。
+
 
 def test_third_party_models_get_no_effort():
     """核心：给这些模型拼 --effort 会让整轮静默失败（exit 0 + 无回答）。"""
@@ -1055,15 +1136,9 @@ def test_third_party_models_get_no_effort():
 
 def test_gemini_models_still_get_effort():
     """反向保护：Gemini 裸名**必须**带 --effort，否则 invalid model selection。"""
-    assert agy_runner._resolve_model_effort("agy-38", "high") == (
-        "gemini-3.8-flash",
-        "high",
-    )
+    assert agy_runner._resolve_model_effort("agy-38", "high") == ("gemini-3.8-flash", "high")
     # 带档位后缀的仍然不重复给 effort
-    assert agy_runner._resolve_model_effort("agy-pro", "high") == (
-        "gemini-3.1-pro-high",
-        None,
-    )
+    assert agy_runner._resolve_model_effort("agy-pro", "high") == ("gemini-3.1-pro-high", None)
 
 
 def test_model_ignores_effort_accepts_alias_and_prefix():
@@ -1109,11 +1184,7 @@ def test_context_window_per_model():
 
 
 def test_usage_carries_model_specific_window():
-    usage = _usage_from_result(
-        {"usage": _REAL_RESULT_USAGE},
-        _REAL_STEP_USAGES[-1],
-        "claude-opus-4-6-thinking",
-    )
+    usage = _usage_from_result({"usage": _REAL_RESULT_USAGE}, _REAL_STEP_USAGES[-1], "claude-opus-4-6-thinking")
     assert usage["_context_window"] == 200_000
     # 不传 model 时保持原行为（Gemini 1M）
     usage2 = _usage_from_result({"usage": _REAL_RESULT_USAGE}, _REAL_STEP_USAGES[-1])
@@ -1144,6 +1215,7 @@ def test_claude_sonnet_4_6_stays_valid_for_claude_runner():
 
 # ── 系统通知/后台任务日志复读清洗与流式抑制测试 ──────────────────────────────
 
+
 def test_clean_leaked_system_output_with_human_conclusion():
     raw = (
         "收到来自系统的新消息：\n"
@@ -1170,12 +1242,7 @@ def test_clean_leaked_system_output_with_human_conclusion():
 
 
 def test_clean_leaked_system_output_leak_only():
-    raw = (
-        "Command execution finished:\n"
-        "Exit code: 0\n"
-        "Output:\n"
-        "552 passed in 10.36s"
-    )
+    raw = "Command execution finished:\nExit code: 0\nOutput:\n552 passed in 10.36s"
     cleaned = agy_runner.clean_leaked_system_output(raw)
     assert "Command execution finished" not in cleaned
     assert "552 passed" not in cleaned
@@ -1198,12 +1265,7 @@ def test_clean_leaked_system_output_english_format():
 
 
 def test_clean_leaked_system_output_preserves_normal_text():
-    normal = (
-        "用户要求运行 pytest，命令结果如下：\n\n"
-        "```text\n"
-        "552 passed in 10.36s\n"
-        "```"
-    )
+    normal = "用户要求运行 pytest，命令结果如下：\n\n```text\n552 passed in 10.36s\n```"
     assert agy_runner.clean_leaked_system_output(normal) == normal
 
 
@@ -1215,54 +1277,68 @@ def test_run_agy_suppresses_leaked_system_notification_streaming(monkeypatch):
         captured_chunks.append(chunk)
 
     stream = [
-        json.dumps({
-            "event": "init",
-            "conversation_id": CID,
-            "init": {"model": "gemini-3.8-flash", "cwd": "/tmp", "tools": ["run_command"],
-                     "permission_mode": "always-proceed"},
-        }).encode() + b"\n",
+        json.dumps(
+            {
+                "event": "init",
+                "conversation_id": CID,
+                "init": {
+                    "model": "gemini-3.8-flash",
+                    "cwd": "/tmp",
+                    "tools": ["run_command"],
+                    "permission_mode": "always-proceed",
+                },
+            }
+        ).encode()
+        + b"\n",
         # Step 1: 泄漏的系统通知（应被抑制）
-        json.dumps({
-            "event": "step_update",
-            "step_update": {
-                "conversation_id": CID,
-                "step_index": 1,
-                "state": "ACTIVE",
-                "step_type": "agent_response",
-                "text_delta": "收到来自系统的新消息：\nCommand execution finished:\nExit code: 0\nOutput:\n552 passed\n",
-            },
-        }).encode() + b"\n",
+        json.dumps(
+            {
+                "event": "step_update",
+                "step_update": {
+                    "conversation_id": CID,
+                    "step_index": 1,
+                    "state": "ACTIVE",
+                    "step_type": "agent_response",
+                    "text_delta": "收到来自系统的新消息：\nCommand execution finished:\nExit code: 0\nOutput:\n552 passed\n",
+                },
+            }
+        ).encode()
+        + b"\n",
         # Step 2: 真实的业务结论（应正常流式）
-        json.dumps({
-            "event": "step_update",
-            "step_update": {
-                "conversation_id": CID,
-                "step_index": 2,
-                "state": "ACTIVE",
-                "step_type": "agent_response",
-                "text_delta": "已完成全部优化并通过测试。",
-            },
-        }).encode() + b"\n",
+        json.dumps(
+            {
+                "event": "step_update",
+                "step_update": {
+                    "conversation_id": CID,
+                    "step_index": 2,
+                    "state": "ACTIVE",
+                    "step_type": "agent_response",
+                    "text_delta": "已完成全部优化并通过测试。",
+                },
+            }
+        ).encode()
+        + b"\n",
         # Result
-        json.dumps({
-            "event": "result",
-            "result": {
-                "conversation_id": CID,
-                "status": "SUCCESS",
-                "response": (
-                    "收到来自系统的新消息：\nCommand execution finished:\nExit code: 0\nOutput:\n552 passed\n\n"
-                    "已完成全部优化并通过测试。"
-                ),
-            },
-        }).encode() + b"\n",
+        json.dumps(
+            {
+                "event": "result",
+                "result": {
+                    "conversation_id": CID,
+                    "status": "SUCCESS",
+                    "response": (
+                        "收到来自系统的新消息：\nCommand execution finished:\nExit code: 0\nOutput:\n552 passed\n\n"
+                        "已完成全部优化并通过测试。"
+                    ),
+                },
+            }
+        ).encode()
+        + b"\n",
     ]
 
     captured = {}
     _patch_exec(monkeypatch, FakeProc(stream), captured)
 
-    full_text, _, _ = asyncio.run(
-        run_agy(message="check tests", cwd="/tmp", on_text_chunk=_on_chunk)
-    )
+    full_text, _, _ = asyncio.run(run_agy(message="check tests", cwd="/tmp", on_text_chunk=_on_chunk))
 
     # 验证流式推送被拦截，只有真正的结论推了出去
     assert len(captured_chunks) == 1
@@ -1276,14 +1352,7 @@ def test_run_agy_suppresses_leaked_system_notification_streaming(monkeypatch):
 def test_dispatcher_split_process_and_result_cleans_leaked_output():
     from dispatcher import _split_process_and_result
 
-    leaked = (
-        "收到来自系统的新消息：\n"
-        "Command execution finished:\n"
-        "Exit code: 0\n"
-        "Output:\n"
-        "552 passed\n\n"
-        "已完成优化。"
-    )
+    leaked = "收到来自系统的新消息：\nCommand execution finished:\nExit code: 0\nOutput:\n552 passed\n\n已完成优化。"
     clean = "已完成优化。"
 
     # 当 accumulated 含有泄漏内容时，应被自动净化且不产生虚假的「过程」区
@@ -1292,10 +1361,10 @@ def test_dispatcher_split_process_and_result_cleans_leaked_output():
     assert res == clean
 
 
-
 # ── 清洗函数的「别把答案吞了」回归测试 ──────────────────────────────────────
 # 初版靠「结论是否以某些中文词开头」的白名单定边界，白名单没命中就把整段正文
 # 换成一句"后台任务已执行完成"，实测会直接吞掉用户要的答案。以下场景锁死。
+
 
 def test_clean_leaked_output_keeps_conclusion_outside_old_whitelist():
     raw = (
@@ -1308,21 +1377,13 @@ def test_clean_leaked_output_keeps_conclusion_outside_old_whitelist():
 
 
 def test_clean_leaked_output_keeps_first_person_conclusion():
-    raw = (
-        "Command execution finished: Exit code: 0\n"
-        "Output: log line\n\n"
-        "我已经把三处改完了，请重启生效。"
-    )
+    raw = "Command execution finished: Exit code: 0\nOutput: log line\n\n我已经把三处改完了，请重启生效。"
     assert agy_runner.clean_leaked_system_output(raw) == "我已经把三处改完了，请重启生效。"
 
 
 def test_clean_leaked_output_does_not_truncate_normal_explanation():
     """正文中间提到 Exit code / Output 属于正常讲解，不能当泄漏截断。"""
-    normal = (
-        "这个脚本跑完会打印 Exit code: 0\n"
-        "Output: hello\n\n"
-        "所以你可以据此判断成功与否。"
-    )
+    normal = "这个脚本跑完会打印 Exit code: 0\nOutput: hello\n\n所以你可以据此判断成功与否。"
     assert agy_runner.clean_leaked_system_output(normal) == normal
 
 
@@ -1361,9 +1422,7 @@ def test_auto_continue_nudges_until_sentinel(monkeypatch):
     monkeypatch.setenv("AGY_AUTO_CONTINUE", "1")
     monkeypatch.setattr(agy_runner, "_run_agy_pass", fake_pass)
 
-    text, sid, fallback = asyncio.run(run_agy(
-        message="干活", cwd="/tmp", on_text_chunk=chunks.append,
-    ))
+    text, sid, fallback = asyncio.run(run_agy(message="干活", cwd="/tmp", on_text_chunk=chunks.append))
 
     assert (text, sid, fallback) == ("pass2", "conv-1", False)
     assert calls[0][0] == "干活" and calls[0][1] is None
@@ -1384,9 +1443,7 @@ def test_auto_continue_first_pass_carries_hint_and_stops_on_sentinel(monkeypatch
     monkeypatch.setenv("AGY_AUTO_CONTINUE", "1")
     monkeypatch.setattr(agy_runner, "_run_agy_pass", fake_pass)
 
-    text, sid, _ = asyncio.run(run_agy(
-        message="干活", cwd="/tmp", append_system_prompt="原有提示",
-    ))
+    text, sid, _ = asyncio.run(run_agy(message="干活", cwd="/tmp", append_system_prompt="原有提示"))
 
     assert (text, sid) == ("done", "conv-9")
     assert len(calls) == 1
@@ -1445,9 +1502,7 @@ def test_auto_continue_per_profile_override(monkeypatch):
     monkeypatch.setenv("AGYBOT_AGY_AUTO_CONTINUE", "0")
     monkeypatch.setattr(agy_runner, "_run_agy_pass", fake_pass)
 
-    asyncio.run(run_agy(
-        message="干活", cwd="/tmp", extra_env={"CC_LARK_PROFILE": "agybot"},
-    ))
+    asyncio.run(run_agy(message="干活", cwd="/tmp", extra_env={"CC_LARK_PROFILE": "agybot"}))
 
     assert len(calls) == 1
 
@@ -1466,11 +1521,9 @@ def test_auto_continue_honors_manual_stop_between_passes(monkeypatch):
     monkeypatch.setenv("AGY_AUTO_CONTINUE", "1")
     monkeypatch.setattr(agy_runner, "_run_agy_pass", fake_pass)
 
-    text, sid, fallback = asyncio.run(run_agy(
-        message="干活", cwd="/tmp",
-        should_stop=lambda: stopped["value"],
-        on_text_chunk=chunks.append,
-    ))
+    text, sid, fallback = asyncio.run(
+        run_agy(message="干活", cwd="/tmp", should_stop=lambda: stopped["value"], on_text_chunk=chunks.append)
+    )
 
     assert (text, sid, fallback) == ("partial", "conv-5", False)
     assert calls == ["干活"]
@@ -1493,11 +1546,9 @@ def test_auto_continue_does_not_spawn_if_stop_arrives_during_boundary(monkeypatc
     monkeypatch.setenv("AGY_AUTO_CONTINUE", "1")
     monkeypatch.setattr(agy_runner, "_run_agy_pass", fake_pass)
 
-    text, _, _ = asyncio.run(run_agy(
-        message="干活", cwd="/tmp",
-        should_stop=lambda: stopped["value"],
-        on_text_chunk=on_chunk,
-    ))
+    text, _, _ = asyncio.run(
+        run_agy(message="干活", cwd="/tmp", should_stop=lambda: stopped["value"], on_text_chunk=on_chunk)
+    )
 
     assert text == "partial"
     assert calls == ["干活"]
@@ -1539,54 +1590,81 @@ def test_run_agy_strips_sentinel_from_stream_and_final(monkeypatch):
     sentinel = agy_runner.DONE_SENTINEL
     lines = [
         json.dumps({"event": "init", "conversation_id": "conv-s"}).encode() + b"\n",
-        json.dumps({"event": "step_update", "step_update": {
-            "step_index": 1, "step_type": "agent_response", "state": "ACTIVE",
-            "text_delta": "活干完了\n" + sentinel[:5],
-        }}).encode() + b"\n",
-        json.dumps({"event": "step_update", "step_update": {
-            "step_index": 1, "step_type": "agent_response", "state": "DONE",
-            "text_delta": sentinel[5:],
-        }}).encode() + b"\n",
-        json.dumps({"event": "result", "result": {
-            "conversation_id": "conv-s", "status": "SUCCESS",
-            "response": "活干完了\n" + sentinel,
-        }}).encode() + b"\n",
+        json.dumps(
+            {
+                "event": "step_update",
+                "step_update": {
+                    "step_index": 1,
+                    "step_type": "agent_response",
+                    "state": "ACTIVE",
+                    "text_delta": "活干完了\n" + sentinel[:5],
+                },
+            }
+        ).encode()
+        + b"\n",
+        json.dumps(
+            {
+                "event": "step_update",
+                "step_update": {
+                    "step_index": 1,
+                    "step_type": "agent_response",
+                    "state": "DONE",
+                    "text_delta": sentinel[5:],
+                },
+            }
+        ).encode()
+        + b"\n",
+        json.dumps(
+            {
+                "event": "result",
+                "result": {"conversation_id": "conv-s", "status": "SUCCESS", "response": "活干完了\n" + sentinel},
+            }
+        ).encode()
+        + b"\n",
     ]
     chunks = []
     _patch_exec(monkeypatch, FakeProc(lines), {})
 
-    text, cid, done = asyncio.run(agy_runner._run_agy_once(
-        message="hi", cwd="/tmp", sentinel=sentinel, on_text_chunk=chunks.append,
-    ))
+    text, cid, done = asyncio.run(
+        agy_runner._run_agy_once(message="hi", cwd="/tmp", sentinel=sentinel, on_text_chunk=chunks.append)
+    )
 
     assert (text, cid, done) == ("活干完了", "conv-s", True)
     assert sentinel not in "".join(chunks)
     assert "".join(chunks) == "活干完了\n"
 
 
-@pytest.mark.parametrize("stream_text, final_text, done", [
-    ("进度\n" + agy_runner.DONE_SENTINEL, "正在扫描海外信源与官方更新…", False),
-    ("进度\n" + agy_runner.DONE_SENTINEL, "", False),
-    ("", "说明中的 " + agy_runner.DONE_SENTINEL, False),
-    ("", "```\n" + agy_runner.DONE_SENTINEL + "\n```", False),
-    ("", "已交付\n" + agy_runner.DONE_SENTINEL + "\n", True),
-])
-def test_completion_uses_final_response_not_intermediate_marker(
-    monkeypatch, stream_text, final_text, done,
-):
+@pytest.mark.parametrize(
+    "stream_text, final_text, done",
+    [
+        ("进度\n" + agy_runner.DONE_SENTINEL, "正在扫描海外信源与官方更新…", False),
+        ("进度\n" + agy_runner.DONE_SENTINEL, "", False),
+        ("", "说明中的 " + agy_runner.DONE_SENTINEL, False),
+        ("", "```\n" + agy_runner.DONE_SENTINEL + "\n```", False),
+        ("", "已交付\n" + agy_runner.DONE_SENTINEL + "\n", True),
+    ],
+)
+def test_completion_uses_final_response_not_intermediate_marker(monkeypatch, stream_text, final_text, done):
     lines = [
-        json.dumps({"event": "step_update", "step_update": {
-            "step_index": 1, "step_type": "agent_response", "state": "DONE",
-            "text_delta": stream_text,
-        }}).encode() + b"\n",
-        json.dumps({"event": "result", "result": {
-            "conversation_id": CID, "status": "SUCCESS", "response": final_text,
-        }}).encode() + b"\n",
+        json.dumps(
+            {
+                "event": "step_update",
+                "step_update": {
+                    "step_index": 1,
+                    "step_type": "agent_response",
+                    "state": "DONE",
+                    "text_delta": stream_text,
+                },
+            }
+        ).encode()
+        + b"\n",
+        json.dumps(
+            {"event": "result", "result": {"conversation_id": CID, "status": "SUCCESS", "response": final_text}}
+        ).encode()
+        + b"\n",
     ]
     _patch_exec(monkeypatch, FakeProc(lines), {})
-    result = asyncio.run(agy_runner._run_agy_once(
-        message="hi", cwd="/tmp", sentinel=agy_runner.DONE_SENTINEL,
-    ))
+    result = asyncio.run(agy_runner._run_agy_once(message="hi", cwd="/tmp", sentinel=agy_runner.DONE_SENTINEL))
     assert result[2] is done
 
 
@@ -1638,10 +1716,21 @@ def test_progress_only_success_resumes_through_real_stream_parser(monkeypatch):
 
     async def fake_exec(*args, **kwargs):
         commands.append(args)
-        return FakeProc([json.dumps({"event": "result", "result": {
-            "conversation_id": CID, "status": "SUCCESS",
-            "response": responses[len(commands) - 1],
-        }}).encode() + b"\n"])
+        return FakeProc(
+            [
+                json.dumps(
+                    {
+                        "event": "result",
+                        "result": {
+                            "conversation_id": CID,
+                            "status": "SUCCESS",
+                            "response": responses[len(commands) - 1],
+                        },
+                    }
+                ).encode()
+                + b"\n"
+            ]
+        )
 
     monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec)
     text, sid, _ = asyncio.run(run_agy(message="执行工作流", cwd="/tmp"))
@@ -1700,8 +1789,9 @@ def test_restore_home_script_gives_commands_the_real_home(tmp_path):
 
     def bash_home(start_home):
         env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": start_home, "BASH_ENV": script}
-        out = subprocess.run(["bash", "-c", 'echo "$HOME|${BASH_ENV:-unset}"'],
-                             env=env, capture_output=True, text=True, check=True)
+        out = subprocess.run(
+            ["bash", "-c", 'echo "$HOME|${BASH_ENV:-unset}"'], env=env, capture_output=True, text=True, check=True
+        )
         return out.stdout.strip()
 
     # agy 起的 bash：HOME 还原成真 HOME，BASH_ENV 清掉（嵌套的 bash 不再重复改）
@@ -1721,8 +1811,11 @@ def test_run_agy_profile_home_registers_cc_lark_mcp_in_that_home(monkeypatch, tm
     monkeypatch.setattr(agy_runner, "ensure_cc_lark_mcp", real_ensure_mcp)
     home = _profile_home(monkeypatch, tmp_path)
 
-    asyncio.run(run_agy(message="hi", cwd="/tmp", model_provider="", home=str(home),
-                        extra_env={"CC_LARK_THREAD_ID": "omt_test"}))
+    asyncio.run(
+        run_agy(
+            message="hi", cwd="/tmp", model_provider="", home=str(home), extra_env={"CC_LARK_THREAD_ID": "omt_test"}
+        )
+    )
 
     cfg = json.loads((home / ".gemini" / "config" / "mcp_config.json").read_text())
     assert "cc-lark" in cfg["mcpServers"]
@@ -1733,8 +1826,11 @@ def test_run_agy_profile_home_with_api_key_writes_its_own_settings(monkeypatch, 
     captured = {}
     _patch_exec(monkeypatch, FakeProc(STREAM_LINES), captured)
     writes = []
-    monkeypatch.setattr(agy_runner, "ensure_model_provider",
-                        lambda provider, path=None, **kw: writes.append(path) or real_ensure_provider(provider, path, **kw))
+    monkeypatch.setattr(
+        agy_runner,
+        "ensure_model_provider",
+        lambda provider, path=None, **kw: writes.append(path) or real_ensure_provider(provider, path, **kw),
+    )
     home = _profile_home(monkeypatch, tmp_path)
 
     asyncio.run(run_agy(message="hi", cwd="/tmp", model_provider="gemini", home=str(home)))
@@ -1782,8 +1878,14 @@ def test_run_agy_profile_home_oauth_drops_stale_api_key_provider(monkeypatch, tm
 def test_load_profile_reads_agy_home(monkeypatch):
     import bot_config
 
-    for k, v in {"AX_APP_ID": "app", "AX_APP_SECRET": "secret", "AX_PLATFORM": "lark",
-                 "AX_DEFAULT_CWD": "/tmp", "AX_RUNNER": "agy", "AX_AGY_HOME": "~/agy-ax-home"}.items():
+    for k, v in {
+        "AX_APP_ID": "app",
+        "AX_APP_SECRET": "secret",
+        "AX_PLATFORM": "lark",
+        "AX_DEFAULT_CWD": "/tmp",
+        "AX_RUNNER": "agy",
+        "AX_AGY_HOME": "~/agy-ax-home",
+    }.items():
         monkeypatch.setenv(k, v)
     assert bot_config._load_profile("ax").agy_home == os.path.expanduser("~/agy-ax-home")
 

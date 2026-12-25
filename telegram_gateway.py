@@ -67,6 +67,7 @@ _RECLAIM_AFTER = int(os.getenv("CC_TG_RECLAIM_AFTER", "3") or "3")
 
 # ── Lark 事件形状的轻替身 ────────────────────────────────────
 
+
 class _MentionId:
     __slots__ = ("open_id", "union_id", "user_id")
 
@@ -151,6 +152,7 @@ class TgEvent:
 
 # ── update → 事件 ────────────────────────────────────────────
 
+
 def _display_name(user: dict) -> str:
     first = (user.get("first_name") or "").strip()
     last = (user.get("last_name") or "").strip()
@@ -168,8 +170,7 @@ def _photo_file_id(photos: list) -> str:
     best = None
     best_key = (-1, -1)
     for p in photos or []:
-        key = (int(p.get("file_size") or 0),
-               int(p.get("width") or 0) * int(p.get("height") or 0))
+        key = (int(p.get("file_size") or 0), int(p.get("width") or 0) * int(p.get("height") or 0))
         if key > best_key:
             best, best_key = p, key
     return (best or {}).get("file_id", "")
@@ -185,8 +186,7 @@ def _post_content(caption: str, image_keys: list[str]) -> str:
     return json.dumps({"zh_cn": {"title": "", "content": [line]}}, ensure_ascii=False)
 
 
-def _mentions_for(text: str, msg: dict, bot_username: str, bot_id: int,
-                  commands_imply_mention: bool) -> list[_Mention]:
+def _mentions_for(text: str, msg: dict, bot_username: str, bot_id: int, commands_imply_mention: bool) -> list[_Mention]:
     """判定这条消息有没有 @ 到本 bot，并给出正文里要剥掉的占位符。"""
     mentions: list[_Mention] = []
     open_id = str(bot_id)
@@ -212,7 +212,7 @@ def _mentions_for(text: str, msg: dict, bot_username: str, bot_id: int,
                     mentions.append(_Mention(open_id, "", bot_username))
 
         # 回复 bot 自己的消息 = 在跟 bot 说话（Telegram 里最自然的接续方式）
-        reply_from = ((msg.get("reply_to_message") or {}).get("from") or {})
+        reply_from = (msg.get("reply_to_message") or {}).get("from") or {}
         if int(reply_from.get("id") or 0) == bot_id:
             mentions.append(_Mention(open_id, "", bot_username))
 
@@ -309,9 +309,12 @@ def build_event(bot: BotInstance, msg: dict) -> TgEvent | None:
         # 匿名管理员发言只有 sender_chat 没有 from：没有可鉴权的自然人，只能丢，
         # 但要留下痕迹 —— 否则"我明明 @ 了它却一声不响"完全查不出原因。
         if not sender and (msg.get("sender_chat") or {}).get("id"):
-            log(bot.profile.name, "tg", "info",
-                f"忽略匿名发言（只有 sender_chat，无法鉴权）chat={chat.get('id')} "
-                f"mid={msg.get('message_id')}")
+            log(
+                bot.profile.name,
+                "tg",
+                "info",
+                f"忽略匿名发言（只有 sender_chat，无法鉴权）chat={chat.get('id')} mid={msg.get('message_id')}",
+            )
         return None
 
     chat_id = str(chat.get("id") or "")
@@ -331,8 +334,7 @@ def build_event(bot: BotInstance, msg: dict) -> TgEvent | None:
         msg,
         bot.feishu.bot_username,
         bot.feishu.bot_id,
-        commands_imply_mention=bool(
-            getattr(profile, "tg_commands_imply_mention", 1)),
+        commands_imply_mention=bool(getattr(profile, "tg_commands_imply_mention", 1)),
     )
 
     text = msg.get("text")
@@ -350,43 +352,45 @@ def build_event(bot: BotInstance, msg: dict) -> TgEvent | None:
             msg_type, content = "post", _post_content(caption, keys)
         else:
             msg_type = "image"
-            content = json.dumps({"image_key": keys[0] if keys else ""},
-                                 ensure_ascii=False)
+            content = json.dumps({"image_key": keys[0] if keys else ""}, ensure_ascii=False)
     elif msg.get("voice") or (msg.get("audio") and not (msg.get("audio") or {}).get("file_name")):
         # 只有"语音消息"（voice）和没有文件名的 audio 才送去转写；带 file_name 的
         # audio 是用户在传音乐/录音文件，几分钟长度送 ASR 没意义，走文件分支。
         media = msg.get("voice") or msg.get("audio")
-        payload = {
-            "file_key": media.get("file_id", ""),
-            "duration": int(float(media.get("duration") or 0) * 1000),
-        }
+        payload = {"file_key": media.get("file_id", ""), "duration": int(float(media.get("duration") or 0) * 1000)}
         if caption:
             payload["caption"] = caption
         msg_type = "audio"
         content = json.dumps(payload, ensure_ascii=False)
-    elif (msg.get("document") or msg.get("video") or msg.get("animation")
-          or msg.get("video_note") or msg.get("audio")):
-        media = (msg.get("document") or msg.get("video") or msg.get("animation")
-                 or msg.get("video_note") or msg.get("audio"))
+    elif msg.get("document") or msg.get("video") or msg.get("animation") or msg.get("video_note") or msg.get("audio"):
+        media = (
+            msg.get("document") or msg.get("video") or msg.get("animation") or msg.get("video_note") or msg.get("audio")
+        )
         fallback = "video.mp4" if not msg.get("document") else "file"
         msg_type = "file"
-        content = json.dumps({
-            "file_key": media.get("file_id", ""),
-            "file_name": media.get("file_name") or fallback,
-        }, ensure_ascii=False)
+        content = json.dumps(
+            {"file_key": media.get("file_id", ""), "file_name": media.get("file_name") or fallback}, ensure_ascii=False
+        )
         if caption:
             # 文件带说明：把说明也塞进正文，dispatcher 的 file 分支只读 file_name，
             # 所以顺手把 caption 拼进文件名后面会破坏后缀 —— 改成额外记一条文本。
-            content = json.dumps({
-                "file_key": media.get("file_id", ""),
-                "file_name": media.get("file_name") or fallback,
-                "caption": caption,
-            }, ensure_ascii=False)
+            content = json.dumps(
+                {
+                    "file_key": media.get("file_id", ""),
+                    "file_name": media.get("file_name") or fallback,
+                    "caption": caption,
+                },
+                ensure_ascii=False,
+            )
     elif msg.get("sticker"):
         emoji = (msg["sticker"] or {}).get("emoji") or ""
         bot.feishu.buffer.record(
-            message_id=key, chat_id=chat_id, thread_id=thread_id or f"c{chat_id}",
-            user_id=user_id, name=name, msg_type="text",
+            message_id=key,
+            chat_id=chat_id,
+            thread_id=thread_id or f"c{chat_id}",
+            user_id=user_id,
+            name=name,
+            msg_type="text",
             content=json.dumps({"text": f"[贴纸 {emoji}]"}, ensure_ascii=False),
             ts_ms=int(msg.get("date") or 0) * 1000,
         )
@@ -406,7 +410,8 @@ def build_event(bot: BotInstance, msg: dict) -> TgEvent | None:
         ts_ms=int(msg.get("date") or 0) * 1000,
         reply_to=(
             make_key(chat_id, (msg.get("reply_to_message") or {}).get("message_id"))
-            if (msg.get("reply_to_message") or {}).get("message_id") else ""
+            if (msg.get("reply_to_message") or {}).get("message_id")
+            else ""
         ),
         mentions=[{"id": m.id.open_id, "name": m.name} for m in mentions],
     )
@@ -415,7 +420,8 @@ def build_event(bot: BotInstance, msg: dict) -> TgEvent | None:
         message_id=key,
         parent_id=(
             make_key(chat_id, (msg.get("reply_to_message") or {}).get("message_id"))
-            if (msg.get("reply_to_message") or {}).get("message_id") else ""
+            if (msg.get("reply_to_message") or {}).get("message_id")
+            else ""
         ),
         chat_id=chat_id,
         chat_type="group" if is_group else "p2p",
@@ -432,6 +438,7 @@ def build_event(bot: BotInstance, msg: dict) -> TgEvent | None:
 
 
 # ── 访问控制 ─────────────────────────────────────────────────
+
 
 def group_reject(profile, chat_id: str) -> str:
     """这个群是否被允许（空串=放行）。决定"这个房间里的话能不能进上下文缓冲"。"""
@@ -471,6 +478,7 @@ def acl_reject(profile, user_id: str, chat_id: str, is_group: bool) -> str:
 
 # ── 按钮回调 ─────────────────────────────────────────────────
 
+
 def handle_callback(bot: BotInstance, cq: dict, submit: Callable) -> None:
     """callback_query → 走 dispatcher 里那几个跟 Lark 卡片共用的 handler。"""
     import dispatcher
@@ -483,7 +491,7 @@ def handle_callback(bot: BotInstance, cq: dict, submit: Callable) -> None:
     chat = message.get("chat") or {}
     tg_chat_id = str(chat.get("id") or "")
     card_key = make_key(tg_chat_id, message.get("message_id"))
-    is_group = (chat.get("type") in ("group", "supergroup"))
+    is_group = chat.get("type") in ("group", "supergroup")
 
     def ack(text: str = "", alert: bool = False):
         submit(bot.feishu.answer_callback(cq_id, text, alert))
@@ -521,6 +529,7 @@ def handle_callback(bot: BotInstance, cq: dict, submit: Callable) -> None:
         if cmd_text:
             submit(dispatcher.handle_menu_command(bot, user_id, chat_id, cmd_text, card_key))
         from commands import run_cmd_toast
+
         ack(run_cmd_toast(cmd_text))
         return
     if action == "switch_usage":
@@ -528,6 +537,7 @@ def handle_callback(bot: BotInstance, cq: dict, submit: Callable) -> None:
         if name:
             submit(dispatcher.handle_switch_usage(bot, user_id, chat_id, name, card_key))
         from commands import switch_target_label
+
         ack(f"正在切换到 {switch_target_label(name)}…")
         return
     if action == "resume_session":
@@ -561,8 +571,15 @@ class TgPoller:
     每次 /restart 都会把几小时前的老话当新任务再跑一遍。
     """
 
-    def __init__(self, bot: BotInstance, *, submit: Callable, on_message: Callable,
-                 touch: Callable[[], None], started_at: float | None = None):
+    def __init__(
+        self,
+        bot: BotInstance,
+        *,
+        submit: Callable,
+        on_message: Callable,
+        touch: Callable[[], None],
+        started_at: float | None = None,
+    ):
         self.bot = bot
         self.submit = submit
         self.on_message = on_message
@@ -597,8 +614,7 @@ class TgPoller:
         # 相册先攒起来，等同组的其它张到齐再合成一条（见 flush_albums）
         gid = str(msg.get("media_group_id") or "")
         if gid and not msg.get("_album_merged") and msg.get("photo"):
-            self._albums.setdefault(gid, {"parts": [], "first": time.time()})[
-                "parts"].append(msg)
+            self._albums.setdefault(gid, {"parts": [], "first": time.time()})["parts"].append(msg)
             return False
 
         chat = msg.get("chat") or {}
@@ -614,16 +630,18 @@ class TgPoller:
         # 私聊没有房间可信任，所以人不过闸就什么都不记（bot 用户名是公开的，
         # 不能让陌生人一条私信就往磁盘写正文）。
         if chat_id and user_id:
-            gate = (group_reject(self.bot.profile, chat_id) if is_group
-                    else user_reject(self.bot.profile, user_id))
+            gate = group_reject(self.bot.profile, chat_id) if is_group else user_reject(self.bot.profile, user_id)
             if gate:
                 # 自助授权：私聊里整条消息就是口令 → 当场入白名单（落盘），
                 # 机主不用知道自己的 user id、不用改 .env、不用再重启一次。
                 if not is_group and self._try_claim(chat_id, user_id, sender, msg):
                     return False
-                log(tag, "acl", "info",
-                    f"忽略 tg 消息 user={user_id} chat={chat_id} "
-                    f"name={_display_name(sender)!r}：{gate}")
+                log(
+                    tag,
+                    "acl",
+                    "info",
+                    f"忽略 tg 消息 user={user_id} chat={chat_id} name={_display_name(sender)!r}：{gate}",
+                )
                 self._reveal_unauthorized(chat_id, user_id, is_group)
                 return False
 
@@ -638,8 +656,7 @@ class TgPoller:
         if is_group:
             speaker = user_reject(self.bot.profile, user_id)
             if speaker:
-                log(tag, "acl", "info",
-                    f"只记上下文不触发 user={user_id} chat={chat_id}：{speaker}")
+                log(tag, "acl", "info", f"只记上下文不触发 user={user_id} chat={chat_id}：{speaker}")
                 return False
         self.submit(self.on_message(self.bot, event))
         return True
@@ -662,15 +679,24 @@ class TgPoller:
         tag = self.bot.profile.name
         fresh = tg_allowlist.add(tag, user_id)
         self.bot.profile.allowed_open_ids.add(str(user_id))
-        log(tag, "acl", "warn",
+        log(
+            tag,
+            "acl",
+            "warn",
             f"自助授权{'成功' if fresh else '（此前已授权）'}：user={user_id} "
-            f"name={_display_name(sender)!r} —— 已写入 {tg_allowlist.path_for(tag)}")
-        self.submit(self.bot.feishu.send_text_to_user(chat_id, (
-            "✅ 已授权，你可以直接说话了。\n\n"
-            f"你的 user id `{user_id}` 已记进白名单并落盘，重启后依然有效"
-            "（不需要改 .env）。\n"
-            "群里用：把 bot 拉进群，然后 @ 它 / 回复它 / 发斜杠命令。"
-        )))
+            f"name={_display_name(sender)!r} —— 已写入 {tg_allowlist.path_for(tag)}",
+        )
+        self.submit(
+            self.bot.feishu.send_text_to_user(
+                chat_id,
+                (
+                    "✅ 已授权，你可以直接说话了。\n\n"
+                    f"你的 user id `{user_id}` 已记进白名单并落盘，重启后依然有效"
+                    "（不需要改 .env）。\n"
+                    "群里用：把 bot 拉进群，然后 @ 它 / 回复它 / 发斜杠命令。"
+                ),
+            )
+        )
         return True
 
     def _reveal_unauthorized(self, chat_id: str, user_id: str, is_group: bool) -> None:
@@ -689,7 +715,7 @@ class TgPoller:
             if mark in _revealed:
                 return
             if len(_revealed) >= _REVEALED_MAX:
-                _revealed.clear()   # 朴素上限：刷子换号也不至于无限驻留
+                _revealed.clear()  # 朴素上限：刷子换号也不至于无限驻留
             _revealed.add(mark)
         text = (
             "⛔ 未授权。\n\n"
@@ -703,10 +729,7 @@ class TgPoller:
     def flush_albums(self, force: bool = False) -> int:
         """把攒够时间的相册合成一条消息投出去。返回投出的相册数。"""
         now = time.time()
-        ready = [
-            gid for gid, album in list(self._albums.items())
-            if force or now - album["first"] >= _ALBUM_WINDOW
-        ]
+        ready = [gid for gid, album in list(self._albums.items()) if force or now - album["first"] >= _ALBUM_WINDOW]
         for gid in ready:
             album = self._albums.pop(gid, None)
             if not album or not album["parts"]:
@@ -716,8 +739,7 @@ class TgPoller:
             try:
                 self.deliver(merged)
             except Exception as e:
-                log(self.bot.profile.name, "tg", "warn",
-                    f"相册合并投递失败（已忽略）: {type(e).__name__}: {e}")
+                log(self.bot.profile.name, "tg", "warn", f"相册合并投递失败（已忽略）: {type(e).__name__}: {e}")
         return len(ready)
 
     def albums_pending(self) -> bool:
@@ -731,18 +753,13 @@ class TgPoller:
         请求，所以撞 409 时短轮询才抢得回来 —— 长轮询会被对方一直占着。
         """
         tag = self.bot.profile.name
-        payload = {
-            "timeout": 0 if reclaim else _POLL_TIMEOUT,
-            "allowed_updates": ["message", "callback_query"],
-        }
+        payload = {"timeout": 0 if reclaim else _POLL_TIMEOUT, "allowed_updates": ["message", "callback_query"]}
         if self.offset is not None:
             # 首轮没有 offset 就别放这个键。Telegram 目前容忍 "offset": null，
             # 但那是运气不是契约（poll_once 直接调 _post_sync 拿自己的长轮询超时，
             # 绕过了 call() 的 None 过滤）。
             payload["offset"] = self.offset
-        updates = self.bot.feishu._post_sync(
-            "getUpdates", payload, _POLL_TIMEOUT + 15, fresh=True,
-        ) or []
+        updates = self.bot.feishu._post_sync("getUpdates", payload, _POLL_TIMEOUT + 15, fresh=True) or []
         handled = 0
         for update in updates:
             try:
@@ -758,9 +775,12 @@ class TgPoller:
                     msg = update["message"]
                     sent_at = int(msg.get("date") or 0)
                     if self.started_at - sent_at > _START_GRACE_SEC:
-                        log(tag, "tg", "info",
-                            f"丢弃离线期堆积消息（{int(time.time() - sent_at)}s 前）"
-                            f"mid={msg.get('message_id')}")
+                        log(
+                            tag,
+                            "tg",
+                            "info",
+                            f"丢弃离线期堆积消息（{int(time.time() - sent_at)}s 前）mid={msg.get('message_id')}",
+                        )
                         continue
                     self.touch()
                     self.deliver(msg)
@@ -781,13 +801,7 @@ class TgPoller:
         return handled
 
 
-def start_polling(
-    bot: BotInstance,
-    *,
-    submit: Callable,
-    on_message: Callable,
-    touch: Callable[[], None],
-) -> TgPoller:
+def start_polling(bot: BotInstance, *, submit: Callable, on_message: Callable, touch: Callable[[], None]) -> TgPoller:
     """起一个后台线程长轮询 getUpdates。异常自愈，永不退出（对齐 start_profile_ws）。
 
     submit(coro)：把协程投到 bot_loop 执行。
@@ -799,8 +813,8 @@ def start_polling(
 
     def _run():
         backoff = 3
-        conflicts = 0            # 连续 409 次数（成功一次就清零）
-        conflicts_total = 0      # 本轮日志窗口内累计
+        conflicts = 0  # 连续 409 次数（成功一次就清零）
+        conflicts_total = 0  # 本轮日志窗口内累计
         last_info_log = 0.0
         last_error_log = 0.0
         while not poller.stopped:
@@ -827,10 +841,14 @@ def start_polling(
                         # 第一次升级一定要喊（别被前面那条 info 的节流窗口盖住）
                         if conflicts == _CONFLICT_ESCALATE or now - last_error_log > 60:
                             last_error_log = now
-                            log(tag, "tg", "error",
+                            log(
+                                tag,
+                                "tg",
+                                "error",
                                 f"getUpdates 连续 {conflicts} 次 409（{e.description}）"
                                 "——大概真有第二个进程/webhook 在抢这个 token，"
-                                "先 deleteWebhook 或关掉另一个实例")
+                                "先 deleteWebhook 或关掉另一个实例",
+                            )
                         # 409 的退避上限单独收窄：多试才有机会抢回槽位
                         time.sleep(min(backoff, _CONFLICT_MAX_BACKOFF))
                         backoff = min(backoff * 2, _CONFLICT_MAX_BACKOFF)
@@ -838,10 +856,14 @@ def start_polling(
                     if now - last_info_log > 300:
                         # 偶发的连接错位不值得刷屏，5 分钟报一次累计量就够诊断
                         last_info_log = now
-                        log(tag, "tg", "info",
+                        log(
+                            tag,
+                            "tg",
+                            "info",
                             f"getUpdates 409 已发生 {conflicts_total} 次"
                             f"（{e.description}）——已换新连接快速重试；"
-                            "若消息仍能收到就只是连接错位，不是有人抢 token")
+                            "若消息仍能收到就只是连接错位，不是有人抢 token",
+                        )
                         conflicts_total = 0
                     time.sleep(1)
                     continue
@@ -853,8 +875,7 @@ def start_polling(
                 time.sleep(backoff)
                 backoff = min(backoff * 2, 60)
             except Exception as e:
-                log(tag, "tg", "warn",
-                    f"轮询异常: {type(e).__name__}: {e}；{backoff}s 后重试")
+                log(tag, "tg", "warn", f"轮询异常: {type(e).__name__}: {e}；{backoff}s 后重试")
                 time.sleep(backoff)
                 backoff = min(backoff * 2, 60)
 

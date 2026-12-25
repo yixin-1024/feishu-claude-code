@@ -20,21 +20,13 @@ def agy_store(tmp_path, monkeypatch):
     sessions_dir.mkdir()
     monkeypatch.setattr(session_store_module, "SESSIONS_DIR", str(sessions_dir))
     return SessionStore(
-        profile="antigravity",
-        default_cwd=str(tmp_path),
-        default_runner="agy",
-        default_model="gemini-4-carbon",
+        profile="antigravity", default_cwd=str(tmp_path), default_runner="agy", default_model="gemini-4-carbon"
     )
 
 
 def _bot(provider):
     return SimpleNamespace(
-        profile=SimpleNamespace(
-            runner="agy",
-            default_model="gemini-4-carbon",
-            agy_model_provider=provider,
-            agy_home="",
-        )
+        profile=SimpleNamespace(runner="agy", default_model="gemini-4-carbon", agy_model_provider=provider, agy_home="")
     )
 
 
@@ -56,9 +48,4 @@ async def test_api_key_bot_lists_gemini4_and_no_claude(agy_store):
 @pytest.mark.asyncio
 async def test_oauth_bot_lists_subscription_models_only(agy_store):
     models = await _picker_models(agy_store, _bot(""))
-    assert models == {
-        "gemini-3.8-flash",
-        "claude-opus-4-6-thinking",
-        "claude-sonnet-4-6",
-        "gpt-oss-120b-medium",
-    }
+    assert models == {"gemini-3.8-flash", "claude-opus-4-6-thinking", "claude-sonnet-4-6", "gpt-oss-120b-medium"}

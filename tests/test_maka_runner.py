@@ -53,10 +53,7 @@ def _fake_workspace(tmp_path, rows=()):
     """造一个带 session_metadata 的 runtime.sqlite，模拟 maka 的 workspace。"""
     db = tmp_path / "runtime.sqlite"
     con = sqlite3.connect(db)
-    con.execute(
-        "create table session_metadata (session_id text, created_at integer, "
-        "name text, payload_json text)"
-    )
+    con.execute("create table session_metadata (session_id text, created_at integer, name text, payload_json text)")
     con.executemany("insert into session_metadata values (?,?,?,?)", rows)
     con.commit()
     con.close()
@@ -168,13 +165,9 @@ def test_run_maka_claims_only_the_session_created_this_turn(monkeypatch, tmp_pat
     )
     captured = {}
     _patch_exec(monkeypatch, FakeProc(stdout=b"done\n"), captured)
-    monkeypatch.setattr(
-        maka_runner, "_session_ids_snapshot", lambda root: {"old-sid"}
-    )
+    monkeypatch.setattr(maka_runner, "_session_ids_snapshot", lambda root: {"old-sid"})
 
-    _text, sid, _fallback = asyncio.run(
-        run_maka(message="查一下磁盘", cwd="/tmp", workspace_root=ws)
-    )
+    _text, sid, _fallback = asyncio.run(run_maka(message="查一下磁盘", cwd="/tmp", workspace_root=ws))
     assert sid == "new-sid"
 
 
@@ -192,9 +185,7 @@ def test_run_maka_refuses_to_claim_when_two_new_sessions_share_cwd(monkeypatch, 
     _patch_exec(monkeypatch, FakeProc(stdout=b"done\n"), captured)
     monkeypatch.setattr(maka_runner, "_session_ids_snapshot", lambda root: set())
 
-    _text, sid, _fallback = asyncio.run(
-        run_maka(message="hi", cwd="/tmp", workspace_root=ws)
-    )
+    _text, sid, _fallback = asyncio.run(run_maka(message="hi", cwd="/tmp", workspace_root=ws))
     assert sid is None
 
 
@@ -219,10 +210,7 @@ def test_run_maka_setup_error_is_not_retryable(monkeypatch, tmp_path):
     captured = {}
     _patch_exec(
         monkeypatch,
-        FakeProc(
-            stderr=b"maka run: Task is not ready:\nmodel_empty_model_list: repair connection",
-            returncode=1,
-        ),
+        FakeProc(stderr=b"maka run: Task is not ready:\nmodel_empty_model_list: repair connection", returncode=1),
         captured,
     )
 
@@ -234,10 +222,7 @@ def test_run_maka_setup_error_is_not_retryable(monkeypatch, tmp_path):
 
 
 def test_run_maka_runtime_failure_is_retryable(monkeypatch, tmp_path):
-    ws = _fake_workspace(
-        tmp_path,
-        rows=[("sid-9", 900, "hi", '{"cwd":"' + os.path.realpath("/tmp") + '"}')],
-    )
+    ws = _fake_workspace(tmp_path, rows=[("sid-9", 900, "hi", '{"cwd":"' + os.path.realpath("/tmp") + '"}')])
     captured = {}
     _patch_exec(monkeypatch, FakeProc(stderr=b"maka run: provider stream closed", returncode=1), captured)
     monkeypatch.setattr(maka_runner, "_session_ids_snapshot", lambda root: set())
@@ -309,13 +294,11 @@ def test_wall_clock_limit_takes_the_smaller_of_both(monkeypatch, tmp_path):
     _patch_exec(monkeypatch, FakeProc(stdout=b"ok\n"), captured)
     monkeypatch.setattr(maka_runner, "resolve_claude_wall_clock_limit", lambda env: 3600.0)
 
-    asyncio.run(run_maka(message="hi", cwd="/tmp", workspace_root=str(tmp_path),
-                         idle_timeout_sec=600))
+    asyncio.run(run_maka(message="hi", cwd="/tmp", workspace_root=str(tmp_path), idle_timeout_sec=600))
     cmd = captured["cmd"]
     assert int(cmd[cmd.index("--timeout") + 1]) == 600 - maka_runner._GRACE_SEC
 
     # profile 侧填 0（=不设限）时回落到全局上限
-    asyncio.run(run_maka(message="hi", cwd="/tmp", workspace_root=str(tmp_path),
-                         idle_timeout_sec=0))
+    asyncio.run(run_maka(message="hi", cwd="/tmp", workspace_root=str(tmp_path), idle_timeout_sec=0))
     cmd = captured["cmd"]
     assert int(cmd[cmd.index("--timeout") + 1]) == 3600 - maka_runner._GRACE_SEC

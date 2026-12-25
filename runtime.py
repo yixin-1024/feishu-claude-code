@@ -30,6 +30,7 @@ from session_store import _write_custom_title, generate_summary
 # 循环动态分发——每个 WS 线程先 set_event_loop(new_loop) 拿到自己的事件循环，
 # 然后 lark_oapi 内部所有 `loop.*` 调用都会落到正确的那个 loop。
 
+
 class _PerThreadLoopProxy:
     def __getattr__(self, attr):
         return getattr(asyncio.get_event_loop(), attr)
@@ -42,9 +43,11 @@ def install_loop_proxy() -> None:
 
 # ── 配置注入 ──────────────────────────────────────────────────
 
+
 @dataclass
 class RuntimeBindings:
     """业务回调集合。configure() 注入。"""
+
     # WS 收到消息时调，签名 (bot, event) -> Awaitable[None]
     on_lark_message: Callable[..., Awaitable[None]]
     # 用户点了卡片按钮（SDK 长连接路径）时调
@@ -60,12 +63,7 @@ _bots: dict[str, BotInstance] = {}
 _bot_loop: asyncio.AbstractEventLoop | None = None
 
 
-def configure(
-    *,
-    bot_loop: asyncio.AbstractEventLoop,
-    bots: dict[str, BotInstance],
-    bindings: RuntimeBindings,
-) -> None:
+def configure(*, bot_loop: asyncio.AbstractEventLoop, bots: dict[str, BotInstance], bindings: RuntimeBindings) -> None:
     global _bot_loop, _bots, _bindings
     _bot_loop = bot_loop
     _bots = bots
@@ -73,6 +71,7 @@ def configure(
 
 
 # ── bot 事件循环（跨 profile 共享） ───────────────────────────
+
 
 def create_bot_loop() -> asyncio.AbstractEventLoop:
     """创建并启动 bot_loop（一个独立的 asyncio loop 跑在后台线程）。"""
@@ -85,6 +84,7 @@ def create_bot_loop() -> asyncio.AbstractEventLoop:
     threading.Thread(target=_run, daemon=True, name="bot-loop").start()
     # Lark 请求在这个循环上复用连接（别的循环、测试里的循环不复用）
     import lark_keepalive
+
     lark_keepalive.bind(loop)
     return loop
 
@@ -126,7 +126,7 @@ def profile_idle_seconds() -> dict[str, float]:
 # 用这个占位摘要把它们标记掉，避免每 10 分钟对同一批死条目空转（线上曾积压 1883 个、
 # 7 天 0 成功——循环永远只取前 5 个，而这 5 个的文件早不存在了）。
 SUMMARY_MISSING_MARK = "（会话文件已被 CLI 清理，无法生成摘要）"
-_SUMMARY_API_BATCH = 20       # 每个 profile 每轮最多真调 API 生成几条（haiku 很便宜；积压时 10 分钟消化 20 条）
+_SUMMARY_API_BATCH = 20  # 每个 profile 每轮最多真调 API 生成几条（haiku 很便宜；积压时 10 分钟消化 20 条）
 _SUMMARY_MISSING_BATCH = 300  # 每个 profile 每轮最多标记几条“文件已不存在”
 _SUMMARY_INTERVAL_SEC = 600
 _summary_last_pending: dict[str, int] = {}
@@ -134,11 +134,7 @@ _summary_token_warned_at = 0.0
 
 
 def _summary_pass(
-    bots: dict,
-    *,
-    api_batch: int = _SUMMARY_API_BATCH,
-    missing_batch: int = _SUMMARY_MISSING_BATCH,
-    sleep_fn=time.sleep,
+    bots: dict, *, api_batch: int = _SUMMARY_API_BATCH, missing_batch: int = _SUMMARY_MISSING_BATCH, sleep_fn=time.sleep
 ) -> dict[str, dict]:
     """跑一遍所有 profile 的摘要补齐。返回 {profile: {"api": n, "missing": m, "pending": k}}。
 
@@ -166,8 +162,12 @@ def _summary_pass(
         token = _get_api_token()
         if not token and time.time() - _summary_token_warned_at > 3600:
             _summary_token_warned_at = time.time()
-            log(bot.profile.name, "summary", "warn",
-                "拿不到 Claude API token（credentials 文件过期且 keychain 读不到），本轮只标记已清理的会话")
+            log(
+                bot.profile.name,
+                "summary",
+                "warn",
+                "拿不到 Claude API token（credentials 文件过期且 keychain 读不到），本轮只标记已清理的会话",
+            )
 
         api_done = missing_done = 0
         changed = False
@@ -178,8 +178,7 @@ def _summary_pass(
             seen.add(sid)
             if api_done >= api_batch and missing_done >= missing_batch:
                 break
-            summaries = (bot.store._data.setdefault(user_id, {})
-                         .setdefault("summaries", {}))
+            summaries = bot.store._data.setdefault(user_id, {}).setdefault("summaries", {})
             if summaries.get(sid):
                 continue
             fpath = _find_session_file(sid)
@@ -211,11 +210,9 @@ def _summary_pass(
                 # 这里是后台线程：保存要排到事件循环上做，不能直接 _save()（见该方法说明）
                 bot.store.save_threadsafe()
             except Exception as e:
-                log(bot.profile.name, "summary", "warn",
-                    f"保存摘要失败（下次保存会带上）: {type(e).__name__}: {e}")
+                log(bot.profile.name, "summary", "warn", f"保存摘要失败（下次保存会带上）: {type(e).__name__}: {e}")
         if missing_done:
-            log(bot.profile.name, "summary", "info",
-                f"标记 {missing_done} 个已被清理的会话为不可摘要")
+            log(bot.profile.name, "summary", "info", f"标记 {missing_done} 个已被清理的会话为不可摘要")
         stats[bot.profile.name] = {"api": api_done, "missing": missing_done, "pending": pending}
     return stats
 
@@ -244,6 +241,7 @@ def start_summary_thread() -> None:
 #   CC_LARK_LOG_PATH    默认 ~/.feishu-claude/cc-lark.log
 #   CC_LARK_LOG_MAX_MB  默认 50；0 = 关闭
 #   CC_LARK_LOG_KEEP    保留几代（.1 .. .N），默认 3
+
 
 def rotate_log_if_needed(path: str, max_bytes: int, keep: int = 3) -> bool:
     """超过 max_bytes 就轮转一次；返回是否发生了轮转。"""
@@ -277,6 +275,7 @@ def _stdout_log_file() -> str:
     """
     import os
     import stat
+
     try:
         target = os.readlink("/proc/self/fd/1")
         if os.path.isabs(target) and stat.S_ISREG(os.stat(target).st_mode):
@@ -288,9 +287,9 @@ def _stdout_log_file() -> str:
 
 def _log_rotation_settings() -> tuple[str, int, int]:
     import os
+
     path = os.path.expanduser(
-        (os.getenv("CC_LARK_LOG_PATH") or _stdout_log_file()
-         or "~/.feishu-claude/cc-lark.log").strip()
+        (os.getenv("CC_LARK_LOG_PATH") or _stdout_log_file() or "~/.feishu-claude/cc-lark.log").strip()
     )
     try:
         max_mb = float(os.getenv("CC_LARK_LOG_MAX_MB", "50") or "50")
@@ -307,8 +306,12 @@ def _log_rotate_loop(path: str, max_bytes: int, keep: int) -> None:
     while True:
         try:
             if rotate_log_if_needed(path, max_bytes, keep):
-                log("global", "log", "info",
-                    f"日志已轮转：{path} 超过 {max_bytes // (1024 * 1024)}MB，旧内容移到 {path}.1")
+                log(
+                    "global",
+                    "log",
+                    "info",
+                    f"日志已轮转：{path} 超过 {max_bytes // (1024 * 1024)}MB，旧内容移到 {path}.1",
+                )
         except Exception as e:
             log("global", "log", "warn", f"日志轮转失败: {e}")
         time.sleep(600)
@@ -319,12 +322,8 @@ def start_log_rotation_thread() -> None:
     if max_bytes <= 0:
         log("global", "log", "info", "日志轮转已关闭（CC_LARK_LOG_MAX_MB=0）")
         return
-    threading.Thread(
-        target=_log_rotate_loop, args=(path, max_bytes, keep),
-        daemon=True, name="log-rotate",
-    ).start()
-    log("global", "log", "info",
-        f"日志轮转已启动：{path} > {max_bytes // (1024 * 1024)}MB 时轮转，保留 {keep} 代")
+    threading.Thread(target=_log_rotate_loop, args=(path, max_bytes, keep), daemon=True, name="log-rotate").start()
+    log("global", "log", "info", f"日志轮转已启动：{path} > {max_bytes // (1024 * 1024)}MB 时轮转，保留 {keep} 代")
 
 
 # ── 附件临时文件清理 ─────────────────────────────────────────
@@ -334,23 +333,23 @@ def start_log_rotation_thread() -> None:
 # 命名的普通文件，超过保留期没动过就删。原件都还在 Lark / Telegram 里，要用可以重新下。
 #   CC_LARK_ATTACHMENT_TTL_DAYS  默认 7；0 = 不清
 
-_ATTACHMENT_NAME_RE = re.compile(
-    r"^(?:feishu|tg)-(?:[0-9a-f]{6}-.+|[a-z_]+-[0-9a-f]{8}\.[A-Za-z0-9]+)$")
+_ATTACHMENT_NAME_RE = re.compile(r"^(?:feishu|tg)-(?:[0-9a-f]{6}-.+|[a-z_]+-[0-9a-f]{8}\.[A-Za-z0-9]+)$")
 
 
 def _attachment_ttl_days() -> float:
     import os
+
     try:
         return float(os.getenv("CC_LARK_ATTACHMENT_TTL_DAYS", "7") or "7")
     except ValueError:
         return 7.0
 
 
-def sweep_attachments(ttl_days: float, *, tmp_dir: str | None = None,
-                      now: float | None = None) -> tuple[int, int]:
+def sweep_attachments(ttl_days: float, *, tmp_dir: str | None = None, now: float | None = None) -> tuple[int, int]:
     """删掉临时目录里超过 ttl_days 天没动过的附件，返回（删了几个，共多少字节）。"""
     import os
     import tempfile
+
     if ttl_days <= 0:
         return 0, 0
     tmp_dir = tmp_dir or tempfile.gettempdir()
@@ -383,9 +382,12 @@ def _attachment_sweep_loop(ttl_days: float) -> None:
         try:
             removed, freed = sweep_attachments(ttl_days)
             if removed:
-                log("global", "tmp", "info",
-                    f"清掉 {removed} 个超过 {ttl_days:g} 天的附件临时文件，"
-                    f"腾出 {freed / 1024 / 1024:.0f}MB")
+                log(
+                    "global",
+                    "tmp",
+                    "info",
+                    f"清掉 {removed} 个超过 {ttl_days:g} 天的附件临时文件，腾出 {freed / 1024 / 1024:.0f}MB",
+                )
         except Exception as e:
             log("global", "tmp", "warn", f"附件临时文件清理失败: {e}")
         time.sleep(6 * 3600)
@@ -396,10 +398,7 @@ def start_attachment_sweeper() -> None:
     if ttl_days <= 0:
         log("global", "tmp", "info", "附件临时文件清理已关闭（CC_LARK_ATTACHMENT_TTL_DAYS=0）")
         return
-    threading.Thread(
-        target=_attachment_sweep_loop, args=(ttl_days,),
-        daemon=True, name="attachment-sweep",
-    ).start()
+    threading.Thread(target=_attachment_sweep_loop, args=(ttl_days,), daemon=True, name="attachment-sweep").start()
     log("global", "tmp", "info", f"附件临时文件清理已启动：超过 {ttl_days:g} 天的删掉")
 
 
@@ -414,6 +413,7 @@ _disk_alerted_at: dict[str, float] = {}
 
 def _disk_paths() -> list[str]:
     import os
+
     paths = [os.path.dirname(os.path.abspath(__file__)), os.path.expanduser("~/.feishu-claude")]
     extra = os.getenv("CC_LARK_DISK_ALERT_PATHS", "/mnt/data")
     paths += [p.strip() for p in extra.split(",") if p.strip()]
@@ -429,10 +429,10 @@ def _disk_paths() -> list[str]:
     return out
 
 
-def disk_alerts(threshold_pct: float, *, now: float | None = None,
-                usage_fn=None) -> list[str]:
+def disk_alerts(threshold_pct: float, *, now: float | None = None, usage_fn=None) -> list[str]:
     """返回这一轮该发的告警文本（已按盘一天一次去重）。usage_fn 便于测试。"""
     import shutil
+
     now = time.time() if now is None else now
     usage_fn = usage_fn or shutil.disk_usage
     msgs = []
@@ -458,6 +458,7 @@ def disk_alerts(threshold_pct: float, *, now: float | None = None,
 
 def start_disk_watcher(notify_profile: str, notify_open_id: str) -> None:
     import os
+
     try:
         threshold = float(os.getenv("CC_LARK_DISK_ALERT_PCT", "90") or "90")
     except ValueError:
@@ -471,8 +472,7 @@ def start_disk_watcher(notify_profile: str, notify_open_id: str) -> None:
             try:
                 for text in disk_alerts(threshold):
                     log("global", "disk", "warn", text)
-                    asyncio.run_coroutine_threadsafe(
-                        bot.feishu.send_text_to_user(notify_open_id, text), _bot_loop)
+                    asyncio.run_coroutine_threadsafe(bot.feishu.send_text_to_user(notify_open_id, text), _bot_loop)
             except Exception as e:
                 log("global", "disk", "warn", f"磁盘检查失败: {e}")
             time.sleep(600)
@@ -482,6 +482,7 @@ def start_disk_watcher(notify_profile: str, notify_open_id: str) -> None:
 
 
 # ── Claude Max 用量监控（5h/7d 跨阈值 + 重置通报）─────────────
+
 
 def start_quota_watcher(
     notify_profile: str,
@@ -507,12 +508,10 @@ def start_quota_watcher(
         raise RuntimeError("runtime not configured; call configure() first")
     bot = _bots.get(notify_profile)
     if bot is None:
-        log("global", "quota", "warn",
-            f"quota_watcher: profile {notify_profile!r} 未加载，跳过")
+        log("global", "quota", "warn", f"quota_watcher: profile {notify_profile!r} 未加载，跳过")
         return
     if not notify_open_id:
-        log("global", "quota", "warn",
-            "quota_watcher: notify_open_id 为空，跳过启动")
+        log("global", "quota", "warn", "quota_watcher: notify_open_id 为空，跳过启动")
         return
 
     from quota_watcher import start_watcher_thread
@@ -520,13 +519,9 @@ def start_quota_watcher(
     def _send(text: str) -> None:
         # watcher 线程里被调，必须投回 bot_loop 跑 async send
         try:
-            asyncio.run_coroutine_threadsafe(
-                bot.feishu.send_text_to_user(notify_open_id, text),
-                _bot_loop,
-            )
+            asyncio.run_coroutine_threadsafe(bot.feishu.send_text_to_user(notify_open_id, text), _bot_loop)
         except Exception as e:
-            log(notify_profile, "quota", "error",
-                f"投递 quota 通报失败: {e}")
+            log(notify_profile, "quota", "error", f"投递 quota 通报失败: {e}")
 
     switcher = None
     if enable_account_switcher:
@@ -535,16 +530,11 @@ def start_quota_watcher(
 
             # 注：不再传 has_active_children_fn——Claude 支持 keychain 热切换，正在跑的
             # claude 子进程不受影响，没必要因"有活跃子进程"而推迟切换。
-            switcher = AccountSwitcher(
-                send_fn=_send,
-                cooldown_sec=switcher_cooldown_sec,
-                enabled=True,
-            )
+            switcher = AccountSwitcher(send_fn=_send, cooldown_sec=switcher_cooldown_sec, enabled=True)
             # 注册成模块级默认实例：spawn claude 前（claude_runner.run_claude）按需
             # 触发 maybe_switch_before_spawn，不必等 quota_watcher 10min 轮询。
             set_default_switcher(switcher)
-            log("global", "switcher", "info",
-                f"account_switcher 启用，冷却 {switcher_cooldown_sec}s")
+            log("global", "switcher", "info", f"account_switcher 启用，冷却 {switcher_cooldown_sec}s")
         except Exception as e:
             log("global", "switcher", "error", f"account_switcher 启动失败: {e}")
             switcher = None
@@ -555,28 +545,24 @@ def start_quota_watcher(
     # 并 Lark 通报 owner。凭证存储按平台分流（macOS keychain / Linux
     # ~/.claude/.credentials.json），文案里用 store 变量说清是哪个。
     try:
-        from account_switcher import (
-            auto_stash_identity_for_current,
-            credentials_store_label,
-            ensure_keychain_intact,
-        )
+        from account_switcher import auto_stash_identity_for_current, credentials_store_label, ensure_keychain_intact
+
         store = credentials_store_label()
         status, name = ensure_keychain_intact()
         if status == "pinned":
-            log("global", "switcher", "info",
-                f"凭证由 env `{name}` 指定，跳过 {store} 自检")
+            log("global", "switcher", "info", f"凭证由 env `{name}` 指定，跳过 {store} 自检")
         elif status == "restored":
-            log("global", "switcher", "warn",
-                f"{store} claudeAiOauth 缺失，已从 {name!r} 自动恢复")
+            log("global", "switcher", "warn", f"{store} claudeAiOauth 缺失，已从 {name!r} 自动恢复")
             _send(
                 f"⚠️ **凭证自愈**\n\n"
                 f"启动时发现 `{store}` 缺 `claudeAiOauth`，已从 saved 账户 `{name}` 写回。\n"
                 f"根因怀疑是 Claude CLI / MCP 在 cc-lark 重启周期里只写 mcpOAuth 覆盖了 blob。"
             )
         elif status == "no_active":
-            log("global", "switcher", "error",
-                f"{store} claudeAiOauth 缺失且无可用 saved 账户")
-            _send(f"⚠️ `{store}` 缺 `claudeAiOauth` 且 `~/.claude/accounts/` 没有可用 saved 账户——请手动 `claude` 登录或 `claude-switch use <name>`")
+            log("global", "switcher", "error", f"{store} claudeAiOauth 缺失且无可用 saved 账户")
+            _send(
+                f"⚠️ `{store}` 缺 `claudeAiOauth` 且 `~/.claude/accounts/` 没有可用 saved 账户——请手动 `claude` 登录或 `claude-switch use <name>`"
+            )
         elif status == "error":
             log("global", "switcher", "error", f"凭证自愈失败: {name}")
 
@@ -587,8 +573,7 @@ def start_quota_watcher(
         try:
             st, nm = ("noop", None) if status == "pinned" else auto_stash_identity_for_current()
             if st == "stashed":
-                log("global", "switcher", "info",
-                    f"identity 已从 ~/.claude.json 自动 stash 回 {nm!r}")
+                log("global", "switcher", "info", f"identity 已从 ~/.claude.json 自动 stash 回 {nm!r}")
             elif st == "error":
                 log("global", "switcher", "warn", f"identity auto-stash 失败: {nm}")
         except Exception as e:
@@ -597,16 +582,16 @@ def start_quota_watcher(
         log("global", "switcher", "error", f"凭证自愈异常: {e}")
 
     start_watcher_thread(_send, interval=interval_sec, switcher=switcher)
-    log(notify_profile, "quota", "info",
+    log(
+        notify_profile,
+        "quota",
+        "info",
         f"quota watcher 启动 → 通报到 {notify_open_id[:14]}... 每 {interval_sec}s"
-        + ("，账户智能切换：开" if switcher is not None else ""))
+        + ("，账户智能切换：开" if switcher is not None else ""),
+    )
 
 
-def start_codex_quota_watcher(
-    notify_profile: str,
-    notify_open_id: str,
-    interval_sec: int = 1800,
-) -> None:
+def start_codex_quota_watcher(notify_profile: str, notify_open_id: str, interval_sec: int = 1800) -> None:
     """启动 Codex 额度监控后台线程：窗口重置时给 owner 发 Lark 私信。
 
     通报通过 `notify_profile` 这个 bot 的 Markdown 卡片发给 `notify_open_id`。
@@ -616,12 +601,10 @@ def start_codex_quota_watcher(
         raise RuntimeError("runtime not configured; call configure() first")
     bot = _bots.get(notify_profile)
     if bot is None:
-        log("global", "codex_quota", "warn",
-            f"codex_quota_watcher: profile {notify_profile!r} 未加载，跳过")
+        log("global", "codex_quota", "warn", f"codex_quota_watcher: profile {notify_profile!r} 未加载，跳过")
         return
     if not notify_open_id:
-        log("global", "codex_quota", "warn",
-            "codex_quota_watcher: notify_open_id 为空，跳过启动")
+        log("global", "codex_quota", "warn", "codex_quota_watcher: notify_open_id 为空，跳过启动")
         return
 
     from codex_quota_watcher import start_watcher_thread as start_codex_watcher
@@ -629,27 +612,31 @@ def start_codex_quota_watcher(
     def _send(text: str) -> None:
         try:
             fut = asyncio.run_coroutine_threadsafe(
-                bot.feishu.send_card_to_user(
-                    notify_open_id,
-                    content=text,
-                    loading=False,
-                ),
-                _bot_loop,
+                bot.feishu.send_card_to_user(notify_open_id, content=text, loading=False), _bot_loop
             )
             # 阻塞等发送真正落地：否则 Future 被丢弃，协程内抛的异常（如对方从未
             # 开通与该 bot 的私聊 → 发不出去）会被静默吞掉，日志里查不到，看起来
             # 就像"重置了却没通报"。watcher 跑在独立线程，这里 block 一会儿无妨。
             fut.result(timeout=30)
         except Exception as e:
-            log(notify_profile, "codex_quota", "error",
-                f"投递 codex 额度通报失败（收件人 {notify_open_id[:14]}...）: {e}")
+            log(
+                notify_profile,
+                "codex_quota",
+                "error",
+                f"投递 codex 额度通报失败（收件人 {notify_open_id[:14]}...）: {e}",
+            )
 
     start_codex_watcher(_send, interval=interval_sec)
-    log(notify_profile, "codex_quota", "info",
-        f"codex 额度监控启动 → 通报到 {notify_open_id[:14]}... 每 {interval_sec}s")
+    log(
+        notify_profile,
+        "codex_quota",
+        "info",
+        f"codex 额度监控启动 → 通报到 {notify_open_id[:14]}... 每 {interval_sec}s",
+    )
 
 
 # ── 为 profile 启动 WebSocket 客户端 ─────────────────────────
+
 
 def start_profile_channel(bot: BotInstance) -> None:
     """按渠道起这个 profile 的入站通道：Lark 走 WS 长连接，Telegram 走长轮询。
@@ -679,18 +666,16 @@ def start_profile_polling(bot: BotInstance) -> None:
         _touch_profile_event(name)
 
     _touch_profile_event(name)
-    telegram_gateway.start_polling(
-        bot,
-        submit=_submit,
-        on_message=_bindings.on_lark_message,
-        touch=_touch,
+    telegram_gateway.start_polling(bot, submit=_submit, on_message=_bindings.on_lark_message, touch=_touch)
+    hint = (
+        ""
+        if bot.feishu.can_read_all_group_messages
+        else (
+            "；⚠️ privacy mode 开着，群里只能收到「@ 到 bot / 回复 bot / 斜杠命令」"
+            "（BotFather → /setprivacy → Disable 才能读全群上下文）"
+        )
     )
-    hint = "" if bot.feishu.can_read_all_group_messages else (
-        "；⚠️ privacy mode 开着，群里只能收到「@ 到 bot / 回复 bot / 斜杠命令」"
-        "（BotFather → /setprivacy → Disable 才能读全群上下文）"
-    )
-    log(name, "tg", "info",
-        f"Telegram 长轮询已启动 (@{bot.feishu.bot_username or '?'}){hint}")
+    log(name, "tg", "info", f"Telegram 长轮询已启动 (@{bot.feishu.bot_username or '?'}){hint}")
 
 
 def start_profile_ws(bot: BotInstance) -> None:
@@ -710,19 +695,13 @@ def start_profile_ws(bot: BotInstance) -> None:
     def _on_message(data) -> None:
         touch_event()
         _touch_profile_event(name)
-        asyncio.run_coroutine_threadsafe(
-            _bindings.on_lark_message(bot, data),
-            _bot_loop,
-        )
+        asyncio.run_coroutine_threadsafe(_bindings.on_lark_message(bot, data), _bot_loop)
 
     def _on_recall(data) -> None:
         touch_event()
         _touch_profile_event(name)
         if _bindings.on_lark_recall is not None:
-            asyncio.run_coroutine_threadsafe(
-                _bindings.on_lark_recall(bot, data),
-                _bot_loop,
-            )
+            asyncio.run_coroutine_threadsafe(_bindings.on_lark_recall(bot, data), _bot_loop)
 
     def _on_card(data):
         touch_event()
@@ -774,17 +753,13 @@ def start_profile_ws(bot: BotInstance) -> None:
             # 连得久（>2min）说明是新一次断线，退避重置；短时间反复失败才指数退避。
             if lived > 120:
                 backoff = 5
-            log(name, "ws", "warn",
-                f"WS 断开（存活 {lived}s）：{reason}；{backoff}s 后重连")
+            log(name, "ws", "warn", f"WS 断开（存活 {lived}s）：{reason}；{backoff}s 后重连")
             time.sleep(backoff)
             backoff = min(backoff * 2, 60)
 
     _touch_profile_event(name)  # 启动即视为「刚活跃」，避免看门狗误判
-    threading.Thread(
-        target=_run, daemon=True, name=f"ws-{name}",
-    ).start()
-    log(name, "ws", "info",
-        f"WS 客户端已启动 ({bot.profile.brand_label} · {bot.profile.domain})")
+    threading.Thread(target=_run, daemon=True, name=f"ws-{name}").start()
+    log(name, "ws", "info", f"WS 客户端已启动 ({bot.profile.brand_label} · {bot.profile.domain})")
 
 
 # ── 定时任务调度 ─────────────────────────────────────────────
@@ -803,12 +778,8 @@ def start_scheduler_bg(config_path: str) -> None:
         raise RuntimeError("runtime not configured; call configure() first")
     try:
         _scheduler = start_scheduler(
-            config_path=config_path,
-            bots=_bots,
-            bot_loop=_bot_loop,
-            spawn_fn=_bindings.spawn_fn,
+            config_path=config_path, bots=_bots, bot_loop=_bot_loop, spawn_fn=_bindings.spawn_fn
         )
     except Exception as e:
-        log("global", "scheduler", "error",
-            f"启动失败: {type(e).__name__}: {e}")
+        log("global", "scheduler", "error", f"启动失败: {type(e).__name__}: {e}")
         traceback.print_exc(file=sys.stdout)

@@ -158,6 +158,7 @@ class BotInstance:
     def _on_env_models_reloaded(self, profile: Profile) -> None:
         """.env 里的默认模型被热重读了：同步进 SessionStore（没 /model 覆盖的会话下一条就用它）。"""
         import session_store
+
         self.store.set_default_model(profile.default_model or session_store.DEFAULT_MODEL)
 
     def _ensure_chat_lock(self, chat_id: str) -> asyncio.Lock:

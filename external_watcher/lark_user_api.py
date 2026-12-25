@@ -81,7 +81,7 @@ def unwrap_card(content: str) -> str:
     """lark-cli 把卡片正文渲染成 `<card>…</card>`，剥掉外壳（与主 bot 一致）。"""
     text = (content or "").strip()
     if text.startswith("<card>"):
-        text = text[len("<card>"):]
+        text = text[len("<card>") :]
         if text.rstrip().endswith("</card>"):
             text = text.rstrip()[: -len("</card>")]
     return text.strip()
@@ -105,7 +105,7 @@ def chunk_text(text: str, size: int = REPLY_CHUNK_CHARS) -> list[str]:
                 chunks.append("\n".join(buf))
                 buf, buf_len = [], 0
             for i in range(0, len(line), size):
-                chunks.append(line[i:i + size])
+                chunks.append(line[i : i + size])
             continue
         if buf_len + len(line) + 1 > size and buf:
             chunks.append("\n".join(buf))
@@ -128,9 +128,7 @@ class LarkUserApi:
         cmd = [self.binary, "--profile", self.profile] + args
         try:
             proc = await asyncio.create_subprocess_exec(
-                *cmd,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
+                *cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
             )
         except FileNotFoundError as e:
             raise LarkCliError(f"找不到 {self.binary}: {e}") from e
@@ -164,9 +162,7 @@ class LarkUserApi:
                 break
 
         if data is None:
-            raise LarkCliError(
-                f"lark-cli 输出不是 JSON (rc={proc.returncode}): {(out or err)[:300]}"
-            )
+            raise LarkCliError(f"lark-cli 输出不是 JSON (rc={proc.returncode}): {(out or err)[:300]}")
         if not data.get("ok", False):
             detail = data.get("error") or data.get("_notice") or data
             code, subtype = 0, ""
@@ -177,8 +173,7 @@ class LarkUserApi:
                     code = 0
                 subtype = str(detail.get("subtype") or "")
             raise LarkCliError(
-                f"lark-cli 返回失败: {json.dumps(detail, ensure_ascii=False)[:300]}",
-                code=code, subtype=subtype,
+                f"lark-cli 返回失败: {json.dumps(detail, ensure_ascii=False)[:300]}", code=code, subtype=subtype
             )
         return data.get("data") or {}
 
@@ -186,7 +181,11 @@ class LarkUserApi:
     async def whoami(self) -> tuple[str, str]:
         """返回 (open_id, 姓名)。`auth status` 不吃 --format，输出本身就是 JSON。"""
         proc = await asyncio.create_subprocess_exec(
-            self.binary, "--profile", self.profile, "auth", "status",
+            self.binary,
+            "--profile",
+            self.profile,
+            "auth",
+            "status",
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )
@@ -195,67 +194,83 @@ class LarkUserApi:
             info = json.loads((stdout or b"").decode("utf-8", errors="ignore"))
         except Exception as e:
             raise LarkCliError(f"auth status 解析失败: {e}") from e
-        user = ((info.get("identities") or {}).get("user") or {})
+        user = (info.get("identities") or {}).get("user") or {}
         if not user.get("available"):
-            raise LarkCliError(
-                f"profile {self.profile} 没有可用的 user 身份: {user.get('message', '?')}"
-            )
+            raise LarkCliError(f"profile {self.profile} 没有可用的 user 身份: {user.get('message', '?')}")
         return str(user.get("openId") or ""), str(user.get("userName") or "")
 
     # ── 读 ───────────────────────────────────────────────────
-    async def list_chat_messages(
-        self, chat_id: str, page_size: int = 20, order: str = "desc",
-    ) -> list[dict]:
+    async def list_chat_messages(self, chat_id: str, page_size: int = 20, order: str = "desc") -> list[dict]:
         """列群消息。话题群里返回的是**话题根消息**，回复挂在 thread_replies 里。"""
-        data = await self._run([
-            "im", "+chat-messages-list",
-            "--chat-id", chat_id,
-            "--as", "user",
-            "--order", order,
-            "--page-size", str(page_size),
-            "--no-reactions",
-            "--format", "json",
-        ])
+        data = await self._run(
+            [
+                "im",
+                "+chat-messages-list",
+                "--chat-id",
+                chat_id,
+                "--as",
+                "user",
+                "--order",
+                order,
+                "--page-size",
+                str(page_size),
+                "--no-reactions",
+                "--format",
+                "json",
+            ]
+        )
         return list(data.get("messages") or [])
 
-    async def list_thread_messages(
-        self, thread_id: str, page_size: int = 50, order: str = "asc",
-    ) -> list[dict]:
+    async def list_thread_messages(self, thread_id: str, page_size: int = 50, order: str = "asc") -> list[dict]:
         """列一个话题内的全部消息（含根消息），按时间正序。"""
-        data = await self._run([
-            "im", "+threads-messages-list",
-            "--thread", thread_id,
-            "--as", "user",
-            "--order", order,
-            "--page-size", str(page_size),
-            "--no-reactions",
-            "--format", "json",
-        ])
+        data = await self._run(
+            [
+                "im",
+                "+threads-messages-list",
+                "--thread",
+                thread_id,
+                "--as",
+                "user",
+                "--order",
+                order,
+                "--page-size",
+                str(page_size),
+                "--no-reactions",
+                "--format",
+                "json",
+            ]
+        )
         return list(data.get("messages") or [])
 
-    async def download_resource(
-        self, message_id: str, file_key: str, kind: str, out_path: str,
-    ) -> str:
+    async def download_resource(self, message_id: str, file_key: str, kind: str, out_path: str) -> str:
         """下载图片 / 文件到 out_path（不含扩展名也行，lark-cli 会补）。返回真实落盘路径。"""
         os.makedirs(os.path.dirname(out_path) or ".", exist_ok=True)
-        data = await self._run([
-            "im", "+messages-resources-download",
-            "--message-id", message_id,
-            "--file-key", file_key,
-            "--type", "image" if kind == "image" else "file",
-            "--as", "user",
-            "--output", out_path,
-            "--format", "json",
-        ], timeout=DOWNLOAD_TIMEOUT)
+        data = await self._run(
+            [
+                "im",
+                "+messages-resources-download",
+                "--message-id",
+                message_id,
+                "--file-key",
+                file_key,
+                "--type",
+                "image" if kind == "image" else "file",
+                "--as",
+                "user",
+                "--output",
+                out_path,
+                "--format",
+                "json",
+            ],
+            timeout=DOWNLOAD_TIMEOUT,
+        )
         saved = str(data.get("saved_path") or "")
         if not saved:
             raise LarkCliError(f"下载 {file_key[:12]}… 没返回 saved_path")
         return saved
 
     # ── 写 ───────────────────────────────────────────────────
-    async def reply_markdown(
-        self, message_id: str, text: str, in_thread: bool = True,
-    ) -> list[str]:
+    async def reply_markdown(self, message_id: str, text: str, in_thread: bool = True) -> list[str]:
         """以 user 身份回复。超长自动切片顺序发送，返回发出去的 message_id 列表。"""
         chunks = chunk_text(text)
         if not chunks:
@@ -264,12 +279,7 @@ class LarkUserApi:
         sent: list[str] = []
         anchor = message_id
         for idx, chunk in enumerate(chunks):
-            args = [
-                "im", "+messages-reply",
-                "--as", "user",
-                "--message-id", anchor,
-                "--markdown", chunk,
-            ]
+            args = ["im", "+messages-reply", "--as", "user", "--message-id", anchor, "--markdown", chunk]
             if in_thread:
                 args.append("--reply-in-thread")
             args += ["--format", "json"]

@@ -212,7 +212,9 @@ def _global_rules(claude_home: str, mode: str) -> tuple[str, list[str]]:
 
 
 def build_claude_context_brief(
-    cwd: str | None, skills_note: str = "", include_project_rules: bool = True,
+    cwd: str | None,
+    skills_note: str = "",
+    include_project_rules: bool = True,
     *,
     claude_home: str | None = None,
     global_rules: str = "paste",
@@ -236,9 +238,7 @@ def build_claude_context_brief(
     home = os.path.expanduser(claude_home) if claude_home else CLAUDE_HOME
 
     rules_text, imports = _global_rules(home, global_rules)
-    project_mds = (
-        _project_claude_mds(cwd, skip_rule_files) if include_project_rules else []
-    )
+    project_mds = _project_claude_mds(cwd, skip_rule_files) if include_project_rules else []
     mem_dir, index = _memory_index(cwd, home)
 
     if not full:
@@ -247,13 +247,10 @@ def build_claude_context_brief(
     parts: list[str] = []
     if rules_text and global_rules == "paste":
         parts.append(
-            f"■ 全局规则（{home}/CLAUDE.md，用户写给 agent 的长期指令，和本提示词一样要遵守）：\n"
-            + rules_text
+            f"■ 全局规则（{home}/CLAUDE.md，用户写给 agent 的长期指令，和本提示词一样要遵守）：\n" + rules_text
         )
     elif rules_text:
-        parts.append(
-            "■ 全局记忆（跨项目的长期偏好，Claude Code 每个会话都会带上）：\n" + rules_text
-        )
+        parts.append("■ 全局记忆（跨项目的长期偏好，Claude Code 每个会话都会带上）：\n" + rules_text)
 
     if project_mds:
         parts.append(
@@ -268,8 +265,7 @@ def build_claude_context_brief(
             "- 跟当前任务沾边的条目，**先读全文再动手**，别凭索引里的一句话下结论；索引没列出的"
             "文件也可能在目录里，用 grep 按关键词找。\n"
             "- 记忆反映的是写下那天的状态；里面提到的文件、函数、开关、数据，用之前先核实还在。\n"
-            "- 这个目录归 Claude Code 管，只读，不要往里写或改。\n\n"
-            + index
+            "- 这个目录归 Claude Code 管，只读，不要往里写或改。\n\n" + index
         )
 
     skill_lines = []
@@ -291,15 +287,12 @@ def build_claude_context_brief(
         "【本机 Claude Code 的规则、记忆和 skill】\n"
         "这台机器上主力 agent 是 Claude Code，用户一直用它，长期规则、项目记忆和 skill 都存在它那边，"
         "记得最全，你默认读不到。用户的习惯、项目背景、踩过的坑、东西放在哪，先查这里再动手，"
-        "别从零猜。下面把它们接给你：\n\n"
-        + "\n\n".join(parts)
-        + "\n"
+        "别从零猜。下面把它们接给你：\n\n" + "\n\n".join(parts) + "\n"
     )
 
 
 def _compact_brief(
-    home: str, global_rules: str, rules_text: str, imports: list[str],
-    project_mds: list[str], mem_dir: str, index: str,
+    home: str, global_rules: str, rules_text: str, imports: list[str], project_mds: list[str], mem_dir: str, index: str
 ) -> str:
     lines: list[str] = []
     if rules_text and global_rules == "paste":

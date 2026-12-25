@@ -34,9 +34,7 @@ def _reset_dispatcher_state():
 
 def _bot(profile="test"):
     bot = SimpleNamespace(
-        profile=SimpleNamespace(name=profile, lark_cli_profile=profile),
-        feishu=AsyncMock(),
-        _locks={},
+        profile=SimpleNamespace(name=profile, lark_cli_profile=profile), feishu=AsyncMock(), _locks={}
     )
     bot._ensure_chat_lock = lambda cid: bot._locks.setdefault(cid, asyncio.Lock())
     return bot
@@ -60,6 +58,7 @@ def _run(**kw):
 
 
 # ── 落盘生命周期 ────────────────────────────────────────────
+
 
 def test_record_then_drop_leaves_no_trace():
     bot, run = _bot(), _run()
@@ -103,6 +102,7 @@ def test_mark_interrupted_ignores_already_finished_run():
 
 
 # ── /restart 广播 ───────────────────────────────────────────
+
 
 async def test_restart_marks_active_runs_for_resume():
     from run_control import ActiveRunRegistry
@@ -176,9 +176,9 @@ async def test_restart_card_tells_user_it_will_auto_resume():
 
 # ── 续跑 prompt ─────────────────────────────────────────────
 
+
 def test_resume_prompt_midway_demands_verification_before_continuing():
-    rec = {"prompt": "给这 20 个用户开 SGB", "reason": "restart",
-           "progress": "开到第 3 个", "attempt": 0}
+    rec = {"prompt": "给这 20 个用户开 SGB", "reason": "restart", "progress": "开到第 3 个", "attempt": 0}
     text = resume_store.build_resume_prompt(rec)
 
     assert "给这 20 个用户开 SGB" in text
@@ -208,19 +208,24 @@ def test_resume_prompt_defaults_to_crash_wording():
 
 # ── 进程内直投 ──────────────────────────────────────────────
 
+
 async def test_resume_run_internal_replays_into_same_thread(monkeypatch):
     bot = _bot()
     seen = {}
 
     async def fake_process(b, user_id, chat_id, is_group, thread_id, msg):
-        seen.update(user_id=user_id, chat_id=chat_id, is_group=is_group,
-                    thread_id=thread_id, msg=msg)
+        seen.update(user_id=user_id, chat_id=chat_id, is_group=is_group, thread_id=thread_id, msg=msg)
 
     monkeypatch.setattr(dispatcher, "_process_message", fake_process)
 
     ok = await dispatcher.resume_run_internal(
-        bot, user_id="ou_user", chat_id="oc_group:omt_t", is_group=True,
-        thread_id="omt_t", anchor_msg_id="om_anchor", prompt="接着跑",
+        bot,
+        user_id="ou_user",
+        chat_id="oc_group:omt_t",
+        is_group=True,
+        thread_id="omt_t",
+        anchor_msg_id="om_anchor",
+        prompt="接着跑",
     )
 
     assert ok is True
@@ -236,19 +241,22 @@ async def test_resume_run_internal_supports_private_chat(monkeypatch):
     seen = {}
 
     async def fake_process(b, user_id, chat_id, is_group, thread_id, msg):
-        seen.update(chat_id=chat_id, is_group=is_group, thread_id=thread_id,
-                    chat_type=msg.chat_type)
+        seen.update(chat_id=chat_id, is_group=is_group, thread_id=thread_id, chat_type=msg.chat_type)
 
     monkeypatch.setattr(dispatcher, "_process_message", fake_process)
 
     ok = await dispatcher.resume_run_internal(
-        bot, user_id="ou_user", chat_id="ou_user", is_group=False,
-        thread_id="", anchor_msg_id="om_anchor", prompt="接着跑",
+        bot,
+        user_id="ou_user",
+        chat_id="ou_user",
+        is_group=False,
+        thread_id="",
+        anchor_msg_id="om_anchor",
+        prompt="接着跑",
     )
 
     assert ok is True
-    assert seen == {"chat_id": "ou_user", "is_group": False,
-                    "thread_id": "", "chat_type": "p2p"}
+    assert seen == {"chat_id": "ou_user", "is_group": False, "thread_id": "", "chat_type": "p2p"}
 
 
 async def test_resume_run_internal_reports_failure(monkeypatch):
@@ -259,13 +267,16 @@ async def test_resume_run_internal_reports_failure(monkeypatch):
 
     monkeypatch.setattr(dispatcher, "_process_message", boom)
 
-    assert await dispatcher.resume_run_internal(
-        bot, user_id="ou_user", chat_id="oc:omt", is_group=True,
-        thread_id="omt", anchor_msg_id="om", prompt="x",
-    ) is False
+    assert (
+        await dispatcher.resume_run_internal(
+            bot, user_id="ou_user", chat_id="oc:omt", is_group=True, thread_id="omt", anchor_msg_id="om", prompt="x"
+        )
+        is False
+    )
 
 
 # ── 启动重投 ────────────────────────────────────────────────
+
 
 class _FakeScheduler:
     def __init__(self):
@@ -290,16 +301,22 @@ def _put(**over):
     """造一条"上个进程留下的"续跑记录；over 里的字段直接覆盖到落盘记录上。"""
     profile = over.pop("profile", "test")
     key = resume_store.record(
-        profile=profile, user_id=over.pop("user_id", "ou_user"),
+        profile=profile,
+        user_id=over.pop("user_id", "ou_user"),
         chat_id=over.pop("chat_id", "oc_group:omt_t"),
-        is_group=True, thread_id="omt_t", anchor="om_anchor",
-        card_msg_id="om_card", prompt="接着跑",
+        is_group=True,
+        thread_id="omt_t",
+        anchor="om_anchor",
+        card_msg_id="om_card",
+        prompt="接着跑",
     )
     resume_store.mark_interrupted(key, reason="restart", progress="一半")
     if over:
+
         def _mutate(data):
             data[key].update(over)
             return True
+
         resume_store._write(_mutate)
     return key
 
@@ -370,16 +387,23 @@ def test_fired_job_injects_resume_prompt_and_bumps_attempt(_sched_state, monkeyp
     seen = {}
 
     async def fake_resume(b, *, user_id, chat_id, is_group, thread_id, anchor_msg_id, prompt):
-        seen.update(user_id=user_id, chat_id=chat_id, is_group=is_group,
-                    thread_id=thread_id, anchor=anchor_msg_id, prompt=prompt)
+        seen.update(
+            user_id=user_id,
+            chat_id=chat_id,
+            is_group=is_group,
+            thread_id=thread_id,
+            anchor=anchor_msg_id,
+            prompt=prompt,
+        )
         return True
 
     monkeypatch.setattr(dispatcher, "resume_run_internal", fake_resume)
 
     fire, _kw = fake.jobs[0]
     # scheduler 线程调同步 wrapper → 投回 bot_loop；测试里直接把协程跑完。
-    with patch.object(asyncio, "run_coroutine_threadsafe",
-                      side_effect=lambda coro, _loop: loop.run_until_complete(coro)):
+    with patch.object(
+        asyncio, "run_coroutine_threadsafe", side_effect=lambda coro, _loop: loop.run_until_complete(coro)
+    ):
         fire()
 
     assert seen["chat_id"] == "oc_group:omt_t"
@@ -400,14 +424,14 @@ def test_fired_job_end_to_end_injects_synthetic_message(_sched_state, monkeypatc
     seen = {}
 
     async def fake_process(b, user_id, chat_id, is_group, thread_id, msg):
-        seen.update(chat_id=chat_id, is_group=is_group, content=msg.content,
-                    message_id=msg.message_id)
+        seen.update(chat_id=chat_id, is_group=is_group, content=msg.content, message_id=msg.message_id)
 
     monkeypatch.setattr(dispatcher, "_process_message", fake_process)
 
     fire, _kw = fake.jobs[0]
-    with patch.object(asyncio, "run_coroutine_threadsafe",
-                      side_effect=lambda coro, _loop: loop.run_until_complete(coro)):
+    with patch.object(
+        asyncio, "run_coroutine_threadsafe", side_effect=lambda coro, _loop: loop.run_until_complete(coro)
+    ):
         fire()
 
     assert seen["chat_id"] == "oc_group:omt_t"

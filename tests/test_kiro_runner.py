@@ -77,23 +77,59 @@ def _upd(update, sid=SID):
 STREAM = [
     _j({"type": "runStarted", "data": {"payloadSchema": "acp", "engine": "v2"}}),
     _j({"type": "metadata", "data": {"sessionId": SID, "contextUsagePercentage": 5.3}}),
-    _upd({"sessionUpdate": "tool_call", "toolCallId": "tooluse_1", "title": "Running: echo hi",
-          "kind": "execute", "rawInput": {"command": "echo hi", "__tool_use_purpose": "say hi"},
-          "_meta": {"kiro": {"toolName": "shell"}}}),
-    _upd({"sessionUpdate": "tool_call_update", "toolCallId": "tooluse_1", "status": "completed",
-          "rawInput": {"command": "echo hi"}, "_meta": {"kiro": {"toolName": "shell"}}}),
-    _upd({"sessionUpdate": "tool_call", "toolCallId": "tooluse_2", "title": "Running: @cc-lark/list_crons",
-          "rawInput": {"__tool_use_purpose": "check crons"},
-          "_meta": {"kiro": {"toolName": "list_crons", "mcpServerName": "cc-lark"}}}),
+    _upd(
+        {
+            "sessionUpdate": "tool_call",
+            "toolCallId": "tooluse_1",
+            "title": "Running: echo hi",
+            "kind": "execute",
+            "rawInput": {"command": "echo hi", "__tool_use_purpose": "say hi"},
+            "_meta": {"kiro": {"toolName": "shell"}},
+        }
+    ),
+    _upd(
+        {
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "tooluse_1",
+            "status": "completed",
+            "rawInput": {"command": "echo hi"},
+            "_meta": {"kiro": {"toolName": "shell"}},
+        }
+    ),
+    _upd(
+        {
+            "sessionUpdate": "tool_call",
+            "toolCallId": "tooluse_2",
+            "title": "Running: @cc-lark/list_crons",
+            "rawInput": {"__tool_use_purpose": "check crons"},
+            "_meta": {"kiro": {"toolName": "list_crons", "mcpServerName": "cc-lark"}},
+        }
+    ),
     _upd({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "DO"}}),
     _upd({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "NE"}}),
     _upd({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "子agent"}}, sid="other"),
-    _j({"type": "metadata", "data": {"sessionId": SID, "contextUsagePercentage": 8.88,
-                                     "meteringUsage": [{"value": 0.026, "unit": "credit"},
-                                                       {"value": 0.0127, "unit": "credit"}]}}),
-    _j({"type": "runFinished", "data": {"sessionId": SID, "status": "success",
-                                        "stopReason": "end_turn", "finalText": "DONE",
-                                        "finalTextTruncated": False}}),
+    _j(
+        {
+            "type": "metadata",
+            "data": {
+                "sessionId": SID,
+                "contextUsagePercentage": 8.88,
+                "meteringUsage": [{"value": 0.026, "unit": "credit"}, {"value": 0.0127, "unit": "credit"}],
+            },
+        }
+    ),
+    _j(
+        {
+            "type": "runFinished",
+            "data": {
+                "sessionId": SID,
+                "status": "success",
+                "stopReason": "end_turn",
+                "finalText": "DONE",
+                "finalTextTruncated": False,
+            },
+        }
+    ),
 ]
 
 
@@ -141,14 +177,16 @@ def test_streams_text_tools_usage_and_cleans_up_agent(monkeypatch, agents_dir):
 
     text, sid, fallback = _run(
         agents_dir,
-        on_text_chunk=chunks.append, on_tool_use=lambda n, i: tools.append((n, i)),
-        on_usage=usages.append, on_process_start=on_start,
-        append_system_prompt="SYS PROMPT", model="claude-haiku-4.5",
+        on_text_chunk=chunks.append,
+        on_tool_use=lambda n, i: tools.append((n, i)),
+        on_usage=usages.append,
+        on_process_start=on_start,
+        append_system_prompt="SYS PROMPT",
+        model="claude-haiku-4.5",
     )
     assert (text, sid, fallback) == ("DONE", SID, False)
     assert "".join(chunks) == "DONE"  # 子 agent（别的 sessionId）的流不进正文
-    assert tools == [("shell", {"command": "echo hi"}),
-                     ("mcp__cc-lark__list_crons", {"purpose": "check crons"})]
+    assert tools == [("shell", {"command": "echo hi"}), ("mcp__cc-lark__list_crons", {"purpose": "check crons"})]
     u = usages[-1]
     assert u["_turn_credits"] == pytest.approx(0.0387)
     assert u["_context_window"] == 200_000
@@ -185,8 +223,11 @@ def test_injects_cc_lark_mcp_into_temp_agent(monkeypatch, agents_dir):
         f = os.listdir(agents_dir)[0]
         cfg.update(json.load(open(os.path.join(agents_dir, f))))
 
-    _run(agents_dir, on_process_start=on_start,
-         extra_env={"CC_LARK_THREAD_ID": "omt_k", "CC_LARK_PROFILE": "kiro", "CC_LARK_CONTROL_TOKEN": "x"})
+    _run(
+        agents_dir,
+        on_process_start=on_start,
+        extra_env={"CC_LARK_THREAD_ID": "omt_k", "CC_LARK_PROFILE": "kiro", "CC_LARK_CONTROL_TOKEN": "x"},
+    )
     server = cfg["mcpServers"]["cc-lark"]
     assert server["args"][0].endswith("cc_mcp_server.py")
     assert server["env"]["CC_LARK_THREAD_ID"] == "omt_k"
@@ -195,18 +236,26 @@ def test_injects_cc_lark_mcp_into_temp_agent(monkeypatch, agents_dir):
 
 def test_named_user_mcp_servers_join_temp_agent(monkeypatch, agents_dir, tmp_path):
     user_mcp = tmp_path / "mcp.json"
-    user_mcp.write_text(json.dumps({"mcpServers": {
-        "mac": {"command": "/usr/bin/python3", "args": ["mac_cu_mcp.py"], "env": {"MAC_CU_HOST": "local"}},
-        "chatlog": {"url": "http://127.0.0.1:5030/sse"},
-        "off": {"command": "x", "disabled": True},
-    }}))
+    user_mcp.write_text(
+        json.dumps(
+            {
+                "mcpServers": {
+                    "mac": {"command": "/usr/bin/python3", "args": ["mac_cu_mcp.py"], "env": {"MAC_CU_HOST": "local"}},
+                    "chatlog": {"url": "http://127.0.0.1:5030/sse"},
+                    "off": {"command": "x", "disabled": True},
+                }
+            }
+        )
+    )
     monkeypatch.setattr(kiro_runner, "KIRO_USER_MCP_JSON", str(user_mcp))
     monkeypatch.setenv("CC_LARK_KIRO_MCP_SERVERS", "mac, off, missing")
     captured, cfg = {}, {}
     _patch_exec(monkeypatch, [FakeProc(STREAM)], captured)
-    _run(agents_dir, on_process_start=lambda p: cfg.update(
-        json.load(open(os.path.join(agents_dir, os.listdir(agents_dir)[0])))),
-         extra_env={"CC_LARK_THREAD_ID": "omt_k", "CC_LARK_PROFILE": "kiro"})
+    _run(
+        agents_dir,
+        on_process_start=lambda p: cfg.update(json.load(open(os.path.join(agents_dir, os.listdir(agents_dir)[0])))),
+        extra_env={"CC_LARK_THREAD_ID": "omt_k", "CC_LARK_PROFILE": "kiro"},
+    )
     assert set(cfg["mcpServers"]) == {"cc-lark", "mac"}  # 没点名的 / 禁用的 / 不存在的都不带
     assert cfg["mcpServers"]["mac"]["env"]["MAC_CU_HOST"] == "local"
     assert cfg["useLegacyMcpJson"] is False
@@ -216,8 +265,10 @@ def test_no_thread_means_no_mcp(monkeypatch, agents_dir):
     monkeypatch.delenv("CC_LARK_KIRO_MCP_SERVERS", raising=False)
     captured, cfg = {}, {}
     _patch_exec(monkeypatch, [FakeProc(STREAM)], captured)
-    _run(agents_dir, on_process_start=lambda p: cfg.update(
-        json.load(open(os.path.join(agents_dir, os.listdir(agents_dir)[0])))))
+    _run(
+        agents_dir,
+        on_process_start=lambda p: cfg.update(json.load(open(os.path.join(agents_dir, os.listdir(agents_dir)[0])))),
+    )
     assert cfg["mcpServers"] == {}
 
 
@@ -225,8 +276,16 @@ def test_resume_not_found_falls_back_to_fresh_session(monkeypatch, agents_dir):
     captured = {}
     missing = [
         _j({"type": "runStarted", "data": {"engine": "v2"}}),
-        _j({"type": "runError", "data": {"sessionId": None, "stage": "init",
-                                         "message": 'Internal error: "Failed to start session: Session not found: x"'}}),
+        _j(
+            {
+                "type": "runError",
+                "data": {
+                    "sessionId": None,
+                    "stage": "init",
+                    "message": 'Internal error: "Failed to start session: Session not found: x"',
+                },
+            }
+        ),
     ]
     _patch_exec(monkeypatch, [FakeProc(missing, stderr=b"error: ACP load_session failed"), FakeProc(STREAM)], captured)
     text, sid, fallback = _run(agents_dir, session_id="11111111-0000-0000-0000-000000000000")
@@ -240,8 +299,16 @@ def test_run_error_raises_with_resumable_session(monkeypatch, agents_dir):
     captured = {}
     lines = [
         _j({"type": "metadata", "data": {"sessionId": SID, "contextUsagePercentage": 5.3}}),
-        _j({"type": "runError", "data": {"sessionId": SID, "stage": "prompt",
-                                         "message": "Encountered an error in the response stream: throttled"}}),
+        _j(
+            {
+                "type": "runError",
+                "data": {
+                    "sessionId": SID,
+                    "stage": "prompt",
+                    "message": "Encountered an error in the response stream: throttled",
+                },
+            }
+        ),
     ]
     _patch_exec(monkeypatch, [FakeProc(lines)], captured)
     with pytest.raises(RuntimeError) as ei:
@@ -256,8 +323,16 @@ def test_unknown_model_error_is_not_retried(monkeypatch, agents_dir):
     captured = {}
     lines = [
         _j({"type": "metadata", "data": {"sessionId": SID}}),
-        _j({"type": "runError", "data": {"sessionId": SID, "stage": "prompt",
-                                         "message": "The model 'nope' is not available. Please use '/model'"}}),
+        _j(
+            {
+                "type": "runError",
+                "data": {
+                    "sessionId": SID,
+                    "stage": "prompt",
+                    "message": "The model 'nope' is not available. Please use '/model'",
+                },
+            }
+        ),
     ]
     _patch_exec(monkeypatch, [FakeProc(lines)], captured)
     with pytest.raises(RuntimeError) as ei:
@@ -268,11 +343,19 @@ def test_unknown_model_error_is_not_retried(monkeypatch, agents_dir):
 def test_v3_events_still_parsed(monkeypatch, agents_dir):
     captured, usages, chunks = {}, [], []
     lines = [
-        _upd({"sessionUpdate": "session_info_update",
-              "_meta": {"kiro": {"contextUsage": {"usagePercentage": 22.9}, "kind": "context_usage"}}}),
+        _upd(
+            {
+                "sessionUpdate": "session_info_update",
+                "_meta": {"kiro": {"contextUsage": {"usagePercentage": 22.9}, "kind": "context_usage"}},
+            }
+        ),
         _upd({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Hey"}}),
-        _upd({"sessionUpdate": "session_info_update",
-              "_meta": {"kiro": {"promptTurnSummaries": [{"unit": "credit", "usage": 0.0587}]}}}),
+        _upd(
+            {
+                "sessionUpdate": "session_info_update",
+                "_meta": {"kiro": {"promptTurnSummaries": [{"unit": "credit", "usage": 0.0587}]}},
+            }
+        ),
         _j({"type": "runFinished", "data": {"sessionId": SID, "status": "success", "finalText": "Hey"}}),
     ]
     _patch_exec(monkeypatch, [FakeProc(lines)], captured)
@@ -362,8 +445,12 @@ def test_parse_usage_screen():
 
 def test_usage_lines_render_remaining_credits(monkeypatch):
     import commands
-    monkeypatch.setattr(kiro_runner, "fetch_kiro_plan_usage", lambda *a, **k: {
-        "plan": "KIRO PRO", "resets": "2026-11-01", "plan_credits": (12.5, 1000.0)})
+
+    monkeypatch.setattr(
+        kiro_runner,
+        "fetch_kiro_plan_usage",
+        lambda *a, **k: {"plan": "KIRO PRO", "resets": "2026-11-01", "plan_credits": (12.5, 1000.0)},
+    )
     lines = commands._kiro_plan_lines(None)
     assert lines[0] == "**订阅额度** — KIRO PRO（2026-11-01 重置）"
     assert "已用 12.5 / 1000，剩 987.5" in lines
@@ -374,38 +461,43 @@ def test_usage_lines_report_failure(monkeypatch):
 
     def boom(*a, **k):
         raise RuntimeError("no panel")
+
     monkeypatch.setattr(kiro_runner, "fetch_kiro_plan_usage", boom)
     assert "读取失败" in commands._kiro_plan_lines(None)[0]
 
 
 def test_tool_display_extracts_operations_path_and_images():
-    name, inp = kiro_runner._tool_display({
-        "_meta": {"kiro": {"toolName": "read"}},
-        "rawInput": {
-            "operations": [{"mode": "Image", "image_paths": ["/tmp/pic.jpg"]}],
-            "__tool_use_purpose": "look at image",
-        },
-    })
+    name, inp = kiro_runner._tool_display(
+        {
+            "_meta": {"kiro": {"toolName": "read"}},
+            "rawInput": {
+                "operations": [{"mode": "Image", "image_paths": ["/tmp/pic.jpg"]}],
+                "__tool_use_purpose": "look at image",
+            },
+        }
+    )
     assert name == "read"
     assert inp["path"] == "/tmp/pic.jpg"
     assert inp["image_paths"] == ["/tmp/pic.jpg"]
 
-    name2, inp2 = kiro_runner._tool_display({
-        "_meta": {"kiro": {"toolName": "read"}},
-        "rawInput": {
-            "operations": [{"mode": "Line", "path": "/tmp/code.py", "limit": 50}],
-        },
-    })
+    name2, inp2 = kiro_runner._tool_display(
+        {
+            "_meta": {"kiro": {"toolName": "read"}},
+            "rawInput": {"operations": [{"mode": "Line", "path": "/tmp/code.py", "limit": 50}]},
+        }
+    )
     assert name2 == "read"
     assert inp2["path"] == "/tmp/code.py"
-
 
 
 def test_oversized_stdout_line_is_skipped_not_fatal(monkeypatch, agents_dir):
     # 读大图时一行 stream-json 超 StreamReader limit：readline 抛 ValueError。
     # 以前直接冒泡、只杀 launcher，留下孤儿 kiro-cli-chat 锁死 session。
-    lines = [STREAM[0], ValueError("Separator is not found, and chunk exceed the limit"),
-             b'AAAA_tail_of_base64"}}}\n'] + STREAM[1:]
+    lines = [
+        STREAM[0],
+        ValueError("Separator is not found, and chunk exceed the limit"),
+        b'AAAA_tail_of_base64"}}}\n',
+    ] + STREAM[1:]
     captured = {}
     _patch_exec(monkeypatch, [FakeProc(lines)], captured)
     text, sid, _ = _run(agents_dir)
@@ -414,6 +506,7 @@ def test_oversized_stdout_line_is_skipped_not_fatal(monkeypatch, agents_dir):
 
 def test_error_kills_whole_process_group(monkeypatch, agents_dir, killpg_calls):
     import signal
+
     err = _j({"type": "runError", "data": {"sessionId": SID, "stage": "run", "message": "boom"}})
     captured = {}
     _patch_exec(monkeypatch, [FakeProc([STREAM[0], STREAM[1], err])], captured)

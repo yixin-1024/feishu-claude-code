@@ -12,12 +12,7 @@ async def store(tmp_path):
 
 
 async def test_create_starts_in_triaging(store):
-    ticket = await store.create(
-        ticket_id="oc_x:omt_y",
-        chat_id="oc_x",
-        thread_id="omt_y",
-        boss_open_id="ou_c",
-    )
+    ticket = await store.create(ticket_id="oc_x:omt_y", chat_id="oc_x", thread_id="omt_y", boss_open_id="ou_c")
     assert ticket.state == State.TRIAGING.value
     assert store.current_owner("oc_x:omt_y") == Role.YUSHITAI
     assert len(ticket.history) == 1
@@ -70,9 +65,7 @@ async def test_full_lifecycle(store):
         assert r.new_state == expected
 
     # 御史台终审回 Boss（DONE）
-    r = await store.transition(
-        tid, Role.YUSHITAI, Role.USER, action_hint=State.DONE,
-    )
+    r = await store.transition(tid, Role.YUSHITAI, Role.USER, action_hint=State.DONE)
     assert r.ok
     assert r.new_state == State.DONE
 

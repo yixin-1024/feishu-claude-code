@@ -79,9 +79,11 @@ def _read_keychain_raw() -> str | None:
         return None
     try:
         r = subprocess.run(
-            ["security", "find-generic-password",
-             "-s", KEYCHAIN_SERVICE, "-a", KEYCHAIN_ACCOUNT, "-w"],
-            capture_output=True, text=True, timeout=_SECURITY_TIMEOUT, check=False,
+            ["security", "find-generic-password", "-s", KEYCHAIN_SERVICE, "-a", KEYCHAIN_ACCOUNT, "-w"],
+            capture_output=True,
+            text=True,
+            timeout=_SECURITY_TIMEOUT,
+            check=False,
         )
     except Exception:
         return None
@@ -96,14 +98,10 @@ def _write_keychain_raw(raw: str) -> tuple[bool, str]:
         return False, "agy 账号切换目前只支持 macOS keychain"
     if '"' in raw or "\n" in raw or "\\" in raw:
         return False, "credential blob 含引号/换行，拒绝写入（格式异常）"
-    script = (
-        f'add-generic-password -U -s {KEYCHAIN_SERVICE} '
-        f'-a {KEYCHAIN_ACCOUNT} -w "{raw}"\n'
-    )
+    script = f'add-generic-password -U -s {KEYCHAIN_SERVICE} -a {KEYCHAIN_ACCOUNT} -w "{raw}"\n'
     try:
         r = subprocess.run(
-            ["security", "-i"], input=script,
-            capture_output=True, text=True, timeout=_SECURITY_TIMEOUT, check=False,
+            ["security", "-i"], input=script, capture_output=True, text=True, timeout=_SECURITY_TIMEOUT, check=False
         )
     except Exception as e:
         return False, f"exec security: {e}"
@@ -123,7 +121,7 @@ def decode_raw(raw: str) -> dict | None:
         return None
     s = raw.strip()
     if s.startswith(_GO_KEYRING_PREFIX):
-        s = s[len(_GO_KEYRING_PREFIX):]
+        s = s[len(_GO_KEYRING_PREFIX) :]
         try:
             s = base64.b64decode(s).decode("utf-8")
         except Exception:
@@ -213,10 +211,7 @@ def _account_path(name: str) -> str:
 
 def list_account_files() -> list[str]:
     try:
-        return sorted(
-            f[:-5] for f in os.listdir(ACCOUNTS_DIR)
-            if f.endswith(".json") and not f.startswith(".")
-        )
+        return sorted(f[:-5] for f in os.listdir(ACCOUNTS_DIR) if f.endswith(".json") and not f.startswith("."))
     except OSError:
         return []
 
@@ -263,8 +258,9 @@ def _default_name_from_email(email: str) -> str:
     return name or "default"
 
 
-def save_current_account(name: str | None = None, *, overwrite: bool = True,
-                         guard_email: bool = True) -> tuple[bool, str]:
+def save_current_account(
+    name: str | None = None, *, overwrite: bool = True, guard_email: bool = True
+) -> tuple[bool, str]:
     """把当前 keychain 凭证 stash 成快照。name 省略时用 email 的用户名部分。
 
     guard_email=True：目标档已绑 A 邮箱、当前 keychain 是 B → 拒绝覆盖（防串号）。
@@ -291,16 +287,11 @@ def save_current_account(name: str | None = None, *, overwrite: bool = True,
             old_email = blob_email(load_account(name))
             if old_email and email and old_email != email:
                 return False, (
-                    f"拒绝覆盖：档 `{name}` 已绑 {old_email}，"
-                    f"当前 keychain 是 {email} —— 换个名字存，或加 --force"
+                    f"拒绝覆盖：档 `{name}` 已绑 {old_email}，当前 keychain 是 {email} —— 换个名字存，或加 --force"
                 )
 
     payload = _strip_meta(cur)
-    payload["_meta"] = {
-        "schema_version": _SCHEMA_VERSION,
-        "saved_at": int(time.time()),
-        "email": email,
-    }
+    payload["_meta"] = {"schema_version": _SCHEMA_VERSION, "saved_at": int(time.time()), "email": email}
     try:
         os.makedirs(ACCOUNTS_DIR, exist_ok=True)
         os.chmod(ACCOUNTS_DIR, 0o700)
@@ -327,8 +318,7 @@ def resync_current() -> tuple[str, str | None]:
         if not name:
             return ("noop", None)
         snap = load_account(name)
-        if snap and json.dumps(_strip_meta(snap), sort_keys=True) == \
-                json.dumps(_strip_meta(cur), sort_keys=True):
+        if snap and json.dumps(_strip_meta(snap), sort_keys=True) == json.dumps(_strip_meta(cur), sort_keys=True):
             return ("noop", name)
         ok, msg = save_current_account(name, overwrite=True, guard_email=True)
         return ("resynced", name) if ok else ("skip", msg)
@@ -362,10 +352,7 @@ def use_account(name: str) -> tuple[bool, str]:
 
     back = current_blob()
     if blob_fingerprint(back) != blob_fingerprint(snap):
-        return False, (
-            "写完读回不一致——keychain 可能被正在运行的 agy 覆盖了，"
-            "等它跑完再切一次"
-        )
+        return False, ("写完读回不一致——keychain 可能被正在运行的 agy 覆盖了，等它跑完再切一次")
 
     extra = ""
     if resync_state == "skip":
@@ -384,9 +371,11 @@ def _delete_keychain() -> tuple[bool, str]:
             return True, ""
         try:
             r = subprocess.run(
-                ["security", "delete-generic-password",
-                 "-s", KEYCHAIN_SERVICE, "-a", KEYCHAIN_ACCOUNT],
-                capture_output=True, text=True, timeout=_SECURITY_TIMEOUT, check=False,
+                ["security", "delete-generic-password", "-s", KEYCHAIN_SERVICE, "-a", KEYCHAIN_ACCOUNT],
+                capture_output=True,
+                text=True,
+                timeout=_SECURITY_TIMEOUT,
+                check=False,
             )
         except Exception as e:
             return False, f"exec security: {e}"
@@ -445,14 +434,16 @@ def list_accounts_summary() -> list[dict]:
     for n in list_account_files():
         snap = load_account(n) or {}
         meta = snap.get("_meta") or {}
-        out.append({
-            "name": n,
-            "active": n == active,
-            "email": blob_email(snap),
-            "auth_method": snap.get("auth_method") or "",
-            "expiry_ts": blob_expiry_ts(snap),
-            "saved_at": meta.get("saved_at"),
-        })
+        out.append(
+            {
+                "name": n,
+                "active": n == active,
+                "email": blob_email(snap),
+                "auth_method": snap.get("auth_method") or "",
+                "expiry_ts": blob_expiry_ts(snap),
+                "saved_at": meta.get("saved_at"),
+            }
+        )
     return out
 
 
@@ -476,12 +467,10 @@ def render_accounts_text() -> str:
     lines.append("已保存：")
     for r in rows:
         mark = "● " if r["active"] else "○ "
-        saved = (datetime.fromtimestamp(r["saved_at"]).strftime("%m-%d %H:%M")
-                 if r.get("saved_at") else "?")
+        saved = datetime.fromtimestamp(r["saved_at"]).strftime("%m-%d %H:%M") if r.get("saved_at") else "?"
         lines.append(f"{mark}`{r['name']}` — {r['email'] or '?'} · 存于 {saved}")
     lines.append("")
-    lines.append("`/switch <名字>` 切换 · `/switch save [名字]` 保存当前号 · "
-                 "`/switch logout` 清凭证好去登新号")
+    lines.append("`/switch <名字>` 切换 · `/switch save [名字]` 保存当前号 · `/switch logout` 清凭证好去登新号")
     return "\n".join(lines)
 
 
@@ -502,8 +491,7 @@ def _cli_main(argv: list[str]) -> int:
         print(f"{current_email() or '(none)'}  ->  {name or '(unsaved)'}")
         return 0 if current_blob() else 1
     if cmd == "save":
-        ok, msg = save_current_account(rest[0] if rest else None,
-                                       guard_email=not force)
+        ok, msg = save_current_account(rest[0] if rest else None, guard_email=not force)
         print(("✅ " if ok else "❌ ") + msg)
         return 0 if ok else 1
     if cmd == "use":

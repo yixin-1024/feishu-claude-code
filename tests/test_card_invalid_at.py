@@ -40,9 +40,11 @@ def _client():
 
 def _reject(bad: str):
     return mock.Mock(
-        success=lambda: False, code=230099,
+        success=lambda: False,
+        code=230099,
         msg="Failed to create card content, ext=ErrCode: 100290; ErrMsg: there is an invalid "
-            f"user resource (at/person) in your card; ErrorValue: {bad}; ")
+        f"user resource (at/person) in your card; ErrorValue: {bad}; ",
+    )
 
 
 def _lark(valid=(GOOD,)):
@@ -59,22 +61,28 @@ def _lark(valid=(GOOD,)):
                 if oid not in valid:
                     return _reject(oid)
         return mock.Mock(success=lambda: True)
+
     return calls, apatch
 
 
 def _n_tables(card: dict) -> int:
     """卡片里真会渲染成表格的个数（代码块里的不算）。"""
     big = card_ui.TABLE_LIMIT * 10
-    return sum(big - card_ui.limit_md_tables(el["content"], big)[1]
-               for el in card_ui.iter_elements(card["body"]["elements"]) if el.get("tag") == "markdown")
+    return sum(
+        big - card_ui.limit_md_tables(el["content"], big)[1]
+        for el in card_ui.iter_elements(card["body"]["elements"])
+        if el.get("tag") == "markdown"
+    )
 
 
 def _md_of(card: dict) -> str:
-    return "\n".join(el["content"] for el in card_ui.iter_elements(card["body"]["elements"])
-                     if el.get("tag") == "markdown")
+    return "\n".join(
+        el["content"] for el in card_ui.iter_elements(card["body"]["elements"]) if el.get("tag") == "markdown"
+    )
 
 
 # ── 纯函数 ───────────────────────────────────────────────────────────
+
 
 def test_defuse_keeps_every_character_but_the_bracket():
     src = f'echo "<at user_id=\\"{BAD}\\">西门富贵</at>" && grep "</at>" x'
@@ -90,12 +98,11 @@ def test_defuse_leaves_other_text_alone(src):
 
 
 def test_literal_only_ids_keeps_the_valid_mentions():
-    src = (f'请 <at id={GOOD}></at> 看；示例 <at user_id="{BAD}">西门富贵</at>；'
-           f'多人 <at ids={GOOD},{BAD}></at>')
+    src = f'请 <at id={GOOD}></at> 看；示例 <at user_id="{BAD}">西门富贵</at>；多人 <at ids={GOOD},{BAD}></at>'
     out = literal_at_text(src, {BAD})
-    assert f"请 <at id={GOOD}></at> 看" in out          # 有效的 @ 原样留着
+    assert f"请 <at id={GOOD}></at> 看" in out  # 有效的 @ 原样留着
     assert "示例 @西门富贵；" in out
-    assert f"多人 @{GOOD},{BAD}" in out                  # 里面混着无效 id 的整个降掉
+    assert f"多人 @{GOOD},{BAD}" in out  # 里面混着无效 id 的整个降掉
     assert literal_at_text(src, {"ou_other"}) == src
 
 
@@ -108,12 +115,13 @@ def test_defuse_card_ats_returns_a_new_card():
 
 # ── 过程区：命令原文里的 <at> 认不出来 ───────────────────────────────
 
+
 def test_tool_step_cannot_mention_anyone():
     # 命令里自带反引号：行内代码被提前闭合，后面的标签落在代码外面
     cmd = f"cat > t.py <<'EOF' 教子 agent 写 `<at user_id=\"{BAD}\">西门富贵</at>` 被解析 EOF"
     line = dispatcher._format_tool("Bash", {"command": cmd})
     assert not _PARSEABLE.search(line)
-    assert "西门富贵" in line and BAD in line           # 原文还看得出来
+    assert "西门富贵" in line and BAD in line  # 原文还看得出来
     assert line.replace("＜", "<") == dispatcher._format_tool_raw("Bash", {"command": cmd})
 
 
@@ -124,22 +132,23 @@ def test_tool_step_without_at_is_unchanged():
 
 # ── 被拒之后：降成纯文字重发 ─────────────────────────────────────────
 
+
 def _run_card(process_md: str, body_md: str) -> dict:
-    return card_ui.card([card_ui.panel("🔍 过程", card_ui.md(process_md))] + card_ui.md(body_md),
-                        head=card_ui.header("running"))
+    return card_ui.card(
+        [card_ui.panel("🔍 过程", card_ui.md(process_md))] + card_ui.md(body_md), head=card_ui.header("running")
+    )
 
 
 async def test_patch_card_defuses_the_reported_id_and_resends(capsys):
     c = _client()
     calls, c.client.im.v1.message.apatch = _lark()
-    card = _run_card(f'🔧 **执行命令：** `cat ` <at user_id="{BAD}">西门富贵</at> `x`',
-                     f"做完了 <at id={GOOD}></at>")
+    card = _run_card(f'🔧 **执行命令：** `cat ` <at user_id="{BAD}">西门富贵</at> `x`', f"做完了 <at id={GOOD}></at>")
     await c.patch_card("om_1", card, "text")
     # 被拒那次不原样重试（以前是 4 次）；改完一次就过
     assert len(calls) == 2
     md = _md_of(calls[1])
     assert "@西门富贵" in md and BAD not in md
-    assert f"<at id={GOOD}></at>" in md                  # 结论里有效的 @ 不受牵连
+    assert f"<at id={GOOD}></at>" in md  # 结论里有效的 @ 不受牵连
     out = capsys.readouterr().out
     assert "原样重发没用" in out and "降成纯文字后重发" in out
     # 同一张卡之后的更新（心跳、收尾）直接发改过的，不再每次先撞一回
@@ -153,7 +162,7 @@ async def test_patch_card_defuses_the_reported_id_and_resends(capsys):
 async def test_two_invalid_ids_are_fixed_one_by_one():
     c = _client()
     calls, c.client.im.v1.message.apatch = _lark()
-    card = _run_card(f'<at user_id="{BAD}">甲</at>', f'<at id={BAD2}></at> 和 <at id={GOOD}></at>')
+    card = _run_card(f'<at user_id="{BAD}">甲</at>', f"<at id={BAD2}></at> 和 <at id={GOOD}></at>")
     await c.patch_card("om_1", card, "text")
     assert len(calls) == 3
     md = _md_of(calls[2])
@@ -168,10 +177,11 @@ async def test_gives_up_when_the_card_is_still_rejected():
     async def apatch(req):
         calls.append(json.loads(req.request_body.content))
         return _reject("ou_person_component")
+
     c.client.im.v1.message.apatch = apatch
     with pytest.raises(FeishuApiError):
         await c.patch_card("om_1", _run_card("步骤", f"<at id={GOOD}></at>"), "text")
-    assert len(calls) == 3          # 原样 → 降这个 id → 全降，然后放弃
+    assert len(calls) == 3  # 原样 → 降这个 id → 全降，然后放弃
     assert f"<at id={GOOD}></at>" not in _md_of(calls[2])
 
 
@@ -194,12 +204,16 @@ async def test_table_limit_and_invalid_at_on_the_same_card():
         calls.append(card)
         md = _md_of(card)
         if _n_tables(card) > card_ui.TABLE_LIMIT:
-            return mock.Mock(success=lambda: False, code=230099,
-                             msg="Failed to create card content, ext=ErrCode: 11310; "
-                                 "ErrMsg: card table number over limit; ErrorValue: table; ")
+            return mock.Mock(
+                success=lambda: False,
+                code=230099,
+                msg="Failed to create card content, ext=ErrCode: 11310; "
+                "ErrMsg: card table number over limit; ErrorValue: table; ",
+            )
         if BAD in md:
             return _reject(BAD)
         return mock.Mock(success=lambda: True)
+
     c.client.im.v1.message.apatch = apatch
     card = _run_card("\n\n".join([tbl] * 4) + f'\n\n<at user_id="{BAD}">甲</at>', "\n\n".join([tbl] * 4))
     await c.patch_card("om_1", card, "text")

@@ -39,6 +39,7 @@ CONFIG_FILENAME = "workspaces.json"
 @dataclass
 class Workspace:
     """一个工作域 = 一个项目 = 一个派活入口群 + 一个工作目录。"""
+
     name: str
     chat_id: str
     cwd: str = ""
@@ -54,14 +55,22 @@ class Workspace:
     def label(self) -> str:
         """给模型看的一行：名字（别名）→ 用途 [目录 / 群名]。"""
         alias = f"（也叫 {'/'.join(self.aliases)}）" if self.aliases else ""
-        bits = [b for b in (self.desc, f"目录 {self.cwd}" if self.cwd else "",
-                            f"群「{self.chat_name}」" if self.chat_name else "") if b]
+        bits = [
+            b
+            for b in (
+                self.desc,
+                f"目录 {self.cwd}" if self.cwd else "",
+                f"群「{self.chat_name}」" if self.chat_name else "",
+            )
+            if b
+        ]
         tail = f"　[{'；'.join(bits)}]" if bits else ""
         agent = f"　默认 agent={self.agent}" if self.agent else ""
         return f"{self.name}{alias}{tail}{agent}"
 
 
 # ── 配置加载 ──────────────────────────────────────────────────
+
 
 def config_path(path: str = "") -> str:
     """配置文件路径：显式参数 > CC_LARK_WORKSPACES_FILE > 本仓库 workspaces.json。"""
@@ -114,21 +123,24 @@ def load(path: str = "") -> list[Workspace]:
         seen.add(_norm(name))
         aliases = [str(a).strip() for a in (it.get("aliases") or []) if str(a).strip()]
         others = [o for o in (it.get("other_chats") or []) if isinstance(o, dict)]
-        out.append(Workspace(
-            name=name,
-            chat_id=chat_id,
-            cwd=os.path.expanduser(str(it.get("cwd") or "").strip()),
-            desc=str(it.get("desc") or "").strip(),
-            chat_name=str(it.get("chat_name") or "").strip(),
-            aliases=aliases,
-            agent=str(it.get("agent") or "").strip(),
-            other_chats=others,
-        ))
+        out.append(
+            Workspace(
+                name=name,
+                chat_id=chat_id,
+                cwd=os.path.expanduser(str(it.get("cwd") or "").strip()),
+                desc=str(it.get("desc") or "").strip(),
+                chat_name=str(it.get("chat_name") or "").strip(),
+                aliases=aliases,
+                agent=str(it.get("agent") or "").strip(),
+                other_chats=others,
+            )
+        )
     _CACHE[p] = (key, out)
     return out
 
 
 # ── 解析 ──────────────────────────────────────────────────────
+
 
 def _norm(s: str) -> str:
     """归一化匹配键：小写 + 去掉连字符/下划线/空格/点。
@@ -151,8 +163,7 @@ def resolve(spec: str, path: str = "") -> tuple[Workspace | None, str]:
     table = load(path)
     if not table:
         return None, (
-            "本机没有配置工作域路由表（workspaces.json 不存在或为空），"
-            "省略 workspace 参数即可把任务派在当前群。"
+            "本机没有配置工作域路由表（workspaces.json 不存在或为空），省略 workspace 参数即可把任务派在当前群。"
         )
     key = _norm(spec)
     for ws in table:
@@ -168,10 +179,7 @@ def resolve(spec: str, path: str = "") -> tuple[Workspace | None, str]:
         if ws.cwd and (_norm(ws.cwd) == key or _norm(os.path.basename(ws.cwd)) == key):
             return ws, ""
     avail = "、".join(ws.name for ws in table)
-    return None, (
-        f"未知工作域 {spec!r}。可选：{avail}。"
-        f"（省略 workspace = 把任务派在当前群）"
-    )
+    return None, (f"未知工作域 {spec!r}。可选：{avail}。（省略 workspace = 把任务派在当前群）")
 
 
 def names(path: str = "") -> list[str]:

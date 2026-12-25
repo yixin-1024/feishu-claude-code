@@ -68,11 +68,13 @@ class FakeProc:
 
 
 def test_run_claude_prefers_final_result_over_partial_deltas(monkeypatch):
-    proc = FakeProc([
-        b'{"type":"system","session_id":"sid_123"}\n',
-        b'{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"Hello"}}}\n',
-        b'{"type":"result","session_id":"sid_123","result":"Hello world"}\n',
-    ])
+    proc = FakeProc(
+        [
+            b'{"type":"system","session_id":"sid_123"}\n',
+            b'{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"Hello"}}}\n',
+            b'{"type":"result","session_id":"sid_123","result":"Hello world"}\n',
+        ]
+    )
 
     captured = {}
 
@@ -94,9 +96,7 @@ def test_run_claude_prefers_final_result_over_partial_deltas(monkeypatch):
 
 def test_extra_env_selects_print_backend_over_parent_pty(monkeypatch):
     monkeypatch.setenv("CLAUDE_RUNNER", "pty")
-    proc = FakeProc([
-        b'{"type":"result","session_id":"sid_print","result":"ok"}\n',
-    ])
+    proc = FakeProc([b'{"type":"result","session_id":"sid_print","result":"ok"}\n'])
     captured = {}
 
     async def fake_create_subprocess_exec(*args, **kwargs):
@@ -105,9 +105,7 @@ def test_extra_env_selects_print_backend_over_parent_pty(monkeypatch):
 
     monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_create_subprocess_exec)
 
-    text, session_id, used_fallback = asyncio.run(
-        run_claude("hi", extra_env={"CLAUDE_RUNNER": "print"})
-    )
+    text, session_id, used_fallback = asyncio.run(run_claude("hi", extra_env={"CLAUDE_RUNNER": "print"}))
 
     assert text == "ok"
     assert session_id == "sid_print"
@@ -116,9 +114,7 @@ def test_extra_env_selects_print_backend_over_parent_pty(monkeypatch):
 
 
 def test_print_backend_injects_cc_lark_mcp(monkeypatch):
-    proc = FakeProc([
-        b'{"type":"result","session_id":"sid_1","result":"ok"}\n',
-    ])
+    proc = FakeProc([b'{"type":"result","session_id":"sid_1","result":"ok"}\n'])
     captured = {}
 
     async def fake_create_subprocess_exec(*args, **kwargs):
@@ -127,16 +123,18 @@ def test_print_backend_injects_cc_lark_mcp(monkeypatch):
 
     monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_create_subprocess_exec)
 
-    asyncio.run(run_claude(
-        "hi",
-        extra_env={
-            "CLAUDE_RUNNER": "print",
-            "CC_LARK_THREAD_ID": "omt_1",
-            "CC_LARK_MESSAGE_ID": "om_1",
-            "CC_LARK_CLI_PROFILE": "work",
-            "CC_LARK_CONTROL_TOKEN": "secret-token",
-        },
-    ))
+    asyncio.run(
+        run_claude(
+            "hi",
+            extra_env={
+                "CLAUDE_RUNNER": "print",
+                "CC_LARK_THREAD_ID": "omt_1",
+                "CC_LARK_MESSAGE_ID": "om_1",
+                "CC_LARK_CLI_PROFILE": "work",
+                "CC_LARK_CONTROL_TOKEN": "secret-token",
+            },
+        )
+    )
 
     cmd = captured["cmd"]
     assert "--disallowedTools" in cmd
@@ -151,9 +149,13 @@ def test_print_backend_injects_cc_lark_mcp(monkeypatch):
 
 def test_run_claude_returns_partial_output_on_nonzero_exit_with_stderr(monkeypatch):
     """When there's partial output + stderr + nonzero exit, return partial text (don't raise)"""
-    proc = FakeProc([
-        b'{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"partial"}}}\n',
-    ], stderr=b"boom", returncode=1)
+    proc = FakeProc(
+        [
+            b'{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"partial"}}}\n'
+        ],
+        stderr=b"boom",
+        returncode=1,
+    )
 
     async def fake_create_subprocess_exec(*args, **kwargs):
         return proc
@@ -180,10 +182,12 @@ def test_run_claude_raises_on_nonzero_exit_without_output(monkeypatch):
 
 def test_run_claude_retries_without_resume_on_empty_stderr_failure(monkeypatch):
     first = FakeProc([], stderr=b"", returncode=1)
-    second = FakeProc([
-        b'{"type":"system","session_id":"sid_new"}\n',
-        b'{"type":"result","session_id":"sid_new","result":"fresh answer"}\n',
-    ])
+    second = FakeProc(
+        [
+            b'{"type":"system","session_id":"sid_new"}\n',
+            b'{"type":"result","session_id":"sid_new","result":"fresh answer"}\n',
+        ]
+    )
     procs = iter([first, second])
 
     async def fake_create_subprocess_exec(*args, **kwargs):
@@ -202,12 +206,14 @@ def test_run_claude_retries_without_resume_on_empty_stderr_failure(monkeypatch):
 
 def test_run_claude_streams_text_chunks_via_callback(monkeypatch):
     """Test that on_text_chunk callback fires for text deltas"""
-    proc = FakeProc([
-        b'{"type":"system","session_id":"sid_1"}\n',
-        b'{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"Hello "}}}\n',
-        b'{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"world"}}}\n',
-        b'{"type":"result","session_id":"sid_1","result":"Hello world"}\n',
-    ])
+    proc = FakeProc(
+        [
+            b'{"type":"system","session_id":"sid_1"}\n',
+            b'{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"Hello "}}}\n',
+            b'{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"world"}}}\n',
+            b'{"type":"result","session_id":"sid_1","result":"Hello world"}\n',
+        ]
+    )
 
     async def fake_create_subprocess_exec(*args, **kwargs):
         return proc
@@ -219,9 +225,7 @@ def test_run_claude_streams_text_chunks_via_callback(monkeypatch):
     async def collect_chunk(chunk):
         chunks.append(chunk)
 
-    text, _session_id, _ = asyncio.run(
-        run_claude("hi", on_text_chunk=collect_chunk)
-    )
+    text, _session_id, _ = asyncio.run(run_claude("hi", on_text_chunk=collect_chunk))
 
     assert chunks == ["Hello ", "world"]
     assert text == "Hello world"
@@ -229,13 +233,15 @@ def test_run_claude_streams_text_chunks_via_callback(monkeypatch):
 
 def test_run_claude_fires_tool_use_callback(monkeypatch):
     """Test that on_tool_use callback fires for tool calls"""
-    proc = FakeProc([
-        b'{"type":"system","session_id":"sid_1"}\n',
-        b'{"type":"stream_event","event":{"type":"content_block_start","content_block":{"type":"tool_use","name":"Bash"}}}\n',
-        b'{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"input_json_delta","partial_json":"{\\"command\\": \\"ls\\"}"}}}\n',
-        b'{"type":"stream_event","event":{"type":"content_block_stop"}}\n',
-        b'{"type":"result","session_id":"sid_1","result":"done"}\n',
-    ])
+    proc = FakeProc(
+        [
+            b'{"type":"system","session_id":"sid_1"}\n',
+            b'{"type":"stream_event","event":{"type":"content_block_start","content_block":{"type":"tool_use","name":"Bash"}}}\n',
+            b'{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"input_json_delta","partial_json":"{\\"command\\": \\"ls\\"}"}}}\n',
+            b'{"type":"stream_event","event":{"type":"content_block_stop"}}\n',
+            b'{"type":"result","session_id":"sid_1","result":"done"}\n',
+        ]
+    )
 
     async def fake_create_subprocess_exec(*args, **kwargs):
         return proc
@@ -247,9 +253,7 @@ def test_run_claude_fires_tool_use_callback(monkeypatch):
     async def collect_tool(name, inp):
         tool_calls.append((name, inp))
 
-    _text, _, _ = asyncio.run(
-        run_claude("hi", on_tool_use=collect_tool)
-    )
+    _text, _, _ = asyncio.run(run_claude("hi", on_tool_use=collect_tool))
 
     # Should fire twice: once on block_start (empty input), once on block_stop (full input)
     assert len(tool_calls) == 2
@@ -260,13 +264,15 @@ def test_run_claude_fires_tool_use_callback(monkeypatch):
 def test_stalled_result_raises_transient_resumable(monkeypatch):
     """上游流中断的 result 事件（is_error + stalled 文本）应 raise，而不是把错误
     字符串当正常回复返回；异常要带上可 resume 的 session id 且标记为瞬时可恢复。"""
-    proc = FakeProc([
-        b'{"type":"system","session_id":"sid_stall"}\n',
-        b'{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"partial answer"}}}\n',
-        b'{"type":"result","subtype":"error_during_execution","is_error":true,'
-        b'"api_error_status":null,"session_id":"sid_stall",'
-        b'"result":"API Error: Response stalled mid-stream. The response above may be incomplete."}\n',
-    ])
+    proc = FakeProc(
+        [
+            b'{"type":"system","session_id":"sid_stall"}\n',
+            b'{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"partial answer"}}}\n',
+            b'{"type":"result","subtype":"error_during_execution","is_error":true,'
+            b'"api_error_status":null,"session_id":"sid_stall",'
+            b'"result":"API Error: Response stalled mid-stream. The response above may be incomplete."}\n',
+        ]
+    )
 
     async def fake_create_subprocess_exec(*args, **kwargs):
         return proc
@@ -284,11 +290,13 @@ def test_stalled_result_raises_transient_resumable(monkeypatch):
 
 def test_rate_limit_result_raises_non_transient(monkeypatch):
     """用量墙的 result 事件应 raise 但标记为不可瞬时恢复（重试无益，得等配额）。"""
-    proc = FakeProc([
-        b'{"type":"result","subtype":"error_during_execution","is_error":true,'
-        b'"api_error_status":429,"session_id":"sid_rl",'
-        b'"result":"rate_limit: You have hit your usage limit."}\n',
-    ])
+    proc = FakeProc(
+        [
+            b'{"type":"result","subtype":"error_during_execution","is_error":true,'
+            b'"api_error_status":429,"session_id":"sid_rl",'
+            b'"result":"rate_limit: You have hit your usage limit."}\n'
+        ]
+    )
 
     async def fake_create_subprocess_exec(*args, **kwargs):
         return proc
@@ -307,13 +315,15 @@ def test_connection_closed_result_is_transient_even_when_subtype_success(monkeyp
     """线上实拍的另一种中断文案：subtype 仍是 'success'、只有 is_error=true，
     result 里是 "Connection closed mid-response"。必须同样判为可 resume 续跑
     （旧的白名单只认 "stalled mid-stream"，这条会被误判成不可恢复 → 直接中断）。"""
-    proc = FakeProc([
-        b'{"type":"system","session_id":"sid_cc"}\n',
-        b'{"type":"result","subtype":"success","is_error":true,'
-        b'"api_error_status":null,"session_id":"sid_cc",'
-        b'"result":"API Error: Connection closed mid-response. '
-        b'The response above may be incomplete."}\n',
-    ])
+    proc = FakeProc(
+        [
+            b'{"type":"system","session_id":"sid_cc"}\n',
+            b'{"type":"result","subtype":"success","is_error":true,'
+            b'"api_error_status":null,"session_id":"sid_cc",'
+            b'"result":"API Error: Connection closed mid-response. '
+            b'The response above may be incomplete."}\n',
+        ]
+    )
 
     async def fake_create_subprocess_exec(*args, **kwargs):
         return proc
@@ -332,11 +342,13 @@ def test_connection_closed_result_is_transient_even_when_subtype_success(monkeyp
 
 def test_auth_error_result_is_not_transient(monkeypatch):
     """认证/请求侧错误（4xx）重试无益，不能标记为可续跑。"""
-    proc = FakeProc([
-        b'{"type":"result","subtype":"error_during_execution","is_error":true,'
-        b'"api_error_status":401,"session_id":"sid_auth",'
-        b'"result":"authentication_error: invalid api key"}\n',
-    ])
+    proc = FakeProc(
+        [
+            b'{"type":"result","subtype":"error_during_execution","is_error":true,'
+            b'"api_error_status":401,"session_id":"sid_auth",'
+            b'"result":"authentication_error: invalid api key"}\n'
+        ]
+    )
 
     async def fake_create_subprocess_exec(*args, **kwargs):
         return proc
@@ -353,9 +365,7 @@ def test_process_crash_marked_resumable(monkeypatch):
     """CLI 进程级崩溃（rc>0、无输出、stderr 是网络错）也要带上可 resume 标记，
     否则 dispatcher 只能报错中断。"""
     proc = FakeProc(
-        [b'{"type":"system","session_id":"sid_crash"}\n'],
-        stderr=b"Error: fetch failed (ECONNRESET)",
-        returncode=1,
+        [b'{"type":"system","session_id":"sid_crash"}\n'], stderr=b"Error: fetch failed (ECONNRESET)", returncode=1
     )
 
     async def fake_create_subprocess_exec(*args, **kwargs):
@@ -374,9 +384,7 @@ def test_process_crash_marked_resumable(monkeypatch):
 def test_process_crash_with_usage_limit_not_resumable(monkeypatch):
     """rc>0 但 stderr 是用量墙：续跑无意义，不标可 resume。"""
     proc = FakeProc(
-        [b'{"type":"system","session_id":"sid_rl2"}\n'],
-        stderr=b"Error: usage limit reached, resets 9pm",
-        returncode=1,
+        [b'{"type":"system","session_id":"sid_rl2"}\n'], stderr=b"Error: usage limit reached, resets 9pm", returncode=1
     )
 
     async def fake_create_subprocess_exec(*args, **kwargs):
@@ -392,10 +400,12 @@ def test_process_crash_with_usage_limit_not_resumable(monkeypatch):
 
 def test_normal_result_with_error_word_not_flagged(monkeypatch):
     """正常成功回复即便文本里含 'server_error' 字样也不能被误判为错误结果。"""
-    proc = FakeProc([
-        b'{"type":"result","subtype":"success","is_error":false,'
-        b'"session_id":"sid_ok","result":"the server_error happens when overloaded"}\n',
-    ])
+    proc = FakeProc(
+        [
+            b'{"type":"result","subtype":"success","is_error":false,'
+            b'"session_id":"sid_ok","result":"the server_error happens when overloaded"}\n'
+        ]
+    )
 
     async def fake_create_subprocess_exec(*args, **kwargs):
         return proc
@@ -421,10 +431,12 @@ def test_resume_missing_session_falls_back_to_fresh_session(monkeypatch):
     """resume 一个已被清理的 session：不能把错误交给用户（那会让该话题每条消息都挂），
     要自动退回新 session 重跑一次。"""
     first = FakeProc([_SESSION_GONE_RESULT])
-    second = FakeProc([
-        b'{"type":"system","session_id":"sid_new"}\n',
-        b'{"type":"result","session_id":"sid_new","result":"fresh answer"}\n',
-    ])
+    second = FakeProc(
+        [
+            b'{"type":"system","session_id":"sid_new"}\n',
+            b'{"type":"result","session_id":"sid_new","result":"fresh answer"}\n',
+        ]
+    )
     procs = iter([first, second])
     seen_cmds = []
 
@@ -466,14 +478,8 @@ def test_resume_missing_session_reported_with_real_reason(monkeypatch):
 
 def test_resume_missing_session_via_stderr_falls_back(monkeypatch):
     """同一根因的另一种表现：只落 stderr + 非零退出码、没有 result 事件。"""
-    first = FakeProc(
-        [],
-        stderr=b"No conversation found with session ID: sid_dead",
-        returncode=1,
-    )
-    second = FakeProc([
-        b'{"type":"result","session_id":"sid_new","result":"fresh answer"}\n',
-    ])
+    first = FakeProc([], stderr=b"No conversation found with session ID: sid_dead", returncode=1)
+    second = FakeProc([b'{"type":"result","session_id":"sid_new","result":"fresh answer"}\n'])
     procs = iter([first, second])
 
     async def fake_create_subprocess_exec(*args, **kwargs):

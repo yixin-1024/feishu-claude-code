@@ -22,20 +22,15 @@ def _thread_msg(msg_type, content, mentions=None, sender_type="user"):
 
 
 def test_strip_lark_mentions_removes_placeholder_without_name():
-    text = strip_lark_mentions("@_user_1 你去看看 @_user_2", [
-        _mention("@_user_1", "Alice"),
-        _mention("@_user_2", "Bob"),
-    ])
+    text = strip_lark_mentions(
+        "@_user_1 你去看看 @_user_2", [_mention("@_user_1", "Alice"), _mention("@_user_2", "Bob")]
+    )
 
     assert text == "你去看看"
 
 
 def test_thread_text_context_removes_mentions():
-    msg = _thread_msg(
-        "text",
-        {"text": "@_user_1 这个给下层 agent"},
-        mentions=[_mention("@_user_1", "Alice")],
-    )
+    msg = _thread_msg("text", {"text": "@_user_1 这个给下层 agent"}, mentions=[_mention("@_user_1", "Alice")])
 
     text, atts = _extract(msg)
 
@@ -45,11 +40,13 @@ def test_thread_text_context_removes_mentions():
 
 _DEGRADED_CARD = {
     "title": None,
-    "elements": [[
-        {"tag": "img", "image_key": "img_v3_0214g_ae30cb6e"},
-        {"tag": "text", "text": " "},
-        {"tag": "text", "text": ""},
-    ]],
+    "elements": [
+        [
+            {"tag": "img", "image_key": "img_v3_0214g_ae30cb6e"},
+            {"tag": "text", "text": " "},
+            {"tag": "text", "text": ""},
+        ]
+    ],
 }
 
 
@@ -116,11 +113,17 @@ def test_unwrap_card_strips_lark_cli_wrapper():
 @pytest.mark.asyncio
 async def test_fetch_card_texts_parses_lark_cli_output(monkeypatch):
     """lark-cli 的 mget 输出 → message_id → 正文。"""
-    payload = json.dumps({"data": {"messages": [
-        {"message_id": "om_a", "content": "<card>\nA 的正文\n</card>"},
-        {"message_id": "om_b", "content": "B 的正文"},
-        {"message_id": "om_c", "content": ""},
-    ]}}).encode()
+    payload = json.dumps(
+        {
+            "data": {
+                "messages": [
+                    {"message_id": "om_a", "content": "<card>\nA 的正文\n</card>"},
+                    {"message_id": "om_b", "content": "B 的正文"},
+                    {"message_id": "om_c", "content": ""},
+                ]
+            }
+        }
+    ).encode()
     seen = {}
 
     class _Proc:
@@ -146,6 +149,7 @@ async def test_fetch_card_texts_parses_lark_cli_output(monkeypatch):
 @pytest.mark.asyncio
 async def test_fetch_card_texts_degrades_quietly_when_lark_cli_fails(monkeypatch):
     """lark-cli 挂了 / user 授权过期 → 返回空，caller 退回占位提示，不能抛。"""
+
     class _Proc:
         returncode = 1
 
@@ -170,11 +174,18 @@ async def test_fetch_card_texts_backs_off_when_profile_has_no_user_auth(monkeypa
 
     monkeypatch.setattr(thread_context, "_no_user_auth_until", {})
     calls = []
-    no_auth = json.dumps({
-        "ok": False, "identity": "user",
-        "error": {"type": "authentication", "subtype": "token_missing",
-                  "message": "need_user_authorization (user: )"},
-    }, indent=2).encode()
+    no_auth = json.dumps(
+        {
+            "ok": False,
+            "identity": "user",
+            "error": {
+                "type": "authentication",
+                "subtype": "token_missing",
+                "message": "need_user_authorization (user: )",
+            },
+        },
+        indent=2,
+    ).encode()
 
     class _Proc:
         returncode = 3
@@ -214,9 +225,7 @@ async def test_fetch_card_texts_backs_off_when_profile_has_no_user_auth(monkeypa
 
 def test_normal_bot_card_still_parses_markdown():
     """转发形态的判别不能误伤 bot 自己发的卡片（elements 是 list[dict]）。"""
-    msg = _thread_msg("interactive", {
-        "elements": [{"tag": "markdown", "content": "部署完成 ✅"}],
-    })
+    msg = _thread_msg("interactive", {"elements": [{"tag": "markdown", "content": "部署完成 ✅"}]})
 
     text, atts = _extract(msg)
 
@@ -225,13 +234,15 @@ def test_normal_bot_card_still_parses_markdown():
 
 
 def test_post_at_nodes_are_not_rendered():
-    raw = json.dumps({
-        "zh_cn": {
-            "content": [[
-                {"tag": "at", "user_id": "ou_1", "user_name": "Alice"},
-                {"tag": "text", "text": " 你去看看"},
-            ]]
-        }
-    }, ensure_ascii=False)
+    raw = json.dumps(
+        {
+            "zh_cn": {
+                "content": [
+                    [{"tag": "at", "user_id": "ou_1", "user_name": "Alice"}, {"tag": "text", "text": " 你去看看"}]
+                ]
+            }
+        },
+        ensure_ascii=False,
+    )
 
     assert parse_post_content(raw) == "你去看看"

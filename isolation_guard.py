@@ -30,6 +30,7 @@ CLAUDE.md / AGENTS.md）：
 退出码 2、原因写 stderr（Claude / Codex 都会把它回给模型），放行退出码 0。
 只用标准库，用 `python3 -I` 跑。
 """
+
 from __future__ import annotations
 
 import argparse
@@ -44,16 +45,28 @@ HOME = os.path.expanduser("~")
 
 # 工作区外、这些根下面的路径一律不许碰（数据、配置、别的会话的临时文件、进程信息）。
 DENY_ROOTS = (
-    "/home", "/mnt", "/media", "/root", "/srv", "/var", "/tmp", "/proc", "/run",
-    "/opt", "/etc", "/data", "/boot", "/snap", "/sys", "/lost+found",
+    "/home",
+    "/mnt",
+    "/media",
+    "/root",
+    "/srv",
+    "/var",
+    "/tmp",
+    "/proc",
+    "/run",
+    "/opt",
+    "/etc",
+    "/data",
+    "/boot",
+    "/snap",
+    "/sys",
+    "/lost+found",
 )
 if HOME and not any(r == HOME or HOME.startswith(r + "/") for r in DENY_ROOTS):
     DENY_ROOTS = DENY_ROOTS + (HOME,)
 
 # 只读放行：lark-cli 的 skill 说明文档（查用法用），隔离 Claude 配置目录下链过来的 skill。
-SKILL_DIRS = (
-    os.path.join(HOME, ".agents", "skills"),
-)
+SKILL_DIRS = (os.path.join(HOME, ".agents", "skills"),)
 ISOLATED_CLAUDE_HOME = os.path.expanduser(
     os.getenv("CC_LARK_ISOLATED_CLAUDE_HOME") or "~/.feishu-claude/isolated-claude"
 )
@@ -68,18 +81,20 @@ BLOCK_COMMANDS = re.compile(
     r"(?:/usr/s?bin/|/s?bin/|/usr/local/bin/)?"
     r"(ssh|scp|sftp|rsync|sshfs|mosh|autossh|sudo|doas|su|systemctl|journalctl|service|"
     r"docker|podman|crontab|nsenter|chroot|mount|umount|ps|pgrep|pkill|killall|lsof|top|htop|printenv|"
-    r"cc-lark|tg-cli)(?![\w.-])",
+    r"cc-lark|tg-cli)(?![\w.-])"
 )
 BARE_ENV = re.compile(r"(?:^|[;&|(`\n]\s*|\$\(\s*)(?:env|set|export\s+-p|declare\s+-p)[ \t]*(?:$|[;&|)`\n])", re.M)
 SENSITIVE_WORDS = re.compile(
     r"CC_LARK_CONTROL|CLAUDE_CODE_OAUTH_TOKEN|env_tokens|isolation_guard|feishu-claude-code|"
-    r"\.claude-[\w-]+|\.feishu-claude",
+    r"\.claude-[\w-]+|\.feishu-claude"
 )
 # 跟 .claude/ .codex/ 这类目录名一起出现就拦（工作区根下的钩子配置；别处的本来就在 DENY_ROOTS 里）
 PROTECTED_IN_BASH = re.compile(r"(?<![\w-])\.(?:claude|codex|agents|pi|gemini)(?:/|(?![\w.-]))|" + re.escape(MARKER))
 RULE_FILE_IN_BASH = re.compile(r"(?:CLAUDE|AGENTS)\.md")
-WRITE_OPS = re.compile(r">|\btee\b|\bsed\s+-i|\bperl\s+-[a-z]*i|\bmv\b|\brm\b|\bcp\b|\bln\b|\bchmod\b|\bchown\b|"
-                       r"\btruncate\b|\bdd\b|\bpython3?\b|\bnode\b|\binstall\b|\brsync\b|\bunlink\b")
+WRITE_OPS = re.compile(
+    r">|\btee\b|\bsed\s+-i|\bperl\s+-[a-z]*i|\bmv\b|\brm\b|\bcp\b|\bln\b|\bchmod\b|\bchown\b|"
+    r"\btruncate\b|\bdd\b|\bpython3?\b|\bnode\b|\binstall\b|\brsync\b|\bunlink\b"
+)
 
 LARK_CLI = re.compile(r"(?<![\w-])lark-cli(?![\w-])")
 LARK_PROFILE = re.compile(r"--profile[=\s]+['\"]?([\w.-]+)")
@@ -90,7 +105,9 @@ LARK_LISTING = re.compile(
 )
 
 # 指向工作区外的环境变量（$HOME/x、${HOME}/x …）。$PWD 不在这里：它在工作区里，按路径 token 解析。
-OUTSIDE_VARS = re.compile(r"\$\{?(?:HOME|OLDPWD|TMPDIR|TMP|TEMP|XDG_[A-Z_]+|USERPROFILE|CODEX_HOME|CLAUDE_CONFIG_DIR)\b\}?")
+OUTSIDE_VARS = re.compile(
+    r"\$\{?(?:HOME|OLDPWD|TMPDIR|TMP|TEMP|XDG_[A-Z_]+|USERPROFILE|CODEX_HOME|CLAUDE_CONFIG_DIR)\b\}?"
+)
 
 # Bash 命令里切出路径样 token 的分隔符
 TOKEN_SPLIT = re.compile(r"[\s'\"`;|&<>(),=:\[\]{}]+")
@@ -122,8 +139,7 @@ def claude_project_slug(path: str) -> str:
 
 
 class Policy:
-    def __init__(self, root: str, cwd: str, cli_profile: str = "", chat_id: str = "",
-                 artifact_dir: str = ""):
+    def __init__(self, root: str, cwd: str, cli_profile: str = "", chat_id: str = "", artifact_dir: str = ""):
         self.root = os.path.realpath(root)
         self.cwd = os.path.realpath(cwd) if cwd else self.root
         self.cli_profile = cli_profile.strip()
@@ -142,8 +158,7 @@ class Policy:
     # ── 路径 ────────────────────────────────────────────────
     def _attachment(self, raw: str, p: str) -> bool:
         """本轮附件：/tmp/feishu-xxxx，必须是精确文件名（不带通配符）。"""
-        return (not GLOB_CHARS.search(raw) and os.path.dirname(p) == "/tmp"
-                and os.path.basename(p).startswith("feishu-"))
+        return not GLOB_CHARS.search(raw) and os.path.dirname(p) == "/tmp" and os.path.basename(p).startswith("feishu-")
 
     def path_problem(self, raw: str, mode: str) -> str | None:
         """mode: read / write / search。返回拦截原因，放行返回 None。"""
@@ -226,7 +241,7 @@ class Policy:
             return f"`{tok}` 指向独立空间之外"
         for var in ("$PWD", "${PWD}"):
             if tok.startswith(var):
-                tok = here + tok[len(var):]
+                tok = here + tok[len(var) :]
                 break
         if not tok.startswith("/"):
             parts = tok.split("/")
@@ -272,7 +287,8 @@ class Policy:
     # ── 其它工具：把参数里所有像路径的字符串都查一遍 ─────────
     def generic_problem(self, tool: str, args, mode: str) -> str | None:
         if _has_workspace(args) and re.search(
-                r"dispatch_task|handover", f"{tool} {json.dumps(args, ensure_ascii=False)}", re.I):
+            r"dispatch_task|handover", f"{tool} {json.dumps(args, ensure_ascii=False)}", re.I
+        ):
             return "独立空间里派活 / 移交只能留在本群，不许带 workspace 参数"
         for key, val in _strings(args):
             k = key.lower()
@@ -326,8 +342,9 @@ def check(data: dict, policy: Policy) -> str | None:
         args = call.get("args") or {}
         low = tool.lower()
         if low == "run_command":
-            problem = policy.bash_problem(str(args.get("CommandLine") or args.get("command") or ""),
-                                          _agy_cwd(args, policy))
+            problem = policy.bash_problem(
+                str(args.get("CommandLine") or args.get("command") or ""), _agy_cwd(args, policy)
+            )
             if problem:
                 return problem
             rest = {k: v for k, v in args.items() if k not in ("CommandLine", "command", "Cwd", "cwd")}
@@ -366,8 +383,19 @@ def check(data: dict, policy: Policy) -> str | None:
         if low in ("glob", "find") and isinstance(pat, str) and pat.startswith(("/", "~")):
             return policy.path_problem(pat, "search")
         return None
-    if low in ("webfetch", "websearch", "todowrite", "task", "agent", "skill", "askuserquestion",
-               "exitplanmode", "enterplanmode", "update_plan", "toolsearch"):
+    if low in (
+        "webfetch",
+        "websearch",
+        "todowrite",
+        "task",
+        "agent",
+        "skill",
+        "askuserquestion",
+        "exitplanmode",
+        "enterplanmode",
+        "update_plan",
+        "toolsearch",
+    ):
         return None
     return policy.generic_problem(name, ti, "write" if WRITE_TOOL_HINT.search(name) else "read")
 
@@ -419,7 +447,8 @@ def main(argv: list[str] | None = None) -> int:
         reason = "钩子输入解析失败"
     else:
         policy = Policy(
-            root, cwd or root,
+            root,
+            cwd or root,
             cli_profile=args.profile or os.environ.get("CC_LARK_CLI_PROFILE", ""),
             chat_id=args.chat or os.environ.get("CC_LARK_CHAT_ID", ""),
             artifact_dir=str(data.get("artifactDirectoryPath") or ""),
@@ -432,9 +461,11 @@ def main(argv: list[str] | None = None) -> int:
         if is_agy:
             print("{}")
         return 0
-    msg = (f"⛔ 独立空间隔离：{reason}。本会话只能在 {os.path.realpath(root)} 里工作，"
-           "不许读写其他文件夹、不许碰别的会话。这是工作区所有者定的硬规矩——不要换写法、换工具或写脚本绕过；"
-           "确实需要外部材料，直接告诉用户，请用户把文件发到本话题。")
+    msg = (
+        f"⛔ 独立空间隔离：{reason}。本会话只能在 {os.path.realpath(root)} 里工作，"
+        "不许读写其他文件夹、不许碰别的会话。这是工作区所有者定的硬规矩——不要换写法、换工具或写脚本绕过；"
+        "确实需要外部材料，直接告诉用户，请用户把文件发到本话题。"
+    )
     if is_agy:
         print(json.dumps({"decision": "deny", "reason": msg}, ensure_ascii=False))
         return 0

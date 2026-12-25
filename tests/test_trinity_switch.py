@@ -29,13 +29,14 @@ def _reload_with_env(enable_value: str | None, monkeypatch):
     if "bot_config" in sys.modules:
         del sys.modules["bot_config"]
     import bot_config
+
     return bot_config
 
 
 def test_default_off_clears_role(monkeypatch):
     cfg = _reload_with_env(None, monkeypatch)
     assert cfg.TRINITY_ENABLED is False
-    assert cfg.PROFILES[0].role == ""        # 被软清空
+    assert cfg.PROFILES[0].role == ""  # 被软清空
     assert cfg.PROFILES[0].is_trinity is False
     assert cfg.PROFILES_BY_ROLE == {}
 

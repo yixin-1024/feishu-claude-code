@@ -34,19 +34,12 @@ _seen_events_lock = threading.Lock()
 
 def _canonical(value: dict[str, Any]) -> bytes:
     unsigned = {k: v for k, v in value.items() if k != _SIGNATURE_FIELD}
-    return json.dumps(
-        unsigned,
-        ensure_ascii=False,
-        sort_keys=True,
-        separators=(",", ":"),
-    ).encode("utf-8")
+    return json.dumps(unsigned, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
 
 
 def _signing_key(secret: str) -> bytes:
     """Domain-separate card signatures from any other use of the app secret."""
-    return hmac.new(
-        secret.encode("utf-8"), b"cc-lark/card-action/v1", hashlib.sha256,
-    ).digest()
+    return hmac.new(secret.encode("utf-8"), b"cc-lark/card-action/v1", hashlib.sha256).digest()
 
 
 def _ttl_sec() -> int:
@@ -57,12 +50,7 @@ def _ttl_sec() -> int:
 
 
 def sign_action_value(
-    value: dict[str, Any],
-    secret: str,
-    *,
-    user_id: str,
-    message_id: str,
-    now: int | None = None,
+    value: dict[str, Any], secret: str, *, user_id: str, message_id: str, now: int | None = None
 ) -> dict[str, Any]:
     """Return a signed copy of one callback value.
 
@@ -82,19 +70,12 @@ def sign_action_value(
     signed[_USER_FIELD] = user_id
     signed[_MESSAGE_FIELD] = message_id
     signed[_TIMESTAMP_FIELD] = int(time.time() if now is None else now)
-    signed[_SIGNATURE_FIELD] = hmac.new(
-        _signing_key(secret), _canonical(signed), hashlib.sha256,
-    ).hexdigest()
+    signed[_SIGNATURE_FIELD] = hmac.new(_signing_key(secret), _canonical(signed), hashlib.sha256).hexdigest()
     return signed
 
 
 def verify_action_value(
-    value: dict[str, Any],
-    secret: str,
-    *,
-    user_id: str,
-    message_id: str,
-    now: int | None = None,
+    value: dict[str, Any], secret: str, *, user_id: str, message_id: str, now: int | None = None
 ) -> tuple[bool, str]:
     """Verify signature, expiry, intended operator, and originating message."""
     if not isinstance(value, dict) or not secret:
@@ -116,9 +97,7 @@ def verify_action_value(
     if age < -_CLOCK_SKEW_SEC or age > _ttl_sec():
         return False, "expired action"
 
-    expected = hmac.new(
-        _signing_key(secret), _canonical(value), hashlib.sha256,
-    ).hexdigest()
+    expected = hmac.new(_signing_key(secret), _canonical(value), hashlib.sha256).hexdigest()
     if not hmac.compare_digest(signature, expected):
         return False, "invalid action signature"
     return True, ""

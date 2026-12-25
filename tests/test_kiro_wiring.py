@@ -50,15 +50,17 @@ def test_run_agent_dispatches_to_kiro(monkeypatch):
     profile = _profile()
     profile.kiro_bin = "/opt/homebrew/bin/kiro-cli"
     profile.kiro_idle_timeout_sec = 900
-    result = asyncio.run(run_agent(
-        profile=profile,
-        runner="kiro",
-        message="hi",
-        model="claude-opus-5.5",
-        effort="high",
-        cwd="/tmp",
-        wake_context={"CC_LARK_THREAD_ID": "omt_k"},
-    ))
+    result = asyncio.run(
+        run_agent(
+            profile=profile,
+            runner="kiro",
+            message="hi",
+            model="claude-opus-5.5",
+            effort="high",
+            cwd="/tmp",
+            wake_context={"CC_LARK_THREAD_ID": "omt_k"},
+        )
+    )
 
     assert result == ("ok", "sid-k", False)
     assert captured["model"] == "claude-opus-5.5"
@@ -88,14 +90,27 @@ def test_load_profile_accepts_kiro_runner(monkeypatch):
     assert profile.kiro_dangerous_skip == 0
 
 
-@pytest.mark.parametrize("model,ok", [
-    ("auto", True), ("claude-opus-5.5", True), ("claude-sonnet-5.5", True),
-    ("claude-haiku-4.5", True), ("claude-sonnet-4", True), ("gpt-5.6-sol", True),
-    ("deepseek-3.2", True), ("glm-5", True), ("minimax-m2.5", True),
-    ("qwen3-coder-next", True), ("kiro-opus", True),
-    ("opus", False), ("claude-sonnet-4-6", False), ("claude-fable-5-1", False),
-    ("gemini-3.8-flash", False), ("Qwen3.8-Flash", False),
-])
+@pytest.mark.parametrize(
+    "model,ok",
+    [
+        ("auto", True),
+        ("claude-opus-5.5", True),
+        ("claude-sonnet-5.5", True),
+        ("claude-haiku-4.5", True),
+        ("claude-sonnet-4", True),
+        ("gpt-5.6-sol", True),
+        ("deepseek-3.2", True),
+        ("glm-5", True),
+        ("minimax-m2.5", True),
+        ("qwen3-coder-next", True),
+        ("kiro-opus", True),
+        ("opus", False),
+        ("claude-sonnet-4-6", False),
+        ("claude-fable-5-1", False),
+        ("gemini-3.8-flash", False),
+        ("Qwen3.8-Flash", False),
+    ],
+)
 def test_model_compat_for_kiro(model, ok):
     assert is_model_compatible_with_runner(model, "kiro") is ok
 
@@ -118,12 +133,7 @@ def store(tmp_path, monkeypatch):
     sessions_dir = tmp_path / "state"
     sessions_dir.mkdir()
     monkeypatch.setattr(session_store_module, "SESSIONS_DIR", str(sessions_dir))
-    return SessionStore(
-        profile="kiro",
-        default_cwd=str(tmp_path),
-        default_runner="kiro",
-        default_model="auto",
-    )
+    return SessionStore(profile="kiro", default_cwd=str(tmp_path), default_runner="kiro", default_model="auto")
 
 
 def _bot():
@@ -139,11 +149,15 @@ async def test_set_runner_normalizes_kiro_cli(tmp_path, monkeypatch):
     sessions_dir = tmp_path / "state2"
     sessions_dir.mkdir()
     monkeypatch.setattr(session_store_module, "SESSIONS_DIR", str(sessions_dir))
-    s = SessionStore(profile="p", default_cwd=str(tmp_path), default_runner="claude",
-                     default_model="sonnet")
+    s = SessionStore(profile="p", default_cwd=str(tmp_path), default_runner="claude", default_model="sonnet")
     await s.set_runner("u", "oc_1", "kiro-cli", model="auto")
-    stored = [c["current"]["runner"] for u in s._data.values() if isinstance(u, dict)
-              for c in u.values() if isinstance(c, dict) and "current" in c]
+    stored = [
+        c["current"]["runner"]
+        for u in s._data.values()
+        if isinstance(u, dict)
+        for c in u.values()
+        if isinstance(c, dict) and "current" in c
+    ]
     assert "kiro" in stored
 
 
@@ -152,8 +166,7 @@ async def test_runner_command_switches_to_kiro(tmp_path, monkeypatch):
     sessions_dir = tmp_path / "state3"
     sessions_dir.mkdir()
     monkeypatch.setattr(session_store_module, "SESSIONS_DIR", str(sessions_dir))
-    s = SessionStore(profile="p", default_cwd=str(tmp_path), default_runner="claude",
-                     default_model="sonnet")
+    s = SessionStore(profile="p", default_cwd=str(tmp_path), default_runner="claude", default_model="sonnet")
     bot = SimpleNamespace(profile=SimpleNamespace(name="p", runner="claude", default_model="sonnet"))
 
     picker = await handle_command("runner", "", "u", "oc_1", s, bot=bot)
@@ -191,8 +204,7 @@ async def test_effort_levels_for_kiro(store):
 
 
 def test_footer_shows_tokens_window_and_credits():
-    usage = {"_context_ratio": 0.0888, "_context_window": 1_000_000, "_context_tokens": 88800,
-             "_turn_credits": 0.0387}
+    usage = {"_context_ratio": 0.0888, "_context_window": 1_000_000, "_context_tokens": 88800, "_turn_credits": 0.0387}
     footer = _format_usage_footer(usage, "auto")
     assert footer.startswith(("— 📊 上下文 88.8k / 1M", "— 📊 上下文 88.8k / 1000k"))
     assert "本轮 0.04 credits" in footer
@@ -216,8 +228,12 @@ def test_kiro_prompt_uses_claude_runtime_mcp_section_with_adapter():
 @pytest.mark.asyncio
 async def test_usage_command_for_kiro(store, monkeypatch):
     import kiro_runner
-    monkeypatch.setattr(kiro_runner, "fetch_kiro_plan_usage", lambda *a, **k: {
-        "plan": "KIRO PRO", "resets": "2026-11-01", "plan_credits": (0.47, 1000.0)})
+
+    monkeypatch.setattr(
+        kiro_runner,
+        "fetch_kiro_plan_usage",
+        lambda *a, **k: {"plan": "KIRO PRO", "resets": "2026-11-01", "plan_credits": (0.47, 1000.0)},
+    )
     reply = await handle_command("usage", "", "u", "oc_1", store, bot=_bot())
     text = reply["text"] if isinstance(reply, dict) else reply
     assert "Kiro CLI 用量" in text

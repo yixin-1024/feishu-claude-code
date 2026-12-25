@@ -47,8 +47,7 @@ _STRIKE_RE = re.compile(r"~~(?=\S)(.+?)(?<=\S)~~", re.S)
 # 斜体的前后边界只排除 **ASCII** 单词字符（`a*b*c` / 乘法 / 通配符不算强调），
 # 中文标点和汉字要放行 —— `这是*重点*内容` 在 CommonMark 的 flanking 规则下不算
 # 强调，但模型和用户都当它是强调，按 \w 排除会让中文里的斜体永远失效。
-_ITALIC_STAR_RE = re.compile(
-    r"(?<![A-Za-z0-9_*])\*(?=[^\s*])([^*\n]+?)(?<=[^\s*])\*(?![A-Za-z0-9_*])")
+_ITALIC_STAR_RE = re.compile(r"(?<![A-Za-z0-9_*])\*(?=[^\s*])([^*\n]+?)(?<=[^\s*])\*(?![A-Za-z0-9_*])")
 # 故意**不支持** __粗__ / _斜_ 两种下划线写法：这是个写代码的 bot，正文里
 # `__init__` / `_private` 这类标识符远比下划线强调常见，认了它反而天天误加粗。
 # 模型输出的强调 99% 是星号形式，够用。
@@ -97,11 +96,7 @@ def _fence_closes(line: str, fence: tuple[str, str] | None) -> bool:
     m = _FENCE_RE.match(line)
     if not m:
         return False
-    return (
-        m.group(1)[0] == fence[0][0]
-        and len(m.group(1)) >= len(fence[0])
-        and not m.group(2).strip()
-    )
+    return m.group(1)[0] == fence[0][0] and len(m.group(1)) >= len(fence[0]) and not m.group(2).strip()
 
 
 def _fence_step(line: str, fence: tuple[str, str] | None) -> tuple[str, str] | None:
@@ -250,7 +245,7 @@ def render_html(md: str) -> str:
         bullet = _BULLET_RE.match(line)
         if bullet:
             indent = bullet.group(1).replace("\t", "  ")
-            rest = line[bullet.end():]
+            rest = line[bullet.end() :]
             out.append(f"{indent}• {_render_inline(rest)}")
             continue
 
@@ -260,6 +255,7 @@ def render_html(md: str) -> str:
 
 
 # ── 分段 ────────────────────────────────────────────────────────
+
 
 def _split_source(text: str, limit: int) -> list[str]:
     """按 markdown 源码切段：尽量落在行边界，且**每段自身的围栏是闭合的**。
@@ -321,7 +317,7 @@ def _split_source(text: str, limit: int) -> list[str]:
             flush()
             step = max(16, room - 1)
             for k in range(0, len(raw), step):
-                piece = raw[k:k + step]
+                piece = raw[k : k + step]
                 seed()
                 cur.append(piece)
                 cur_len += len(piece) + 1
@@ -354,10 +350,7 @@ def split_md(text: str, limit: int = SPLIT_LIMIT) -> list[str]:
 
     chunks = _split_source(text, limit)
     for _ in range(3):
-        over = [
-            (i, c) for i, c in enumerate(chunks)
-            if visible_len(render_html(c)) > TG_TEXT_LIMIT
-        ]
+        over = [(i, c) for i, c in enumerate(chunks) if visible_len(render_html(c)) > TG_TEXT_LIMIT]
         if not over:
             break
         rebuilt: list[str] = []

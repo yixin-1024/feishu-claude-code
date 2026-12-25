@@ -32,9 +32,15 @@ G2 = "oc_g2"
 
 
 def _profile(**kw) -> Profile:
-    base = dict(name="test", app_id="cli_test", app_secret="secret",
-                platform="lark", domain="open.larksuite.com", default_cwd="/tmp",
-                allowed_group_chat_ids={"*"})
+    base = dict(
+        name="test",
+        app_id="cli_test",
+        app_secret="secret",
+        platform="lark",
+        domain="open.larksuite.com",
+        default_cwd="/tmp",
+        allowed_group_chat_ids={"*"},
+    )
     base.update(kw)
     return Profile(**base)
 
@@ -49,6 +55,7 @@ def env_file(tmp_path, monkeypatch):
 
 
 # ── 判定 ─────────────────────────────────────────────────────────
+
 
 def test_defaults_keep_old_behaviour():
     p = _profile()
@@ -137,8 +144,7 @@ def test_profile_loader_reads_env(monkeypatch):
 
 
 def test_card_clicks_use_same_rules():
-    p = _profile(admin_open_ids={ADMIN}, chat_allowed_open_ids={G1: {ALICE}},
-                 allow_p2p=False)
+    p = _profile(admin_open_ids={ADMIN}, chat_allowed_open_ids={G1: {ALICE}}, allow_p2p=False)
     assert card_security.card_action_allowed(p, ALICE, f"{G1}:omt_x")
     assert not card_security.card_action_allowed(p, BOB, G1)
     assert card_security.card_action_allowed(p, BOB, G2)
@@ -147,6 +153,7 @@ def test_card_clicks_use_same_rules():
 
 
 # ── .env 落盘 ────────────────────────────────────────────────────
+
 
 def test_set_env_line_replace_append_dedupe(env_file):
     changed, info = group_allowlist.set_env_line("TEST_ALLOW_P2P", "0", str(env_file))
@@ -172,6 +179,7 @@ def test_set_env_line_rejects_injection(env_file):
 
 # ── /acl 命令 ────────────────────────────────────────────────────
 
+
 def _bot(profile):
     feishu = AsyncMock()
     feishu.batch_resolve_names = AsyncMock(return_value={})
@@ -192,8 +200,7 @@ def test_acl_requires_admin(env_file):
 
 def test_acl_add_remove_clear_roundtrip(env_file):
     bot = _bot(_profile(admin_open_ids={ADMIN}))
-    out = _run(user_acl.handle_acl_command(
-        bot, ADMIN, f"{G1}:omt_t", "add", [(ALICE, "Alice"), (BOB, "Bob")]))
+    out = _run(user_acl.handle_acl_command(bot, ADMIN, f"{G1}:omt_t", "add", [(ALICE, "Alice"), (BOB, "Bob")]))
     assert out.startswith("✅") and "Alice" in out and "第一份名单" in out
     assert bot.profile.chat_allowed_open_ids[G1] == {ALICE, BOB}
     assert f"TEST_CHAT_USERS_{G1}=ou_alice,ou_bob" in env_file.read_text(encoding="utf-8")
@@ -246,11 +253,13 @@ def test_acl_show(env_file):
 def test_mention_targets_skip_bot_and_all():
     def m(oid, name=""):
         return SimpleNamespace(id=SimpleNamespace(open_id=oid), name=name, key="@_x")
+
     got = user_acl.mention_targets([m("ou_bot"), m(ALICE, "Alice"), m("", "所有人")], "ou_bot")
     assert got == [(ALICE, "Alice")]
 
 
 # ── 端到端：dispatcher 入口 ──────────────────────────────────────
+
 
 def _make_bot(profile) -> BotInstance:
     bot = BotInstance.__new__(BotInstance)
@@ -302,8 +311,10 @@ def _reset_seen():
 
 async def test_unlisted_user_is_silently_ignored():
     bot = _make_bot(_profile(admin_open_ids={ADMIN}, chat_allowed_open_ids={G1: {ALICE}}))
-    with patch("dispatcher._process_message", new_callable=AsyncMock) as proc, \
-         patch("dispatcher.handle_command", new_callable=AsyncMock) as hc:
+    with (
+        patch("dispatcher._process_message", new_callable=AsyncMock) as proc,
+        patch("dispatcher.handle_command", new_callable=AsyncMock) as hc,
+    ):
         await dispatcher.handle_message_async(bot, _event("帮我查一下", BOB))
         await dispatcher.handle_message_async(bot, _event("/usage", BOB, msg_id="om_2"))
     proc.assert_not_awaited()
@@ -319,14 +330,14 @@ async def test_dm_off_ignores_non_admin():
         await dispatcher.handle_message_async(bot, _event("/usage", BOB, chat_id="oc_dm", chat_type="p2p"))
         hc.assert_not_awaited()
         await dispatcher.handle_message_async(
-            bot, _event("/usage", ADMIN, chat_id="oc_dm", chat_type="p2p", msg_id="om_2"))
+            bot, _event("/usage", ADMIN, chat_id="oc_dm", chat_type="p2p", msg_id="om_2")
+        )
         hc.assert_awaited_once()
 
 
 async def test_acl_via_message_uses_mentions(env_file):
     bot = _make_bot(_profile(admin_open_ids={ADMIN}))
-    await dispatcher.handle_message_async(
-        bot, _event("/acl add", ADMIN, extra_mentions=[(ALICE, "Alice")]))
+    await dispatcher.handle_message_async(bot, _event("/acl add", ADMIN, extra_mentions=[(ALICE, "Alice")]))
     assert bot.profile.chat_allowed_open_ids == {G1: {ALICE}}  # bot 自己没被加进去
     bot.feishu.reply_card.assert_awaited_once()
     assert "Alice" in bot.feishu.reply_card.await_args.kwargs["content"]
@@ -344,6 +355,7 @@ async def test_restart_requires_admin():
 
 async def test_group_command_requires_admin():
     import commands
+
     bot = SimpleNamespace(profile=_profile(admin_open_ids={ADMIN}))
     out = await commands.handle_command("group", "add oc_new", ALICE, G1, MagicMock(), bot=bot)
     assert out.startswith("⛔")
@@ -352,6 +364,7 @@ async def test_group_command_requires_admin():
 
 # ── 名单热重读：改 .env 不用重启 ─────────────────────────────────
 
+
 def _armed_profile(path, monkeypatch, base_env=None) -> Profile:
     """像 bot_config 启动时那样：从 .env 读名单并记下 .env 的样子（参与热重读）。"""
     monkeypatch.setattr(bot_config, "_BASE_ENVIRON", dict(base_env or {}))
@@ -359,6 +372,7 @@ def _armed_profile(path, monkeypatch, base_env=None) -> Profile:
     # 钉成本文件这份，monkeypatch 的 _BASE_ENVIRON 才作用得上。
     monkeypatch.setattr(user_acl, "_ENV_RELOADER", bot_config.reload_acl_from_env)
     from dotenv import dotenv_values
+
     vals = {k: v for k, v in dotenv_values(str(path)).items() if v is not None}
     acl = bot_config._acl_from_env("test", "lark", {**(base_env or {}), **vals})
     p = _profile(**acl)
@@ -382,20 +396,19 @@ def test_reloader_registered_by_bot_config():
 
 def test_global_list_edit_takes_effect_without_restart(tmp_path, monkeypatch):
     env = tmp_path / ".env"
-    env.write_text(f"TEST_ADMIN_OPEN_IDS={ADMIN}\nTEST_ALLOWED_OPEN_IDS={ADMIN}\n",
-                   encoding="utf-8")
+    env.write_text(f"TEST_ADMIN_OPEN_IDS={ADMIN}\nTEST_ALLOWED_OPEN_IDS={ADMIN}\n", encoding="utf-8")
     p = _armed_profile(env, monkeypatch)
     glob_ref = p.allowed_open_ids
     assert not user_acl.user_allowed(p, ALICE, is_group=False)
 
     _rewrite(env, f"TEST_ADMIN_OPEN_IDS={ADMIN}\nTEST_ALLOWED_OPEN_IDS={ADMIN},{ALICE}\n")
-    assert user_acl.user_allowed(p, ALICE, is_group=False)       # 下一条消息就放行
+    assert user_acl.user_allowed(p, ALICE, is_group=False)  # 下一条消息就放行
     assert user_acl.user_allowed(p, ALICE, is_group=True, raw_chat_id=G1)
     assert not user_acl.is_admin(p, ALICE)
-    assert p.allowed_open_ids is glob_ref                         # 原地改，别处的引用跟着变
+    assert p.allowed_open_ids is glob_ref  # 原地改，别处的引用跟着变
 
     _rewrite(env, f"TEST_ADMIN_OPEN_IDS={ADMIN}\nTEST_ALLOWED_OPEN_IDS={ADMIN}\n")
-    assert not user_acl.user_allowed(p, ALICE, is_group=False)   # 删人也立刻生效
+    assert not user_acl.user_allowed(p, ALICE, is_group=False)  # 删人也立刻生效
 
 
 def test_reload_covers_admin_chat_list_p2p_and_groups(tmp_path, monkeypatch):
@@ -405,18 +418,24 @@ def test_reload_covers_admin_chat_list_p2p_and_groups(tmp_path, monkeypatch):
     assert p.allowed_group_chat_ids == {G1}
     assert user_acl.is_admin(p, ALICE)  # 没配管理员 = 老行为
 
-    _rewrite(env, "\n".join([
-        f"TEST_ADMIN_OPEN_IDS={ADMIN}",
-        f"TEST_ALLOWED_GROUP_CHAT_IDS={G1},{G2}",
-        f"TEST_CHAT_USERS_{G2}={BOB}",
-        "TEST_ALLOW_P2P=0",
-    ]) + "\n")
+    _rewrite(
+        env,
+        "\n".join(
+            [
+                f"TEST_ADMIN_OPEN_IDS={ADMIN}",
+                f"TEST_ALLOWED_GROUP_CHAT_IDS={G1},{G2}",
+                f"TEST_CHAT_USERS_{G2}={BOB}",
+                "TEST_ALLOW_P2P=0",
+            ]
+        )
+        + "\n",
+    )
     user_acl.refresh(p)
     assert p.allowed_group_chat_ids == {G1, G2}
     assert not user_acl.is_admin(p, ALICE)
     assert user_acl.user_allowed(p, BOB, is_group=True, raw_chat_id=G2)
     assert not user_acl.user_allowed(p, ALICE, is_group=True, raw_chat_id=G2)
-    assert not user_acl.user_allowed(p, ALICE, is_group=False)   # 私聊关了
+    assert not user_acl.user_allowed(p, ALICE, is_group=False)  # 私聊关了
     assert user_acl.user_allowed(p, ADMIN, is_group=False)
 
 
@@ -424,9 +443,9 @@ def test_acl_command_write_then_reload_keeps_list(env_file, monkeypatch):
     """/acl add 自己写的 .env 被热重读回来，名单不变（不会自己把自己冲掉）。"""
     p = _armed_profile(env_file, monkeypatch)
     user_acl.set_chat_users(p, G1, {ALICE, BOB})
-    assert bot_config.reload_acl_from_env(p)                      # .env 变了，重读一次
+    assert bot_config.reload_acl_from_env(p)  # .env 变了，重读一次
     assert p.chat_allowed_open_ids == {G1: {ALICE, BOB}}
-    assert not bot_config.reload_acl_from_env(p)                  # 没再变就不重读
+    assert not bot_config.reload_acl_from_env(p)  # 没再变就不重读
 
 
 def test_deleted_line_falls_back_to_base_env_not_sticky(tmp_path, monkeypatch):
@@ -435,7 +454,7 @@ def test_deleted_line_falls_back_to_base_env_not_sticky(tmp_path, monkeypatch):
     p = _armed_profile(env, monkeypatch, base_env={})
     assert not user_acl.user_allowed(p, ALICE, is_group=False)
     _rewrite(env, "# 名单那行删了\n")
-    assert user_acl.user_allowed(p, ALICE, is_group=False)       # 回到"不限人"，不粘旧值
+    assert user_acl.user_allowed(p, ALICE, is_group=False)  # 回到"不限人"，不粘旧值
 
 
 def test_unarmed_profile_is_never_reloaded(tmp_path, monkeypatch):

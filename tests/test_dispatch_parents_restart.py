@@ -42,11 +42,20 @@ def env(monkeypatch, tmp_path):
 
 
 def _snapshot(path, children: dict, pending: int, results=()):
-    snap = {"omt_parent": {
-        "profile": "main", "thread": "omt_parent", "anchor": "om_anchor",
-        "chat": "oc_p", "user": "ou_u", "pending": pending, "results": list(results),
-        "t0": {}, "children": children, "created_at": __import__("time").time(),
-    }}
+    snap = {
+        "omt_parent": {
+            "profile": "main",
+            "thread": "omt_parent",
+            "anchor": "om_anchor",
+            "chat": "oc_p",
+            "user": "ou_u",
+            "pending": pending,
+            "results": list(results),
+            "t0": {},
+            "children": children,
+            "created_at": __import__("time").time(),
+        }
+    }
     with open(os.environ["CC_LARK_DISPATCH_PARENTS"], "w") as f:
         json.dump(snap, f)
 
@@ -55,12 +64,11 @@ async def test_adopted_child_finishing_after_restart_wakes_parent(env):
     bot, woke, _ = env
     task_results.begin(thread_id="omt_a", profile="main", user_id="ou_u", title="A", chat_id="oc_c")
     task_results.begin(thread_id="omt_b", profile="main", user_id="ou_u", title="B", chat_id="oc_c")
-    task_results.finish("omt_a", ok=True, text="A 的结论")   # 重启前就跑完了一个
-    _snapshot(None, {"omt_a": {"title": "A", "chat": "oc_c"},
-                     "omt_b": {"title": "B", "chat": "oc_c"}}, pending=2)
+    task_results.finish("omt_a", ok=True, text="A 的结论")  # 重启前就跑完了一个
+    _snapshot(None, {"omt_a": {"title": "A", "chat": "oc_c"}, "omt_b": {"title": "B", "chat": "oc_c"}}, pending=2)
 
     assert dispatcher.restore_dispatch_parents() == 1
-    assert set(dispatcher._RESTORED_CHILDREN) == {"oc_c:omt_b"}   # A 已有结果，直接记上
+    assert set(dispatcher._RESTORED_CHILDREN) == {"oc_c:omt_b"}  # A 已有结果，直接记上
     grp = dispatcher._DISPATCH_PARENTS["omt_parent"]
     assert grp["pending"] == 1 and grp["bot"] is bot
 
@@ -78,8 +86,14 @@ async def test_adopted_child_finishing_after_restart_wakes_parent(env):
 async def test_child_stopped_by_restart_is_left_for_next_process(env, monkeypatch):
     bot, _woke, _ = env
     dispatcher._DISPATCH_PARENTS["omt_parent"] = {
-        "bot": bot, "thread": "omt_parent", "anchor": "om_anchor", "chat": "oc_p",
-        "user": "ou_u", "pending": 1, "results": [], "created_at": 0,
+        "bot": bot,
+        "thread": "omt_parent",
+        "anchor": "om_anchor",
+        "chat": "oc_p",
+        "user": "ou_u",
+        "pending": 1,
+        "results": [],
+        "created_at": 0,
         "children": {"omt_b": {"title": "B", "chat": "oc_c"}},
     }
     # 再次重启中：这一轮因重启停掉 → 不交差，留给下一个进程
@@ -94,15 +108,27 @@ async def test_child_stopped_by_restart_is_left_for_next_process(env, monkeypatc
 async def test_duplicate_completion_does_not_double_count(env):
     bot, woke, _ = env
     dispatcher._DISPATCH_PARENTS["omt_parent"] = {
-        "bot": bot, "thread": "omt_parent", "anchor": "om_anchor", "chat": "oc_p",
-        "user": "ou_u", "pending": 2, "results": [], "created_at": 0,
-        "children": {"omt_a": {"title": "A", "chat": "oc_c"},
-                     "omt_b": {"title": "B", "chat": "oc_c"}},
+        "bot": bot,
+        "thread": "omt_parent",
+        "anchor": "om_anchor",
+        "chat": "oc_p",
+        "user": "ou_u",
+        "pending": 2,
+        "results": [],
+        "created_at": 0,
+        "children": {"omt_a": {"title": "A", "chat": "oc_c"}, "omt_b": {"title": "B", "chat": "oc_c"}},
     }
     for _ in range(2):
         dispatcher._dispatch_child_complete(
-            "omt_parent", title="A", thread="omt_a", ok=True, result_text="x",
-            fail_reason="", record_result=False, notify=False)
+            "omt_parent",
+            title="A",
+            thread="omt_a",
+            ok=True,
+            result_text="x",
+            fail_reason="",
+            record_result=False,
+            notify=False,
+        )
     await asyncio.sleep(0.05)
     assert dispatcher._DISPATCH_PARENTS["omt_parent"]["pending"] == 1 and not woke
 
@@ -110,7 +136,7 @@ async def test_duplicate_completion_does_not_double_count(env):
 def test_stale_snapshot_is_ignored(env):
     _snapshot(None, {"omt_b": {"title": "B", "chat": "oc_c"}}, pending=1)
     snap = json.load(open(os.environ["CC_LARK_DISPATCH_PARENTS"]))
-    snap["omt_parent"]["created_at"] = 1.0       # 两天以前的
+    snap["omt_parent"]["created_at"] = 1.0  # 两天以前的
     json.dump(snap, open(os.environ["CC_LARK_DISPATCH_PARENTS"], "w"))
     assert dispatcher.restore_dispatch_parents() == 0
     assert not dispatcher._RESTORED_CHILDREN

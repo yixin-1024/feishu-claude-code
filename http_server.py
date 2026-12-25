@@ -41,19 +41,16 @@ import workspaces as _workspaces
 from agent_alias import AGENT_RUNNER_ALIASES as _AGENT_RUNNER_ALIASES
 from bot_config import SWITCHABLE_RUNNERS
 from bot_instance import BotInstance
-from card_security import (
-    card_action_allowed,
-    card_context_matches,
-    claim_event,
-    verify_action_value,
-)
+from card_security import card_action_allowed, card_context_matches, claim_event, verify_action_value
 from log_util import log
 
 # ── 注入点 ────────────────────────────────────────────────────
 
+
 @dataclass
 class HttpHandlers:
     """业务回调集合。configure() 注入。"""
+
     handle_spawn: Callable[..., Awaitable[None]]
     handle_handover: Callable[..., Awaitable[dict]]
     handle_set_mode: Callable[..., Awaitable[None]]
@@ -89,9 +86,7 @@ _bots: dict[str, BotInstance] = {}
 _handlers: HttpHandlers | None = None
 _control_token = ""
 
-_CONTROL_TOKEN_FILE = os.path.expanduser(
-    os.getenv("CC_LARK_CONTROL_TOKEN_FILE", "~/.feishu-claude/control-token")
-)
+_CONTROL_TOKEN_FILE = os.path.expanduser(os.getenv("CC_LARK_CONTROL_TOKEN_FILE", "~/.feishu-claude/control-token"))
 _MAX_REQUEST_BODY = int(os.getenv("CC_LARK_HTTP_MAX_BODY", str(1024 * 1024)))
 _REQUEST_READ_TIMEOUT_SEC = float(os.getenv("CC_LARK_HTTP_READ_TIMEOUT_SEC", "15"))
 
@@ -150,12 +145,12 @@ def load_or_create_control_token(path: str = "") -> str:
         os.chmod(token_path, 0o600)
         return token
     except Exception as e:
-        log("global", "http", "warn",
-            f"control token 无法落盘，改用本进程临时 token: {type(e).__name__}: {e}")
+        log("global", "http", "warn", f"control token 无法落盘，改用本进程临时 token: {type(e).__name__}: {e}")
         return secrets.token_urlsafe(48)
 
 
 # ── 内部工具 ─────────────────────────────────────────────────
+
 
 def _is_localhost(client_address) -> bool:
     """HTTP 客户端是否来自本机（control listener 的纵深校验）。"""
@@ -219,7 +214,7 @@ def _bot_serves_chat(bot: BotInstance, chat_id: str) -> bool:
 
 
 def resolve_target_agent(
-    bots: dict[str, BotInstance], spec: str, *, exclude: str = "", chat_id: str = "",
+    bots: dict[str, BotInstance], spec: str, *, exclude: str = "", chat_id: str = ""
 ) -> tuple[BotInstance | None, str]:
     """把 dispatch_task 的 `agent` 解析成目标 bot。返回 (bot, err)。
 
@@ -284,9 +279,7 @@ def runner_fallback_for(bots: dict[str, BotInstance], spec: str) -> str:
     return want
 
 
-def _resolve_spawn_request(
-    params: dict,
-) -> tuple[BotInstance | None, str, dict, dict | None]:
+def _resolve_spawn_request(params: dict) -> tuple[BotInstance | None, str, dict, dict | None]:
     """从扁平 dict 解析 spawn 参数。
 
     返回 (bot, user_id, kwargs, error_dict)。error_dict 非空 = 参数有误，回 HTTP 400。
@@ -301,51 +294,46 @@ def _resolve_spawn_request(
     effort = (params.get("effort") or "").strip().lower()
 
     missing = [
-        n for n, v in (
+        n
+        for n, v in (
             ("chat_id", chat_id_raw),
             ("thread_id", thread_id),
             ("anchor_message_id", anchor_message_id),
             ("prompt", prompt),
-        ) if not v
+        )
+        if not v
     ]
     if missing:
-        return None, "", {}, {
-            "ok": False,
-            "error": f"missing required params: {', '.join(missing)}",
-        }
+        return None, "", {}, {"ok": False, "error": f"missing required params: {', '.join(missing)}"}
 
     bot: BotInstance | None = None
     if profile_name:
         bot = _bots.get(profile_name)
         if bot is None:
-            return None, "", {}, {
-                "ok": False,
-                "error": f"profile {profile_name!r} not loaded",
-            }
+            return None, "", {}, {"ok": False, "error": f"profile {profile_name!r} not loaded"}
     else:
         if len(_bots) == 1:
             bot = next(iter(_bots.values()))
         else:
-            return None, "", {}, {
-                "ok": False,
-                "error": "profile required when multiple bots loaded",
-            }
+            return None, "", {}, {"ok": False, "error": "profile required when multiple bots loaded"}
 
     user_id = user_id_in or bot.store.find_primary_user() or ""
     if not user_id:
-        return None, "", {}, {
-            "ok": False,
-            "error": f"no user found in profile {bot.profile.name}, pass user_id",
-        }
+        return None, "", {}, {"ok": False, "error": f"no user found in profile {bot.profile.name}, pass user_id"}
 
-    return bot, user_id, {
-        "chat_id_raw": chat_id_raw,
-        "thread_id": thread_id,
-        "anchor_message_id": anchor_message_id,
-        "prompt": prompt,
-        "model": model,
-        "effort": effort,
-    }, None
+    return (
+        bot,
+        user_id,
+        {
+            "chat_id_raw": chat_id_raw,
+            "thread_id": thread_id,
+            "anchor_message_id": anchor_message_id,
+            "prompt": prompt,
+            "model": model,
+            "effort": effort,
+        },
+        None,
+    )
 
 
 def _submit(coro: Awaitable) -> None:
@@ -356,6 +344,7 @@ def _submit(coro: Awaitable) -> None:
 
 
 # ── HTTP handler ──────────────────────────────────────────────
+
 
 class _CardCallbackHandler(BaseHTTPRequestHandler):
     """公网 callback handler；control 子类只复用业务处理方法。"""
@@ -576,12 +565,15 @@ class _CardCallbackHandler(BaseHTTPRequestHandler):
             self._respond(400, err)
             return
         _submit(_handlers.handle_spawn(bot, user_id=user_id, **kwargs))
-        self._respond(200, {
-            "ok": True,
-            "profile": bot.profile.name,
-            "user_id": user_id,
-            "chat_id": f"{kwargs['chat_id_raw']}:{kwargs['thread_id']}",
-        })
+        self._respond(
+            200,
+            {
+                "ok": True,
+                "profile": bot.profile.name,
+                "user_id": user_id,
+                "chat_id": f"{kwargs['chat_id_raw']}:{kwargs['thread_id']}",
+            },
+        )
 
     def _handle_trigger(self, body: bytes, query_mode: bool):
         if not _is_localhost(self.client_address):
@@ -621,13 +613,11 @@ class _CardCallbackHandler(BaseHTTPRequestHandler):
         """MCP 运行时端点统一回包：非 ok 结果 warn 落主日志。此前 MCP 层的失败只进
         claude 的 mcp-logs stderr，cc-lark.log 看不到 MCP 健康度 → 无法审计"有没有触顶/丢活"。"""
         if not result.get("ok"):
-            log(profile or "global", "mcp", "warn",
-                f"{endpoint} 被拒: {str(result.get('error'))[:200]}")
+            log(profile or "global", "mcp", "warn", f"{endpoint} 被拒: {str(result.get('error'))[:200]}")
         self._respond(200 if result.get("ok") else 400, result)
 
     def _mcp_error(self, endpoint: str, profile: str, exc: Exception):
-        log(profile or "global", "mcp", "warn",
-            f"{endpoint} 异常: {type(exc).__name__}: {exc}")
+        log(profile or "global", "mcp", "warn", f"{endpoint} 异常: {type(exc).__name__}: {exc}")
         self._respond(500, {"ok": False, "error": f"{type(exc).__name__}: {exc}"})
 
     def _handle_wake(self, body: bytes):
@@ -723,8 +713,7 @@ class _CardCallbackHandler(BaseHTTPRequestHandler):
         _prof = (p.get("profile") or "").strip()
         bot = self._resolve_bot_by_profile(_prof)
         if bot is None:
-            self._mcp_respond(endpoint, _prof,
-                              {"ok": False, "error": "profile 未加载（多 bot 必须指定 profile）"})
+            self._mcp_respond(endpoint, _prof, {"ok": False, "error": "profile 未加载（多 bot 必须指定 profile）"})
             return None, None, None
         # 跨群：workspace 指定"派到哪个项目的群"。调用方传来的 chat_id 永远是它**自己
         # 所在的群**；解析成功就把 p["chat_id"] 覆盖成目标群，下游（agent 解析 / 并发
@@ -732,8 +721,7 @@ class _CardCallbackHandler(BaseHTTPRequestHandler):
         caller_chat = (p.get("chat_id") or p.get("group_chat_id") or "").strip()
         p["_caller_chat_id"] = caller_chat
         try:
-            ws_chat, ws_cwd, ws_name, ws_err = resolve_workspace_target(
-                p.get("workspace") or "", caller_chat)
+            ws_chat, ws_cwd, ws_name, ws_err = resolve_workspace_target(p.get("workspace") or "", caller_chat)
         except Exception as e:
             ws_chat, ws_cwd, ws_name, ws_err = "", "", "", f"工作域解析失败: {type(e).__name__}: {e}"
         if ws_err:
@@ -753,9 +741,7 @@ class _CardCallbackHandler(BaseHTTPRequestHandler):
         p["_runner"] = ""
         if _agent:
             # 带上派发目标群：同家族候选里必须先排掉"不在本群"的 bot（否则建话题 230002）
-            target_bot, err = resolve_target_agent(
-                _bots, _agent, exclude=bot.profile.name, chat_id=ws_chat,
-            )
+            target_bot, err = resolve_target_agent(_bots, _agent, exclude=bot.profile.name, chat_id=ws_chat)
             if target_bot is None:
                 # 没有专门的 bot、但派发方自己就能换后端跑（pi）：同一个 bot 开子话题
                 p["_runner"] = runner_fallback_for(_bots, _agent)
@@ -770,18 +756,32 @@ class _CardCallbackHandler(BaseHTTPRequestHandler):
         acting = target_bot or bot
         if ws_name and getattr(acting.profile, "is_telegram", False):
             # 工作域指向的是 Lark 群（oc_…）；Telegram bot 往那儿建话题发不出去。
-            self._mcp_respond(endpoint, _prof, {"ok": False, "error": (
-                f"工作域路由是 Lark 群的概念，Telegram 会话（bot {acting.profile.name}）"
-                f"用不了——去掉 workspace 参数即在当前会话里派。"
-            )})
+            self._mcp_respond(
+                endpoint,
+                _prof,
+                {
+                    "ok": False,
+                    "error": (
+                        f"工作域路由是 Lark 群的概念，Telegram 会话（bot {acting.profile.name}）"
+                        f"用不了——去掉 workspace 参数即在当前会话里派。"
+                    ),
+                },
+            )
             return None, None, None
         if ws_name and not _bot_serves_chat(acting, ws_chat):
             where = f"工作域 {ws_name!r} 的群 " if ws_name else "目标群 "
-            self._mcp_respond(endpoint, _prof, {"ok": False, "error": (
-                f"bot {acting.profile.name}[{acting.profile.runner}] 不在{where}{ws_chat}"
-                f"（不在它的群白名单里），派发已拒绝。把该 bot 拉进那个群并加进 "
-                f"{acting.profile.name.upper()}_ALLOWED_GROUP_CHAT_IDS，或换一个在群里的 agent。"
-            )})
+            self._mcp_respond(
+                endpoint,
+                _prof,
+                {
+                    "ok": False,
+                    "error": (
+                        f"bot {acting.profile.name}[{acting.profile.runner}] 不在{where}{ws_chat}"
+                        f"（不在它的群白名单里），派发已拒绝。把该 bot 拉进那个群并加进 "
+                        f"{acting.profile.name.upper()}_ALLOWED_GROUP_CHAT_IDS，或换一个在群里的 agent。"
+                    ),
+                },
+            )
             return None, None, None
         return p, bot, target_bot
 
@@ -834,17 +834,25 @@ class _CardCallbackHandler(BaseHTTPRequestHandler):
         if p.get("workspace"):
             # 移交要收尾原话题（取消唤醒 + 贴移交标记），这套收尾是按**一个群**写的；
             # 跨群移交没实现，宁可明说也不半吊子地交出去。
-            self._mcp_respond("handover", _prof, {"ok": False, "error": (
-                "handover 不支持跨工作域移交（它要收尾原话题的唤醒与标记）。"
-                "要把活挪去别的项目群，请用 dispatch_task(workspace=…)。"
-            )})
+            self._mcp_respond(
+                "handover",
+                _prof,
+                {
+                    "ok": False,
+                    "error": (
+                        "handover 不支持跨工作域移交（它要收尾原话题的唤醒与标记）。"
+                        "要把活挪去别的项目群，请用 dispatch_task(workspace=…)。"
+                    ),
+                },
+            )
             return
         brief = p.get("brief")
         if not isinstance(brief, dict):
-            self._mcp_respond("handover", _prof, {
-                "ok": False,
-                "error": "brief 必须是对象（goal / completed / remaining 必填，notes / files 选填）",
-            })
+            self._mcp_respond(
+                "handover",
+                _prof,
+                {"ok": False, "error": "brief 必须是对象（goal / completed / remaining 必填，notes / files 选填）"},
+            )
             return
         try:
             result = self._run_on_loop(
@@ -883,8 +891,7 @@ class _CardCallbackHandler(BaseHTTPRequestHandler):
         _prof = (p.get("profile") or "").strip()
         bot = self._resolve_bot_by_profile(_prof)
         if bot is None:
-            self._mcp_respond("read_thread", _prof,
-                              {"ok": False, "error": "profile 未加载（多 bot 必须指定 profile）"})
+            self._mcp_respond("read_thread", _prof, {"ok": False, "error": "profile 未加载（多 bot 必须指定 profile）"})
             return
         try:
             limit = int(p.get("limit") or 50)
@@ -892,8 +899,7 @@ class _CardCallbackHandler(BaseHTTPRequestHandler):
             limit = 50
         try:
             result = self._run_on_loop(
-                _handlers.read_thread(bot, thread_id=(p.get("thread_id") or "").strip(), limit=limit),
-                timeout=30,
+                _handlers.read_thread(bot, thread_id=(p.get("thread_id") or "").strip(), limit=limit), timeout=30
             )
         except Exception as e:
             self._mcp_error("read_thread", _prof, e)
@@ -918,8 +924,7 @@ class _CardCallbackHandler(BaseHTTPRequestHandler):
         _prof = (p.get("profile") or "").strip()
         bot = self._resolve_bot_by_profile(_prof)
         if bot is None:
-            self._mcp_respond("steer", _prof,
-                              {"ok": False, "error": "profile 未加载（多 bot 必须指定 profile）"})
+            self._mcp_respond("steer", _prof, {"ok": False, "error": "profile 未加载（多 bot 必须指定 profile）"})
             return
         try:
             result = self._run_on_loop(
@@ -955,12 +960,14 @@ class _CardCallbackHandler(BaseHTTPRequestHandler):
         _prof = (p.get("profile") or "").strip()
         bot = self._resolve_bot_by_profile(_prof)
         if bot is None:
-            self._mcp_respond("set_model_effort", _prof,
-                              {"ok": False, "error": "profile 未加载（多 bot 必须指定 profile）"})
+            self._mcp_respond(
+                "set_model_effort", _prof, {"ok": False, "error": "profile 未加载（多 bot 必须指定 profile）"}
+            )
             return
         if not _handlers or not _handlers.set_model_effort:
-            self._mcp_respond("set_model_effort", _prof,
-                              {"ok": False, "error": "set_model_effort handler is not configured"})
+            self._mcp_respond(
+                "set_model_effort", _prof, {"ok": False, "error": "set_model_effort handler is not configured"}
+            )
             return
         try:
             result = self._run_on_loop(
@@ -997,7 +1004,8 @@ class _CardCallbackHandler(BaseHTTPRequestHandler):
         # 跨群定时：workspace 决定这条 cron 每次在哪个群开话题（同 dispatch 的路由表）。
         try:
             chat_id, _cwd, ws_name, ws_err = resolve_workspace_target(
-                p.get("workspace") or "", (p.get("chat_id") or "").strip())
+                p.get("workspace") or "", (p.get("chat_id") or "").strip()
+            )
         except Exception as e:
             chat_id, ws_name, ws_err = "", "", f"工作域解析失败: {type(e).__name__}: {e}"
         if ws_err:
@@ -1009,10 +1017,16 @@ class _CardCallbackHandler(BaseHTTPRequestHandler):
         _bot = self._resolve_bot_by_profile(_prof)
         if ws_name and _bot is not None and not _bot_serves_chat(_bot, chat_id):
             where = f"工作域 {ws_name!r} 的群 "
-            self._mcp_respond("schedule_cron", _prof, {"ok": False, "error": (
-                f"bot {_bot.profile.name} 不在{where}{chat_id}（不在它的群白名单里），"
-                f"定时任务已拒绝创建。"
-            )})
+            self._mcp_respond(
+                "schedule_cron",
+                _prof,
+                {
+                    "ok": False,
+                    "error": (
+                        f"bot {_bot.profile.name} 不在{where}{chat_id}（不在它的群白名单里），定时任务已拒绝创建。"
+                    ),
+                },
+            )
             return
         try:
             result = _handlers.schedule_cron(
@@ -1079,10 +1093,7 @@ class _CardCallbackHandler(BaseHTTPRequestHandler):
             return
         try:
             future = asyncio.run_coroutine_threadsafe(
-                _handlers.handle_handover(
-                    session_id, cwd, model, profile_name, target_user, target_chat,
-                ),
-                _bot_loop,
+                _handlers.handle_handover(session_id, cwd, model, profile_name, target_user, target_chat), _bot_loop
             )
             result = future.result(timeout=15)
             self._respond(200, result)
@@ -1119,45 +1130,35 @@ class _CardCallbackHandler(BaseHTTPRequestHandler):
         supplied_token = str(header.get("token") or "")
         if expected_token and not hmac.compare_digest(supplied_token, expected_token):
             log(bot.profile.name, "http", "warn", "拒绝卡片回调 reason=verification-token")
-            self._respond(200, {
-                "toast": {"type": "warning", "content": "按钮无效或已过期，请重新操作"},
-            })
+            self._respond(200, {"toast": {"type": "warning", "content": "按钮无效或已过期，请重新操作"}})
             return
 
         verified, reason = verify_action_value(
-            value,
-            bot.profile.app_secret,
-            user_id=user_id,
-            message_id=clicked_msg_id,
+            value, bot.profile.app_secret, user_id=user_id, message_id=clicked_msg_id
         )
         context_valid = card_context_matches(user_id, chat_id, callback_chat_id)
-        if (
-            not verified
-            or not context_valid
-            or not card_action_allowed(bot.profile, user_id, chat_id)
-        ):
-            log(bot.profile.name, "http", "warn",
-                f"拒绝卡片回调 user={user_id[:8]}... reason={reason or 'acl'}")
-            self._respond(200, {
-                "toast": {"type": "warning", "content": "按钮无效或已过期，请重新操作"},
-            })
+        if not verified or not context_valid or not card_action_allowed(bot.profile, user_id, chat_id):
+            log(bot.profile.name, "http", "warn", f"拒绝卡片回调 user={user_id[:8]}... reason={reason or 'acl'}")
+            self._respond(200, {"toast": {"type": "warning", "content": "按钮无效或已过期，请重新操作"}})
             return
 
         event_id = str(header.get("event_id") or "")
         if not claim_event(bot.profile.name, event_id):
-            self._respond(200, {
-                "toast": {"type": "info", "content": "该操作已处理"},
-            })
+            self._respond(200, {"toast": {"type": "info", "content": "该操作已处理"}})
             return
 
-        log(bot.profile.name, "http", "info",
-            f"卡片回调 user={user_id[:8]}... action={action_type or 'reply'}")
+        log(bot.profile.name, "http", "info", f"卡片回调 user={user_id[:8]}... action={action_type or 'reply'}")
 
         ext_handler = getattr(_handlers, "card_action_ext", None)
         if ext_handler is not None:
             ext = ext_handler(
-                bot, action_type, value, user_id=user_id, chat_id=chat_id,
-                clicked_msg_id=clicked_msg_id, option=str(action.get("option") or ""),
+                bot,
+                action_type,
+                value,
+                user_id=user_id,
+                chat_id=chat_id,
+                clicked_msg_id=clicked_msg_id,
+                option=str(action.get("option") or ""),
                 form_value=action.get("form_value") if isinstance(action.get("form_value"), dict) else {},
             )
             if ext is not None:
@@ -1174,6 +1175,7 @@ class _CardCallbackHandler(BaseHTTPRequestHandler):
             if cmd_text:
                 _submit(_handlers.handle_menu_command(bot, user_id, chat_id, cmd_text, clicked_msg_id))
             from commands import run_cmd_toast
+
             toast_content = run_cmd_toast(cmd_text)
             self._respond(200, {"toast": {"type": "info", "content": toast_content}})
         elif action_type == "switch_usage":
@@ -1181,8 +1183,8 @@ class _CardCallbackHandler(BaseHTTPRequestHandler):
             if name:
                 _submit(_handlers.handle_switch_usage(bot, user_id, chat_id, name, clicked_msg_id))
             from commands import switch_target_label
-            self._respond(200, {"toast": {"type": "info",
-                                          "content": f"正在切换到 {switch_target_label(name)}…"}})
+
+            self._respond(200, {"toast": {"type": "info", "content": f"正在切换到 {switch_target_label(name)}…"}})
         elif action_type == "resume_session":
             sid = value.get("sid", "")
             if sid:
@@ -1197,8 +1199,8 @@ class _CardCallbackHandler(BaseHTTPRequestHandler):
     def _respond(self, code: int, data: dict):
         body = json.dumps(data).encode()
         self.send_response(code)
-        self.send_header('Content-Type', 'application/json')
-        self.send_header('Content-Length', str(len(body)))
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
 
@@ -1215,11 +1217,12 @@ class _ControlRequestHandler(_CardCallbackHandler):
 
 # ── 启动 ─────────────────────────────────────────────────────
 
+
 def start_callback_server(port: int) -> ThreadingHTTPServer:
     """启动公网 callback listener；除 POST /callback（及旧 `/`）外全 404。"""
     if _handlers is None:
         raise RuntimeError("call http_server.configure(...) before start_callback_server")
-    server = ThreadingHTTPServer(('0.0.0.0', port), _CardCallbackHandler)
+    server = ThreadingHTTPServer(("0.0.0.0", port), _CardCallbackHandler)
     server.daemon_threads = True
     t = threading.Thread(target=server.serve_forever, daemon=True, name="http-callback")
     t.start()
@@ -1232,7 +1235,7 @@ def start_control_server(port: int) -> ThreadingHTTPServer:
         raise RuntimeError("call http_server.configure(...) before start_control_server")
     if not _control_token:
         raise RuntimeError("control token must be configured before start_control_server")
-    server = ThreadingHTTPServer(('127.0.0.1', port), _ControlRequestHandler)
+    server = ThreadingHTTPServer(("127.0.0.1", port), _ControlRequestHandler)
     server.daemon_threads = True
     t = threading.Thread(target=server.serve_forever, daemon=True, name="http-control")
     t.start()
@@ -1271,6 +1274,7 @@ def start_ngrok(port: int) -> str | None:
     # 卡片回调早就走 WS 长连接了，ngrok 只是老的 HTTP 回调兜底。机器上根本没装时
     # 别每次启动都 Popen 一把再报 warn（服务器上每次重启一条，纯噪音）。
     import shutil
+
     if not shutil.which("ngrok"):
         log("global", "ngrok", "info", "未安装 ngrok，跳过（卡片回调走 WS 长连接）")
         return None
@@ -1278,15 +1282,9 @@ def start_ngrok(port: int) -> str | None:
     try:
         ngrok_domain = os.environ.get("NGROK_DOMAIN", "")
         ngrok_cmd = (
-            ["ngrok", "http", "--url", ngrok_domain, str(port)]
-            if ngrok_domain else
-            ["ngrok", "http", str(port)]
+            ["ngrok", "http", "--url", ngrok_domain, str(port)] if ngrok_domain else ["ngrok", "http", str(port)]
         )
-        subprocess.Popen(
-            ngrok_cmd,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
+        subprocess.Popen(ngrok_cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         time.sleep(3)
         with urllib.request.urlopen("http://127.0.0.1:4040/api/tunnels", timeout=5) as r:
             tunnels = json.loads(r.read())

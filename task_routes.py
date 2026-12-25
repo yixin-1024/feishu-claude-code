@@ -32,17 +32,21 @@ def get(chat_id: str, thread_id: str) -> dict | None:
         record = _load().get(f"{chat_id}:{thread_id}")
         if record is None:
             return None
-        if not isinstance(record, dict) or any(
-            not isinstance(record.get(k), str) or not record[k]
-            for k in ("chat_id", "thread_id", "profile", "user_id", "anchor")
-        ) or record["chat_id"] != chat_id or thread_id not in (record["thread_id"], record["anchor"]):
+        if (
+            not isinstance(record, dict)
+            or any(
+                not isinstance(record.get(k), str) or not record[k]
+                for k in ("chat_id", "thread_id", "profile", "user_id", "anchor")
+            )
+            or record["chat_id"] != chat_id
+            or thread_id not in (record["thread_id"], record["anchor"])
+        ):
             raise ValueError("invalid task ownership record")
         return dict(record)
 
 
 def bind(*, chat_id: str, thread_id: str, profile: str, user_id: str, anchor: str) -> dict:
-    record = {"chat_id": chat_id, "thread_id": thread_id, "profile": profile,
-                  "user_id": user_id, "anchor": anchor}
+    record = {"chat_id": chat_id, "thread_id": thread_id, "profile": profile, "user_id": user_id, "anchor": anchor}
     if any(not isinstance(v, str) or not v for v in record.values()):
         raise ValueError("incomplete task ownership")
     with _LOCK:
@@ -51,10 +55,12 @@ def bind(*, chat_id: str, thread_id: str, profile: str, user_id: str, anchor: st
         keys = {f"{chat_id}:{thread_id}", f"{chat_id}:{anchor}"}
         for key in keys:
             existing = data.get(key)
-            canonicalizing = (isinstance(existing, dict)
-                              and existing.get("thread_id") == anchor
-                              and thread_id.startswith("omt_")
-                              and {**existing, "thread_id": thread_id} == record)
+            canonicalizing = (
+                isinstance(existing, dict)
+                and existing.get("thread_id") == anchor
+                and thread_id.startswith("omt_")
+                and {**existing, "thread_id": thread_id} == record
+            )
             if existing is not None and existing != record and not canonicalizing:
                 raise ValueError("conflicting task ownership")
         for key in keys:

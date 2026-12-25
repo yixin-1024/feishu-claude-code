@@ -16,6 +16,7 @@
   对方在隔离空间，它的过程不能带出去。
 - agy（会话在 SQLite 库里、内容是 protobuf）、grok / qoder / kiro 等后端暂不支持，跳过。
 """
+
 from __future__ import annotations
 
 import glob
@@ -53,7 +54,7 @@ class PeerSession:
     profile: str
     runner: str
     session_id: str
-    source: str                 # 原始会话记录文件
+    source: str  # 原始会话记录文件
     mtime: float
     model: str = ""
     cwd: str = ""
@@ -86,8 +87,10 @@ class DigestStats:
 
 # ── 找原始记录 ─────────────────────────────────────────────────────────
 
-def locate_source(runner: str, session_id: str, *, claude_home: str = "",
-                  codex_home: str = "", pi_dir: str = "") -> str:
+
+def locate_source(
+    runner: str, session_id: str, *, claude_home: str = "", codex_home: str = "", pi_dir: str = ""
+) -> str:
     """会话 id → 原始会话记录路径；找不到返回空串。"""
     sid = (session_id or "").strip()
     if not sid or not re.fullmatch(r"[A-Za-z0-9._-]+", sid):
@@ -109,6 +112,7 @@ def locate_source(runner: str, session_id: str, *, claude_home: str = "",
         if not pi_dir:
             try:
                 import pi_runner
+
                 pi_dir = pi_runner.session_dir()
             except Exception:
                 pi_dir = os.path.expanduser("~/.feishu-claude/pi-sessions")
@@ -139,15 +143,16 @@ def _codex_parent(meta: dict) -> str:
     return parent
 
 
-def codex_children(parent_path: str, session_id: str, *, max_days: int = 7,
-                   max_depth: int = 3) -> list[tuple[str, str, str, int]]:
+def codex_children(
+    parent_path: str, session_id: str, *, max_days: int = 7, max_depth: int = 3
+) -> list[tuple[str, str, str, int]]:
     """codex 子 agent 各有自己的 rollout（payload.parent_thread_id 指回父会话），父会话里
     只剩加密的来往消息。按父会话日期往后几天的目录找；子 agent 再派的孙 agent 也一起找。
 
     返回 [(路径, agent_path, 昵称, subagent_history_start_ordinal)]，按开始时间排。
     子 rollout 开头会把父会话历史重放一遍，ordinal 小于 start 的那段要跳过。
     """
-    day_dir = os.path.dirname(parent_path)                  # …/sessions/YYYY/MM/DD
+    day_dir = os.path.dirname(parent_path)  # …/sessions/YYYY/MM/DD
     root = os.path.dirname(os.path.dirname(os.path.dirname(day_dir)))
     try:
         start = datetime.strptime("/".join(day_dir.split(os.sep)[-3:]), "%Y/%m/%d")
@@ -158,8 +163,9 @@ def codex_children(parent_path: str, session_id: str, *, max_days: int = 7,
     for i in range(max_days + 1):
         d = os.path.join(root, (start + timedelta(days=i)).strftime("%Y/%m/%d"))
         if os.path.isdir(d):
-            candidates += [os.path.join(d, n) for n in os.listdir(d)
-                           if n.startswith("rollout-") and n.endswith(".jsonl")]
+            candidates += [
+                os.path.join(d, n) for n in os.listdir(d) if n.startswith("rollout-") and n.endswith(".jsonl")
+            ]
     metas = {}
     for path in candidates:
         if path == parent_path:
@@ -174,19 +180,26 @@ def codex_children(parent_path: str, session_id: str, *, max_days: int = 7,
             metas[path] = meta
     out, frontier = [], {session_id}
     for _ in range(max_depth):
-        found = [(p, m) for p, m in metas.items() if _codex_parent(m) in frontier
-                 and p not in {o[0] for o in out}]
+        found = [(p, m) for p, m in metas.items() if _codex_parent(m) in frontier and p not in {o[0] for o in out}]
         if not found:
             break
         for p, m in found:
-            out.append((p, m.get("agent_path") or "", m.get("agent_nickname") or "",
-                        int(m.get("subagent_history_start_ordinal") or 0), m.get("timestamp") or ""))
+            out.append(
+                (
+                    p,
+                    m.get("agent_path") or "",
+                    m.get("agent_nickname") or "",
+                    int(m.get("subagent_history_start_ordinal") or 0),
+                    m.get("timestamp") or "",
+                )
+            )
         frontier = {m["id"] for _, m in found}
     out.sort(key=lambda o: o[4])
     return [o[:4] for o in out]
 
 
 # ── 整理成可读稿 ────────────────────────────────────────────────────────
+
 
 def _clip(text: str, limit: int) -> str:
     text = text or ""
@@ -200,8 +213,7 @@ def _clip_output(text: str) -> str:
     if len(text) <= _TOOL_OUTPUT_HEAD + _TOOL_OUTPUT_TAIL + 200:
         return text
     cut = len(text) - _TOOL_OUTPUT_HEAD - _TOOL_OUTPUT_TAIL
-    return (f"{text[:_TOOL_OUTPUT_HEAD]}\n…（中间省略 {cut} 字）…\n"
-            f"{text[-_TOOL_OUTPUT_TAIL:]}")
+    return f"{text[:_TOOL_OUTPUT_HEAD]}\n…（中间省略 {cut} 字）…\n{text[-_TOOL_OUTPUT_TAIL:]}"
 
 
 def _user_said(text: str) -> str:
@@ -274,8 +286,12 @@ class _Out:
             return
         self.stats.turns += 1
         self.mark_ts(ts)
-        self.lines += [f"\n## 第 {self.stats.turns} 轮 · 用户 / 触发 {ts}".rstrip(), "",
-                       _clip(_user_said(text), _PROMPT_CHARS), ""]
+        self.lines += [
+            f"\n## 第 {self.stats.turns} 轮 · 用户 / 触发 {ts}".rstrip(),
+            "",
+            _clip(_user_said(text), _PROMPT_CHARS),
+            "",
+        ]
 
     def said(self, ts: str, text: str, who: str = "它说"):
         text = (text or "").strip()
@@ -317,8 +333,13 @@ def _iter_jsonl(path: str) -> Iterable[dict]:
                 yield obj
 
 
-_CODEX_SKIP_USER = ("# AGENTS.md instructions", "<environment_context>", "<user_instructions>",
-                    "<permissions instructions>", "<skills_instructions>")
+_CODEX_SKIP_USER = (
+    "# AGENTS.md instructions",
+    "<environment_context>",
+    "<user_instructions>",
+    "<permissions instructions>",
+    "<skills_instructions>",
+)
 
 
 def _render_codex(path: str, out: _Out, min_ordinal: int = 0) -> None:
@@ -349,8 +370,11 @@ def _render_codex(path: str, out: _Out, min_ordinal: int = 0) -> None:
             name = p.get("name") or kind
             if p.get("namespace"):
                 name = f"{p['namespace']}.{name}"
-            args = p.get("input") if kind == "custom_tool_call" else (
-                p.get("arguments") if kind == "function_call" else _jsonish(p.get("action")))
+            args = (
+                p.get("input")
+                if kind == "custom_tool_call"
+                else (p.get("arguments") if kind == "function_call" else _jsonish(p.get("action")))
+            )
             out.call(ts, name, _jsonish(args))
         elif kind in ("custom_tool_call_output", "function_call_output", "local_shell_call_output"):
             o = p.get("output")
@@ -361,8 +385,7 @@ def _render_codex(path: str, out: _Out, min_ordinal: int = 0) -> None:
             who = f"子 agent 消息 {p.get('author', '?')} → {p.get('recipient', '?')}"
             out.said(ts, _texts(p.get("content")), who)
         elif kind == "reasoning":
-            summary = "\n".join(s.get("text", "") for s in p.get("summary") or []
-                                if isinstance(s, dict))
+            summary = "\n".join(s.get("text", "") for s in p.get("summary") or [] if isinstance(s, dict))
             if summary.strip():
                 out.said(ts, summary, "思路摘要")
 
@@ -390,8 +413,7 @@ def _render_claude(path: str, out: _Out) -> None:
                     continue
                 if item.get("type") == "tool_result":
                     c = item.get("content")
-                    out.result(_texts(c) if isinstance(c, list) else str(c or ""),
-                               error=bool(item.get("is_error")))
+                    out.result(_texts(c) if isinstance(c, list) else str(c or ""), error=bool(item.get("is_error")))
                 elif item.get("type") == "text":
                     texts.append(item.get("text") or "")
             if texts:
@@ -427,8 +449,7 @@ def _render_pi(path: str, out: _Out) -> None:
                     if item.get("type") == "text":
                         out.said(ts, item.get("text") or "")
                     elif item.get("type") in ("toolCall", "tool_use", "toolUse"):
-                        out.call(ts, item.get("name") or "tool",
-                                 _jsonish(item.get("arguments", item.get("input"))))
+                        out.call(ts, item.get("name") or "tool", _jsonish(item.get("arguments", item.get("input"))))
         elif role == "toolResult":
             out.result(_texts(content), error=bool(msg.get("isError")))
 
@@ -464,22 +485,30 @@ def render_digest(peer: PeerSession, dest: str) -> DigestStats:
             continue
         child_calls += sub.stats.tool_calls
         name = f"`{agent_path}`" + (f"（{nickname}）" if nickname else "")
-        child_lines += ["", "---", "", f"# 子 agent {name}", "",
-                        f"- 原始记录：`{path}`", f"- {sub.stats.first_ts or '?'} → "
-                        f"{sub.stats.last_ts or '?'}，{sub.stats.tool_calls} 次工具调用", ""]
+        child_lines += [
+            "",
+            "---",
+            "",
+            f"# 子 agent {name}",
+            "",
+            f"- 原始记录：`{path}`",
+            f"- {sub.stats.first_ts or '?'} → {sub.stats.last_ts or '?'}，{sub.stats.tool_calls} 次工具调用",
+            "",
+        ]
         child_lines += sub.lines
     head = [
         f"# {peer.label} 在本话题的工作过程",
         "",
         f"- 会话：`{peer.session_id}`" + ("" if peer.is_current else "（它后来 /new 过，这是旧会话）"),
         f"- 工作目录：`{peer.cwd}`" if peer.cwd else "",
-        f"- 时间：{st.first_ts or '?'} → {st.last_ts or '?'}（北京时间），{st.turns} 轮，"
-        f"{st.tool_calls} 次工具调用",
-        (f"- 它派过 {len(peer.children)} 个子 agent（{child_calls} 次工具调用），"
-         "各自的过程附在文末" if peer.children else ""),
+        f"- 时间：{st.first_ts or '?'} → {st.last_ts or '?'}（北京时间），{st.turns} 轮，{st.tool_calls} 次工具调用",
+        (
+            f"- 它派过 {len(peer.children)} 个子 agent（{child_calls} 次工具调用），各自的过程附在文末"
+            if peer.children
+            else ""
+        ),
         f"- 原始记录：`{peer.source}`",
-        "- 这是整理稿：长的工具输出 / 提示词截断过，内部推理没有收录。"
-        "要看某次调用的完整输出，去原始记录里搜那段命令。",
+        "- 这是整理稿：长的工具输出 / 提示词截断过，内部推理没有收录。要看某次调用的完整输出，去原始记录里搜那段命令。",
         "",
         "---",
     ]
@@ -531,7 +560,7 @@ def prune(base: str | None = None, keep_days: int = _KEEP_DAYS) -> None:
                         os.remove(path)
                 except OSError:
                     pass
-            os.rmdir(d)          # 只删空目录
+            os.rmdir(d)  # 只删空目录
         except OSError:
             pass
         finally:
@@ -539,6 +568,7 @@ def prune(base: str | None = None, keep_days: int = _KEEP_DAYS) -> None:
 
 
 # ── 给接手 bot 的提示词 ────────────────────────────────────────────────
+
 
 def _size(n: int) -> str:
     return f"{n / 1024 / 1024:.1f}MB" if n >= 1024 * 1024 else f"{max(1, n // 1024)}KB"
@@ -548,8 +578,11 @@ def build_block(items: list[tuple[PeerSession, str, int]], fresh: bool) -> str:
     """items：(peer, 整理稿路径, 字节数)。fresh=本会话第一次开工。"""
     if not items:
         return ""
-    head = ("【本话题里其他 bot 的工作过程（完整记录，不只是它发出来的结论）】" if fresh
-            else "【本话题里其他 bot 自你上次回复后又干了活（完整记录已更新）】")
+    head = (
+        "【本话题里其他 bot 的工作过程（完整记录，不只是它发出来的结论）】"
+        if fresh
+        else "【本话题里其他 bot 自你上次回复后又干了活（完整记录已更新）】"
+    )
     lines = [head]
     for peer, path, size in items:
         when = datetime.fromtimestamp(peer.mtime, tz=_BJ).strftime("%m-%d %H:%M")
@@ -594,9 +627,15 @@ def snapshot(chat_id: str, self_profile: str, bots: Iterable) -> list[tuple]:
     return out
 
 
-def collect(chat_id: str, snapshots: list[tuple], *, self_cwd: str = "",
-            seen: dict | None = None, fresh: bool = False,
-            base: str | None = None) -> tuple[str, dict]:
+def collect(
+    chat_id: str,
+    snapshots: list[tuple],
+    *,
+    self_cwd: str = "",
+    seen: dict | None = None,
+    fresh: bool = False,
+    base: str | None = None,
+) -> tuple[str, dict]:
     """snapshot() 的结果 → (提示词块, 更新后的 peer_seen)。
 
     要读几 MB 的 jsonl、写整理稿，dispatcher 放到线程里跑。
@@ -610,10 +649,10 @@ def collect(chat_id: str, snapshots: list[tuple], *, self_cwd: str = "",
     for prof, profile, entries in snapshots:
         cur_cwd = next((e.get("cwd") for e in entries if e.get("is_current")), "") or ""
         claude_home = ""
-        if profile is not None and any((e.get("runner") or "").lower() == "claude"
-                                       for e in entries):
+        if profile is not None and any((e.get("runner") or "").lower() == "claude" for e in entries):
             try:
                 from agent_runner import claude_context_dir
+
                 claude_home = claude_context_dir(profile)
             except Exception:
                 claude_home = ""
@@ -630,10 +669,16 @@ def collect(chat_id: str, snapshots: list[tuple], *, self_cwd: str = "",
             children = codex_children(src, e["session_id"]) if runner == "codex" else []
             mtime = max([os.path.getmtime(src)] + [os.path.getmtime(c[0]) for c in children])
             peer = PeerSession(
-                profile=prof, runner=runner, session_id=e["session_id"], source=src,
-                mtime=mtime, model=e.get("model") or "", cwd=cwd,
+                profile=prof,
+                runner=runner,
+                session_id=e["session_id"],
+                source=src,
+                mtime=mtime,
+                model=e.get("model") or "",
+                cwd=cwd,
                 started_at=e.get("started_at") or "",
-                preview=(e.get("preview") or "")[:40], is_current=bool(e.get("is_current")),
+                preview=(e.get("preview") or "")[:40],
+                is_current=bool(e.get("is_current")),
                 children=children,
             )
             if not fresh and seen.get(peer.key, 0) >= mtime:

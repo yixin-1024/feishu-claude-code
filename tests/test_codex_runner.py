@@ -52,14 +52,16 @@ class FakeProc:
 
 def test_run_codex_parses_thread_and_streams(monkeypatch):
     captured = {}
-    proc = FakeProc([
-        b'{"type":"thread.started","thread_id":"thread_123"}\n',
-        b'{"type":"item.started","item":{"type":"command_execution","command":"/bin/zsh -lc pwd","status":"in_progress"}}\n',
-        b'{"type":"item.completed","item":{"type":"command_execution","command":"/bin/zsh -lc pwd","aggregated_output":"/tmp\\n","exit_code":0,"status":"completed"}}\n',
-        b'{"type":"item.delta","delta":"hello"}\n',
-        b'{"type":"item.completed","item":{"type":"agent_message","text":"hello world"}}\n',
-        b'{"type":"turn.completed","usage":{"input_tokens":100,"cached_input_tokens":40,"output_tokens":5,"reasoning_output_tokens":0}}\n',
-    ])
+    proc = FakeProc(
+        [
+            b'{"type":"thread.started","thread_id":"thread_123"}\n',
+            b'{"type":"item.started","item":{"type":"command_execution","command":"/bin/zsh -lc pwd","status":"in_progress"}}\n',
+            b'{"type":"item.completed","item":{"type":"command_execution","command":"/bin/zsh -lc pwd","aggregated_output":"/tmp\\n","exit_code":0,"status":"completed"}}\n',
+            b'{"type":"item.delta","delta":"hello"}\n',
+            b'{"type":"item.completed","item":{"type":"agent_message","text":"hello world"}}\n',
+            b'{"type":"turn.completed","usage":{"input_tokens":100,"cached_input_tokens":40,"output_tokens":5,"reasoning_output_tokens":0}}\n',
+        ]
+    )
 
     async def fake_exec(*args, **kwargs):
         captured["cmd"] = list(args)
@@ -83,25 +85,25 @@ def test_run_codex_parses_thread_and_streams(monkeypatch):
     def on_usage(usage):
         usages.append(usage)
 
-    text, sid, fallback = asyncio.run(run_codex(
-        "hi",
-        session_id="old_thread",
-        model="gpt-5.1-codex-max",
-        cwd="/tmp",
-        codex_bin="/bin/codex",
-        on_text_chunk=on_chunk,
-        on_tool_use=on_tool,
-        on_usage=on_usage,
-    ))
+    text, sid, fallback = asyncio.run(
+        run_codex(
+            "hi",
+            session_id="old_thread",
+            model="gpt-5.1-codex-max",
+            cwd="/tmp",
+            codex_bin="/bin/codex",
+            on_text_chunk=on_chunk,
+            on_tool_use=on_tool,
+            on_usage=on_usage,
+        )
+    )
 
     assert text == "hello world"
     assert sid == "thread_123"
     assert fallback is False
     assert captured["cwd"] == "/tmp"
     cmd = captured["cmd"]
-    assert cmd[:8] == [
-        "/bin/codex", "-s", "danger-full-access", "-a", "never", "exec", "resume", "--json",
-    ]
+    assert cmd[:8] == ["/bin/codex", "-s", "danger-full-access", "-a", "never", "exec", "resume", "--json"]
     assert "-m" in cmd
     assert cmd[cmd.index("-m") + 1] == "gpt-5.1-codex-max"
     assert "--json" in cmd
@@ -111,19 +113,12 @@ def test_run_codex_parses_thread_and_streams(monkeypatch):
     assert tools[-1][0] == "bash"
     assert tools[-1][1]["command"] == "/bin/zsh -lc pwd"
     assert tools[-1][1]["exit_code"] == 0
-    assert usages[-1] == {
-        "input_tokens": 100,
-        "_cached_input_tokens": 40,
-        "output_tokens": 5,
-    }
+    assert usages[-1] == {"input_tokens": 100, "_cached_input_tokens": 40, "output_tokens": 5}
 
 
 def test_run_codex_prepends_system_prompt(monkeypatch):
     captured = {}
-    proc = FakeProc([
-        b'{"type":"thread.started","thread_id":"thread_1"}\n',
-        b'{"type":"turn.completed","text":"ok"}\n',
-    ])
+    proc = FakeProc([b'{"type":"thread.started","thread_id":"thread_1"}\n', b'{"type":"turn.completed","text":"ok"}\n'])
 
     async def fake_exec(*args, **kwargs):
         captured["cmd"] = list(args)
@@ -132,11 +127,7 @@ def test_run_codex_prepends_system_prompt(monkeypatch):
     monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec)
     monkeypatch.setenv("CODEX_AUTO_CONTINUE", "0")
 
-    text, sid, _ = asyncio.run(run_codex(
-        "user message",
-        append_system_prompt="system block",
-        codex_bin="/bin/codex",
-    ))
+    text, sid, _ = asyncio.run(run_codex("user message", append_system_prompt="system block", codex_bin="/bin/codex"))
 
     assert text == "ok"
     assert sid == "thread_1"
@@ -145,10 +136,7 @@ def test_run_codex_prepends_system_prompt(monkeypatch):
 
 def test_run_codex_injects_cc_lark_mcp(monkeypatch):
     captured = {}
-    proc = FakeProc([
-        b'{"type":"thread.started","thread_id":"thread_1"}\n',
-        b'{"type":"turn.completed","text":"ok"}\n',
-    ])
+    proc = FakeProc([b'{"type":"thread.started","thread_id":"thread_1"}\n', b'{"type":"turn.completed","text":"ok"}\n'])
 
     async def fake_exec(*args, **kwargs):
         captured["cmd"] = list(args)
@@ -158,27 +146,25 @@ def test_run_codex_injects_cc_lark_mcp(monkeypatch):
     monkeypatch.setenv("CC_LARK_ALLOW_WAKE", "0")
     monkeypatch.setenv("CODEX_AUTO_CONTINUE", "0")
 
-    text, sid, _ = asyncio.run(run_codex(
-        "hi",
-        codex_bin="/bin/codex",
-        extra_env={
-            "CC_LARK_CHAT_ID": "oc_1",
-            "CC_LARK_THREAD_ID": "omt_1",
-            "CC_LARK_MESSAGE_ID": "om_1",
-            "CC_LARK_CONTROL_PORT": "9982",
-            "CC_LARK_CONTROL_TOKEN": "secret-token",
-            "NOT_CC_LARK": "ignored",
-        },
-    ))
+    text, sid, _ = asyncio.run(
+        run_codex(
+            "hi",
+            codex_bin="/bin/codex",
+            extra_env={
+                "CC_LARK_CHAT_ID": "oc_1",
+                "CC_LARK_THREAD_ID": "omt_1",
+                "CC_LARK_MESSAGE_ID": "om_1",
+                "CC_LARK_CONTROL_PORT": "9982",
+                "CC_LARK_CONTROL_TOKEN": "secret-token",
+                "NOT_CC_LARK": "ignored",
+            },
+        )
+    )
 
     assert text == "ok"
     assert sid == "thread_1"
     cmd = captured["cmd"]
-    config = {
-        cmd[i + 1].split("=", 1)[0]: cmd[i + 1].split("=", 1)[1]
-        for i, value in enumerate(cmd)
-        if value == "-c"
-    }
+    config = {cmd[i + 1].split("=", 1)[0]: cmd[i + 1].split("=", 1)[1] for i, value in enumerate(cmd) if value == "-c"}
     assert config["mcp_servers.cc-lark.command"].startswith('"')
     assert config["mcp_servers.cc-lark.args"].endswith('cc_mcp_server.py"]')
     assert config["mcp_servers.cc-lark.env.CC_LARK_CHAT_ID"] == '"oc_1"'
@@ -194,10 +180,7 @@ def test_run_codex_injects_cc_lark_mcp(monkeypatch):
 
 def test_run_codex_skips_cc_lark_mcp_without_thread(monkeypatch):
     captured = {}
-    proc = FakeProc([
-        b'{"type":"thread.started","thread_id":"thread_1"}\n',
-        b'{"type":"turn.completed","text":"ok"}\n',
-    ])
+    proc = FakeProc([b'{"type":"thread.started","thread_id":"thread_1"}\n', b'{"type":"turn.completed","text":"ok"}\n'])
 
     async def fake_exec(*args, **kwargs):
         captured["cmd"] = list(args)
@@ -205,11 +188,7 @@ def test_run_codex_skips_cc_lark_mcp_without_thread(monkeypatch):
 
     monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec)
 
-    asyncio.run(run_codex(
-        "hi",
-        codex_bin="/bin/codex",
-        extra_env={"CC_LARK_CHAT_ID": "oc_1"},
-    ))
+    asyncio.run(run_codex("hi", codex_bin="/bin/codex", extra_env={"CC_LARK_CHAT_ID": "oc_1"}))
 
     assert not any("mcp_servers.cc-lark" in item for item in captured["cmd"])
 
@@ -217,12 +196,15 @@ def test_run_codex_skips_cc_lark_mcp_without_thread(monkeypatch):
 def test_run_codex_surfaces_usage_limit_error(monkeypatch):
     """codex 命中用量限制时以 stdout JSON error 事件报出、且 returncode=0；
     runner 必须把这条真因抛出来，而不是让无害的 stdin 横幅冒充报错。"""
-    proc = FakeProc([
-        b'{"type":"thread.started","thread_id":"thread_x"}\n',
-        b'{"type":"turn.started"}\n',
-        b'{"type":"error","message":"You\'ve hit your usage limit. Visit https://chatgpt.com/codex/settings/usage to purchase more credits or try again at Jul 26th, 2026 11:01 PM."}\n',
-        b'{"type":"turn.failed","error":{"message":"You\'ve hit your usage limit."}}\n',
-    ], returncode=0)
+    proc = FakeProc(
+        [
+            b'{"type":"thread.started","thread_id":"thread_x"}\n',
+            b'{"type":"turn.started"}\n',
+            b'{"type":"error","message":"You\'ve hit your usage limit. Visit https://chatgpt.com/codex/settings/usage to purchase more credits or try again at Jul 26th, 2026 11:01 PM."}\n',
+            b'{"type":"turn.failed","error":{"message":"You\'ve hit your usage limit."}}\n',
+        ],
+        returncode=0,
+    )
 
     async def fake_exec(*args, **kwargs):
         return proc
@@ -264,11 +246,9 @@ def test_auto_continue_honors_manual_stop_between_passes(monkeypatch):
     monkeypatch.setenv("CODEX_AUTO_CONTINUE", "1")
     monkeypatch.setattr(codex_runner, "_run_codex_once", fake_once)
 
-    text, sid, fallback = asyncio.run(run_codex(
-        "do work",
-        should_stop=lambda: stopped["value"],
-        on_text_chunk=chunks.append,
-    ))
+    text, sid, fallback = asyncio.run(
+        run_codex("do work", should_stop=lambda: stopped["value"], on_text_chunk=chunks.append)
+    )
 
     assert (text, sid, fallback) == ("partial result", "thread_stop", False)
     assert calls == [("do work", None)]
@@ -291,11 +271,9 @@ def test_auto_continue_does_not_spawn_if_stop_arrives_during_boundary(monkeypatc
     monkeypatch.setenv("CODEX_AUTO_CONTINUE", "1")
     monkeypatch.setattr(codex_runner, "_run_codex_once", fake_once)
 
-    text, sid, fallback = asyncio.run(run_codex(
-        "do work",
-        should_stop=lambda: stopped["value"],
-        on_text_chunk=on_chunk,
-    ))
+    text, sid, fallback = asyncio.run(
+        run_codex("do work", should_stop=lambda: stopped["value"], on_text_chunk=on_chunk)
+    )
 
     assert (text, sid, fallback) == ("partial result", "thread_stop", False)
     assert calls == [("do work", None)]

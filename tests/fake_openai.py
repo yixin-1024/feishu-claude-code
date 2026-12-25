@@ -31,8 +31,15 @@ class _Handler(BaseHTTPRequestHandler):
         self.wfile.flush()
 
     def _chunk(self, delta, finish=None):
-        self._event({"id": "x", "object": "chat.completion.chunk", "created": 1, "model": "m",
-                     "choices": [{"index": 0, "delta": delta, "finish_reason": finish}]})
+        self._event(
+            {
+                "id": "x",
+                "object": "chat.completion.chunk",
+                "created": 1,
+                "model": "m",
+                "choices": [{"index": 0, "delta": delta, "finish_reason": finish}],
+            }
+        )
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
@@ -55,9 +62,21 @@ class _Handler(BaseHTTPRequestHandler):
         run, slow = re.search(r"RUN:(.+)", last), re.search(r"SLOW:([\d.]+)", last)
         try:
             if run and not after_tool:
-                self._chunk({"tool_calls": [{
-                    "index": 0, "id": f"call_{len(self.server.requests)}", "type": "function",
-                    "function": {"name": "bash", "arguments": json.dumps({"command": run.group(1).strip()})}}]})
+                self._chunk(
+                    {
+                        "tool_calls": [
+                            {
+                                "index": 0,
+                                "id": f"call_{len(self.server.requests)}",
+                                "type": "function",
+                                "function": {
+                                    "name": "bash",
+                                    "arguments": json.dumps({"command": run.group(1).strip()}),
+                                },
+                            }
+                        ]
+                    }
+                )
                 self._chunk({}, "tool_calls")
             else:
                 for i in range(int(float(slow.group(1)) * 20) if slow and not after_tool else 0):
@@ -65,8 +84,16 @@ class _Handler(BaseHTTPRequestHandler):
                     time.sleep(0.05)
                 self._chunk({"content": f"ECHO[{last}]"})
                 self._chunk({}, "stop")
-            self._event({"id": "x", "object": "chat.completion.chunk", "created": 1, "model": "m", "choices": [],
-                         "usage": {"prompt_tokens": 100, "completion_tokens": 20, "total_tokens": 120}})
+            self._event(
+                {
+                    "id": "x",
+                    "object": "chat.completion.chunk",
+                    "created": 1,
+                    "model": "m",
+                    "choices": [],
+                    "usage": {"prompt_tokens": 100, "completion_tokens": 20, "total_tokens": 120},
+                }
+            )
             self._event("[DONE]")
             self.wfile.write(b"0\r\n\r\n")
         except (BrokenPipeError, ConnectionResetError):

@@ -50,6 +50,7 @@ def exception(profile: str, module: str, msg: str) -> None:
     """带 traceback 的 error。"""
     log(profile, module, "error", msg)
     import traceback
+
     traceback.print_exc(file=sys.stdout)
     sys.stdout.flush()
 
@@ -60,6 +61,7 @@ def exception(profile: str, module: str, msg: str) -> None:
 # 行首是 "[" 但不是 "[20xx-"（log() 自带）也不是 "[Lark]"（SDK 自带）的，补一个 "[时间] "。
 # 多行消息的续行（行首不是 "["）原样输出，不打乱 grep -A 的阅读习惯。
 
+
 class _TimestampStdout:
     def __init__(self, raw):
         self._raw = raw
@@ -67,8 +69,7 @@ class _TimestampStdout:
 
     @staticmethod
     def _needs_ts(line: str) -> bool:
-        return (line.startswith("[") and not line.startswith("[20")
-                and not line.startswith("[Lark]"))
+        return line.startswith("[") and not line.startswith("[20") and not line.startswith("[Lark]")
 
     def write(self, s):
         if not s:

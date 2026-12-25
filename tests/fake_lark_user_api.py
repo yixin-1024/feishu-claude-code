@@ -18,7 +18,7 @@ class FakeLarkUserApi:
         self.thread_messages = thread_messages or []
         self.owner = owner
         # 调用记录
-        self.replies: list[tuple[str, str, bool]] = []   # (anchor, text, in_thread)
+        self.replies: list[tuple[str, str, bool]] = []  # (anchor, text, in_thread)
         self.downloads: list[tuple[str, str, str]] = []  # (message_id, key, kind)
         self.raw_calls: list[list[str]] = []
         # 故障注入

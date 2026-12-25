@@ -23,16 +23,15 @@ import dispatcher
 from bot_config import Profile
 from bot_instance import BotInstance
 
-_SLOW_PATCH = 0.5   # 模拟 Lark 整卡 PATCH 耗时（实测 850ms），必须 > _PUSH_INTERVAL
+_SLOW_PATCH = 0.5  # 模拟 Lark 整卡 PATCH 耗时（实测 850ms），必须 > _PUSH_INTERVAL
 _DELTAS = 20
-_DELTA_GAP = 0.05   # 模型出字节奏，总计约 1s
+_DELTA_GAP = 0.05  # 模型出字节奏，总计约 1s
 
 
 def _bot(pushes: list) -> BotInstance:
     bot = BotInstance.__new__(BotInstance)
     bot.profile = Profile(
-        name="test", app_id="cli_x", app_secret="s",
-        platform="lark", domain="open.larksuite.com", default_cwd="/tmp",
+        name="test", app_id="cli_x", app_secret="s", platform="lark", domain="open.larksuite.com", default_cwd="/tmp"
     )
     bot.feishu = mock.AsyncMock()
     bot.store = mock.AsyncMock()
@@ -55,8 +54,7 @@ async def test_slow_card_patch_does_not_degrade_to_one_delta_per_frame():
     bot.active_runs.start_run.return_value = active_run
 
     session = mock.Mock(
-        session_id=None, model="opus[1m]", effort=None, cwd="/tmp",
-        permission_mode="bypassPermissions", runner="claude",
+        session_id=None, model="opus[1m]", effort=None, cwd="/tmp", permission_mode="bypassPermissions", runner="claude"
     )
 
     async def fake_run_agent(**kwargs):
@@ -68,8 +66,14 @@ async def test_slow_card_patch_does_not_degrade_to_one_delta_per_frame():
     t0 = time.monotonic()
     with mock.patch.object(dispatcher, "run_agent", fake_run_agent):
         await dispatcher._run_and_display(
-            bot, user_id="u1", chat_id="c1", is_group=True, text="hi",
-            card_msg_id="card_1", session=session, notify_msg_id="msg_1",
+            bot,
+            user_id="u1",
+            chat_id="c1",
+            is_group=True,
+            text="hi",
+            card_msg_id="card_1",
+            session=session,
+            notify_msg_id="msg_1",
         )
     elapsed = time.monotonic() - t0
 

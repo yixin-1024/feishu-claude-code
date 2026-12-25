@@ -46,11 +46,12 @@ from log_util import log
 
 # ── 配置 dataclass ────────────────────────────────────────────
 
+
 @dataclass
 class SourceConfig:
-    kind: str                   # "group" | "dm"
-    chat_id: str = ""           # group 时填
-    user_id: str = ""           # dm 时填（对方 open_id）
+    kind: str  # "group" | "dm"
+    chat_id: str = ""  # group 时填
+    user_id: str = ""  # dm 时填（对方 open_id）
     name: str = ""
 
 
@@ -102,7 +103,7 @@ class InboxConfig:
     feedback_max_age_days: int = 7
 
     # ─── P2: 源群就地处理 ─────────────────────────────────────
-    source_inline_enabled: bool = False        # 默认关，跑稳前手动开
+    source_inline_enabled: bool = False  # 默认关，跑稳前手动开
     source_inline_whitelist: list[str] = field(default_factory=list)
     source_inline_min_confidence: float = 0.85
 
@@ -115,12 +116,14 @@ class InboxConfig:
 
         srcs = []
         for s in raw.get("sources", []) or []:
-            srcs.append(SourceConfig(
-                kind=str(s.get("kind", "")).strip(),
-                chat_id=str(s.get("chat_id", "")).strip(),
-                user_id=str(s.get("user_id", "")).strip(),
-                name=str(s.get("name", "")).strip(),
-            ))
+            srcs.append(
+                SourceConfig(
+                    kind=str(s.get("kind", "")).strip(),
+                    chat_id=str(s.get("chat_id", "")).strip(),
+                    user_id=str(s.get("user_id", "")).strip(),
+                    name=str(s.get("name", "")).strip(),
+                )
+            )
 
         sc = raw.get("short_circuit", {}) or {}
         db = raw.get("debounce", {}) or {}
@@ -176,13 +179,15 @@ class InboxConfig:
 
 # ── 数据类型 ─────────────────────────────────────────────────
 
+
 @dataclass
 class Attachment:
     """从消息里下载到本地的附件（图片/文件/post 内嵌图）。"""
-    kind: str          # image | file | image_post
-    path: str          # 本地绝对路径（下载成功）或空（下载失败）
-    name: str = ""     # 原始文件名（image 没有）
-    error: str = ""    # 下载失败原因
+
+    kind: str  # image | file | image_post
+    path: str  # 本地绝对路径（下载成功）或空（下载失败）
+    name: str = ""  # 原始文件名（image 没有）
+    error: str = ""  # 下载失败原因
 
 
 @dataclass
@@ -203,11 +208,11 @@ class Message:
 class Cluster:
     key: str
     messages: list[Message] = field(default_factory=list)
-    deadline: float = 0.0           # debounce 到点 timestamp（0 = 不调度 / 已调度）
+    deadline: float = 0.0  # debounce 到点 timestamp（0 = 不调度 / 已调度）
     last_dispatched_at: float = 0.0
     dispatched_msg_id: str = ""
-    case_key: str = ""              # judge 抽出的业务键（邮箱 sha1 / 订单号 等）
-    inflight: bool = False          # 防止同 cluster 并发 judge
+    case_key: str = ""  # judge 抽出的业务键（邮箱 sha1 / 订单号 等）
+    inflight: bool = False  # 防止同 cluster 并发 judge
 
 
 @dataclass
@@ -217,12 +222,13 @@ class CaseThread:
     target_chat_id 区分中央派单群 vs 源群就地（P2）—— 同一 case 一旦定了 target
     就一直在那里 follow-up，避免跨群跳。
     """
+
     case_key: str
     anchor_msg_id: str
     first_dispatched_at: float
     last_touched_at: float
-    target_chat_id: str = ""    # 派单去向（dispatch_chat_id 或源群 chat_id）
-    inline: bool = False        # True = 派到源群（P2），False = 派到中央派单群
+    target_chat_id: str = ""  # 派单去向（dispatch_chat_id 或源群 chat_id）
+    inline: bool = False  # True = 派到源群（P2），False = 派到中央派单群
     history: list[dict] = field(default_factory=list)  # [{ts, title, body, action_prompt?}]
 
 
@@ -234,9 +240,9 @@ _bot_loop: asyncio.AbstractEventLoop | None = None
 _state_lock: asyncio.Lock | None = None
 _clusters: dict[str, Cluster] = {}
 _dm_cursor: dict[str, float] = {}
-_case_threads: dict[str, CaseThread] = {}     # case_key → CaseThread
-_auto_exec_log: list[float] = []              # 自动执行的 timestamp 列表（quota 用）
-_feedback_done: set[str] = set()              # 已标注的 dispatched_msg_id
+_case_threads: dict[str, CaseThread] = {}  # case_key → CaseThread
+_auto_exec_log: list[float] = []  # 自动执行的 timestamp 列表（quota 用）
+_feedback_done: set[str] = set()  # 已标注的 dispatched_msg_id
 _tick_task: asyncio.Task | None = None
 _dm_poll_task: asyncio.Task | None = None
 _feedback_task: asyncio.Task | None = None
@@ -250,11 +256,8 @@ def _memory_path(filename: str) -> Path:
 
 # ── 启动 ─────────────────────────────────────────────────────
 
-def start(
-    config_path: str,
-    bots: dict[str, BotInstance],
-    bot_loop: asyncio.AbstractEventLoop,
-) -> None:
+
+def start(config_path: str, bots: dict[str, BotInstance], bot_loop: asyncio.AbstractEventLoop) -> None:
     """main.py 启动时调一次。
 
     不存在配置文件 / enabled=false / profile 未加载 → log + return（不抛）。
@@ -263,15 +266,13 @@ def start(
     global _config, _bot, _bot_loop
 
     if not os.path.exists(config_path):
-        log("global", "inbox", "info",
-            f"未找到 {os.path.basename(config_path)}，inbox_watcher 跳过")
+        log("global", "inbox", "info", f"未找到 {os.path.basename(config_path)}，inbox_watcher 跳过")
         return
 
     try:
         _config = InboxConfig.load(config_path)
     except Exception as e:
-        log("global", "inbox", "error",
-            f"配置加载失败 {config_path}: {type(e).__name__}: {e}")
+        log("global", "inbox", "error", f"配置加载失败 {config_path}: {type(e).__name__}: {e}")
         return
 
     if not _config.enabled:
@@ -290,8 +291,7 @@ def start(
 
     bot = bots.get(_config.profile)
     if bot is None:
-        log("global", "inbox", "warn",
-            f"profile={_config.profile!r} 未加载，inbox_watcher 跳过")
+        log("global", "inbox", "warn", f"profile={_config.profile!r} 未加载，inbox_watcher 跳过")
         _config = None
         return
 
@@ -303,9 +303,13 @@ def start(
     # 把 _state_lock + 后台 task 投到 bot_loop
     asyncio.run_coroutine_threadsafe(_bootstrap_background(), bot_loop)
 
-    log("global", "inbox", "info",
+    log(
+        "global",
+        "inbox",
+        "info",
         f"✅ 已启动 profile={_config.profile} dispatch={_config.dispatch_chat_id[:14]}... "
-        f"sources={len(_config.sources)} model={_config.claude_model}")
+        f"sources={len(_config.sources)} model={_config.claude_model}",
+    )
 
 
 async def _bootstrap_background():
@@ -319,6 +323,7 @@ async def _bootstrap_background():
 
 
 # ── 公开 hook：dispatcher.handle_message_async 同步调 ─────────
+
 
 def observe(bot: BotInstance, event) -> None:
     """从 dispatcher 入口被同步调用 — 投到 bot_loop，不阻塞主路径。
@@ -373,7 +378,7 @@ async def _observe_event_async(event) -> None:
         thread_id = getattr(msg, "thread_id", "") or ""
         reply_to = getattr(msg, "parent_id", "") or ""
         mentions = []
-        for m in (getattr(msg, "mentions", None) or []):
+        for m in getattr(msg, "mentions", None) or []:
             mid = getattr(getattr(m, "id", None), "open_id", "") or ""
             if mid:
                 mentions.append(mid)
@@ -392,8 +397,7 @@ async def _observe_event_async(event) -> None:
         )
         await _ingest(wrapped, matched_src)
     except Exception as e:
-        log("global", "inbox", "error",
-            f"observe_async 异常: {type(e).__name__}: {e}")
+        log("global", "inbox", "error", f"observe_async 异常: {type(e).__name__}: {e}")
         traceback.print_exc()
 
 
@@ -440,9 +444,7 @@ async def _extract_text_and_attachments(msg) -> tuple[str, list[Attachment]]:
         if not file_key:
             return f"[file: {file_name}]", []
         try:
-            path = await _bot.feishu.download_file(
-                msg.message_id, file_key, msg_type="file", file_name=file_name,
-            )
+            path = await _bot.feishu.download_file(msg.message_id, file_key, msg_type="file", file_name=file_name)
             atts.append(Attachment(kind="file", path=path, name=file_name))
             return f"[文件 {file_name}: {path}]", atts
         except Exception as e:
@@ -525,6 +527,7 @@ def _normalize_case_key(raw: str) -> str:
 
 # ── Case Thread 表（LRU + TTL）────────────────────────────
 
+
 def _case_thread_get(case_key: str) -> CaseThread | None:
     if not case_key or not _config.case_session_enabled:
         return None
@@ -565,12 +568,9 @@ def _case_thread_upsert(
     else:
         ct.last_touched_at = now
         # 不覆盖 anchor_msg_id 和 inline —— follow-up 必须跟首发路由保持一致
-    ct.history.append({
-        "ts": now,
-        "title": title,
-        "body": body[:300],
-        "action_prompt": action_prompt[:300] if action_prompt else "",
-    })
+    ct.history.append(
+        {"ts": now, "title": title, "body": body[:300], "action_prompt": action_prompt[:300] if action_prompt else ""}
+    )
     ct.history = ct.history[-20:]
     _case_thread_evict()
 
@@ -617,42 +617,42 @@ def _case_history_text(case_key: str) -> str:
 # 执行路径，必须让消息看起来是 owner 发的。
 # 方案：subprocess 调 `lark-cli --as user im +messages-reply`，sender 自然是 owner。
 
-async def _send_trigger_as_owner(
-    target_msg_id: str, action_prompt: str, in_thread: bool, bot_open_id: str,
-) -> None:
+
+async def _send_trigger_as_owner(target_msg_id: str, action_prompt: str, in_thread: bool, bot_open_id: str) -> None:
     """用 owner 身份在 target_msg_id 下 reply 一条 @bot <action_prompt>。
 
     抛异常由 caller 兜底（caller 把错误写进 auto_exec_reject）。
     """
     cli_profile = _bot.profile.lark_cli_profile or _config.profile
-    mention = f"<at user_id=\"{bot_open_id}\"></at> " if bot_open_id else ""
+    mention = f'<at user_id="{bot_open_id}"></at> ' if bot_open_id else ""
     cmd = [
-        "lark-cli", "--profile", cli_profile,
-        "im", "+messages-reply",
-        "--as", "user",
-        "--message-id", target_msg_id,
-        "--text", f"{mention}{action_prompt}",
+        "lark-cli",
+        "--profile",
+        cli_profile,
+        "im",
+        "+messages-reply",
+        "--as",
+        "user",
+        "--message-id",
+        target_msg_id,
+        "--text",
+        f"{mention}{action_prompt}",
     ]
     if in_thread:
         cmd.append("--reply-in-thread")
 
-    proc = await asyncio.create_subprocess_exec(
-        *cmd,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE,
-    )
+    proc = await asyncio.create_subprocess_exec(*cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
     try:
         _stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=20)
     except TimeoutError:
         proc.kill()
         raise RuntimeError("lark-cli messages-reply 超时") from None
     if proc.returncode != 0:
-        raise RuntimeError(
-            f"lark-cli rc={proc.returncode} err={stderr.decode('utf-8', errors='replace')[:300]}"
-        )
+        raise RuntimeError(f"lark-cli rc={proc.returncode} err={stderr.decode('utf-8', errors='replace')[:300]}")
 
 
 # ── Auto Execute Quota ────────────────────────────────────
+
 
 def _auto_exec_quota_ok() -> tuple[bool, str]:
     """返回 (允许执行?, 拒绝原因)。"""
@@ -677,6 +677,7 @@ def _auto_exec_record() -> None:
 
 
 # ── Cluster 聚类 ─────────────────────────────────────────────
+
 
 def _cluster_key(m: Message) -> str:
     """thread_id 优先 → reply_to → message_id 自己作根。
@@ -728,8 +729,7 @@ async def _ingest(m: Message, src: SourceConfig) -> None:
                 return
 
         if _should_short_circuit(m):
-            log("global", "inbox", "info",
-                f"短路触发 cluster={key[:32]} (@owner + 动作词)")
+            log("global", "inbox", "info", f"短路触发 cluster={key[:32]} (@owner + 动作词)")
             c.deadline = 0
             _persist_state_unlocked()
             schedule = True
@@ -743,6 +743,7 @@ async def _ingest(m: Message, src: SourceConfig) -> None:
 
 
 # ── Tick：扫到期 cluster ─────────────────────────────────────
+
 
 async def _tick_loop():
     while True:
@@ -768,6 +769,7 @@ async def _tick_loop():
 
 # ── DM 轮询：owner ↔ Boss 私聊（bot 看不到的部分）─────────
 
+
 async def _dm_poll_loop():
     while True:
         try:
@@ -777,8 +779,7 @@ async def _dm_poll_loop():
                 try:
                     await _poll_dm_once(src)
                 except Exception as e:
-                    log("global", "inbox", "warn",
-                        f"poll dm {src.user_id[:14]}... 失败: {type(e).__name__}: {e}")
+                    log("global", "inbox", "warn", f"poll dm {src.user_id[:14]}... 失败: {type(e).__name__}: {e}")
             await asyncio.sleep(_config.dm_poll_interval_seconds)
         except asyncio.CancelledError:
             return
@@ -800,28 +801,32 @@ async def _poll_dm_once(src: SourceConfig):
         _dm_cursor[src.user_id] = time.time()
         async with _state_lock:
             _persist_state_unlocked()
-        log("global", "inbox", "info",
-            f"dm-poll 首次启动 user={src.user_id[:14]}... cursor 设为现在，不拉历史")
+        log("global", "inbox", "info", f"dm-poll 首次启动 user={src.user_id[:14]}... cursor 设为现在，不拉历史")
         return
 
     last_seen = _dm_cursor[src.user_id]
 
     cmd = [
-        "lark-cli", "--profile", cli_profile,
-        "im", "+chat-messages-list",
-        "--as", "user",
-        "--user-id", src.user_id,
-        "--sort", "asc",
-        "--page-size", "30",
-        "--format", "json",
-        "--start", time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(last_seen)),
+        "lark-cli",
+        "--profile",
+        cli_profile,
+        "im",
+        "+chat-messages-list",
+        "--as",
+        "user",
+        "--user-id",
+        src.user_id,
+        "--sort",
+        "asc",
+        "--page-size",
+        "30",
+        "--format",
+        "json",
+        "--start",
+        time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(last_seen)),
     ]
 
-    proc = await asyncio.create_subprocess_exec(
-        *cmd,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE,
-    )
+    proc = await asyncio.create_subprocess_exec(*cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
     try:
         stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=30)
     except TimeoutError:
@@ -835,7 +840,7 @@ async def _poll_dm_once(src: SourceConfig):
         data = json.loads(stdout)
     except Exception:
         return
-    msgs = ((data.get("data") or {}).get("messages") or [])
+    msgs = (data.get("data") or {}).get("messages") or []
 
     # 业务关心的 msg_type；其余（video_chat / sticker / share_user / system 等）跳过
     _DM_OK_TYPES = {"text", "post", "image", "file"}
@@ -869,7 +874,7 @@ async def _poll_dm_once(src: SourceConfig):
             reply_to=raw.get("reply_to", "") or "",
             raw_chat_id=f"p2p:{src.user_id}",
             thread_id="",
-            mentions=[],   # DM 文本里没 mentions 解析；动作词靠 short_circuit 关键词命中
+            mentions=[],  # DM 文本里没 mentions 解析；动作词靠 short_circuit 关键词命中
         )
         # DM 没有 @owner，所以短路只看动作词
         await _ingest_dm(wrapped, src)
@@ -915,6 +920,7 @@ async def _ingest_dm(m: Message, src: SourceConfig) -> None:
 
 # ── Judge + Dispatch ────────────────────────────────────────
 
+
 async def _schedule_judge(c: Cluster, reason: str):
     async with _state_lock:
         if c.inflight or c.last_dispatched_at:
@@ -926,18 +932,21 @@ async def _schedule_judge(c: Cluster, reason: str):
 async def _judge_and_dispatch(c: Cluster, reason: str):
     try:
         result = await _claude_judge(c, reason)
-        await _record_decision(c, result, dispatched=False)   # 总是记一条 decision
+        await _record_decision(c, result, dispatched=False)  # 总是记一条 decision
 
         if not result.get("dispatch"):
-            log("global", "inbox", "info",
-                f"⏭  不派单 cluster={c.key[:32]} reason={str(result.get('reasoning',''))[:100]}")
+            log(
+                "global",
+                "inbox",
+                "info",
+                f"⏭  不派单 cluster={c.key[:32]} reason={str(result.get('reasoning', ''))[:100]}",
+            )
             return
 
         title = (result.get("title") or "📥 待办").strip()[:80]
         body = (result.get("body") or "").strip()
         if not body:
-            log("global", "inbox", "warn",
-                f"judge 返回 dispatch=true 但 body 空 cluster={c.key[:32]}，跳过")
+            log("global", "inbox", "warn", f"judge 返回 dispatch=true 但 body 空 cluster={c.key[:32]}，跳过")
             return
 
         # ── case_key：硬规则优先 → 否则 judge 自抽 ───────────
@@ -980,25 +989,17 @@ async def _judge_and_dispatch(c: Cluster, reason: str):
         #   inline=True → reply_post 到源消息（源群 inline）
         #   inline=False → send_post_to_chat 到中央派单群
         if existing:
-            msg_id = await _bot.feishu.reply_post(
-                message_id=existing.anchor_msg_id,
-                title=title,
-                body_text=body,
-            )
+            msg_id = await _bot.feishu.reply_post(message_id=existing.anchor_msg_id, title=title, body_text=body)
             dispatch_mode = f"case_reply→{existing.anchor_msg_id[:14]}...(inline={inline_route})"
         elif inline_route:
-            msg_id = await _bot.feishu.reply_post(
-                message_id=source_anchor_msg_id,
-                title=title,
-                body_text=body,
-            )
+            msg_id = await _bot.feishu.reply_post(message_id=source_anchor_msg_id, title=title, body_text=body)
             dispatch_mode = f"source_inline→{source_chat_id[:14]}..."
         else:
             msg_id = await _bot.feishu.send_post_to_chat(
                 chat_id=_config.dispatch_chat_id,
                 title=title,
                 body_text=body,
-                mention_open_id="",   # 不 @ 任何人
+                mention_open_id="",  # 不 @ 任何人
             )
             dispatch_mode = "new_thread"
 
@@ -1027,10 +1028,7 @@ async def _judge_and_dispatch(c: Cluster, reason: str):
                         # 关键：必须用 owner 身份发，bot 自己发的会被 dispatcher ACL 拦
                         # in_thread=True：话题群里 reply-in-thread 才不会破坏 thread 结构
                         await _send_trigger_as_owner(
-                            target_msg_id=msg_id,
-                            action_prompt=action_prompt,
-                            in_thread=True,
-                            bot_open_id=bot_open_id,
+                            target_msg_id=msg_id, action_prompt=action_prompt, in_thread=True, bot_open_id=bot_open_id
                         )
                         _auto_exec_record()
                         auto_exec_kicked = True
@@ -1044,20 +1042,18 @@ async def _judge_and_dispatch(c: Cluster, reason: str):
             if case_key:
                 anchor = existing.anchor_msg_id if existing else msg_id
                 _case_thread_upsert(
-                    case_key,
-                    anchor,
-                    title,
-                    body,
-                    action_prompt,
-                    target_chat_id=target_chat_id,
-                    inline=inline_route,
+                    case_key, anchor, title, body, action_prompt, target_chat_id=target_chat_id, inline=inline_route
                 )
             _persist_state_unlocked()
 
-        log("global", "inbox", "info",
+        log(
+            "global",
+            "inbox",
+            "info",
             f"✅ 派单 cluster={c.key[:32]} → {msg_id[:14]}... mode={dispatch_mode} "
             f"target={target_chat_id[:14]}... case_key={case_key or '(无)'} title={title[:40]} "
-            f"auto_exec={'YES' if auto_exec_kicked else f'NO({auto_exec_reject})' if auto_exec_reject else 'N/A'}")
+            f"auto_exec={'YES' if auto_exec_kicked else f'NO({auto_exec_reject})' if auto_exec_reject else 'N/A'}",
+        )
 
         # 在 decision 里记下 auto_exec 结果，方便复盘
         result["_auto_exec_kicked"] = auto_exec_kicked
@@ -1068,8 +1064,7 @@ async def _judge_and_dispatch(c: Cluster, reason: str):
     except TimeoutError:
         log("global", "inbox", "warn", f"judge 超时 cluster={c.key[:32]}")
     except Exception as e:
-        log("global", "inbox", "error",
-            f"judge/dispatch 异常 cluster={c.key[:32]}: {type(e).__name__}: {e}")
+        log("global", "inbox", "error", f"judge/dispatch 异常 cluster={c.key[:32]}: {type(e).__name__}: {e}")
         traceback.print_exc()
     finally:
         async with _state_lock:
@@ -1078,10 +1073,7 @@ async def _judge_and_dispatch(c: Cluster, reason: str):
 
 async def _claude_judge(c: Cluster, reason: str) -> dict:
     """调 claude --print 跑 prompts/inbox_judge.md，解析 JSON 输出。"""
-    prompt_path = os.path.join(
-        os.path.dirname(os.path.abspath(__file__)),
-        "prompts", "inbox_judge.md",
-    )
+    prompt_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "prompts", "inbox_judge.md")
     if not os.path.exists(prompt_path):
         return {"dispatch": False, "reasoning": f"prompt 文件不存在: {prompt_path}"}
     with open(prompt_path, encoding="utf-8") as f:
@@ -1095,12 +1087,12 @@ async def _claude_judge(c: Cluster, reason: str) -> dict:
         if m.reply_to:
             line += f"\n  (↩ reply to {m.reply_to[:14]}...)"
         if m.mentions:
-            line += f"\n  (@mentions: {', '.join(x[:14]+'...' for x in m.mentions)})"
+            line += f"\n  (@mentions: {', '.join(x[:14] + '...' for x in m.mentions)})"
         if m.attachments:
             atts_summary = []
             for a in m.attachments:
                 if a.path:
-                    atts_summary.append(f"{a.kind}: {a.path}{(' ('+a.name+')') if a.name else ''}")
+                    atts_summary.append(f"{a.kind}: {a.path}{(' (' + a.name + ')') if a.name else ''}")
                 else:
                     atts_summary.append(f"{a.kind}: ⚠️ 下载失败 ({a.error[:60]})")
             line += "\n  附件: " + "; ".join(atts_summary)
@@ -1128,52 +1120,39 @@ async def _claude_judge(c: Cluster, reason: str) -> dict:
     # 简单 placeholder 替换（不用 str.format 避免 {} 冲突）
     full_prompt = (
         tpl.replace("{{CLUSTER_KEY}}", c.key)
-           .replace("{{TRIGGER_REASON}}", reason)
-           .replace("{{OWNER_OPEN_ID}}", _config.owner_open_id)
-           .replace("{{OWNER_NAME}}", _config.owner_name)
-           .replace("{{DISPATCH_CHAT_ID}}", _config.dispatch_chat_id)
-           .replace("{{MESSAGES}}", messages_text)
-           .replace("{{HEURISTICS}}", heuristics or "(空 — 用户尚未写经验)")
-           .replace("{{DISPATCHED_RECENT}}", dispatched_tail or "(无历史派单)")
-           .replace("{{FEEDBACK_RECENT}}", feedback_tail or "(无反馈)")
-           .replace("{{HARD_CASE_KEY}}", hard_case_key or "(硬规则未命中)")
-           .replace("{{CASE_HISTORY}}", case_history or "(该 case 无历史派单)")
-           .replace("{{SOURCES}}", sources_text)
-           .replace("{{LARK_PROFILE}}", lark_profile)
-           .replace("{{AUTO_EXECUTE_KINDS}}", ",".join(_config.auto_execute_kinds))
-           .replace("{{AUTO_EXECUTE_MIN_CONFIDENCE}}", str(_config.auto_execute_min_confidence))
-           .replace("{{SOURCE_INLINE_ENABLED}}", "true" if _config.source_inline_enabled else "false")
-           .replace("{{SOURCE_INLINE_WHITELIST}}", ", ".join(_config.source_inline_whitelist) or "(空)")
-           .replace("{{SOURCE_INLINE_MIN_CONFIDENCE}}", str(_config.source_inline_min_confidence))
+        .replace("{{TRIGGER_REASON}}", reason)
+        .replace("{{OWNER_OPEN_ID}}", _config.owner_open_id)
+        .replace("{{OWNER_NAME}}", _config.owner_name)
+        .replace("{{DISPATCH_CHAT_ID}}", _config.dispatch_chat_id)
+        .replace("{{MESSAGES}}", messages_text)
+        .replace("{{HEURISTICS}}", heuristics or "(空 — 用户尚未写经验)")
+        .replace("{{DISPATCHED_RECENT}}", dispatched_tail or "(无历史派单)")
+        .replace("{{FEEDBACK_RECENT}}", feedback_tail or "(无反馈)")
+        .replace("{{HARD_CASE_KEY}}", hard_case_key or "(硬规则未命中)")
+        .replace("{{CASE_HISTORY}}", case_history or "(该 case 无历史派单)")
+        .replace("{{SOURCES}}", sources_text)
+        .replace("{{LARK_PROFILE}}", lark_profile)
+        .replace("{{AUTO_EXECUTE_KINDS}}", ",".join(_config.auto_execute_kinds))
+        .replace("{{AUTO_EXECUTE_MIN_CONFIDENCE}}", str(_config.auto_execute_min_confidence))
+        .replace("{{SOURCE_INLINE_ENABLED}}", "true" if _config.source_inline_enabled else "false")
+        .replace("{{SOURCE_INLINE_WHITELIST}}", ", ".join(_config.source_inline_whitelist) or "(空)")
+        .replace("{{SOURCE_INLINE_MIN_CONFIDENCE}}", str(_config.source_inline_min_confidence))
     )
 
-    cmd = [
-        "claude", "-p", full_prompt,
-        "--model", _config.claude_model,
-        "--output-format", "stream-json",
-        "--verbose",
-    ]
+    cmd = ["claude", "-p", full_prompt, "--model", _config.claude_model, "--output-format", "stream-json", "--verbose"]
     cwd = os.path.expanduser(_config.workspace) if _config.workspace else _bot.profile.default_cwd
 
     proc = await asyncio.create_subprocess_exec(
-        *cmd,
-        cwd=cwd,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE,
+        *cmd, cwd=cwd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
     )
     try:
-        stdout, stderr = await asyncio.wait_for(
-            proc.communicate(), timeout=_config.judge_timeout_seconds,
-        )
+        stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=_config.judge_timeout_seconds)
     except TimeoutError:
         proc.kill()
         return {"dispatch": False, "reasoning": "claude judge 超时"}
 
     if proc.returncode != 0:
-        return {
-            "dispatch": False,
-            "reasoning": f"claude rc={proc.returncode} err={stderr.decode()[:200]}",
-        }
+        return {"dispatch": False, "reasoning": f"claude rc={proc.returncode} err={stderr.decode()[:200]}"}
 
     # 解析 stream-json：取最后一条 type=result
     last_text = ""
@@ -1214,14 +1193,11 @@ def _extract_json(text: str) -> dict:
         return json.loads(text.strip())
     except Exception:
         pass
-    return {
-        "dispatch": False,
-        "reasoning": "claude 输出无法解析为 JSON",
-        "_raw_preview": text[:300],
-    }
+    return {"dispatch": False, "reasoning": "claude 输出无法解析为 JSON", "_raw_preview": text[:300]}
 
 
 # ── 持久化 / 记忆 ────────────────────────────────────────────
+
 
 def _load_state():
     if _config is None:
@@ -1248,25 +1224,29 @@ def _load_state():
             for mm in (cd.get("messages") or [])[-20:]:
                 try:
                     atts = []
-                    for ad in (mm.get("attachments") or []):
-                        atts.append(Attachment(
-                            kind=str(ad.get("kind", "")),
-                            path=str(ad.get("path", "")),
-                            name=str(ad.get("name", "")),
-                            error=str(ad.get("error", "")),
-                        ))
-                    c.messages.append(Message(
-                        message_id=str(mm.get("message_id", "")),
-                        sender_open_id=str(mm.get("sender_open_id", "")),
-                        sender_name=str(mm.get("sender_name", "")),
-                        text=str(mm.get("text", "")),
-                        create_time=float(mm.get("create_time") or 0),
-                        reply_to=str(mm.get("reply_to", "")),
-                        raw_chat_id=str(mm.get("raw_chat_id", "")),
-                        thread_id=str(mm.get("thread_id", "")),
-                        mentions=list(mm.get("mentions") or []),
-                        attachments=atts,
-                    ))
+                    for ad in mm.get("attachments") or []:
+                        atts.append(
+                            Attachment(
+                                kind=str(ad.get("kind", "")),
+                                path=str(ad.get("path", "")),
+                                name=str(ad.get("name", "")),
+                                error=str(ad.get("error", "")),
+                            )
+                        )
+                    c.messages.append(
+                        Message(
+                            message_id=str(mm.get("message_id", "")),
+                            sender_open_id=str(mm.get("sender_open_id", "")),
+                            sender_name=str(mm.get("sender_name", "")),
+                            text=str(mm.get("text", "")),
+                            create_time=float(mm.get("create_time") or 0),
+                            reply_to=str(mm.get("reply_to", "")),
+                            raw_chat_id=str(mm.get("raw_chat_id", "")),
+                            thread_id=str(mm.get("thread_id", "")),
+                            mentions=list(mm.get("mentions") or []),
+                            attachments=atts,
+                        )
+                    )
                 except Exception:
                     pass
             _clusters[ck] = c
@@ -1283,18 +1263,22 @@ def _load_state():
                 )
             except Exception:
                 pass
-        for t in (data.get("auto_exec_log") or []):
+        for t in data.get("auto_exec_log") or []:
             try:
                 _auto_exec_log.append(float(t))
             except Exception:
                 pass
-        for x in (data.get("feedback_done") or []):
+        for x in data.get("feedback_done") or []:
             if isinstance(x, str) and x:
                 _feedback_done.add(x)
-        log("global", "inbox", "info",
+        log(
+            "global",
+            "inbox",
+            "info",
             f"state.json 恢复 clusters={len(_clusters)} dm_cursor={len(_dm_cursor)} "
             f"case_threads={len(_case_threads)} auto_exec_log={len(_auto_exec_log)} "
-            f"feedback_done={len(_feedback_done)}")
+            f"feedback_done={len(_feedback_done)}",
+        )
     except Exception as e:
         log("global", "inbox", "warn", f"state.json 恢复失败: {e}")
 
@@ -1309,7 +1293,7 @@ def _persist_state_unlocked():
             "clusters": {},
             "case_threads": {},
             "auto_exec_log": list(_auto_exec_log),
-            "feedback_done": list(_feedback_done)[-2000:],   # cap 2000
+            "feedback_done": list(_feedback_done)[-2000:],  # cap 2000
         }
         for ck, c in _clusters.items():
             data["clusters"][ck] = {
@@ -1343,6 +1327,7 @@ def _persist_state_unlocked():
 # judge prompt 的 FEEDBACK_RECENT 自动消费这份反馈，让 inbox 误派/漏派
 # 随时间自我校准。
 
+
 async def _feedback_loop():
     """长跑 task：每 feedback_scan_interval_seconds 跑一次。"""
     # 启动延迟 5 分钟，让 bot 完全起来再扫
@@ -1353,8 +1338,7 @@ async def _feedback_loop():
         except asyncio.CancelledError:
             return
         except Exception as e:
-            log("global", "inbox", "error",
-                f"feedback loop 异常: {type(e).__name__}: {e}")
+            log("global", "inbox", "error", f"feedback loop 异常: {type(e).__name__}: {e}")
             traceback.print_exc()
         await asyncio.sleep(_config.feedback_scan_interval_seconds)
 
@@ -1407,11 +1391,9 @@ async def _run_feedback_scan() -> None:
         try:
             label = await _classify_feedback(entry)
             _feedback_done.add(msg_id)
-            log("global", "inbox", "info",
-                f"📝 feedback msg={msg_id[:14]}... label={label}")
+            log("global", "inbox", "info", f"📝 feedback msg={msg_id[:14]}... label={label}")
         except Exception as e:
-            log("global", "inbox", "warn",
-                f"classify msg={msg_id[:14]}... 失败: {type(e).__name__}: {e}")
+            log("global", "inbox", "warn", f"classify msg={msg_id[:14]}... 失败: {type(e).__name__}: {e}")
             # 不加入 _feedback_done，下次再试
 
     async with _state_lock:
@@ -1441,9 +1423,9 @@ async def _classify_feedback(entry: dict) -> str:
 
     msgs = await _bot.feishu.list_thread_messages(thread_id, limit=100)
 
-    owner_real_msgs = 0      # owner 真人进来的消息
-    auto_trigger_msgs = 0    # owner 身份发的"@bot <action_prompt>"（auto_execute 触发器）
-    bot_replies = 0          # bot 真正回复的消息（非 loading 占位）
+    owner_real_msgs = 0  # owner 真人进来的消息
+    auto_trigger_msgs = 0  # owner 身份发的"@bot <action_prompt>"（auto_execute 触发器）
+    bot_replies = 0  # bot 真正回复的消息（非 loading 占位）
 
     # 比对触发器：取 action_prompt 前 80 字，content 里能搜到就认为是触发器
     ap_signature = action_prompt[:80] if action_prompt else ""
@@ -1495,9 +1477,7 @@ async def _classify_feedback(entry: dict) -> str:
     return label
 
 
-def _write_feedback_line(
-    entry: dict, label: str, owner_msgs: int, bot_msgs: int, auto_triggers: int,
-) -> None:
+def _write_feedback_line(entry: dict, label: str, owner_msgs: int, bot_msgs: int, auto_triggers: int) -> None:
     decision = entry.get("decision") or {}
     fb = {
         "ts": time.time(),
@@ -1513,8 +1493,7 @@ def _write_feedback_line(
         "case_key": decision.get("_case_key_used") or decision.get("case_key", ""),
         "dispatch_mode": decision.get("_dispatch_mode", ""),
         "src_summary": " | ".join(
-            (sm.get("text") or "")[:80].replace("\n", " ")
-            for sm in (entry.get("src_messages") or [])[:3]
+            (sm.get("text") or "")[:80].replace("\n", " ") for sm in (entry.get("src_messages") or [])[:3]
         ),
     }
     p = _memory_path("feedback.jsonl")
@@ -1534,10 +1513,7 @@ async def _record_decision(c: Cluster, result: dict, dispatched: bool):
         "dispatched": dispatched,
         "dispatched_msg_id": c.dispatched_msg_id if dispatched else "",
         "decision": result,
-        "src_messages": [
-            {"id": m.message_id, "sender": m.sender_name, "text": m.text[:300]}
-            for m in c.messages[-8:]
-        ],
+        "src_messages": [{"id": m.message_id, "sender": m.sender_name, "text": m.text[:300]} for m in c.messages[-8:]],
     }
     path = _memory_path("dispatched.jsonl" if dispatched else "decisions_skipped.jsonl")
     try:

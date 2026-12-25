@@ -67,14 +67,14 @@ async def _drain():
 
 async def _dispatch(bot, **kwargs):
     res = await dispatcher.dispatch_task(
-        bot, user_id="ou_user", group_chat_id="oc_group",
-        title="t", prompt="do something", **kwargs,
+        bot, user_id="ou_user", group_chat_id="oc_group", title="t", prompt="do something", **kwargs
     )
     await _drain()
     return res
 
 
 # ── 归一化本身 ────────────────────────────────────────────────
+
 
 def test_normalize_model_resolves_alias():
     assert normalize_model("fable") == "fable[1m]"
@@ -97,6 +97,7 @@ def test_normalize_effort_default_means_no_override():
 
 
 # ── dispatch_task 透传 ────────────────────────────────────────
+
 
 async def test_model_alias_forwarded_to_spawn(spawns):
     bot = _FakeBot()

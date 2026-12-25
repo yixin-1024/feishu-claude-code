@@ -18,8 +18,12 @@ from lark_prompts import render_lark_prompt
 
 def _profile(**kw):
     base = dict(
-        name="spx", app_id="app", app_secret="secret", platform="lark",
-        domain="https://open.larksuite.com", default_cwd="/tmp",
+        name="spx",
+        app_id="app",
+        app_secret="secret",
+        platform="lark",
+        domain="https://open.larksuite.com",
+        default_cwd="/tmp",
         lark_cli_profile="spx",
     )
     base.update(kw)
@@ -28,8 +32,13 @@ def _profile(**kw):
 
 def _render(msg_id, asker, runner="claude", thread="omt_1"):
     return render_lark_prompt(
-        profile=_profile(), raw_chat_id="oc_1", thread_id=thread,
-        user_message_id=msg_id, is_group=True, asker_open_id=asker, runner=runner,
+        profile=_profile(),
+        raw_chat_id="oc_1",
+        thread_id=thread,
+        user_message_id=msg_id,
+        is_group=True,
+        asker_open_id=asker,
+        runner=runner,
     )
 
 
@@ -43,10 +52,24 @@ def test_system_prompt_is_identical_across_turns_in_same_thread():
 
 
 def test_system_prompt_also_stable_for_codex_and_private_chat():
-    a = render_lark_prompt(profile=_profile(runner="codex"), raw_chat_id="ou_u", thread_id="",
-                           user_message_id="om_1", is_group=False, asker_open_id="ou_u", runner="codex")
-    b = render_lark_prompt(profile=_profile(runner="codex"), raw_chat_id="ou_u", thread_id="",
-                           user_message_id="om_2", is_group=False, asker_open_id="ou_u", runner="codex")
+    a = render_lark_prompt(
+        profile=_profile(runner="codex"),
+        raw_chat_id="ou_u",
+        thread_id="",
+        user_message_id="om_1",
+        is_group=False,
+        asker_open_id="ou_u",
+        runner="codex",
+    )
+    b = render_lark_prompt(
+        profile=_profile(runner="codex"),
+        raw_chat_id="ou_u",
+        thread_id="",
+        user_message_id="om_2",
+        is_group=False,
+        asker_open_id="ou_u",
+        runner="codex",
+    )
     assert a == b
     assert "om_1" not in a
 

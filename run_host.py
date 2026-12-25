@@ -167,10 +167,16 @@ def _serve(run_dir: str, spec: dict, ready_fd: int) -> None:  # noqa: C901
         start_new_session=True,  # pid == pgid：bot 的 stop_run 照旧 killpg
         env=os.environ.copy(),
     )
-    _atomic_write_json(os.path.join(run_dir, _HOST), {
-        "host_pid": os.getpid(), "pid": proc.pid, "started": time.time(),
-        "kind": spec.get("kind", ""), "stdin": want_stdin,
-    })
+    _atomic_write_json(
+        os.path.join(run_dir, _HOST),
+        {
+            "host_pid": os.getpid(),
+            "pid": proc.pid,
+            "started": time.time(),
+            "kind": spec.get("kind", ""),
+            "stdin": want_stdin,
+        },
+    )
     os.write(ready_fd, b"ok\n")
     os.close(ready_fd)
     hlog(f"started pid={proc.pid} kind={spec.get('kind')} cmd0={spec['cmd'][0]}")
@@ -379,7 +385,7 @@ class _SpoolReader:
         while True:
             i = self._buf.find(b"\n")
             if i >= 0:
-                line, self._buf = self._buf[: i + 1], self._buf[i + 1:]
+                line, self._buf = self._buf[: i + 1], self._buf[i + 1 :]
                 self.offset += len(line)
                 return line
             if self._fill():
@@ -480,7 +486,7 @@ class _HostStdin:
             i = self._pending.find(b"\n")
             if i < 0:
                 return
-            line, self._pending = self._pending[:i], self._pending[i + 1:]
+            line, self._pending = self._pending[:i], self._pending[i + 1 :]
             self._send({"op": "write", "data": line.decode("utf-8", errors="replace")})
 
     async def drain(self) -> None:
@@ -533,8 +539,7 @@ class HostedProcess:
     def returncode(self) -> int | None:
         if self._returncode is not None:
             return self._returncode
-        info = _read_json(os.path.join(self.dir, _EXIT)) if os.path.exists(
-            os.path.join(self.dir, _EXIT)) else None
+        info = _read_json(os.path.join(self.dir, _EXIT)) if os.path.exists(os.path.join(self.dir, _EXIT)) else None
         if info is not None:
             try:
                 self._returncode = int(info.get("returncode"))
@@ -578,8 +583,7 @@ class HostedProcess:
         if not self.has_stdin:
             return False
         try:
-            _r, w = await asyncio.wait_for(
-                asyncio.open_unix_connection(os.path.join(self.dir, _SOCK)), timeout=5)
+            _r, w = await asyncio.wait_for(asyncio.open_unix_connection(os.path.join(self.dir, _SOCK)), timeout=5)
         except (TimeoutError, OSError):
             return False
         self.stdin._writer = w
@@ -628,8 +632,7 @@ def cleanup_later(hp: HostedProcess, grace: float = 30.0) -> None:
         hp.cleanup()
 
 
-async def spawn(cmd: list[str], *, cwd: str | None, env: dict | None, kind: str,
-                stdin: bool = True) -> HostedProcess:
+async def spawn(cmd: list[str], *, cwd: str | None, env: dict | None, kind: str, stdin: bool = True) -> HostedProcess:
     """经托管壳起 runner 子进程。失败抛异常（调用方退回直接 spawn）。"""
     import asyncio
     import tempfile
@@ -637,12 +640,22 @@ async def spawn(cmd: list[str], *, cwd: str | None, env: dict | None, kind: str,
     root = root_dir()
     os.makedirs(root, mode=0o700, exist_ok=True)
     run_dir = tempfile.mkdtemp(prefix=f"{kind}-", dir=root)
-    _atomic_write_json(os.path.join(run_dir, _SPEC), {
-        "cmd": list(cmd), "cwd": cwd or "", "kind": kind, "stdin": bool(stdin),
-        "orphan_sec": _orphan_sec(), "created": time.time(),
-    })
+    _atomic_write_json(
+        os.path.join(run_dir, _SPEC),
+        {
+            "cmd": list(cmd),
+            "cwd": cwd or "",
+            "kind": kind,
+            "stdin": bool(stdin),
+            "orphan_sec": _orphan_sec(),
+            "created": time.time(),
+        },
+    )
     launcher = await asyncio.create_subprocess_exec(
-        sys.executable, "-I", os.path.abspath(__file__), run_dir,
+        sys.executable,
+        "-I",
+        os.path.abspath(__file__),
+        run_dir,
         stdin=asyncio.subprocess.DEVNULL,
         stdout=asyncio.subprocess.DEVNULL,
         stderr=asyncio.subprocess.PIPE,
@@ -658,10 +671,12 @@ async def spawn(cmd: list[str], *, cwd: str | None, env: dict | None, kind: str,
     info = _read_json(os.path.join(run_dir, _HOST))
     if launcher.returncode != 0 or not info:
         import shutil
+
         shutil.rmtree(run_dir, ignore_errors=True)
         raise RuntimeError(
             f"run host 启动失败 rc={launcher.returncode}: "
-            f"{(err or b'').decode('utf-8', errors='replace').strip()[:500]}")
+            f"{(err or b'').decode('utf-8', errors='replace').strip()[:500]}"
+        )
     hp = HostedProcess(run_dir, info, kind)
     if stdin and not await hp.connect():
         hp.kill()

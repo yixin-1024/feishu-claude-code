@@ -73,24 +73,30 @@ def normalize_questions(inp: Any) -> list[dict]:
         opts = []
         for o in (q.get("options") or [])[:10]:
             if isinstance(o, dict) and str(o.get("label") or "").strip():
-                opts.append({"label": str(o["label"]).strip(),
-                             "description": str(o.get("description") or "").strip()})
+                opts.append({"label": str(o["label"]).strip(), "description": str(o.get("description") or "").strip()})
             elif isinstance(o, str) and o.strip():
                 opts.append({"label": o.strip(), "description": ""})
-        out.append({
-            "question": text,
-            "header": str(q.get("header") or "").strip(),
-            "multi": bool(q.get("multiSelect")),
-            "options": opts,
-        })
+        out.append(
+            {
+                "question": text,
+                "header": str(q.get("header") or "").strip(),
+                "multi": bool(q.get("multiSelect")),
+                "options": opts,
+            }
+        )
     return out
 
 
 def create(questions: list[dict], *, user_id: str, chat_id: str, profile: str) -> PendingAsk:
     loop = asyncio.get_running_loop()
     ask = PendingAsk(
-        ask_id=uuid.uuid4().hex[:16], questions=questions, user_id=user_id,
-        chat_id=chat_id, profile=profile, loop=loop, future=loop.create_future(),
+        ask_id=uuid.uuid4().hex[:16],
+        questions=questions,
+        user_id=user_id,
+        chat_id=chat_id,
+        profile=profile,
+        loop=loop,
+        future=loop.create_future(),
     )
     _PENDING[ask.ask_id] = ask
     return ask
@@ -181,6 +187,7 @@ def resolve(ask: PendingAsk, answers: dict, *, via: str) -> bool:
 
 # ── 卡片 ───────────────────────────────────────────────────────
 
+
 def _question_block(q: dict, idx: int, total: int, *, on_card: bool = False) -> str:
     """题目 + 选项说明。on_card=True 时：没说明的选项不再列一遍（按钮 / 下拉框里就有），
     「可多选」也不写（下拉框占位字写了）。"""
@@ -199,8 +206,13 @@ def _question_block(q: dict, idx: int, total: int, *, on_card: bool = False) -> 
 
 
 def _base_value(ask: PendingAsk) -> dict:
-    return {"action": "ask_answer", "ask_id": ask.ask_id, "cid": ask.chat_id,
-            "profile": ask.profile, "_cc_uid": ask.user_id}
+    return {
+        "action": "ask_answer",
+        "ask_id": ask.ask_id,
+        "cid": ask.chat_id,
+        "profile": ask.profile,
+        "_cc_uid": ask.user_id,
+    }
 
 
 def _other_input(i: int) -> dict:
@@ -223,23 +235,31 @@ def question_card(ask: PendingAsk) -> dict:
         block = card_ui.md(_question_block(q, i, len(qs), on_card=True))
         if quick:
             els += block
-            els.append(card_ui.button_row([
-                card_ui.button(o["label"][:40], {**base, "opt": j},
-                               type="primary" if j == 0 else "default", size="medium")
-                for j, o in enumerate(q["options"])
-            ]))
+            els.append(
+                card_ui.button_row(
+                    [
+                        card_ui.button(
+                            o["label"][:40], {**base, "opt": j}, type="primary" if j == 0 else "default", size="medium"
+                        )
+                        for j, o in enumerate(q["options"])
+                    ]
+                )
+            )
             form_els.append(_other_input(i))
             continue
         form_els += block
         if q["options"]:
-            form_els.append({
-                "tag": "multi_select_static" if q["multi"] else "select_static",
-                "name": f"q{i}",
-                "placeholder": card_ui.plain("可多选" if q["multi"] else "选一个"),
-                "width": "fill",
-                "options": [{"text": card_ui.plain(o["label"][:60]), "value": str(j)}
-                            for j, o in enumerate(q["options"])],
-            })
+            form_els.append(
+                {
+                    "tag": "multi_select_static" if q["multi"] else "select_static",
+                    "name": f"q{i}",
+                    "placeholder": card_ui.plain("可多选" if q["multi"] else "选一个"),
+                    "width": "fill",
+                    "options": [
+                        {"text": card_ui.plain(o["label"][:60]), "value": str(j)} for j, o in enumerate(q["options"])
+                    ],
+                }
+            )
         form_els.append(_other_input(i))
     submit = {
         "tag": "button",
@@ -251,23 +271,30 @@ def question_card(ask: PendingAsk) -> dict:
     }
     if quick:
         # 一键按钮那种：表单只给「自己写」用，输入框和发送钮放一行，别比选项还显眼
-        form_els = [{
-            "tag": "column_set", "flex_mode": "none", "horizontal_spacing": "8px",
-            "columns": [
-                {"tag": "column", "width": "weighted", "weight": 1, "vertical_align": "center",
-                 "elements": form_els},
-                {"tag": "column", "width": "auto", "vertical_align": "center",
-                 "elements": [submit]},
-            ],
-        }]
+        form_els = [
+            {
+                "tag": "column_set",
+                "flex_mode": "none",
+                "horizontal_spacing": "8px",
+                "columns": [
+                    {
+                        "tag": "column",
+                        "width": "weighted",
+                        "weight": 1,
+                        "vertical_align": "center",
+                        "elements": form_els,
+                    },
+                    {"tag": "column", "width": "auto", "vertical_align": "center", "elements": [submit]},
+                ],
+            }
+        ]
     else:
         form_els.append(submit)
     els.append({"tag": "form", "name": "ask_form", "elements": form_els})
     mins = int(ask_timeout() // 60)
     els.append(card_ui.note(f"也可以直接在话题里回复 · {mins} 分钟内有效"))
     first = qs[0]["question"] if qs else ""
-    return card_ui.card(els, head=card_ui.header("ask", force=True),
-                        summary="❓ " + card_ui.summary_text(first, 50))
+    return card_ui.card(els, head=card_ui.header("ask", force=True), summary="❓ " + card_ui.summary_text(first, 50))
 
 
 def question_text(ask: PendingAsk) -> str:
@@ -303,6 +330,5 @@ def answered_card(ask: PendingAsk, answers: dict) -> tuple[dict, str]:
 def expired_card(ask: PendingAsk, reason: str) -> tuple[dict, str]:
     lines = [f"~~{q['question']}~~" for q in ask.questions]
     text = "\n".join(lines) + f"\n\n{reason}"
-    card = card_ui.card(card_ui.md(text), head=card_ui.header("expired", force=True),
-                        summary="⌛ " + reason[:40])
+    card = card_ui.card(card_ui.md(text), head=card_ui.header("expired", force=True), summary="⌛ " + reason[:40])
     return card, "⌛ " + text

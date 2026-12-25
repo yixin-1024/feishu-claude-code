@@ -103,13 +103,7 @@ from bot_config import (
     resolve_claude_wall_clock_limit,
 )
 from claude_context import CLAUDE_SKILLS_DIR, build_claude_context_brief
-from claude_runner import (
-    COMPACTING_LABEL,
-    _fire_callback,
-    _has_children,
-    cc_lark_mcp_config,
-    is_fatal_error_text,
-)
+from claude_runner import COMPACTING_LABEL, _fire_callback, _has_children, cc_lark_mcp_config, is_fatal_error_text
 from pi_rpc import FIRST_PROMPT_ID, STATE_ID, PiRunInput
 from workspace_isolation import isolated_root
 
@@ -195,7 +189,7 @@ def resolve_pi_bin(configured: str | None = None) -> str:
 
 def _bare_model(model: str | None) -> str:
     low = (model or "").strip().lower()
-    return low[len("google/"):] if low.startswith("google/") else low
+    return low[len("google/") :] if low.startswith("google/") else low
 
 
 def is_local_model(model: str | None) -> bool:
@@ -255,22 +249,29 @@ def provider_config(api_key_env: str = "GEMINI_API_KEY") -> dict:
     """扩展拿去 registerProvider("google", …) 的配置：Google 的模型表整张换成 PI_GEMINI_MODELS。"""
     models = []
     for mid, (name, (cin, cout, cread), max_out, xhigh) in PI_GEMINI_MODELS.items():
-        models.append({
-            "id": mid,
-            "name": name,
-            "api": "google-generative-ai",
-            "baseUrl": GEMINI_BASE_URL,
-            "reasoning": True,
-            "input": ["text", "image"],
-            "cost": {"input": cin, "output": cout, "cacheRead": cread, "cacheWrite": 0},
-            "contextWindow": _CONTEXT_WINDOW,
-            "maxTokens": max_out,
-            # xhigh 先映射成 high（pi 只放行四个 Google 值），扩展发请求前改写成 XHIGH
-            "thinkingLevelMap": {
-                "off": None, "minimal": None, "low": "low", "medium": "medium", "high": "high",
-                "xhigh": "high" if xhigh else None, "max": None,
-            },
-        })
+        models.append(
+            {
+                "id": mid,
+                "name": name,
+                "api": "google-generative-ai",
+                "baseUrl": GEMINI_BASE_URL,
+                "reasoning": True,
+                "input": ["text", "image"],
+                "cost": {"input": cin, "output": cout, "cacheRead": cread, "cacheWrite": 0},
+                "contextWindow": _CONTEXT_WINDOW,
+                "maxTokens": max_out,
+                # xhigh 先映射成 high（pi 只放行四个 Google 值），扩展发请求前改写成 XHIGH
+                "thinkingLevelMap": {
+                    "off": None,
+                    "minimal": None,
+                    "low": "low",
+                    "medium": "medium",
+                    "high": "high",
+                    "xhigh": "high" if xhigh else None,
+                    "max": None,
+                },
+            }
+        )
     return {
         "provider": "google",
         "xhighModels": [mid for mid, meta in PI_GEMINI_MODELS.items() if meta[3]],
@@ -311,22 +312,30 @@ def local_provider_config(provider: str | None = None) -> dict | None:
     # Ollama 的 /v1/chat/completions 收 reasoning_effort：none 关掉思考，其余都是开
     compat = {"thinkingFormat": "openai", "supportsReasoningEffort": True}
     cost = _local_cost(prov)
-    models = [{
-        "id": mid,
-        "name": mid,
-        "api": "openai-completions",
-        "baseUrl": base_url,
-        "reasoning": True,
-        "input": inputs,
-        "cost": dict(cost),
-        "contextWindow": window,
-        "maxTokens": max_out,
-        "compat": compat,
-        "thinkingLevelMap": {
-            "off": "none", "minimal": "low", "low": "low", "medium": "medium", "high": "high",
-            "xhigh": None, "max": None,
-        },
-    } for mid in ids]
+    models = [
+        {
+            "id": mid,
+            "name": mid,
+            "api": "openai-completions",
+            "baseUrl": base_url,
+            "reasoning": True,
+            "input": inputs,
+            "cost": dict(cost),
+            "contextWindow": window,
+            "maxTokens": max_out,
+            "compat": compat,
+            "thinkingLevelMap": {
+                "off": "none",
+                "minimal": "low",
+                "low": "low",
+                "medium": "medium",
+                "high": "high",
+                "xhigh": None,
+                "max": None,
+            },
+        }
+        for mid in ids
+    ]
     out = {
         "provider": prov,
         "config": {
@@ -410,7 +419,8 @@ def model_buttons() -> list[tuple[str, str]]:
     PI_GEMINI_BUTTONS=0：有本地模型时不摆 Gemini（11-22 服务器上那把 Gemini key 没钱了，点了只会 402）。"""
     buttons = [
         (f"{prov}/{mid}", local_model_label(prov, mid))
-        for prov in pi_local_providers() for mid in pi_local_models(prov)
+        for prov in pi_local_providers()
+        for mid in pi_local_models(prov)
     ]
     show_gemini = _gemini_key_available() and os.getenv("PI_GEMINI_BUTTONS", "1").strip() != "0"
     if show_gemini or not buttons:
@@ -430,6 +440,7 @@ _LEBREL_SITE = "https://lebrel.ai"
 
 def _http_json(url: str, key: str = "", timeout: float = 5.0) -> dict | None:
     import urllib.request
+
     headers = {"Accept": "application/json", "User-Agent": "cc-lark"}
     if key:
         headers["Authorization"] = f"Bearer {key}"
@@ -447,6 +458,7 @@ def _money(usd: float) -> str:
 def _lebrel_phase() -> str:
     """Lebrel 当前价位（公开接口）：免费时段 / 原价几折；查不到返回空串。"""
     import time as _time
+
     data = _http_json(f"{_LEBREL_SITE}/api/drop/policy")
     if not data:
         return ""
@@ -495,6 +507,7 @@ def local_balance_line(provider: str) -> str:
 def local_balance_lines() -> list[str]:
     """全部本地 provider 的余额（并发查，每家最多等 5 秒）。"""
     from concurrent.futures import ThreadPoolExecutor
+
     providers = pi_local_providers()
     if not providers:
         return []
@@ -537,6 +550,7 @@ def resolve_model(model: str | None, profile_name: str | None = None) -> str:
     if not raw:
         return fallback
     from bot_config import normalize_model_for_runner
+
     return normalize_model_for_runner(raw, "pi", fallback=fallback) or fallback
 
 
@@ -644,9 +658,7 @@ def context_window_for(model: str | None = None) -> int:
     return _CONTEXT_WINDOW
 
 
-def _with_claude_context(
-    append_system_prompt: str | None, cwd: str | None, claude_home: str | None = None,
-) -> str:
+def _with_claude_context(append_system_prompt: str | None, cwd: str | None, claude_home: str | None = None) -> str:
     base = append_system_prompt or ""
     if os.getenv("CC_LARK_PI_CLAUDE_CONTEXT", "1") == "0":
         return base
@@ -767,16 +779,16 @@ class _Progress:
     """读流时攒下的状态。字段都能直接 JSON 化：热重启时原样交给新进程，从断点接着读，不用重放。"""
 
     session_id: str = ""
-    text_tail: str = ""              # 已经推给卡片的正文的最后一个字符
-    last_text: str = ""              # 最后一条 assistant 消息的权威正文
-    last_stop: str = ""              # 它的 stopReason（pending = 还在写）
-    text_started: bool = False       # 当前这条消息已经吐过字
-    reported: bool = False           # 最后那条已经作为一段完整回答交给 dispatcher 了
+    text_tail: str = ""  # 已经推给卡片的正文的最后一个字符
+    last_text: str = ""  # 最后一条 assistant 消息的权威正文
+    last_stop: str = ""  # 它的 stopReason（pending = 还在写）
+    text_started: bool = False  # 当前这条消息已经吐过字
+    reported: bool = False  # 最后那条已经作为一段完整回答交给 dispatcher 了
     thought_shown_last: bool = False  # 上一次推的是「💭」行（自带结尾空行）：紧跟的正文别再补空行
-    settled: bool = False            # pi 说不会再自动往下跑
+    settled: bool = False  # pi 说不会再自动往下跑
     settled_aborted: bool = False
     error_msg: str = ""
-    start_error: str = ""            # 首条 prompt 就被拒（没配 key 之类）
+    start_error: str = ""  # 首条 prompt 就被拒（没配 key 之类）
     tools: dict = dataclasses.field(default_factory=dict)  # 在跑的工具：call id → [名字, 入参]
     usage: dict = dataclasses.field(default_factory=dict)
     turn_tokens: int = 0
@@ -863,7 +875,8 @@ async def run_pi(  # noqa: C901
             thinking = None
         thinking = thinking or default_effort(profile_name, resolved_model)
         trust_all = bool(dangerously_skip_permissions) or (permission_mode or "").lower() in (
-            "bypasspermissions", "bypass_permissions",
+            "bypasspermissions",
+            "bypass_permissions",
         )
         env = os.environ.copy()
         env["CC_LARK_MIRROR_OFF"] = "1"
@@ -966,9 +979,13 @@ async def run_pi(  # noqa: C901
             if not at_rest[0] or (run_input is not None and run_input.busy):
                 return None
             return {
-                "kind": "pi", "host_dir": proc.dir, "offset": proc.stdout.offset,
-                "session_id": st.session_id or session_id or "", "model": resolved_model,
-                "elapsed": loop.time() - start_time, "tmp_dir": tmp_dir,
+                "kind": "pi",
+                "host_dir": proc.dir,
+                "offset": proc.stdout.offset,
+                "session_id": st.session_id or session_id or "",
+                "model": resolved_model,
+                "elapsed": loop.time() - start_time,
+                "tmp_dir": tmp_dir,
                 "progress": dataclasses.asdict(st),
                 "run_input": run_input.to_state() if run_input is not None else None,
             }
@@ -991,7 +1008,8 @@ async def run_pi(  # noqa: C901
                     at_rest[0] = True
                     try:
                         raw_line = await asyncio.wait_for(
-                            proc.stdout.readline(), timeout=_EXIT_GRACE if leaving else _CHECK_INTERVAL)
+                            proc.stdout.readline(), timeout=_EXIT_GRACE if leaving else _CHECK_INTERVAL
+                        )
                     finally:
                         at_rest[0] = False
                     idle_seconds = 0
@@ -1115,9 +1133,9 @@ async def run_pi(  # noqa: C901
                     args = data.get("args") if isinstance(data.get("args"), dict) else {}
                     tid = str(data.get("toolCallId") or "")
                     st.tools[tid] = [name, args]
-                    await _fire_callback(on_tool_use, _tool_name(name), {
-                        **args, "_cc_call_id": tid, "_cc_call_end": False,
-                    })
+                    await _fire_callback(
+                        on_tool_use, _tool_name(name), {**args, "_cc_call_id": tid, "_cc_call_end": False}
+                    )
 
                 elif etype == "tool_execution_end":
                     tid = str(data.get("toolCallId") or "")

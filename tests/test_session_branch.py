@@ -31,23 +31,37 @@ def _u(uid, parent, text):
 
 
 def _a(uid, parent, text="ok"):
-    return {"type": "assistant", "uuid": uid, "parentUuid": parent,
-            "message": {"role": "assistant", "content": [{"type": "text", "text": text}]}}
+    return {
+        "type": "assistant",
+        "uuid": uid,
+        "parentUuid": parent,
+        "message": {"role": "assistant", "content": [{"type": "text", "text": text}]},
+    }
 
 
 def _tool_result(uid, parent):
-    return {"type": "user", "uuid": uid, "parentUuid": parent,
-            "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t", "content": "x"}]}}
+    return {
+        "type": "user",
+        "uuid": uid,
+        "parentUuid": parent,
+        "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t", "content": "x"}]},
+    }
 
 
 def test_cli_args_shapes():
     assert session_branch.cli_args("", None) == []
     assert session_branch.cli_args("S", None) == ["--resume", "S"]
     assert session_branch.cli_args("S", {"resume_at": "A"}) == ["--resume", "S", "--resume-session-at", "A"]
-    assert session_branch.cli_args("N", {"fork_from": "S"}) == [
-        "--resume", "S", "--fork-session", "--session-id", "N"]
+    assert session_branch.cli_args("N", {"fork_from": "S"}) == ["--resume", "S", "--fork-session", "--session-id", "N"]
     assert session_branch.cli_args("N", {"fork_from": "S", "resume_at": "A"}) == [
-        "--resume", "S", "--resume-session-at", "A", "--fork-session", "--session-id", "N"]
+        "--resume",
+        "S",
+        "--resume-session-at",
+        "A",
+        "--fork-session",
+        "--session-id",
+        "N",
+    ]
 
 
 def test_options_persist_consume_and_give_up_after_failed_starts():
@@ -64,15 +78,20 @@ def test_options_persist_consume_and_give_up_after_failed_starts():
 
 def test_rewind_target_walks_active_branch(tmp_path):
     f = tmp_path / "s.jsonl"
-    _write_session(f, [
-        _u("u1", None, "【本轮 · 消息 id: om_1】\n\n记住 APPLE"),
-        _a("a1", "u1"),
-        _u("u2", "a1", "记住 BANANA"),
-        _a("a2t", "u2", ""), _tool_result("t2", "a2t"), _a("a2", "t2"),
-        # 之前退回过一次：从 a1 长出的新分支在文件最后
-        _u("u3", "a1", "【话题新增 · 1 条】\n…\n【用户刚刚 @ 你并说】\n记住 CHERRY"),
-        _a("a3", "u3"),
-    ])
+    _write_session(
+        f,
+        [
+            _u("u1", None, "【本轮 · 消息 id: om_1】\n\n记住 APPLE"),
+            _a("a1", "u1"),
+            _u("u2", "a1", "记住 BANANA"),
+            _a("a2t", "u2", ""),
+            _tool_result("t2", "a2t"),
+            _a("a2", "t2"),
+            # 之前退回过一次：从 a1 长出的新分支在文件最后
+            _u("u3", "a1", "【话题新增 · 1 条】\n…\n【用户刚刚 @ 你并说】\n记住 CHERRY"),
+            _a("a3", "u3"),
+        ],
+    )
     target, undone = session_branch.rewind_target(str(f), 1)
     assert target == "a1" and undone == ["记住 CHERRY"]
     # 在废弃的分支上数：从 a2 往上
@@ -86,18 +105,37 @@ def test_rewind_target_walks_active_branch(tmp_path):
 
 def test_rewind_skips_local_slash_command_records(tmp_path):
     f = tmp_path / "s.jsonl"
-    _write_session(f, [
-        _u("u1", None, "跑 ping"), _a("a1", "u1"),
-        _u("u2", "a1", "跑 python"), _a("a2", "u2"),
-        {"type": "user", "uuid": "m1", "parentUuid": "a2", "isMeta": True,
-         "message": {"role": "user", "content": "<local-command-caveat>…</local-command-caveat>"}},
-        _u("c1", "m1", "<command-name>/context</command-name>\n<command-message>context</command-message>"),
-        {"type": "system", "subtype": "local_command", "uuid": "s1", "parentUuid": "c1",
-         "content": "<local-command-stdout>## Context Usage</local-command-stdout>"},
-        {"type": "user", "uuid": "img", "parentUuid": "s1",
-         "message": {"role": "user", "content": [{"type": "image", "source": {}}]}},
-        _a("a3", "img"),
-    ])
+    _write_session(
+        f,
+        [
+            _u("u1", None, "跑 ping"),
+            _a("a1", "u1"),
+            _u("u2", "a1", "跑 python"),
+            _a("a2", "u2"),
+            {
+                "type": "user",
+                "uuid": "m1",
+                "parentUuid": "a2",
+                "isMeta": True,
+                "message": {"role": "user", "content": "<local-command-caveat>…</local-command-caveat>"},
+            },
+            _u("c1", "m1", "<command-name>/context</command-name>\n<command-message>context</command-message>"),
+            {
+                "type": "system",
+                "subtype": "local_command",
+                "uuid": "s1",
+                "parentUuid": "c1",
+                "content": "<local-command-stdout>## Context Usage</local-command-stdout>",
+            },
+            {
+                "type": "user",
+                "uuid": "img",
+                "parentUuid": "s1",
+                "message": {"role": "user", "content": [{"type": "image", "source": {}}]},
+            },
+            _a("a3", "img"),
+        ],
+    )
     # 最后一轮是那张图；/context 不算一轮，再往前一轮是「跑 python」
     target, undone = session_branch.rewind_target(str(f), 1)
     assert target == "a2" and undone == [""]  # 只有图片：预览为空，回复里显示成「附件 / 空消息」
@@ -116,6 +154,7 @@ async def test_runner_passes_and_consumes_branch_args(monkeypatch):
     async def fake_exec(*args, **kwargs):
         captured["args"] = args
         return proc
+
     monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec)
     monkeypatch.setenv("CLAUDE_PRINT_STREAM_INPUT", "1")
     task = asyncio.create_task(claude_runner.run_claude("hi", session_id="NEW"))
@@ -123,7 +162,7 @@ async def test_runner_passes_and_consumes_branch_args(monkeypatch):
         await asyncio.sleep(0.005)
     args = list(captured["args"])
     i = args.index("--resume")
-    assert args[i:i + 5] == ["--resume", "OLD", "--fork-session", "--session-id", "NEW"]
+    assert args[i : i + 5] == ["--resume", "OLD", "--fork-session", "--session-id", "NEW"]
     assert session_branch.get_option("NEW")  # 还没确认 CLI 接受，先不删
     proc.stdout.feed({"type": "system", "subtype": "init", "session_id": "NEW"})
     proc.stdout.feed(_result("ok", [proc.stdin.lines[0]["uuid"]]))
@@ -139,9 +178,11 @@ def _bot(session):
     from bot_config import Profile
     from bot_instance import BotInstance
     from run_control import ActiveRunRegistry
+
     bot = BotInstance.__new__(BotInstance)
-    bot.profile = Profile(name="test", app_id="cli_x", app_secret="s",
-                          platform="lark", domain="open.larksuite.com", default_cwd="/tmp")
+    bot.profile = Profile(
+        name="test", app_id="cli_x", app_secret="s", platform="lark", domain="open.larksuite.com", default_cwd="/tmp"
+    )
     bot.feishu = mock.AsyncMock()
     bot.active_runs = ActiveRunRegistry()
     bot.store = mock.MagicMock()
@@ -152,9 +193,19 @@ def _bot(session):
 
 async def test_rewind_command_sets_option_and_stacks(tmp_path, monkeypatch):
     import dispatcher
+
     f = tmp_path / "S.jsonl"
-    _write_session(f, [_u("u1", None, "一"), _a("a1", "u1"), _u("u2", "a1", "二"), _a("a2", "u2"),
-                       _u("u3", "a2", "三"), _a("a3", "u3")])
+    _write_session(
+        f,
+        [
+            _u("u1", None, "一"),
+            _a("a1", "u1"),
+            _u("u2", "a1", "二"),
+            _a("a2", "u2"),
+            _u("u3", "a2", "三"),
+            _a("a3", "u3"),
+        ],
+    )
     monkeypatch.setattr(dispatcher, "_find_session_file", lambda sid: str(f))
     bot = _bot(mock.Mock(runner="claude", session_id="S", cwd="/tmp"))
     reply = await dispatcher._handle_rewind(bot, "ou", "oc:omt", "")
@@ -168,12 +219,14 @@ async def test_rewind_command_sets_option_and_stacks(tmp_path, monkeypatch):
 
 async def test_rewind_needs_claude_session():
     import dispatcher
+
     bot = _bot(mock.Mock(runner="codex", session_id="S", cwd="/tmp"))
     assert "没有 Claude 会话" in await dispatcher._handle_rewind(bot, "ou", "oc:omt", "")
 
 
 async def test_fork_creates_topic_and_binds_new_session(tmp_path, monkeypatch):
     import dispatcher
+
     monkeypatch.setattr(dispatcher, "_find_session_file", lambda sid: "/x.jsonl")
     bot = _bot(mock.Mock(runner="claude", session_id="OLD", cwd="/work"))
     bot.feishu.send_post_to_chat = mock.AsyncMock(return_value="om_root")
@@ -190,5 +243,6 @@ async def test_fork_creates_topic_and_binds_new_session(tmp_path, monkeypatch):
 
 async def test_fork_only_in_topic_threads():
     import dispatcher
+
     bot = _bot(mock.Mock(runner="claude", session_id="OLD", cwd="/work"))
     assert "话题群" in await dispatcher._handle_fork(bot, "ou", "ou", False, "", "")

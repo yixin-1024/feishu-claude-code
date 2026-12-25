@@ -4,6 +4,7 @@
 但子任务回报 + 批次完成唤醒把一大段汇总全发回了发起通话的 cc-lark 话题。
 根因是 dispatch 带了父上下文（bot 侧 `if parent_thread and parent_anchor` 就登记回报闭环）。
 """
+
 import importlib
 import os
 
@@ -11,20 +12,16 @@ import pytest
 
 
 def _reload(monkeypatch, **env):
-    for k in ("CC_LARK_NO_REPORT_BACK", "CC_LARK_THREAD_ID", "CC_LARK_ANCHOR",
-              "CC_LARK_MESSAGE_ID", "CC_LARK_CHAT_ID"):
+    for k in ("CC_LARK_NO_REPORT_BACK", "CC_LARK_THREAD_ID", "CC_LARK_ANCHOR", "CC_LARK_MESSAGE_ID", "CC_LARK_CHAT_ID"):
         monkeypatch.delenv(k, raising=False)
     for k, v in env.items():
         monkeypatch.setenv(k, v)
     import cc_mcp_server
+
     return importlib.reload(cc_mcp_server)
 
 
-BASE = {
-    "CC_LARK_CHAT_ID": "oc_test",
-    "CC_LARK_THREAD_ID": "omt_parent",
-    "CC_LARK_ANCHOR": "om_parent",
-}
+BASE = {"CC_LARK_CHAT_ID": "oc_test", "CC_LARK_THREAD_ID": "omt_parent", "CC_LARK_ANCHOR": "om_parent"}
 
 
 def test_default_keeps_report_back(monkeypatch):
@@ -52,4 +49,5 @@ def teardown_module(_m):
     for k in ("CC_LARK_NO_REPORT_BACK",):
         os.environ.pop(k, None)
     import cc_mcp_server
+
     importlib.reload(cc_mcp_server)

@@ -87,8 +87,6 @@ class ExternalWatcherConfig:
             page_size=int(raw.get("page_size", defaults.page_size)),
             max_concurrent=int(raw.get("max_concurrent", defaults.max_concurrent)),
             browser_listener=bool(raw.get("browser_listener", defaults.browser_listener)),
-            notify_owner_on_error=bool(
-                raw.get("notify_owner_on_error", defaults.notify_owner_on_error)
-            ),
+            notify_owner_on_error=bool(raw.get("notify_owner_on_error", defaults.notify_owner_on_error)),
             groups=[g for g in groups if g.chat_id],
         )

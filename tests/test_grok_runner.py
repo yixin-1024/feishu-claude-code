@@ -170,7 +170,7 @@ def test_run_grok_resume_dumb_failure_falls_back_to_fresh(monkeypatch):
     """resume 哑失败（code>0 + 无 stderr + 无输出）→ 退回新 session 重试一次。"""
     procs = [
         FakeProc([], returncode=1),  # resume 这一趟什么都没吐
-        FakeProc(STREAM_LINES),      # fresh 重试成功
+        FakeProc(STREAM_LINES),  # fresh 重试成功
     ]
     seen = []
 
@@ -180,9 +180,7 @@ def test_run_grok_resume_dumb_failure_falls_back_to_fresh(monkeypatch):
 
     monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec)
 
-    text, sid, fallback = asyncio.run(
-        run_grok(message="hi", session_id="stale-sid", cwd="/tmp")
-    )
+    text, sid, fallback = asyncio.run(run_grok(message="hi", session_id="stale-sid", cwd="/tmp"))
     assert text == "banana-7788"
     assert sid == SID
     assert fallback is True

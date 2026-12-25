@@ -89,9 +89,7 @@ def extract_attachments(msg: dict) -> list[dict]:
     return atts
 
 
-def select_unseen(
-    msgs: list[dict], last_seen: str, current_message_id: str,
-) -> tuple[list[dict], bool]:
+def select_unseen(msgs: list[dict], last_seen: str, current_message_id: str) -> tuple[list[dict], bool]:
     """挑出"上次处理之后"的消息。
 
     返回 (unseen, truncated)；truncated=True 表示 last_seen 不在窗口内，
@@ -110,7 +108,7 @@ def select_unseen(
         return pool[-FALLBACK_TAIL:], True
 
     idx = ids.index(last_seen)
-    return pool[idx + 1:][:MAX_CONTEXT_MESSAGES], False
+    return pool[idx + 1 :][:MAX_CONTEXT_MESSAGES], False
 
 
 async def build_thread_context(

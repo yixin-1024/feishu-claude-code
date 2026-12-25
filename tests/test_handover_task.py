@@ -39,8 +39,7 @@ BRIEF = {
 
 class _Bot:
     def __init__(self, name="spx", runner="claude"):
-        self.profile = NS(name=name, runner=runner, app_id=f"app_{name}",
-                          dispatch_model="", default_model="")
+        self.profile = NS(name=name, runner=runner, app_id=f"app_{name}", dispatch_model="", default_model="")
         self.store = NS(find_primary_user=lambda: f"ou_{name}")
         self.feishu = NS(
             reply_text=AsyncMock(return_value="om_note"),
@@ -66,6 +65,7 @@ def bots(monkeypatch):
         return {"ok": True, "count": 2, "cancelled": [{"job_id": "wake-1"}, {"job_id": "wake-2"}]}
 
     import scheduler
+
     monkeypatch.setattr(dispatcher, "handle_spawn", _fake_spawn)
     monkeypatch.setattr(scheduler, "cancel_wake", _fake_cancel_wake)
     monkeypatch.setattr(dispatcher, "_DISPATCH_TASKS", set())
@@ -87,9 +87,13 @@ async def _drain():
 
 async def _handover(bots, brief=None, **kwargs):
     result = await dispatcher.handover_task(
-        bots.caller, user_id="ou_spx", group_chat_id=CHAT,
+        bots.caller,
+        user_id="ou_spx",
+        group_chat_id=CHAT,
         brief=brief if brief is not None else dict(BRIEF),
-        from_thread=OLD_THREAD, from_anchor=OLD_ANCHOR, **kwargs,
+        from_thread=OLD_THREAD,
+        from_anchor=OLD_ANCHOR,
+        **kwargs,
     )
     await _drain()
     return result
@@ -97,9 +101,11 @@ async def _handover(bots, brief=None, **kwargs):
 
 # ── 简报本身 ──────────────────────────────────────────────────
 
+
 def test_normalize_accepts_string_or_list():
-    out = handover_store.normalize({"goal": " g ", "completed": ["done a", "- done b"],
-                                    "remaining": "r", "junk": "dropped"})
+    out = handover_store.normalize(
+        {"goal": " g ", "completed": ["done a", "- done b"], "remaining": "r", "junk": "dropped"}
+    )
     assert out["goal"] == "g"
     assert out["completed"] == "- done a\n- done b"
     assert set(out) == {key for key, _ in handover_store.SECTIONS}
@@ -111,8 +117,7 @@ def test_normalize_rejects_non_object():
 
 
 def test_missing_required_lists_empty_core_fields():
-    assert handover_store.missing_required(handover_store.normalize({"goal": "g"})) == [
-        "completed", "remaining"]
+    assert handover_store.missing_required(handover_store.normalize({"goal": "g"})) == ["completed", "remaining"]
     assert handover_store.missing_required(handover_store.normalize(BRIEF)) == []
 
 
@@ -143,6 +148,7 @@ def test_append_target_records_successor_thread():
 
 # ── dispatcher.handover_task ──────────────────────────────────
 
+
 async def test_handover_never_reports_back_to_predecessor(bots):
     """核心差异：移交后子会话跑完**不**回报、**不**登记批次、**不**唤醒移交方。"""
     result = await _handover(bots)
@@ -161,8 +167,8 @@ async def test_successor_prompt_carries_ownership_and_brief(bots):
     prompt = bots.spawns[0]["prompt"]
     assert "HANDOVER" in prompt and "由你负责" in prompt
     assert "不要**回报给移交方" in prompt
-    assert OLD_THREAD in prompt                      # 要细节可回看原话题
-    assert "把 handover 功能实现完" in prompt        # 简报内联，接手方无需别处取
+    assert OLD_THREAD in prompt  # 要细节可回看原话题
+    assert "把 handover 功能实现完" in prompt  # 简报内联，接手方无需别处取
     assert "补 README 与 prompt 文档" in prompt
     assert "别碰 prod" in prompt
 
@@ -179,6 +185,7 @@ async def test_brief_is_persisted_and_referenced_in_prompt(bots):
 
 async def test_handover_survives_brief_write_failure(bots, monkeypatch):
     """落盘只是副本，简报已内联在 prompt 里——写盘失败不该让移交失败。"""
+
     def _boom(*_a, **_kw):
         raise OSError("disk full")
 
@@ -259,6 +266,7 @@ async def test_topic_marks_the_handover_for_the_user(bots):
 
 # ── MCP 工具（stdio 前端）─────────────────────────────────────
 
+
 @pytest.fixture
 def mcp_env(monkeypatch):
     monkeypatch.setenv("CC_LARK_CONTROL_PORT", "9988")
@@ -293,10 +301,19 @@ def _fake_http(monkeypatch, response: dict) -> dict:
 
 
 def test_tool_posts_brief_without_any_parent_context(monkeypatch, mcp_env):
-    captured = _fake_http(monkeypatch, {
-        "ok": True, "thread_id": NEW_THREAD, "agent": "gpt", "agent_runner": "codex",
-        "active_after": 1, "cap": 7, "cancelled_wakes": 1, "brief_path": "/tmp/b.md",
-    })
+    captured = _fake_http(
+        monkeypatch,
+        {
+            "ok": True,
+            "thread_id": NEW_THREAD,
+            "agent": "gpt",
+            "agent_runner": "codex",
+            "active_after": 1,
+            "cap": 7,
+            "cancelled_wakes": 1,
+            "brief_path": "/tmp/b.md",
+        },
+    )
 
     result = cc_mcp_server._tool_handover({**BRIEF, "agent": "gpt"})
 
@@ -341,18 +358,19 @@ def test_tool_surfaces_bot_rejection(monkeypatch, mcp_env):
 
 # ── 整链路：MCP 工具 → HTTP control → dispatcher ───────────────
 
+
 async def test_mcp_http_dispatcher_handover_integration(bots, monkeypatch, mcp_env):
     monkeypatch.setattr(http_server, "_bots", {"spx": bots.caller, "gpt": bots.target})
     monkeypatch.setattr(http_server, "_bot_loop", asyncio.get_running_loop())
-    monkeypatch.setattr(http_server, "_handlers",
-                        NS(handover_task=dispatcher.handover_task))
+    monkeypatch.setattr(http_server, "_handlers", NS(handover_task=dispatcher.handover_task))
     monkeypatch.setattr(http_server, "_control_token", "test-handover-token")
     server = http_server.start_control_server(0)
     monkeypatch.setenv("CC_LARK_CONTROL_PORT", str(server.server_address[1]))
     monkeypatch.setenv("CC_LARK_CONTROL_TOKEN", "test-handover-token")
     try:
         result = await asyncio.to_thread(
-            cc_mcp_server._tool_handover, {**BRIEF, "agent": "gpt", "title": "接着做 handover"})
+            cc_mcp_server._tool_handover, {**BRIEF, "agent": "gpt", "title": "接着做 handover"}
+        )
         await _drain()
     finally:
         await asyncio.to_thread(server.shutdown)
@@ -360,7 +378,7 @@ async def test_mcp_http_dispatcher_handover_integration(bots, monkeypatch, mcp_e
 
     assert result["isError"] is False
     assert f"thread_id={NEW_THREAD}" in result["content"][0]["text"]
-    assert bots.spawns[0]["bot"] is bots.target          # 跨 agent 落到 codex bot
+    assert bots.spawns[0]["bot"] is bots.target  # 跨 agent 落到 codex bot
     assert "由你负责" in bots.spawns[0]["prompt"]
-    assert dispatcher._DISPATCH_PARENTS == {}            # 全链路下也没有回报闭环
+    assert dispatcher._DISPATCH_PARENTS == {}  # 全链路下也没有回报闭环
     assert bots.cancelled == [{"thread_id": OLD_THREAD, "chat_id": CHAT}]

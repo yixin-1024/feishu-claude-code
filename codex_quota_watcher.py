@@ -81,24 +81,14 @@ def _save_state(state: dict) -> None:
         print(f"[codex_quota_watcher] save state 失败: {e}", flush=True)
 
 
-def _detect_reset(
-    prev_used: float | None,
-    cur_used: float,
-    prev_resets: int | None,
-    cur_resets: int | None,
-) -> bool:
+def _detect_reset(prev_used: float | None, cur_used: float, prev_resets: int | None, cur_resets: int | None) -> bool:
     """判定窗口是否重置。prev 缺失（冷启动）一律不算重置。"""
     if prev_used is None:
         return False
-    advanced = bool(
-        prev_resets and cur_resets and (cur_resets - prev_resets) > _RESET_ADVANCE_SEC
-    )
+    advanced = bool(prev_resets and cur_resets and (cur_resets - prev_resets) > _RESET_ADVANCE_SEC)
     dropped = prev_used >= _RESET_MIN_PREV and (prev_used - cur_used) >= _RESET_DROP
     advanced_with_recovery = bool(
-        advanced
-        and prev_used >= _RESET_MIN_PREV
-        and cur_used < prev_used
-        and cur_used <= _RESET_AVAILABLE_MAX
+        advanced and prev_used >= _RESET_MIN_PREV and cur_used < prev_used and cur_used <= _RESET_AVAILABLE_MAX
     )
     return dropped or advanced_with_recovery
 
@@ -109,6 +99,7 @@ def _current_account_key() -> str:
         import hashlib
 
         from codex_account_switcher import blob_identity, current_blob
+
         acc, mail = blob_identity(current_blob())
     except Exception:
         return ""
@@ -160,11 +151,7 @@ def _process_snapshot(rate_limits: dict, send_fn: Callable[[str], None]) -> None
         _save_state(state)
 
     if reset_blocks:
-        msg = (
-            "♻️ **Codex 额度已重置**\n\n"
-            + "\n".join(reset_blocks)
-            + "\n\n可以继续用 Codex 了 🎉"
-        )
+        msg = "♻️ **Codex 额度已重置**\n\n" + "\n".join(reset_blocks) + "\n\n可以继续用 Codex 了 🎉"
         try:
             send_fn(msg)
         except Exception as e:
@@ -214,11 +201,14 @@ def observe_rate_limits(snapshot: dict) -> bool:
             return False
         _last_observed = now
     record = {
-        **{k: {
-            "usedPercent": w.get("usedPercent"),
-            "windowDurationMins": w.get("windowDurationMins"),
-            "resetsAt": w.get("resetsAt"),
-        } for k, w in windows.items()},
+        **{
+            k: {
+                "usedPercent": w.get("usedPercent"),
+                "windowDurationMins": w.get("windowDurationMins"),
+                "resetsAt": w.get("resetsAt"),
+            }
+            for k, w in windows.items()
+        },
         "_source": "pushed",
         "_at": time.time(),
     }
@@ -250,10 +240,7 @@ def read_pushed_rate_limits(max_age_sec: float = 6 * 3600) -> dict:
     return data
 
 
-def start_watcher_thread(
-    send_fn: Callable[[str], None],
-    interval: int = DEFAULT_INTERVAL_SEC,
-) -> threading.Thread:
+def start_watcher_thread(send_fn: Callable[[str], None], interval: int = DEFAULT_INTERVAL_SEC) -> threading.Thread:
     """起后台线程定期 poll。send_fn 同步签名，内部自己 schedule 到 bot_loop。
 
     同时登记 send_fn，让 observe_rate_limits（运行中推送）也能当场通报重置。
@@ -273,8 +260,5 @@ def start_watcher_thread(
 
     t = threading.Thread(target=_loop, daemon=True, name="codex-quota-watcher")
     t.start()
-    print(
-        f"[codex_quota_watcher] 已启动，每 {interval}s 查一次 Codex 额度（重置即通报）",
-        flush=True,
-    )
+    print(f"[codex_quota_watcher] 已启动，每 {interval}s 查一次 Codex 额度（重置即通报）", flush=True)
     return t

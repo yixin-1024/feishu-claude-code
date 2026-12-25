@@ -30,6 +30,7 @@ _PAGE = os.sysconf("SC_PAGE_SIZE") if hasattr(os, "sysconf") else 4096
 
 # ── 解析（纯函数，单测直接喂文本）──────────────────────────────
 
+
 def parse_meminfo(text: str) -> dict[str, int]:
     """/proc/meminfo → {字段: 字节}。"""
     out: dict[str, int] = {}
@@ -88,8 +89,8 @@ def parse_proc_stat(text: str) -> tuple[str, int, int] | None:
     lpar, rpar = text.find("("), text.rfind(")")
     if lpar < 0 or rpar < lpar:
         return None
-    comm = text[lpar + 1:rpar]
-    rest = text[rpar + 2:].split()
+    comm = text[lpar + 1 : rpar]
+    rest = text[rpar + 2 :].split()
     # rest[0] 是 state（原第 3 列）；utime/stime 原第 14/15 列，rss 原第 24 列
     try:
         return comm, int(rest[11]) + int(rest[12]), int(rest[21]) * _PAGE
@@ -109,11 +110,12 @@ def service_cgroup(self_cgroup_text: str) -> str | None:
         parts = line[3:].strip("/").split("/")
         for i in range(len(parts) - 1, -1, -1):
             if parts[i].endswith(".service"):
-                return "/" + "/".join(parts[:i + 1])
+                return "/" + "/".join(parts[: i + 1])
     return None
 
 
 # ── 采集 ────────────────────────────────────────────────────
+
 
 def _read(path: str) -> str:
     try:
@@ -218,20 +220,23 @@ def collect() -> dict:
         procs.append({"pid": pid, "comm": comm, "rss": rss, "cpu": max(pct, 0.0)})
 
     up = _read(f"{_PROC}/uptime").split()
-    snap.update({
-        "cpu": cpu_percent(cpu0, cpu1),
-        "mem": parse_meminfo(_read(f"{_PROC}/meminfo")),
-        "psi_mem": parse_pressure(_read(f"{_PROC}/pressure/memory")),
-        "psi_io": parse_pressure(_read(f"{_PROC}/pressure/io")),
-        "uptime": float(up[0]) if up else None,
-        "disks": _disks(),
-        "cgroup": _cgroup_mem(),
-        "procs": procs,
-    })
+    snap.update(
+        {
+            "cpu": cpu_percent(cpu0, cpu1),
+            "mem": parse_meminfo(_read(f"{_PROC}/meminfo")),
+            "psi_mem": parse_pressure(_read(f"{_PROC}/pressure/memory")),
+            "psi_io": parse_pressure(_read(f"{_PROC}/pressure/io")),
+            "uptime": float(up[0]) if up else None,
+            "disks": _disks(),
+            "cgroup": _cgroup_mem(),
+            "procs": procs,
+        }
+    )
     return snap
 
 
 # ── 渲染 ────────────────────────────────────────────────────
+
 
 def _lvl(pct: float | None, warn: float, crit: float) -> str:
     if pct is None:
@@ -247,11 +252,11 @@ def _bar(pct: float, width: int = 10) -> str:
 def _size(n: float | None) -> str:
     if n is None:
         return "?"
-    if n >= 1024 ** 4:
-        return f"{n / 1024 ** 4:.1f} TB"
-    if n >= 1024 ** 3:
-        return f"{n / 1024 ** 3:.1f} GB"
-    return f"{n / 1024 ** 2:.0f} MB"
+    if n >= 1024**4:
+        return f"{n / 1024**4:.1f} TB"
+    if n >= 1024**3:
+        return f"{n / 1024**3:.1f} GB"
+    return f"{n / 1024**2:.0f} MB"
 
 
 def _dur(secs: float) -> str:
@@ -274,8 +279,9 @@ def render(snap: dict) -> str:
         lines.append(f"{_lvl(cpu, 70, 90)} CPU {_bar(cpu)} {cpu:.0f}%")
     if snap.get("load"):
         l1, l5, l15 = snap["load"]
-        lines.append(f"{_lvl(l1 / cores * 100, 80, 150)} 负载 {l1:.2f} / {l5:.2f} / {l15:.2f}"
-                     f"（1/5/15 分钟，满载≈{cores}）")
+        lines.append(
+            f"{_lvl(l1 / cores * 100, 80, 150)} 负载 {l1:.2f} / {l5:.2f} / {l15:.2f}（1/5/15 分钟，满载≈{cores}）"
+        )
     if snap.get("psi_io"):
         io = snap["psi_io"].get("some", 0.0)
         lines.append(f"{_lvl(io, 10, 30)} IO 等待压力 {io:.1f}%（近 10 秒）")
@@ -286,28 +292,32 @@ def render(snap: dict) -> str:
         lines.append("**内存**")
         total, avail = mem["MemTotal"], mem.get("MemAvailable", mem.get("MemFree", 0))
         used_pct = (total - avail) / total * 100
-        lines.append(f"{_lvl(used_pct, 80, 90)} 内存 {_bar(used_pct)} {used_pct:.0f}%"
-                     f" · 已用 {_size(total - avail)} / {_size(total)}，可用 {_size(avail)}")
+        lines.append(
+            f"{_lvl(used_pct, 80, 90)} 内存 {_bar(used_pct)} {used_pct:.0f}%"
+            f" · 已用 {_size(total - avail)} / {_size(total)}，可用 {_size(avail)}"
+        )
         swap_total = mem.get("SwapTotal", 0)
         if swap_total:
             swap_used = swap_total - mem.get("SwapFree", 0)
             sp = swap_used / swap_total * 100
-            lines.append(f"{_lvl(sp, 50, 80)} Swap {_bar(sp)} {sp:.0f}%"
-                         f" · {_size(swap_used)} / {_size(swap_total)}")
+            lines.append(f"{_lvl(sp, 50, 80)} Swap {_bar(sp)} {sp:.0f}% · {_size(swap_used)} / {_size(swap_total)}")
         else:
             lines.append("⚪ Swap 未开启")
         if snap.get("psi_mem"):
             some = snap["psi_mem"].get("some", 0.0)
             full = snap["psi_mem"].get("full", 0.0)
-            lines.append(f"{_lvl(some, 5, 20)} 内存压力 {some:.1f}%（近 10 秒，完全卡住 {full:.1f}%）"
-                         "——持续上涨＝开始抖，先于内存条变红")
+            lines.append(
+                f"{_lvl(some, 5, 20)} 内存压力 {some:.1f}%（近 10 秒，完全卡住 {full:.1f}%）"
+                "——持续上涨＝开始抖，先于内存条变红"
+            )
         cg = snap.get("cgroup")
         if cg:
             cap = cg["max"]
             if cap:
                 cp = cg["current"] / cap * 100
-                cg_line = (f"{_lvl(cp, 80, 90)} `{cg['unit']}` 服务 {_size(cg['current'])}"
-                           f" / 上限 {_size(cap)}（{cp:.0f}%）")
+                cg_line = (
+                    f"{_lvl(cp, 80, 90)} `{cg['unit']}` 服务 {_size(cg['current'])} / 上限 {_size(cap)}（{cp:.0f}%）"
+                )
             else:
                 cg_line = f"⚪ `{cg['unit']}` 服务 {_size(cg['current'])}（无上限）"
             if cg.get("peak"):
@@ -323,8 +333,10 @@ def render(snap: dict) -> str:
             # 跟 df 的 Use% 同口径：分母不含 root 保留块
             denom = d["used"] + d["free"]
             pct = d["used"] / denom * 100 if denom else 0.0
-            lines.append(f"{_lvl(pct, 80, 90)} `{d['mount']}` {_bar(pct)} {pct:.0f}%"
-                         f" · {_size(d['used'])} / {_size(d['total'])}，剩 {_size(d['free'])}")
+            lines.append(
+                f"{_lvl(pct, 80, 90)} `{d['mount']}` {_bar(pct)} {pct:.0f}%"
+                f" · {_size(d['used'])} / {_size(d['total'])}，剩 {_size(d['free'])}"
+            )
         lines.append("")
 
     procs = snap.get("procs")
@@ -332,12 +344,11 @@ def render(snap: dict) -> str:
         n_claude = sum(1 for p in procs if p["comm"] == "claude")
         lines.append(f"**进程**（共 {len(procs)} 个，其中 claude {n_claude} 个）")
         top_mem = sorted(procs, key=lambda p: p["rss"], reverse=True)[:_TOP_N]
-        lines.append("内存前 5：" + " · ".join(
-            f"`{p['comm']}`({p['pid']}) {_size(p['rss'])}" for p in top_mem))
-        top_cpu = [p for p in sorted(procs, key=lambda p: p["cpu"], reverse=True)[:_TOP_N]
-                   if p["cpu"] >= 0.5]
-        lines.append("CPU 前 5：" + (" · ".join(
-            f"`{p['comm']}`({p['pid']}) {p['cpu']:.0f}%" for p in top_cpu) or "都很闲"))
+        lines.append("内存前 5：" + " · ".join(f"`{p['comm']}`({p['pid']}) {_size(p['rss'])}" for p in top_mem))
+        top_cpu = [p for p in sorted(procs, key=lambda p: p["cpu"], reverse=True)[:_TOP_N] if p["cpu"] >= 0.5]
+        lines.append(
+            "CPU 前 5：" + (" · ".join(f"`{p['comm']}`({p['pid']}) {p['cpu']:.0f}%" for p in top_cpu) or "都很闲")
+        )
     elif not snap.get("linux"):
         lines.append("_（非 Linux：只能看负载和根盘）_")
 
@@ -373,9 +384,11 @@ def render_compact(snap: dict) -> str:
     if mem.get("MemTotal"):
         total, avail = mem["MemTotal"], mem.get("MemAvailable", mem.get("MemFree", 0))
         used_pct = (total - avail) / total * 100
-        lines += ["**内存**",
-                  f"{_lvl(used_pct, 80, 90)} 内存 {_bar(used_pct)} {used_pct:.0f}% · 可用 {_size(avail)}",
-                  ""]
+        lines += [
+            "**内存**",
+            f"{_lvl(used_pct, 80, 90)} 内存 {_bar(used_pct)} {used_pct:.0f}% · 可用 {_size(avail)}",
+            "",
+        ]
 
     disks = [d for d in snap.get("disks") or [] if not d["mount"].startswith("/boot")]
     if disks:
@@ -383,8 +396,10 @@ def render_compact(snap: dict) -> str:
         for d in disks:
             denom = d["used"] + d["free"]  # 跟 df 的 Use% 同口径
             pct = d["used"] / denom * 100 if denom else 0.0
-            lines.append(f"{_lvl(pct, 80, 90)} `{d['mount']}` {_bar(pct)} {pct:.0f}%"
-                         f" · {_size(d['used'])} / {_size(d['total'])}，剩 {_size(d['free'])}")
+            lines.append(
+                f"{_lvl(pct, 80, 90)} `{d['mount']}` {_bar(pct)} {pct:.0f}%"
+                f" · {_size(d['used'])} / {_size(d['total'])}，剩 {_size(d['free'])}"
+            )
         lines.append("")
 
     procs = snap.get("procs")
@@ -427,19 +442,20 @@ def render_elements(snap: dict) -> list[dict]:
     if mem.get("MemTotal"):
         total, avail = mem["MemTotal"], mem.get("MemAvailable", mem.get("MemFree", 0))
         used_pct = (total - avail) / total * 100
-        kpis.append(("内存", f"{used_pct:.0f}%", f"可用 {_size(avail)}",
-                     _LVL_COLOR[_lvl(used_pct, 80, 90)]))
+        kpis.append(("内存", f"{used_pct:.0f}%", f"可用 {_size(avail)}", _LVL_COLOR[_lvl(used_pct, 80, 90)]))
     disks = snap.get("disks") or []
     root = next((d for d in disks if d["mount"] == "/"), disks[0] if disks else None)
     if root:
         denom = root["used"] + root["free"]
         pct = root["used"] / denom * 100 if denom else 0.0
-        kpis.append((f"磁盘 {root['mount']}", f"{pct:.0f}%", f"剩 {_size(root['free'])}",
-                     _LVL_COLOR[_lvl(pct, 80, 90)]))
+        kpis.append(
+            (f"磁盘 {root['mount']}", f"{pct:.0f}%", f"剩 {_size(root['free'])}", _LVL_COLOR[_lvl(pct, 80, 90)])
+        )
     if snap.get("load"):
         l1, l5, _ = snap["load"]
-        kpis.append(("负载", f"{l1:.2f}", f"5 分钟 {l5:.2f} · 满载≈{cores}",
-                     _LVL_COLOR[_lvl(l1 / cores * 100, 80, 150)]))
+        kpis.append(
+            ("负载", f"{l1:.2f}", f"5 分钟 {l5:.2f} · 满载≈{cores}", _LVL_COLOR[_lvl(l1 / cores * 100, 80, 150)])
+        )
 
     head_bits = [f"`{snap['host']}`", snap["now"].strftime("%m-%d %H:%M:%S")]
     if snap.get("uptime"):
@@ -457,22 +473,47 @@ def render_elements(snap: dict) -> list[dict]:
             denom = d["used"] + d["free"]
             pct = d["used"] / denom * 100 if denom else 0.0
             color = _LVL_COLOR[_lvl(pct, 80, 90)]
-            rows.append({"m": d["mount"], "p": card_ui.tag_cell(f"{pct:.0f}%", color),
-                         "f": f"{_size(d['free'])} / {_size(d['total'])}"})
-        els.append(card_ui.table(
-            [card_ui.col("m", "磁盘", width="30%"), card_ui.col("p", "已用", "options", width="25%"),
-             card_ui.col("f", "剩余 / 总量", width="45%")], rows))
+            rows.append(
+                {
+                    "m": d["mount"],
+                    "p": card_ui.tag_cell(f"{pct:.0f}%", color),
+                    "f": f"{_size(d['free'])} / {_size(d['total'])}",
+                }
+            )
+        els.append(
+            card_ui.table(
+                [
+                    card_ui.col("m", "磁盘", width="30%"),
+                    card_ui.col("p", "已用", "options", width="25%"),
+                    card_ui.col("f", "剩余 / 总量", width="45%"),
+                ],
+                rows,
+            )
+        )
 
     procs = snap.get("procs") or []
     if procs:
         top = sorted(procs, key=lambda p: p["rss"], reverse=True)[:_TOP_N]
-        rows = [{"n": f"{p['comm']} <font color='grey'>{p['pid']}</font>",
-                 "mem": _size(p["rss"]), "cpu": f"{p['cpu']:.0f}%"} for p in top]
+        rows = [
+            {
+                "n": f"{p['comm']} <font color='grey'>{p['pid']}</font>",
+                "mem": _size(p["rss"]),
+                "cpu": f"{p['cpu']:.0f}%",
+            }
+            for p in top
+        ]
         n_claude = sum(1 for p in procs if p["comm"] == "claude")
         els += card_ui.md(f"**进程**　共 {len(procs)} 个，其中 claude {n_claude} 个；内存占用前 {_TOP_N}：")
-        els.append(card_ui.table(
-            [card_ui.col("n", "进程 / PID", "lark_md", width="50%"),
-             card_ui.col("mem", "内存", width="28%"), card_ui.col("cpu", "CPU", width="22%")], rows))
+        els.append(
+            card_ui.table(
+                [
+                    card_ui.col("n", "进程 / PID", "lark_md", width="50%"),
+                    card_ui.col("mem", "内存", width="28%"),
+                    card_ui.col("cpu", "CPU", width="22%"),
+                ],
+                rows,
+            )
+        )
 
     els.append(card_ui.text_panel("📋 详细指标（内存压力 / Swap / 服务 cgroup …）", render(snap)))
     return els

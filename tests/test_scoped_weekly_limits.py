@@ -106,19 +106,25 @@ def test_usage_429_honours_retry_after(monkeypatch):
     accs.fetch_scoped_weekly_limits("tok")
     (until,) = accs._usage_skip_until.values()
     import time
+
     assert 1300 < until - time.time() <= 1352
 
 
 def test_usage_endpoint_success_skips_probe(monkeypatch):
-    payload = {"limits": [{
-        "kind": "weekly_scoped",
-        "scope": {"model": {"display_name": "Fable"}},
-        "percent": 12,
-        "resets_at": "2026-09-30T10:00:00+00:00",
-        "severity": "ok",
-    }]}
-    seen = _route(monkeypatch, _Resp(body=json.dumps(payload).encode()),
-                  AssertionError("usage 端点有数时不该再发 Fable 请求"))
+    payload = {
+        "limits": [
+            {
+                "kind": "weekly_scoped",
+                "scope": {"model": {"display_name": "Fable"}},
+                "percent": 12,
+                "resets_at": "2026-09-30T10:00:00+00:00",
+                "severity": "ok",
+            }
+        ]
+    }
+    seen = _route(
+        monkeypatch, _Resp(body=json.dumps(payload).encode()), AssertionError("usage 端点有数时不该再发 Fable 请求")
+    )
 
     out = accs.fetch_scoped_weekly_limits("tok")
 
@@ -127,10 +133,13 @@ def test_usage_endpoint_success_skips_probe(monkeypatch):
 
 
 def test_fable_limit_exhausted_429_still_parsed(monkeypatch):
-    hdrs = dict(_FABLE_HEADERS, **{
-        "anthropic-ratelimit-unified-7d_oi-utilization": "1.0",
-        "anthropic-ratelimit-unified-7d_oi-status": "rejected",
-    })
+    hdrs = dict(
+        _FABLE_HEADERS,
+        **{
+            "anthropic-ratelimit-unified-7d_oi-utilization": "1.0",
+            "anthropic-ratelimit-unified-7d_oi-status": "rejected",
+        },
+    )
     _route(monkeypatch, _http_error(403), _http_error(429, hdrs))
 
     out = accs.fetch_scoped_weekly_limits("tok")
@@ -139,9 +148,7 @@ def test_fable_limit_exhausted_429_still_parsed(monkeypatch):
 
 
 def test_probe_without_7d_oi_headers_returns_empty(monkeypatch):
-    _route(monkeypatch, _http_error(403), _Resp({
-        "anthropic-ratelimit-unified-7d-utilization": "0.15",
-    }))
+    _route(monkeypatch, _http_error(403), _Resp({"anthropic-ratelimit-unified-7d-utilization": "0.15"}))
     assert accs.fetch_scoped_weekly_limits("tok") == []
 
 
@@ -151,11 +158,18 @@ def test_network_failure_returns_empty(monkeypatch):
 
 
 def test_usage_card_renders_fable_row():
-    lines = commands._usage_single_account_lines({
-        "u5h": 0.1, "u7d": 0.2, "r5h": None, "r7d": None,
-        "s5h": "allowed", "s7d": "allowed",
-        "scoped7d": [{"name": "Fable", "u": 0.0, "r": None, "sev": "allowed"}],
-    }, account_label="env-token（钉死）")
+    lines = commands._usage_single_account_lines(
+        {
+            "u5h": 0.1,
+            "u7d": 0.2,
+            "r5h": None,
+            "r7d": None,
+            "s5h": "allowed",
+            "s7d": "allowed",
+            "scoped7d": [{"name": "Fable", "u": 0.0, "r": None, "sev": "allowed"}],
+        },
+        account_label="env-token（钉死）",
+    )
     assert "Fable 剩余 **100%**" in lines, "用了 0% 也要显示，不能当成没数据跳过"
 
 
@@ -164,18 +178,25 @@ def test_usage_card_fable_reset_only_when_different():
     base = {"u5h": None, "u7d": 0.2, "r5h": None, "r7d": r, "s5h": "unknown", "s7d": "allowed"}
 
     same = commands._usage_single_account_lines(
-        {**base, "scoped7d": [{"name": "Fable", "u": 0.1, "r": r, "sev": "allowed"}]})
+        {**base, "scoped7d": [{"name": "Fable", "u": 0.1, "r": r, "sev": "allowed"}]}
+    )
     assert same[-1] == "Fable 剩余 **90%**", "和周额度同一刻重置就别再写一遍"
 
     later = commands._usage_single_account_lines(
-        {**base, "scoped7d": [{"name": "Fable", "u": 1.0, "r": r + 3 * 86400, "sev": "rejected"}]})
+        {**base, "scoped7d": [{"name": "Fable", "u": 1.0, "r": r + 3 * 86400, "sev": "rejected"}]}
+    )
     assert later[-1].startswith("Fable 剩余 **0%** · ⛔ 已撞墙 · ") and later[-1].endswith(" 重置")
 
 
 def test_other_token_line_always_mentions_fable():
     """12-19 截图：M1/P1 的 Fable 比总额度宽松，那行就不写 Fable，看不出还剩多少。"""
-    acc = accs.Account(name="b", u7d=0.2, s7d="allowed", usable=True,
-                       scoped7d=[{"name": "Fable", "u": 0.0, "r": None, "sev": "allowed"}])
+    acc = accs.Account(
+        name="b",
+        u7d=0.2,
+        s7d="allowed",
+        usable=True,
+        scoped7d=[{"name": "Fable", "u": 0.0, "r": None, "sev": "allowed"}],
+    )
     assert commands._usage_other_line(acc) == "`b` ✅ 剩 80% · Fable 剩 100%"
     acc.scoped7d[0]["u"] = 0.7
     assert commands._usage_other_line(acc) == "`b` ✅ 剩 80% · Fable 剩 30%"
@@ -184,14 +205,21 @@ def test_other_token_line_always_mentions_fable():
 def test_other_token_line_fable_reset_and_block():
     r = int(time.time()) + 86400
     when = commands._fmt_reset_when
-    acc = accs.Account(name="b", u7d=0.2, r7d=r, s7d="allowed", usable=True,
-                       scoped7d=[{"name": "Fable", "u": 0.4, "r": r, "sev": "allowed"}])
+    acc = accs.Account(
+        name="b",
+        u7d=0.2,
+        r7d=r,
+        s7d="allowed",
+        usable=True,
+        scoped7d=[{"name": "Fable", "u": 0.4, "r": r, "sev": "allowed"}],
+    )
     # 和周额度同一刻重置：不重复写
     assert commands._usage_other_line(acc) == f"`b` ✅ 剩 80% · {when(r)} 重置 · Fable 剩 60%"
     # Fable 单独撞墙、重置时刻不同：⛔ 和它自己的重置时刻跟在 Fable 后面
     acc.scoped7d = [{"name": "Fable", "u": 1.0, "r": r + 2 * 86400, "sev": "rejected"}]
     assert commands._usage_other_line(acc) == (
-        f"`b` ✅ 剩 80% · {when(r)} 重置 · Fable 剩 0% · ⛔ 已撞墙 · {when(r + 2 * 86400)} 重置")
+        f"`b` ✅ 剩 80% · {when(r)} 重置 · Fable 剩 0% · ⛔ 已撞墙 · {when(r + 2 * 86400)} 重置"
+    )
     # 没探到 Fable：不写
     acc.scoped7d = [{"name": "Fable", "u": None, "r": None, "sev": "unknown"}]
     assert commands._usage_other_line(acc) == f"`b` ✅ 剩 80% · {when(r)} 重置"

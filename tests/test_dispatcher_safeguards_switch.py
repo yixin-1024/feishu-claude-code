@@ -29,8 +29,7 @@ from bot_instance import BotInstance
 def _bot() -> BotInstance:
     bot = BotInstance.__new__(BotInstance)
     bot.profile = Profile(
-        name="test", app_id="cli_x", app_secret="s",
-        platform="lark", domain="open.larksuite.com", default_cwd="/tmp",
+        name="test", app_id="cli_x", app_secret="s", platform="lark", domain="open.larksuite.com", default_cwd="/tmp"
     )
     bot.feishu = mock.AsyncMock()
     bot.feishu.reply_card = mock.AsyncMock(return_value="card_id_1")
@@ -46,8 +45,12 @@ def _bot() -> BotInstance:
 
 def _session(session_id=None, model="claude-fable-5"):
     return mock.Mock(
-        session_id=session_id, model=model, effort=None, cwd="/tmp",
-        permission_mode="bypassPermissions", runner="claude",
+        session_id=session_id,
+        model=model,
+        effort=None,
+        cwd="/tmp",
+        permission_mode="bypassPermissions",
+        runner="claude",
     )
 
 
@@ -69,8 +72,12 @@ async def _run(bot, session, fake_run_agent, text="帮我查一下余额"):
     with mock.patch.object(dispatcher, "run_agent", fake_run_agent):
         await dispatcher._run_and_display(
             bot,
-            user_id="u1", chat_id="c1", is_group=True,
-            text=text, card_msg_id="card_id_1", session=session,
+            user_id="u1",
+            chat_id="c1",
+            is_group=True,
+            text=text,
+            card_msg_id="card_id_1",
+            session=session,
             notify_msg_id="msg_orig",
         )
 
@@ -79,9 +86,7 @@ def test_runner_classifies_safeguards_as_fatal_and_detectable():
     blob = "API Error: Fable 5's safeguards flagged this message (...)"
     assert claude_runner.is_safeguards_error_text(blob)
     assert claude_runner.is_fatal_error_text(blob)
-    assert not claude_runner.is_safeguards_error_text(
-        "API Error: Connection closed mid-response."
-    )
+    assert not claude_runner.is_safeguards_error_text("API Error: Connection closed mid-response.")
 
 
 async def test_safeguards_switches_model_and_resumes_same_session():
@@ -105,13 +110,8 @@ async def test_safeguards_switches_model_and_resumes_same_session():
     # override 落盘（不动 session），本对话后续轮次也用降级模型
     bot.store.set_model_override.assert_awaited_once_with("u1", "c1", "opus[1m]")
     # 显式独立消息告知用户切换原因
-    notice_calls = [
-        c.args[1] for c in bot.feishu.reply_text.await_args_list
-        if len(c.args) > 1
-    ]
-    assert any(
-        "safeguards" in t and "opus[1m]" in t for t in notice_calls
-    ), f"没有显式告知模型切换：{notice_calls}"
+    notice_calls = [c.args[1] for c in bot.feishu.reply_text.await_args_list if len(c.args) > 1]
+    assert any("safeguards" in t and "opus[1m]" in t for t in notice_calls), f"没有显式告知模型切换：{notice_calls}"
     # 最终卡片是恢复出来的完整回复，不是 ❌
     final = bot.feishu.update_card_final.await_args
     body = final.args[1] if len(final.args) > 1 else final.kwargs.get("content", "")
@@ -131,9 +131,7 @@ async def test_safeguards_does_not_stall_retry_same_model():
 
     await _run(bot, session, fake_run_agent)
 
-    assert calls == ["claude-fable-5", "opus[1m]"], (
-        f"应当只切换一次、绝不同模型重试，实际调用序列：{calls}"
-    )
+    assert calls == ["claude-fable-5", "opus[1m]"], f"应当只切换一次、绝不同模型重试，实际调用序列：{calls}"
     final = bot.feishu.update_card_final.await_args
     body = final.args[1] if len(final.args) > 1 else final.kwargs.get("content", "")
     assert "❌" in body
@@ -177,8 +175,7 @@ async def test_safeguards_write_op_resumes_with_verify_nudge(monkeypatch):
             raise _safeguards_exc("sid_sgb")
         return "已开户", "sid_sgb", False
 
-    await _run(bot, session, fake_run_agent,
-               text="用 spxpay-sgb-va-onboarding 给客户开户")
+    await _run(bot, session, fake_run_agent, text="用 spxpay-sgb-va-onboarding 给客户开户")
 
     assert len(calls) == 2
     assert calls[1] == dispatcher._SAFEGUARDS_RESUME_NUDGE_WRITE
@@ -193,10 +190,7 @@ async def test_safeguards_without_session_resends_original_text():
     async def fake_run_agent(**kwargs):
         calls.append((kwargs["message"], kwargs["model"]))
         if len(calls) == 1:
-            exc = RuntimeError(
-                "Claude API 错误（stream_error）：API Error: Fable 5's "
-                "safeguards flagged this message."
-            )
+            exc = RuntimeError("Claude API 错误（stream_error）：API Error: Fable 5's safeguards flagged this message.")
             exc.cc_retryable_resume = False
             raise exc
         return "查完了", "sid_new", False

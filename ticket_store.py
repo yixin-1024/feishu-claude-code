@@ -23,33 +23,32 @@ TICKETS_FILE = os.path.expanduser("~/.feishu-claude/tickets.json")
 @dataclass
 class TicketEvent:
     """一次状态转移的不可变记录。"""
-    ts: str                  # ISO timestamp
-    sender_role: str         # Role.value
+
+    ts: str  # ISO timestamp
+    sender_role: str  # Role.value
     recipient_role: str
     from_state: str | None
     to_state: str
-    message_id: str = ""     # Lark message id（触发本次转移的消息）
-    note: str = ""           # 可选附言（如驳回理由）
+    message_id: str = ""  # Lark message id（触发本次转移的消息）
+    note: str = ""  # 可选附言（如驳回理由）
 
 
 @dataclass
 class Ticket:
     """一条 ticket = 一个话题。"""
-    ticket_id: str                 # = chat_id:thread_id（沿用 session key 规则）
-    chat_id: str                   # Lark chat_id（朝廷群）
-    thread_id: str                 # Lark thread_id (omt_xxx)
-    boss_open_id: str           # 业主（Boss）open_id
-    state: str = State.TRIAGING.value   # 当前 state（用 Role/State.value 而非枚举，方便 json）
-    summary: str = ""              # 御史台分诊时填的一行简介
+
+    ticket_id: str  # = chat_id:thread_id（沿用 session key 规则）
+    chat_id: str  # Lark chat_id（朝廷群）
+    thread_id: str  # Lark thread_id (omt_xxx)
+    boss_open_id: str  # 业主（Boss）open_id
+    state: str = State.TRIAGING.value  # 当前 state（用 Role/State.value 而非枚举，方便 json）
+    summary: str = ""  # 御史台分诊时填的一行简介
     history: list[TicketEvent] = field(default_factory=list)
     created_at: str = ""
     updated_at: str = ""
 
     def to_json(self) -> dict:
-        return {
-            **asdict(self),
-            "history": [asdict(e) for e in self.history],
-        }
+        return {**asdict(self), "history": [asdict(e) for e in self.history]}
 
     @classmethod
     def from_json(cls, d: dict) -> Ticket:
@@ -78,23 +77,14 @@ class TicketStore:
         async with self._lock:
             tmp = self._path + ".tmp"
             with open(tmp, "w", encoding="utf-8") as f:
-                json.dump(
-                    {tid: t.to_json() for tid, t in self._data.items()},
-                    f, indent=2, ensure_ascii=False,
-                )
+                json.dump({tid: t.to_json() for tid, t in self._data.items()}, f, indent=2, ensure_ascii=False)
             os.replace(tmp, self._path)
 
     def get(self, ticket_id: str) -> Ticket | None:
         return self._data.get(ticket_id)
 
     async def create(
-        self,
-        ticket_id: str,
-        chat_id: str,
-        thread_id: str,
-        boss_open_id: str,
-        message_id: str = "",
-        summary: str = "",
+        self, ticket_id: str, chat_id: str, thread_id: str, boss_open_id: str, message_id: str = "", summary: str = ""
     ) -> Ticket:
         """Boss 第一次找御史台时创建。state 直接进 TRIAGING。"""
         now = datetime.now().isoformat()
@@ -107,14 +97,16 @@ class TicketStore:
             summary=summary,
             created_at=now,
             updated_at=now,
-            history=[TicketEvent(
-                ts=now,
-                sender_role=Role.USER.value,
-                recipient_role=Role.YUSHITAI.value,
-                from_state=None,
-                to_state=State.TRIAGING.value,
-                message_id=message_id,
-            )],
+            history=[
+                TicketEvent(
+                    ts=now,
+                    sender_role=Role.USER.value,
+                    recipient_role=Role.YUSHITAI.value,
+                    from_state=None,
+                    to_state=State.TRIAGING.value,
+                    message_id=message_id,
+                )
+            ],
         )
         self._data[ticket_id] = ticket
         await self._save()
@@ -140,15 +132,17 @@ class TicketStore:
             return result
 
         now = datetime.now().isoformat()
-        ticket.history.append(TicketEvent(
-            ts=now,
-            sender_role=sender.value,
-            recipient_role=recipient.value,
-            from_state=ticket.state,
-            to_state=result.new_state.value,
-            message_id=message_id,
-            note=note,
-        ))
+        ticket.history.append(
+            TicketEvent(
+                ts=now,
+                sender_role=sender.value,
+                recipient_role=recipient.value,
+                from_state=ticket.state,
+                to_state=result.new_state.value,
+                message_id=message_id,
+                note=note,
+            )
+        )
         ticket.state = result.new_state.value
         ticket.updated_at = now
         await self._save()
@@ -157,6 +151,7 @@ class TicketStore:
     def current_owner(self, ticket_id: str) -> Role | None:
         """当前 state 归谁管。bot 收到 @ 时校验：state 不属于我 → 拒绝。"""
         from permissions import STATE_OWNER
+
         ticket = self._data.get(ticket_id)
         if not ticket:
             return None
@@ -181,9 +176,11 @@ class TicketStore:
 
 # ── 自检 ───────────────────────────────────────────────────────────
 
+
 async def _self_test():
     import pathlib
     import tempfile
+
     with tempfile.TemporaryDirectory() as tmp:
         path = str(pathlib.Path(tmp) / "tickets.json")
         store = TicketStore(path)
@@ -210,8 +207,7 @@ async def _self_test():
         assert r.ok, r
 
         # 门下驳回
-        r = await store.transition(tid, Role.MENXIA, Role.ZHONGSHU, "om_4",
-                                   note="SoF 没核实")
+        r = await store.transition(tid, Role.MENXIA, Role.ZHONGSHU, "om_4", note="SoF 没核实")
         assert r.ok and r.new_state == State.REJECTED
 
         # 中书重拟

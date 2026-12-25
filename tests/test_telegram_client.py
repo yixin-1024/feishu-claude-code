@@ -33,15 +33,9 @@ class FakeTransport:
             raise queued.pop(0)
         if method == "sendMessage":
             self.next_message_id += 1
-            return {
-                "message_id": self.next_message_id,
-                "chat": {"id": int(payload["chat_id"])},
-            }
+            return {"message_id": self.next_message_id, "chat": {"id": int(payload["chat_id"])}}
         if method == "getMe":
-            return {
-                "id": 42, "username": "spx_bot", "first_name": "spx",
-                "can_read_all_group_messages": True,
-            }
+            return {"id": 42, "username": "spx_bot", "first_name": "spx", "can_read_all_group_messages": True}
         return True
 
     def of(self, method: str) -> list[dict]:
@@ -62,6 +56,7 @@ def transport(client) -> FakeTransport:
 
 # ── key 编解码 ───────────────────────────────────────────────
 
+
 def test_key_roundtrip():
     assert make_key(-1001234, 55) == "-1001234:55"
     assert split_key("-1001234:55") == ("-1001234", "55")
@@ -70,6 +65,7 @@ def test_key_roundtrip():
 
 
 # ── 发送 ─────────────────────────────────────────────────────
+
 
 async def test_send_card_to_user_returns_composite_key(client):
     key = await client.send_card_to_user("777", content="hi")
@@ -102,10 +98,11 @@ async def test_outgoing_message_lands_in_context_buffer(client):
 
 # ── 编辑：节流 / 去重 / 收尾 ─────────────────────────────────
 
+
 async def test_update_card_throttles_intermediate_frames(client):
     key = await client.send_card_to_user("777", content="a")
     await client.update_card(key, "frame-1")
-    await client.update_card(key, "frame-2")   # 1.5s 内 → 丢帧
+    await client.update_card(key, "frame-2")  # 1.5s 内 → 丢帧
     edits = transport(client).of("editMessageText")
     assert [e["text"] for e in edits] == ["frame-1"]
     # 丢掉的那帧留在 pending 里，收尾时补上
@@ -125,9 +122,7 @@ async def test_update_card_final_bypasses_throttle(client, monkeypatch):
     key = await client.send_card_to_user("777", content="a")
     await client.update_card(key, "frame-1")
     await client.update_card_final(key, "done")
-    assert [e["text"] for e in transport(client).of("editMessageText")] == [
-        "frame-1", "done",
-    ]
+    assert [e["text"] for e in transport(client).of("editMessageText")] == ["frame-1", "done"]
 
 
 async def test_final_write_is_confirmed_once_more(client, monkeypatch):
@@ -148,9 +143,7 @@ async def test_confirm_write_does_not_clobber_a_newer_update(client, monkeypatch
     await asyncio.sleep(0.1)
     await client.update_card(key, "✅ 已切换为 plan")
     await final
-    assert [e["text"] for e in transport(client).of("editMessageText")] == [
-        "结论", "✅ 已切换为 plan",
-    ]
+    assert [e["text"] for e in transport(client).of("editMessageText")] == ["结论", "✅ 已切换为 plan"]
 
 
 async def test_update_card_final_splits_long_content_once(client):
@@ -167,16 +160,14 @@ async def test_update_card_final_splits_long_content_once(client):
 async def test_not_modified_is_swallowed(client):
     key = await client.send_card_to_user("777", content="a")
     transport(client).errors["editMessageText"] = [
-        TelegramApiError("editMessageText", 400,
-                         "Bad Request: message is not modified")
+        TelegramApiError("editMessageText", 400, "Bad Request: message is not modified")
     ]
     await client.update_card_final(key, "b")  # 不抛就算过
 
 
 async def test_html_parse_failure_falls_back_to_plain_text(client):
     transport(client).errors["sendMessage"] = [
-        TelegramApiError("sendMessage", 400,
-                         "Bad Request: can't parse entities: unexpected end tag")
+        TelegramApiError("sendMessage", 400, "Bad Request: can't parse entities: unexpected end tag")
     ]
     key = await client.send_card_to_user("777", content="<b>坏 html")
     assert key == "777:101"
@@ -202,15 +193,14 @@ async def test_rate_limit_is_retried_after_wait(client, monkeypatch):
         slept.append(sec)
 
     monkeypatch.setattr(tc.asyncio, "sleep", fake_sleep)
-    transport(client).errors["sendMessage"] = [
-        TelegramApiError("sendMessage", 429, "Too Many Requests", retry_after=3)
-    ]
+    transport(client).errors["sendMessage"] = [TelegramApiError("sendMessage", 429, "Too Many Requests", retry_after=3)]
     key = await client.send_card_to_user("777", content="hi")
     assert key == "777:101"
     assert slept and slept[0] == pytest.approx(3.5)
 
 
 # ── 按钮 ─────────────────────────────────────────────────────
+
 
 async def test_buttons_become_inline_keyboard_with_server_side_tokens(client):
     key = await client.send_card_to_user("777", content="a")
@@ -233,13 +223,21 @@ async def test_update_card_elements_extracts_text_and_buttons(client):
     key = await client.send_card_to_user("777", content="a")
     elements = [
         {"tag": "markdown", "content": "⚡ 快捷命令"},
-        {"tag": "column_set", "columns": [
-            {"tag": "column", "elements": [{
-                "tag": "button",
-                "text": {"tag": "plain_text", "content": "/new"},
-                "value": {"action": "run_cmd", "cmd": "/new"},
-            }]},
-        ]},
+        {
+            "tag": "column_set",
+            "columns": [
+                {
+                    "tag": "column",
+                    "elements": [
+                        {
+                            "tag": "button",
+                            "text": {"tag": "plain_text", "content": "/new"},
+                            "value": {"action": "run_cmd", "cmd": "/new"},
+                        }
+                    ],
+                }
+            ],
+        },
     ]
     await client.update_card_elements(key, elements)
     edit = transport(client).of("editMessageText")[-1]
@@ -249,6 +247,7 @@ async def test_update_card_elements_extracts_text_and_buttons(client):
 
 
 # ── 身份 / 附件 ──────────────────────────────────────────────
+
 
 async def test_get_bot_open_id_uses_get_me(client):
     assert await client.get_bot_open_id() == "42"
@@ -281,6 +280,7 @@ async def test_get_message_thread_id_falls_back_to_own_message(client):
 
 # ── 合成 thread（dispatch_task 的子会话隔离）─────────────────
 
+
 async def test_send_post_to_chat_opens_a_new_synthetic_thread(client):
     """dispatch_task 靠"顶楼消息自成一条 thread"来隔离子会话的 session。
 
@@ -297,16 +297,13 @@ async def test_send_post_to_chat_opens_a_new_synthetic_thread(client):
     child = await client.reply_card(anchor, content="查完了", loading=False)
     assert await client.get_message_thread_id(child) == thread
     msgs = await client.list_thread_messages(thread)
-    assert [json.loads(m.body.content)["text"] for m in msgs] == [
-        "**🤖 子任务**\n去查一下余额", "查完了",
-    ]
+    assert [json.loads(m.body.content)["text"] for m in msgs] == ["**🤖 子任务**\n去查一下余额", "查完了"]
 
 
 async def test_reply_post_inherits_the_anchor_thread(client):
     anchor = await client.send_post_to_chat("-100", "case", "首帖")
     follow = await client.reply_post(anchor, "case", "第二帖")
-    assert await client.get_message_thread_id(follow) == \
-        await client.get_message_thread_id(anchor)
+    assert await client.get_message_thread_id(follow) == await client.get_message_thread_id(anchor)
 
 
 async def test_card_state_tables_are_bounded(client):
@@ -333,6 +330,7 @@ async def test_out_of_band_notices_stay_out_of_the_context_buffer(client):
 
 # ── 两个被真·端到端抓出来的 bug（回归钉住）────────────────────
 
+
 async def test_buttons_still_attach_when_text_is_unchanged(client):
     """斜杠命令的路径是「先 reply 带正文的消息，再补按钮」，两次正文一模一样。
 
@@ -342,13 +340,10 @@ async def test_buttons_still_attach_when_text_is_unchanged(client):
     """
     key = await client.reply_card("-100:9", content="当前模式：bypass", loading=False)
     transport(client).errors["editMessageText"] = [
-        TelegramApiError("editMessageText", 400,
-                         "Bad Request: message is not modified")
+        TelegramApiError("editMessageText", 400, "Bad Request: message is not modified")
     ]
     await client.update_card_with_buttons(
-        key, "当前模式：bypass",
-        [{"text": "📋 规划", "value": {"action": "set_mode", "mode": "plan"}}],
-        flow=True,
+        key, "当前模式：bypass", [{"text": "📋 规划", "value": {"action": "set_mode", "mode": "plan"}}], flow=True
     )
     markup = transport(client).of("editMessageReplyMarkup")
     assert markup, "正文没变时必须改走 editMessageReplyMarkup 把按钮挂上"
@@ -364,13 +359,11 @@ async def test_throttled_one_shot_update_is_eventually_written(client, monkeypat
     monkeypatch.setattr(tc, "_EDIT_MIN_INTERVAL", 0.2)
     key = await client.send_card_to_user("777", content="a")
     await client.update_card(key, "第一帧")
-    await client.update_card(key, "✅ 已切换为 plan")   # 立刻又来一帧 → 被节流挡下
+    await client.update_card(key, "✅ 已切换为 plan")  # 立刻又来一帧 → 被节流挡下
     assert [e["text"] for e in transport(client).of("editMessageText")] == ["第一帧"]
 
-    await asyncio.sleep(0.5)   # 等延迟补帧任务
-    assert [e["text"] for e in transport(client).of("editMessageText")] == [
-        "第一帧", "✅ 已切换为 plan",
-    ]
+    await asyncio.sleep(0.5)  # 等延迟补帧任务
+    assert [e["text"] for e in transport(client).of("editMessageText")] == ["第一帧", "✅ 已切换为 plan"]
 
 
 async def test_final_write_cancels_pending_flush(client, monkeypatch):
@@ -382,9 +375,7 @@ async def test_final_write_cancels_pending_flush(client, monkeypatch):
     await client.update_card(key, "帧 2（会被节流）")
     await client.update_card_final(key, "最终结论")
     await asyncio.sleep(0.6)
-    assert [e["text"] for e in transport(client).of("editMessageText")] == [
-        "帧 1", "最终结论",
-    ]
+    assert [e["text"] for e in transport(client).of("editMessageText")] == ["帧 1", "最终结论"]
 
 
 async def test_bare_emoji_notices_get_a_label(client):

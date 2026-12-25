@@ -60,13 +60,11 @@ def _entry(name: str, cron: str, once: bool = True, chat: str = "oc_test") -> st
     return (
         f"- name: {name}\n"
         f"  profile: spx\n"
-        f"  cron: \"{cron}\"\n"
+        f'  cron: "{cron}"\n'
         f"  timezone: Asia/Shanghai\n"
         f"  chat_id: {chat}\n"
         f"  user_id: ou_user\n"
-        f"  topic_title: 复查 {name}\n"
-        + ("  once: true\n" if once else "")
-        + f"  prompt: 干活 {name}\n"
+        f"  topic_title: 复查 {name}\n" + ("  once: true\n" if once else "") + f"  prompt: 干活 {name}\n"
     )
 
 
@@ -86,8 +84,7 @@ def env(tmp_path, monkeypatch):
     bot = _Bot()
     loop = asyncio.new_event_loop()
     saved = dict(scheduler._STATE)
-    scheduler._STATE.update(scheduler=sched, config_path=str(cfg), bots={"spx": bot},
-                            bot_loop=loop, spawn_fn=spawn_fn)
+    scheduler._STATE.update(scheduler=sched, config_path=str(cfg), bots={"spx": bot}, bot_loop=loop, spawn_fn=spawn_fn)
     scheduler._TASK_REGISTRY.clear()
     scheduler._ONCE_NAMES.clear()
 
@@ -114,8 +111,7 @@ def env(tmp_path, monkeypatch):
 
 
 def test_from_dict_reads_once_flag():
-    raw = {"name": "t", "profile": "spx", "cron": "0 10 27 12 *", "chat_id": "oc", "user_id": "ou",
-           "prompt": "x"}
+    raw = {"name": "t", "profile": "spx", "cron": "0 10 27 12 *", "chat_id": "oc", "user_id": "ou", "prompt": "x"}
     assert scheduler.ScheduledTask.from_dict(raw, ".").once is False
     assert scheduler.ScheduledTask.from_dict({**raw, "once": True}, ".").once is True
     assert scheduler.ScheduledTask.from_dict({**raw, "once": "yes"}, ".").once is True
@@ -125,7 +121,9 @@ def test_once_task_fires_then_removes_itself(env):
     env.write(_entry("keep_daily", "0 9 * * *", once=False), _entry("one_shot", "0 10 27 12 *"))
     scheduler.reload_tasks()
     assert {j["name"]: j["once"] for j in scheduler.list_crons("oc_test")["jobs"]} == {
-        "keep_daily": False, "one_shot": True}
+        "keep_daily": False,
+        "one_shot": True,
+    }
 
     env.fire("one_shot")
 
@@ -152,7 +150,7 @@ def test_entry_is_removed_as_soon_as_the_topic_exists(env):
 
     env.loop.run_until_complete(scheduler._make_async_fire(task, env.bot, long_run)())
 
-    assert seen == [False]      # 会话开跑的时候条目已经不在了
+    assert seen == [False]  # 会话开跑的时候条目已经不在了
 
 
 def test_once_task_never_runs_twice(env):
@@ -160,12 +158,12 @@ def test_once_task_never_runs_twice(env):
     env.write(_entry("one_shot", "0 10 27 12 *"))
     scheduler.reload_tasks()
     fire = scheduler._TASK_REGISTRY["one_shot"]
-    assert scheduler._once_claim("one_shot") is True     # 另一发先认领了
+    assert scheduler._once_claim("one_shot") is True  # 另一发先认领了
 
     env.loop.run_until_complete(fire())
 
     assert env.bot.feishu.posts == [] and env.spawns == []
-    assert "one_shot" in env.cfg.read_text(encoding="utf-8")   # 条目由认领的那一发收
+    assert "one_shot" in env.cfg.read_text(encoding="utf-8")  # 条目由认领的那一发收
 
 
 def test_manual_trigger_does_not_use_up_the_run(env):
@@ -205,8 +203,9 @@ def test_failure_before_topic_exists_is_retried(env, monkeypatch):
     assert 100 < delay <= 120
 
     # 重试那一发成功 → 跑了、条目删了
-    env.loop.run_until_complete(scheduler._make_async_fire(
-        scheduler._load_tasks(str(env.cfg))[0], env.bot, env.spawn_fn)())
+    env.loop.run_until_complete(
+        scheduler._make_async_fire(scheduler._load_tasks(str(env.cfg))[0], env.bot, env.spawn_fn)()
+    )
     assert len(env.spawns) == 1 and "one_shot" not in env.cfg.read_text(encoding="utf-8")
 
 
@@ -226,6 +225,7 @@ def test_gives_up_after_three_failed_attempts(env):
 
 def test_spawn_failure_after_topic_exists_is_not_retried(env):
     """话题已经开出来了：再试就是第二条话题，所以收掉并在话题里说明。"""
+
     async def bad_spawn(bot, **kw):
         raise RuntimeError("spawn boom")
 
@@ -244,7 +244,7 @@ def test_spawn_failure_after_topic_exists_is_not_retried(env):
 def test_missed_while_offline_is_caught_up_with_a_note(env):
     env.write(_entry("one_shot", "0 10 27 12 *"))
     scheduler.reload_tasks()
-    assert env.sched.get_job("one_shot__once") is None      # 还没到点：不补跑
+    assert env.sched.get_job("one_shot__once") is None  # 还没到点：不补跑
 
     # 假装原定时刻已经过去（bot 当时不在线，条目还在、没人认领）
     state = scheduler._once_load()
@@ -260,8 +260,7 @@ def test_missed_while_offline_is_caught_up_with_a_note(env):
 
     task = scheduler._load_tasks(str(env.cfg))[0]
     late = due.strftime("%m/%d %H:%M")
-    env.loop.run_until_complete(
-        scheduler._make_async_fire(task, env.bot, env.spawn_fn, late_from=late)())
+    env.loop.run_until_complete(scheduler._make_async_fire(task, env.bot, env.spawn_fn, late_from=late)())
     assert env.spawns[0]["prompt"].startswith("（补跑说明：这条一次性定时任务原定 " + late)
     assert env.spawns[0]["prompt"].endswith("干活 one_shot")
     assert "one_shot" not in env.cfg.read_text(encoding="utf-8")
@@ -269,9 +268,20 @@ def test_missed_while_offline_is_caught_up_with_a_note(env):
 
 def test_plan_tracks_due_time_claims_and_edits(env):
     now = datetime(2026, 12, 25, 12, 0, tzinfo=TZ)
-    tasks = lambda cron: [scheduler.ScheduledTask(
-        name="one_shot", profile="spx", cron=cron, timezone="Asia/Shanghai", chat_id="oc_test",
-        user_id="ou", topic_title="t", topic_body="b", prompt="p", once=True)]
+    tasks = lambda cron: [
+        scheduler.ScheduledTask(
+            name="one_shot",
+            profile="spx",
+            cron=cron,
+            timezone="Asia/Shanghai",
+            chat_id="oc_test",
+            user_id="ou",
+            topic_title="t",
+            topic_body="b",
+            prompt="p",
+            once=True,
+        )
+    ]
 
     assert scheduler._once_plan(tasks("0 10 27 12 *"), now) == ({}, set())
     assert scheduler._once_load()["one_shot"]["due"] == "2026-12-27T10:00:00+08:00"
@@ -318,23 +328,40 @@ def test_schedule_cron_once_writes_flag_and_reports_it(env, monkeypatch):
     env.write(_entry("daily", "0 9 * * *", once=False))
     scheduler.reload_tasks()
 
-    res = scheduler.schedule_cron(profile="spx", chat_id="oc_test", user_id="ou_user",
-                                  cron="0 10 27 12 *", prompt="到点复查", title="复查", once=True)
+    res = scheduler.schedule_cron(
+        profile="spx",
+        chat_id="oc_test",
+        user_id="ou_user",
+        cron="0 10 27 12 *",
+        prompt="到点复查",
+        title="复查",
+        once=True,
+    )
     assert res["ok"] and res["once"] is True
     task = next(t for t in scheduler._load_tasks(str(env.cfg)) if t.name == res["name"])
     assert task.once is True and "跑完自动删除" in task.topic_body
     assert res["name"] in scheduler._ONCE_NAMES
-    assert cron_store.field_value(
-        next(b for b in cron_store.split_entries(env.cfg.read_text(encoding="utf-8"))[1]
-         if cron_store.field_value(b, "name") == res["name"]), "once") == "true"
+    assert (
+        cron_store.field_value(
+            next(
+                b
+                for b in cron_store.split_entries(env.cfg.read_text(encoding="utf-8"))[1]
+                if cron_store.field_value(b, "name") == res["name"]
+            ),
+            "once",
+        )
+        == "true"
+    )
 
-    res2 = scheduler.schedule_cron(profile="spx", chat_id="oc_test", user_id="ou_user",
-                                   cron="0 9 * * *", prompt="每天", title="日报")
+    res2 = scheduler.schedule_cron(
+        profile="spx", chat_id="oc_test", user_id="ou_user", cron="0 9 * * *", prompt="每天", title="日报"
+    )
     assert res2["ok"] and res2["once"] is False
     assert next(t for t in scheduler._load_tasks(str(env.cfg)) if t.name == res2["name"]).once is False
 
 
 # ── 重复任务：错过的那一轮回来后补跑 ─────────────────────────────
+
 
 def _set_due(name: str, when: datetime) -> str:
     state = scheduler._due_load()
@@ -359,18 +386,19 @@ def test_recurring_round_missed_during_restart_is_caught_up(env):
     task = _daily(env)
     due = _set_due("daily", datetime.now(TZ).replace(microsecond=0) - timedelta(minutes=10))
 
-    scheduler.reload_tasks()          # 相当于 bot 重启回来
+    scheduler.reload_tasks()  # 相当于 bot 重启回来
 
     job = env.sched.get_job("daily__late")
     assert job is not None and (job.trigger.run_date - datetime.now(TZ)).total_seconds() <= 5
     label = datetime.fromisoformat(due).strftime("%m/%d %H:%M")
-    env.loop.run_until_complete(scheduler._make_async_fire(
-        task, env.bot, env.spawn_fn, late_from=label, late_due=due)())
+    env.loop.run_until_complete(
+        scheduler._make_async_fire(task, env.bot, env.spawn_fn, late_from=label, late_due=due)()
+    )
 
     assert len(env.spawns) == 1
     assert env.spawns[0]["prompt"].startswith(f"（补跑说明：这一轮定时任务原定 {label} 触发")
     assert env.spawns[0]["prompt"].endswith("干活 daily")
-    assert "daily" in env.cfg.read_text(encoding="utf-8")            # 重复任务不删
+    assert "daily" in env.cfg.read_text(encoding="utf-8")  # 重复任务不删
     assert datetime.fromisoformat(scheduler._due_load()["daily"]["due"]) > datetime.now(TZ)
 
 
@@ -391,9 +419,8 @@ def test_catch_up_is_dropped_when_the_round_ran_after_all(env):
     scheduler.reload_tasks()
     assert env.sched.get_job("daily__late") is not None
 
-    env.fire("daily")                 # 到点的那一发先跑了
-    env.loop.run_until_complete(scheduler._make_async_fire(
-        task, env.bot, env.spawn_fn, late_from="x", late_due=due)())
+    env.fire("daily")  # 到点的那一发先跑了
+    env.loop.run_until_complete(scheduler._make_async_fire(task, env.bot, env.spawn_fn, late_from="x", late_due=due)())
 
     assert len(env.spawns) == 1
 
@@ -433,11 +460,11 @@ def test_next_due_is_strictly_after_the_given_moment(env):
 def test_edited_or_removed_task_starts_over(env):
     _daily(env)
     _set_due("daily", datetime.now(TZ) - timedelta(minutes=5))
-    env.write(_entry("daily", "30 9 * * *", once=False))     # 改了时间 = 重新排
+    env.write(_entry("daily", "30 9 * * *", once=False))  # 改了时间 = 重新排
     scheduler.reload_tasks()
     assert env.sched.get_job("daily__late") is None
 
-    env.write()                                               # 任务删了，状态跟着清
+    env.write()  # 任务删了，状态跟着清
     scheduler.reload_tasks()
     assert scheduler._due_load() == {}
 

@@ -21,7 +21,7 @@ from session_store import SessionStore
 @pytest.fixture
 def temp_store():
     """Create a temporary session store for testing"""
-    fd, path = tempfile.mkstemp(suffix='.json')
+    fd, path = tempfile.mkstemp(suffix=".json")
     os.close(fd)
 
     store = SessionStore()
@@ -61,10 +61,7 @@ async def test_get_current_with_chat_id_group(temp_store):
 async def test_profile_default_runner_and_model(tmp_path, monkeypatch):
     monkeypatch.setattr("session_store.SESSIONS_DIR", str(tmp_path))
     store = SessionStore(
-        profile="codexbot",
-        default_cwd="/tmp",
-        default_runner="codex",
-        default_model="gpt-5.1-codex-max",
+        profile="codexbot", default_cwd="/tmp", default_runner="codex", default_model="gpt-5.1-codex-max"
     )
 
     session = await store.get_current("user_1", "oc_codex")
@@ -77,10 +74,7 @@ async def test_profile_default_runner_and_model(tmp_path, monkeypatch):
 async def test_opencode_profile_default_runner_and_model(tmp_path, monkeypatch):
     monkeypatch.setattr("session_store.SESSIONS_DIR", str(tmp_path))
     store = SessionStore(
-        profile="hermes",
-        default_cwd="/tmp",
-        default_runner="opencode",
-        default_model="google/gemini-3.1-pro-preview",
+        profile="hermes", default_cwd="/tmp", default_runner="opencode", default_model="google/gemini-3.1-pro-preview"
     )
 
     session = await store.get_current("user_1", "oc_hermes")
@@ -93,10 +87,7 @@ async def test_opencode_profile_default_runner_and_model(tmp_path, monkeypatch):
 async def test_reset_current_to_profile_defaults(tmp_path, monkeypatch):
     monkeypatch.setattr("session_store.SESSIONS_DIR", str(tmp_path))
     store = SessionStore(
-        profile="codexbot",
-        default_cwd="/tmp/default",
-        default_runner="codex",
-        default_model="gpt-5.5",
+        profile="codexbot", default_cwd="/tmp/default", default_runner="codex", default_model="gpt-5.5"
     )
     user_id = "user_1"
     chat_id = "oc_codex"
@@ -124,22 +115,19 @@ async def test_stale_pinned_model_ignored_follows_default_codex(tmp_path, monkey
     默认（model_override 缺省时）。哪怕残留的是个 claude 模型也不会泄漏出去。"""
     monkeypatch.setattr("session_store.SESSIONS_DIR", str(tmp_path))
     store = SessionStore(
-        profile="codexbot",
-        default_cwd="/tmp/default",
-        default_runner="codex",
-        default_model="gpt-5.5",
+        profile="codexbot", default_cwd="/tmp/default", default_runner="codex", default_model="gpt-5.5"
     )
     user_id = "user_1"
     chat_id = "oc_codex"
     cur = await store.get_current_raw(user_id, chat_id)
     cur["runner"] = "codex"
-    cur["model"] = "claude-opus-4-8[1m]"   # 旧版残留的钉死字段
+    cur["model"] = "claude-opus-4-8[1m]"  # 旧版残留的钉死字段
     await store._save_async()
 
     session = await store.get_current(user_id, chat_id)
 
     assert session.runner == "codex"
-    assert session.model == "gpt-5.5"      # 残留字段被忽略，跟随 profile 默认
+    assert session.model == "gpt-5.5"  # 残留字段被忽略，跟随 profile 默认
 
 
 @pytest.mark.asyncio
@@ -155,7 +143,7 @@ async def test_stale_pinned_model_ignored_follows_default_opencode(tmp_path, mon
     chat_id = "oc_hermes"
     cur = await store.get_current_raw(user_id, chat_id)
     cur["runner"] = "opencode"
-    cur["model"] = "claude-opus-4-8[1m]"   # 旧版残留的钉死字段
+    cur["model"] = "claude-opus-4-8[1m]"  # 旧版残留的钉死字段
     await store._save_async()
 
     session = await store.get_current(user_id, chat_id)
@@ -169,30 +157,33 @@ async def test_default_model_change_propagates_to_old_session(tmp_path, monkeypa
     """核心诉求：改 config 默认模型 + 重启，旧 session（无显式 override）立即跟随。"""
     monkeypatch.setattr("session_store.SESSIONS_DIR", str(tmp_path))
     # 旧进程：默认 opus，建了个 session
-    store1 = SessionStore(profile="spx", default_cwd="/tmp", default_runner="claude",
-                          default_model="claude-opus-4-8[1m]")
+    store1 = SessionStore(
+        profile="spx", default_cwd="/tmp", default_runner="claude", default_model="claude-opus-4-8[1m]"
+    )
     cur = await store1.get_current_raw("u1", "oc_x")
-    cur["model"] = "claude-opus-4-8[1m]"      # 模拟旧版残留
+    cur["model"] = "claude-opus-4-8[1m]"  # 模拟旧版残留
     cur["session_id"] = "sid_keep"
     await store1._save_async()
 
     # 新进程：config 默认换成 opus-4-9，同一份持久化文件
-    store2 = SessionStore(profile="spx", default_cwd="/tmp", default_runner="claude",
-                          default_model="claude-opus-4-9[1m]")
+    store2 = SessionStore(
+        profile="spx", default_cwd="/tmp", default_runner="claude", default_model="claude-opus-4-9[1m]"
+    )
     session = await store2.get_current("u1", "oc_x")
-    assert session.model == "claude-opus-4-9[1m]"   # 旧 session 跟随新默认
-    assert session.session_id == "sid_keep"          # 仅换模型，不打断会话
+    assert session.model == "claude-opus-4-9[1m]"  # 旧 session 跟随新默认
+    assert session.session_id == "sid_keep"  # 仅换模型，不打断会话
 
 
 @pytest.mark.asyncio
 async def test_model_override_set_and_clear(tmp_path, monkeypatch):
     """/model 显式覆盖生效；/model default（set_model 空串）清回默认。"""
     monkeypatch.setattr("session_store.SESSIONS_DIR", str(tmp_path))
-    store = SessionStore(profile="spx", default_cwd="/tmp", default_runner="claude",
-                         default_model="claude-opus-4-8[1m]")
+    store = SessionStore(
+        profile="spx", default_cwd="/tmp", default_runner="claude", default_model="claude-opus-4-8[1m]"
+    )
     await store.set_model("u1", "oc_x", "claude-sonnet-4-6")
     assert (await store.get_current("u1", "oc_x")).model == "claude-sonnet-4-6"
-    await store.set_model("u1", "oc_x", "")          # 清除 override
+    await store.set_model("u1", "oc_x", "")  # 清除 override
     assert (await store.get_current("u1", "oc_x")).model == "claude-opus-4-8[1m]"
 
 
@@ -260,15 +251,11 @@ async def test_new_session_with_chat_id(temp_store):
 @pytest.mark.asyncio
 async def test_chat_default_cwd_used_for_new_group():
     """Per-chat default cwd should be applied to a freshly-seen group."""
-    fd, path = tempfile.mkstemp(suffix='.json')
+    fd, path = tempfile.mkstemp(suffix=".json")
     os.close(fd)
     try:
         store = SessionStore(
-            default_cwd="/fallback",
-            chat_default_cwd={
-                "oc_spx": "/work/spx",
-                "oc_feishu": "/work/feishu-claude-code",
-            },
+            default_cwd="/fallback", chat_default_cwd={"oc_spx": "/work/spx", "oc_feishu": "/work/feishu-claude-code"}
         )
         # Drop on-disk legacy state and any data the constructor loaded so we
         # exercise the "new chat" path with our injected map only.
@@ -291,7 +278,7 @@ async def test_chat_default_cwd_used_for_new_group():
 @pytest.mark.asyncio
 async def test_chat_default_cwd_does_not_override_persisted():
     """Once a chat has a persisted cwd, the chat_default_cwd map must NOT touch it."""
-    fd, path = tempfile.mkstemp(suffix='.json')
+    fd, path = tempfile.mkstemp(suffix=".json")
     os.close(fd)
     try:
         # First pass: no map. User manually sets cwd to /custom.
@@ -302,10 +289,7 @@ async def test_chat_default_cwd_does_not_override_persisted():
         await store1.set_cwd("user_1", "oc_spx", "/custom")
 
         # Second pass: now map says oc_spx -> /work/spx. Persisted /custom wins.
-        store2 = SessionStore(
-            default_cwd="/fallback",
-            chat_default_cwd={"oc_spx": "/work/spx"},
-        )
+        store2 = SessionStore(default_cwd="/fallback", chat_default_cwd={"oc_spx": "/work/spx"})
         store2._sessions_file = path
         store2._data = json.load(open(path))
 
@@ -319,12 +303,11 @@ async def test_chat_default_cwd_does_not_override_persisted():
 @pytest.mark.asyncio
 async def test_chat_default_cwd_private_uses_global_default():
     """Private chats normalize to 'private', so a map keyed by user_id should NOT match."""
-    fd, path = tempfile.mkstemp(suffix='.json')
+    fd, path = tempfile.mkstemp(suffix=".json")
     os.close(fd)
     try:
         store = SessionStore(
-            default_cwd="/fallback",
-            chat_default_cwd={"user_1": "/should-not-apply", "private": "/private-default"},
+            default_cwd="/fallback", chat_default_cwd={"user_1": "/should-not-apply", "private": "/private-default"}
         )
         store._sessions_file = path
         store._data = {}
@@ -342,7 +325,7 @@ async def test_chat_default_cwd_private_uses_global_default():
 async def test_user_default_cwd_isolates_per_person():
     """<PREFIX>_USER_CWD_<open_id> gives a person their own starting dir in p2p,
     and outranks both chat_default_cwd and default_cwd for that user."""
-    fd, path = tempfile.mkstemp(suffix='.json')
+    fd, path = tempfile.mkstemp(suffix=".json")
     os.close(fd)
     try:
         store = SessionStore(
@@ -372,7 +355,7 @@ async def test_user_default_cwd_isolates_per_person():
 async def test_user_default_cwd_migrates_pre_existing_session():
     """A session created before USER_CWD was configured (still on default_cwd) is
     archived and replaced on next access — same effect as the user sending /new."""
-    fd, path = tempfile.mkstemp(suffix='.json')
+    fd, path = tempfile.mkstemp(suffix=".json")
     os.close(fd)
     try:
         # Before: no mapping. Charlie's p2p session lives on the shared default dir.
@@ -387,8 +370,7 @@ async def test_user_default_cwd_migrates_pre_existing_session():
 
         # After: mapping added + restart (new store loads persisted data).
         store2 = SessionStore(
-            default_cwd="/mnt/data/wufeng",
-            user_default_cwd={"ou_charlie": "/mnt/data/wufeng-charlie"},
+            default_cwd="/mnt/data/wufeng", user_default_cwd={"ou_charlie": "/mnt/data/wufeng-charlie"}
         )
         store2._sessions_file = path
         store2._data = json.load(open(path))
@@ -416,7 +398,7 @@ async def test_user_default_cwd_migrates_pre_existing_session():
 async def test_user_default_cwd_shared_topic_thread_falls_back():
     """In a shared topic thread the session is bucketed under the sentinel uid, so a
     per-open_id cwd cannot match — it must fall back to chat/default cwd (shared workspace)."""
-    fd, path = tempfile.mkstemp(suffix='.json')
+    fd, path = tempfile.mkstemp(suffix=".json")
     os.close(fd)
     try:
         store = SessionStore(

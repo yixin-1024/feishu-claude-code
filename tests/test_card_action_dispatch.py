@@ -19,22 +19,17 @@ def _bot():
 
 
 def _event(value, *, event_id="evt_1", app_id="app_work"):
-    return P2CardActionTrigger({
-        "schema": "2.0",
-        "header": {
-            "event_id": event_id,
-            "event_type": "card.action.trigger",
-            "app_id": app_id,
-        },
-        "event": {
-            "operator": {"open_id": "ou_allowed"},
-            "action": {"value": value},
-            "context": {
-                "open_message_id": "om_card",
-                "open_chat_id": "oc_allowed",
+    return P2CardActionTrigger(
+        {
+            "schema": "2.0",
+            "header": {"event_id": event_id, "event_type": "card.action.trigger", "app_id": app_id},
+            "event": {
+                "operator": {"open_id": "ou_allowed"},
+                "action": {"value": value},
+                "context": {"open_message_id": "om_card", "open_chat_id": "oc_allowed"},
             },
-        },
-    })
+        }
+    )
 
 
 def test_ws_card_action_uses_bound_bot_and_rejects_value_rerouting(monkeypatch):
@@ -48,12 +43,7 @@ def test_ws_card_action_uses_bound_bot_and_rejects_value_rerouting(monkeypatch):
     monkeypatch.setattr(asyncio, "run_coroutine_threadsafe", capture)
     monkeypatch.setattr("card_security._seen_events", {})
     value = sign_action_value(
-        {
-            "action": "run_cmd",
-            "cmd": "/status",
-            "cid": "oc_allowed",
-            "profile": "other",
-        },
+        {"action": "run_cmd", "cmd": "/status", "cid": "oc_allowed", "profile": "other"},
         "secret_work",
         user_id="ou_allowed",
         message_id="om_card",
@@ -76,12 +66,7 @@ def test_ws_card_action_dispatches_valid_signed_event_once(monkeypatch):
     monkeypatch.setattr(asyncio, "run_coroutine_threadsafe", capture)
     monkeypatch.setattr("card_security._seen_events", {})
     value = sign_action_value(
-        {
-            "action": "run_cmd",
-            "cmd": "/status",
-            "cid": "oc_allowed",
-            "profile": "work",
-        },
+        {"action": "run_cmd", "cmd": "/status", "cid": "oc_allowed", "profile": "work"},
         "secret_work",
         user_id="ou_allowed",
         message_id="om_card",

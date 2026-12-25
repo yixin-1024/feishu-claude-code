@@ -76,8 +76,8 @@ def test_cleanup_only_evicts_expired(monkeypatch):
     """清理只动过期的，没过期的留下。"""
     monkeypatch.setattr(dispatcher, "_SEEN_MSG_TTL_SEC", 10)
     now = time.time()
-    dispatcher._seen_messages["om_old"] = now - 100   # 早就过期
-    dispatcher._seen_messages["om_fresh"] = now - 1   # 还没过期
+    dispatcher._seen_messages["om_old"] = now - 100  # 早就过期
+    dispatcher._seen_messages["om_fresh"] = now - 1  # 还没过期
     # 任意一次调用都会顺带清理
     dispatcher._is_duplicate_event("om_new")
     assert "om_old" not in dispatcher._seen_messages

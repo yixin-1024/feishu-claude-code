@@ -32,8 +32,9 @@ SELF_SENT_LIMIT = 200
 @dataclass
 class ThreadState:
     """一个话题（thread）的会话状态。"""
+
     session_id: str = ""
-    last_seen: str = ""       # 已注入过上下文的最后一条消息 id
+    last_seen: str = ""  # 已注入过上下文的最后一条消息 id
     # 建会话时用的 system prompt 指纹。改了 prompt 必须换新会话——
     # append_system_prompt 只作用于**本轮**，已经写进对话历史的旧指令不会被撤销，
     # resume 老会话等于让模型继续照旧规则办事（实测：哨兵指令删掉了，
@@ -45,10 +46,10 @@ class ThreadState:
 class WatcherState:
     def __init__(self, path: str):
         self.path = os.path.expanduser(path)
-        self.seen: dict[str, list[str]] = {}          # chat_id -> message_id 列表（旧→新）
-        self.threads: dict[str, ThreadState] = {}     # "chat_id:thread_id" -> ThreadState
-        self.self_sent: list[str] = []                # 本监听器代发出去的 message_id
-        self._seen_index: dict[str, set[str]] = {}    # chat_id -> set（查重用，不落盘）
+        self.seen: dict[str, list[str]] = {}  # chat_id -> message_id 列表（旧→新）
+        self.threads: dict[str, ThreadState] = {}  # "chat_id:thread_id" -> ThreadState
+        self.self_sent: list[str] = []  # 本监听器代发出去的 message_id
+        self._seen_index: dict[str, set[str]] = {}  # chat_id -> set（查重用，不落盘）
         self._self_sent_index: set[str] = set()
         self.load()
 
@@ -63,10 +64,7 @@ class WatcherState:
             log(TAG, "state", "warn", f"状态文件损坏，按空状态启动: {e}")
             return
 
-        self.seen = {
-            str(k): [str(x) for x in (v or [])]
-            for k, v in (raw.get("seen") or {}).items()
-        }
+        self.seen = {str(k): [str(x) for x in (v or [])] for k, v in (raw.get("seen") or {}).items()}
         self._seen_index = {k: set(v) for k, v in self.seen.items()}
         self.self_sent = [str(x) for x in (raw.get("self_sent") or [])]
         self._self_sent_index = set(self.self_sent)

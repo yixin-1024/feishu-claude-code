@@ -53,9 +53,7 @@ def render(template_name: str, ctx: dict) -> str:
     def _sub(m: re.Match) -> str:
         var = m.group(1)
         if var not in ctx:
-            raise KeyError(
-                f"prompt template '{template_name}' 引用了未提供的变量 ${{{var}}}"
-            )
+            raise KeyError(f"prompt template '{template_name}' 引用了未提供的变量 ${{{var}}}")
         return str(ctx[var])
 
     return _VAR_RE.sub(_sub, template)
@@ -79,8 +77,7 @@ def _build_lark_commands(cli_profile: str, thread_id: str) -> dict:
     anchor = '"$CC_LARK_MESSAGE_ID"'
     return {
         "reply_cmd_text": (
-            f"lark-cli {profile_flag}im +messages-reply --as bot --message-id {anchor} "
-            f'{reply_flag}--text "<文本>"'
+            f'lark-cli {profile_flag}im +messages-reply --as bot --message-id {anchor} {reply_flag}--text "<文本>"'
         ),
         "reply_cmd_image": (
             f"cd <文件所在目录> && lark-cli {profile_flag}im +messages-reply --as bot "
@@ -100,12 +97,7 @@ def _build_lark_commands(cli_profile: str, thread_id: str) -> dict:
 
 
 def _build_location_block(
-    raw_chat_id: str,
-    thread_id: str,
-    is_group: bool,
-    brand: str,
-    domain: str,
-    cli_profile: str,
+    raw_chat_id: str, thread_id: str, is_group: bool, brand: str, domain: str, cli_profile: str
 ) -> str:
     """构造"当前会话信息"那一块条件性文本。
 
@@ -128,19 +120,12 @@ def _build_location_block(
 
 
 def _build_tg_location_block(
-    raw_chat_id: str,
-    thread_id: str,
-    is_group: bool,
-    bot_username: str,
-    profile_name: str,
+    raw_chat_id: str, thread_id: str, is_group: bool, bot_username: str, profile_name: str
 ) -> str:
     """Telegram 版"当前会话信息"。同样只放同一会话内逐轮不变的字段（prompt cache）。"""
     lines = [f"- chat_id: {raw_chat_id}"]
     if thread_id:
-        lines.append(
-            f"- 会话键: {thread_id}"
-            "（Telegram 没有话题群，这是 bot 为本群合成的会话 id）"
-        )
+        lines.append(f"- 会话键: {thread_id}（Telegram 没有话题群，这是 bot 为本群合成的会话 id）")
     lines.append(
         "- 本轮用户消息 id 与提问者 id：见用户消息开头的【本轮 · …】行；"
         "在 Bash 里也可直接用环境变量 `$CC_LARK_MESSAGE_ID`（回复锚点，形如 "
@@ -205,7 +190,6 @@ _AGY_SYSTEM_NOTIFICATION_GUARD = (
 )
 
 
-
 def _build_timeout_ctx(profile: Profile, runner: str) -> dict:
     """按实际配置渲染超时阈值文案，别在模板里写死数字。
 
@@ -229,6 +213,7 @@ def _build_timeout_ctx(profile: Profile, runner: str) -> dict:
             wall_rule = "单轮总时长不设上限（只要持续有输出就不会因总时长被杀）"
         else:
             from bot_config import resolve_claude_wall_clock_limit
+
             wall = resolve_claude_wall_clock_limit(profile_name=profile.name)
             stuck_minutes = round(_stuck / 60)
             if backend == "qoder":
@@ -262,11 +247,7 @@ def _build_timeout_ctx(profile: Profile, runner: str) -> dict:
         wall_rule = "单轮总时长不设上限（只要持续有输出就不会因总时长被杀）"
         rules.append(wall_rule)
 
-    return {
-        "timeout_rules": "；".join(rules),
-        "stuck_minutes": str(stuck_minutes),
-        "wall_clock_rule": wall_rule,
-    }
+    return {"timeout_rules": "；".join(rules), "stuck_minutes": str(stuck_minutes), "wall_clock_rule": wall_rule}
 
 
 def _build_global_run_gate() -> str:
@@ -279,8 +260,7 @@ def _build_global_run_gate() -> str:
 
     if MAX_CONCURRENT_RUNS <= 0:
         return "本机当前未设上限（`CC_LARK_MAX_CONCURRENT_RUNS`≤0）"
-    return (f"本机当前同时最多跑 {MAX_CONCURRENT_RUNS} 个 run，含你自己这一轮，"
-            "由 `CC_LARK_MAX_CONCURRENT_RUNS` 配置")
+    return f"本机当前同时最多跑 {MAX_CONCURRENT_RUNS} 个 run，含你自己这一轮，由 `CC_LARK_MAX_CONCURRENT_RUNS` 配置"
 
 
 def _build_dispatch_cap() -> str:
@@ -309,6 +289,7 @@ def _build_workspace_routing(profile: Profile) -> str:
         return ""
     try:
         import workspaces
+
         catalog = workspaces.catalog_doc(indent="    ")
     except Exception:
         return ""
@@ -321,33 +302,18 @@ def _build_workspace_routing(profile: Profile) -> str:
         "**别把活留在当前群**——当前群往往是另一摊活、另一个目录，那就是派错了。"
         "他没点名项目时才省略（= 当前群，老行为）。传了 workspace 就别再在 prompt 里"
         "写死路径，子会话会直接在那个目录里开工。`schedule_cron` 同样支持（但那条 cron "
-        "从此归目标群管，只能在那边 list/pause/cancel）。可选工作域：\n"
-        + catalog
+        "从此归目标群管，只能在那边 list/pause/cancel）。可选工作域：\n" + catalog
     )
 
 
 def _build_dispatch_section(
-    profile: Profile,
-    raw_chat_id: str,
-    asker_open_id: str,
-    cli_profile: str,
-    thread_id: str,
-    is_group: bool,
+    profile: Profile, raw_chat_id: str, asker_open_id: str, cli_profile: str, thread_id: str, is_group: bool
 ) -> str:
     """派单段落，按条件注入。和原 _build_lark_system_prompt 的判定一致。"""
-    if not (
-        is_group
-        and not thread_id
-        and profile.dispatch_chat_id
-        and raw_chat_id != profile.dispatch_chat_id
-    ):
+    if not (is_group and not thread_id and profile.dispatch_chat_id and raw_chat_id != profile.dispatch_chat_id):
         return ""
 
-    asker_at_tag = (
-        f'{{"tag":"at","user_id":"{asker_open_id}"}}'
-        if asker_open_id
-        else '{"tag":"text","text":""}'
-    )
+    asker_at_tag = f'{{"tag":"at","user_id":"{asker_open_id}"}}' if asker_open_id else '{"tag":"text","text":""}'
     return render(
         "_dispatch",
         {
@@ -397,8 +363,7 @@ def render_lark_prompt(
         "global_run_gate": _build_global_run_gate(),
         "dispatch_cap": _build_dispatch_cap(),
         "ask_cmd": (
-            f"{os.path.join(os.path.dirname(PROMPTS_DIR), 'tg-cli')} send "
-            '--text "<问题>"'
+            f'{os.path.join(os.path.dirname(PROMPTS_DIR), "tg-cli")} send --text "<问题>"'
             if profile.is_telegram
             else 'lark-cli ... im +messages-reply ... --text "<问题>"'
         ),
@@ -428,11 +393,9 @@ def render_lark_prompt(
         "runtime_env_section": render("_runtime_env", shared_ctx),
         "brand": brand,
         "cli_profile": cli_profile,
-        "location_block": _build_location_block(
-            raw_chat_id, thread_id, is_group, brand, profile.domain, cli_profile,
-        ),
+        "location_block": _build_location_block(raw_chat_id, thread_id, is_group, brand, profile.domain, cli_profile),
         "dispatch_section": _build_dispatch_section(
-            profile, raw_chat_id, asker_open_id, cli_profile, thread_id, is_group,
+            profile, raw_chat_id, asker_open_id, cli_profile, thread_id, is_group
         ),
         **_build_lark_commands(cli_profile, thread_id),
         **timeout_ctx,
@@ -442,15 +405,18 @@ def render_lark_prompt(
     if not role and profile.is_telegram:
         # Telegram 渠道有自己的一套"手脚"（tg-cli）和渲染限制，模板另开一份；
         # 运行时 MCP / 运行环境约束两段仍与 Lark 共用。
-        return render("telegram", {
-            **base_ctx,
-            "tg_cli": os.path.join(os.path.dirname(PROMPTS_DIR), "tg-cli"),
-            "bot_username": bot_username or "bot",
-            "profile_name": profile.name,
-            "location_block": _build_tg_location_block(
-                raw_chat_id, thread_id, is_group, bot_username, profile.name,
-            ),
-        })
+        return render(
+            "telegram",
+            {
+                **base_ctx,
+                "tg_cli": os.path.join(os.path.dirname(PROMPTS_DIR), "tg-cli"),
+                "bot_username": bot_username or "bot",
+                "profile_name": profile.name,
+                "location_block": _build_tg_location_block(
+                    raw_chat_id, thread_id, is_group, bot_username, profile.name
+                ),
+            },
+        )
     if not role:
         return render("default", base_ctx)
 
@@ -483,12 +449,7 @@ def render_lark_prompt(
 
 
 def _build_external_location_block(
-    chat_id: str,
-    thread_id: str,
-    group_name: str,
-    owner_name: str,
-    brand: str,
-    cli_profile: str,
+    chat_id: str, thread_id: str, group_name: str, owner_name: str, brand: str, cli_profile: str
 ) -> str:
     lines = [f"- 群: {group_name or '(未命名外部群)'}（chat_id: {chat_id}）"]
     if thread_id:
@@ -552,17 +513,14 @@ def render_external_prompt(
     """
     backend = (runner or "claude").strip().lower()
     timeout_ctx = _build_timeout_ctx(profile, backend)
-    shared_ctx = {
-        **timeout_ctx,
-        "ask_cmd": 'lark-cli ... im +messages-reply --as user ... --text "<问题>"',
-    }
+    shared_ctx = {**timeout_ctx, "ask_cmd": 'lark-cli ... im +messages-reply --as user ... --text "<问题>"'}
     ctx = {
         **timeout_ctx,
         "brand": profile.brand_label,
         "owner_name": owner_name,
         "cli_profile": cli_profile,
         "location_block": _build_external_location_block(
-            chat_id, thread_id, group_name, owner_name, profile.brand_label, cli_profile,
+            chat_id, thread_id, group_name, owner_name, profile.brand_label, cli_profile
         ),
         # 外部群不给运行时 MCP：wake/dispatch 的落点是 bot 能发卡片的话题，
         # 这里 bot 不在群里，排了也送不到，不如明确告诉它没有。
@@ -573,7 +531,9 @@ def render_external_prompt(
     }
     return render("external_user", ctx)
 
+
 # ── 自检 ───────────────────────────────────────────────────────────
+
 
 def _self_test():
     """跑一遍 default 模板渲染，确认没遗漏变量。"""
@@ -588,12 +548,7 @@ def _self_test():
         default_cwd="/tmp",
     )
     out = render_lark_prompt(
-        fake,
-        raw_chat_id="oc_xxx",
-        thread_id="",
-        user_message_id="om_yyy",
-        is_group=False,
-        asker_open_id="ou_zzz",
+        fake, raw_chat_id="oc_xxx", thread_id="", user_message_id="om_yyy", is_group=False, asker_open_id="ou_zzz"
     )
     assert "你正在通过 Lark" in out or "你正在通过Lark" in out
     assert "oc_xxx" in out
@@ -650,6 +605,7 @@ def _ask_user_rule(profile, backend: str, ask_cmd: str) -> str:
     if backend == "claude" and not getattr(profile, "is_telegram", False):
         try:
             from claude_runner import ask_user_supported
+
             env = {"CLAUDE_RUNNER": profile.claude_runner} if getattr(profile, "claude_runner", "") else None
             if ask_user_supported(None, env):
                 return _ASK_USER_RULE_CARD

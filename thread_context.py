@@ -77,15 +77,13 @@ def _unwrap_card(content: str) -> str:
     """lark-cli 把卡片正文渲染成 `<card>…</card>`，剥掉外壳。"""
     text = (content or "").strip()
     if text.startswith("<card>"):
-        text = text[len("<card>"):]
+        text = text[len("<card>") :]
         if text.rstrip().endswith("</card>"):
             text = text.rstrip()[: -len("</card>")]
     return text.strip()
 
 
-async def _fetch_card_texts_as_user(
-    message_ids: list[str], cli_profile: str,
-) -> dict[str, str]:
+async def _fetch_card_texts_as_user(message_ids: list[str], cli_profile: str) -> dict[str, str]:
     """借 owner 的 user 身份把卡片正文捞回来，返回 message_id → 正文。
 
     bot 身份（tenant token）永远拿不到 interactive 的正文（见 _degraded_card_text），
@@ -104,24 +102,25 @@ async def _fetch_card_texts_as_user(
     out: dict[str, str] = {}
     targets = message_ids[-_CARD_FETCH_MAX:]  # 超量时保最近的
     for i in range(0, len(targets), _CARD_FETCH_BATCH):
-        batch = targets[i: i + _CARD_FETCH_BATCH]
+        batch = targets[i : i + _CARD_FETCH_BATCH]
         cmd = [
-            "lark-cli", "--profile", cli_profile,
-            "im", "+messages-mget",
-            "--as", "user",
-            "--message-ids", ",".join(batch),
+            "lark-cli",
+            "--profile",
+            cli_profile,
+            "im",
+            "+messages-mget",
+            "--as",
+            "user",
+            "--message-ids",
+            ",".join(batch),
             "--no-reactions",
         ]
         try:
             proc = await asyncio.create_subprocess_exec(
-                *cmd,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
+                *cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
             )
             try:
-                stdout, stderr = await asyncio.wait_for(
-                    proc.communicate(), timeout=_CARD_FETCH_TIMEOUT,
-                )
+                stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=_CARD_FETCH_TIMEOUT)
             except TimeoutError:
                 proc.kill()
                 print(f"[thread] user 身份补捞卡片正文超时（{len(batch)} 条）", flush=True)
@@ -145,7 +144,7 @@ async def _fetch_card_texts_as_user(
             print(f"[thread] 补捞卡片正文异常: {e}", flush=True)
             continue
 
-        for item in ((payload.get("data") or {}).get("messages") or []):
+        for item in (payload.get("data") or {}).get("messages") or []:
             mid = item.get("message_id") or ""
             body = _unwrap_card(item.get("content") or "")
             if not mid or not body:
@@ -190,9 +189,7 @@ def _degraded_card_text(obj: dict, msg) -> str:
     卡片，发不出卡片。
     """
     elements = obj.get("elements")
-    if not isinstance(elements, list) or not any(
-        isinstance(row, list) for row in elements
-    ):
+    if not isinstance(elements, list) or not any(isinstance(row, list) for row in elements):
         return ""
 
     hit = False
@@ -217,10 +214,7 @@ def _degraded_card_text(obj: dict, msg) -> str:
 
     sender_type = (msg.sender.sender_type or "") if getattr(msg, "sender", None) else ""
     who = "转发进来的卡片" if sender_type == "user" else "卡片"
-    hint = (
-        f"[{who} · Lark 不回传正文，user 身份也没捞回来"
-        "——需要内容就让用户补一句文字/截图，或按关键词搜原消息]"
-    )
+    hint = f"[{who} · Lark 不回传正文，user 身份也没捞回来——需要内容就让用户补一句文字/截图，或按关键词搜原消息]"
 
     title = obj.get("title")
     parts = [str(title).strip()] if isinstance(title, str) and title.strip() else []
@@ -229,11 +223,7 @@ def _degraded_card_text(obj: dict, msg) -> str:
     return " ".join(parts)
 
 
-def _extract(
-    msg,
-    feishu: Optional["FeishuClient"] = None,
-    card_texts: dict | None = None,
-) -> tuple[str, list[dict]]:
+def _extract(msg, feishu: Optional["FeishuClient"] = None, card_texts: dict | None = None) -> tuple[str, list[dict]]:
     """
     从消息体提取纯文本和附件描述。
     attachments: [{"kind": "image"|"file"|"audio"|"media", "key": "...", "name": "..."}]
@@ -270,9 +260,7 @@ def _extract(
     if msg_type == "file":
         key = obj.get("file_key", "")
         name = obj.get("file_name", "") or "file"
-        return f"[文件: {name}]", (
-            [{"kind": "file", "key": key, "name": name}] if key else []
-        )
+        return f"[文件: {name}]", ([{"kind": "file", "key": key, "name": name}] if key else [])
 
     if msg_type == "audio":
         key = obj.get("file_key", "")
@@ -281,9 +269,7 @@ def _extract(
     if msg_type == "media":
         key = obj.get("file_key", "")
         name = obj.get("file_name", "") or "video"
-        return f"[视频: {name}]", (
-            [{"kind": "media", "key": key, "name": name}] if key else []
-        )
+        return f"[视频: {name}]", ([{"kind": "media", "key": key, "name": name}] if key else [])
 
     if msg_type == "sticker":
         return "[表情]", []
@@ -335,12 +321,7 @@ def _extract(
     return f"[{msg_type}]", []
 
 
-def _sender_label(
-    msg,
-    name_map: dict | None = None,
-    bot_names: dict | None = None,
-    self_app_id: str = "",
-) -> str:
+def _sender_label(msg, name_map: dict | None = None, bot_names: dict | None = None, self_app_id: str = "") -> str:
     """给消息发送者取一个可读 label。
 
     bot（sender_type=="app"，id 是 app_id）：
@@ -366,7 +347,7 @@ def _sender_label(
     if resolved:
         return resolved
     # 2) 该 sender 若在某条消息里被 @ 过，mention 里带 name，可直接用
-    for m in (msg.mentions or []):
+    for m in msg.mentions or []:
         mid = getattr(m, "id", "") or ""
         mname = getattr(m, "name", "") or ""
         if mid and mid == sid and mname:
@@ -378,10 +359,7 @@ def _sender_label(
 
 
 async def _render_messages(
-    feishu: FeishuClient,
-    msgs: list,
-    cli_profile: str = "",
-    marks: dict | None = None,
+    feishu: FeishuClient, msgs: list, cli_profile: str = "", marks: dict | None = None
 ) -> tuple[list[str], list[str]]:
     """把一组消息渲染成「[序号] 发送者 (时间): 正文」，顺带下载其中的附件。
 
@@ -391,9 +369,7 @@ async def _render_messages(
     # 批量把 sender open_id 解析成真实姓名（bot 自己的消息不需要解析）。
     # 一次接口拿完，_sender_label 直接查表，失败自动回退 user_<末6位>。
     sender_ids = [
-        (m.sender.id or "")
-        for m in msgs
-        if m.sender and (m.sender.sender_type or "") != "app" and (m.sender.id or "")
+        (m.sender.id or "") for m in msgs if m.sender and (m.sender.sender_type or "") != "app" and (m.sender.id or "")
     ]
     try:
         name_map = await feishu.batch_resolve_names(sender_ids) if sender_ids else {}
@@ -406,19 +382,10 @@ async def _render_messages(
     self_app_id = getattr(feishu, "_app_id", "") or ""
 
     # 正文读不到的卡片：借 owner 的 user 身份把真身捞回来（一次 mget 批量拿完）
-    need_fetch = [
-        (m.message_id or "") for m in msgs if _needs_user_fetch(m, feishu)
-    ]
-    card_texts = (
-        await _fetch_card_texts_as_user(need_fetch, cli_profile)
-        if need_fetch and cli_profile
-        else {}
-    )
+    need_fetch = [(m.message_id or "") for m in msgs if _needs_user_fetch(m, feishu)]
+    card_texts = await _fetch_card_texts_as_user(need_fetch, cli_profile) if need_fetch and cli_profile else {}
     if need_fetch:
-        print(
-            f"[thread] 卡片正文补捞: 需要 {len(need_fetch)} 条，捞到 {len(card_texts)} 条",
-            flush=True,
-        )
+        print(f"[thread] 卡片正文补捞: 需要 {len(need_fetch)} 条，捞到 {len(card_texts)} 条", flush=True)
 
     # 并发下载所有附件
     download_tasks = []
@@ -431,12 +398,7 @@ async def _render_messages(
         for att in atts:
             if not att["key"]:
                 continue
-            task = feishu.download_file(
-                m.message_id,
-                att["key"],
-                msg_type=att["kind"],
-                file_name=att["name"],
-            )
+            task = feishu.download_file(m.message_id, att["key"], msg_type=att["kind"], file_name=att["name"])
             att_indices.append(len(download_tasks))
             download_tasks.append(task)
             download_meta.append((att["kind"], att["name"] or att["key"][:8]))
@@ -485,11 +447,7 @@ THREAD_FALLBACK_TAIL = 30
 
 
 async def build_thread_context(
-    feishu: FeishuClient,
-    thread_id: str,
-    last_seen_message_id: str,
-    current_message_id: str,
-    cli_profile: str = "",
+    feishu: FeishuClient, thread_id: str, last_seen_message_id: str, current_message_id: str, cli_profile: str = ""
 ) -> tuple[str, list[str], str | None]:
     """
     构建话题上下文文本块，并下载历史消息里的附件。
@@ -510,7 +468,7 @@ async def build_thread_context(
     # 先发几条再单独 @ 的那一下就只剩空正文，回「读不到前面的消息」。
     try:
         msgs = await feishu.list_thread_messages(
-            thread_id, limit=THREAD_FETCH_LIMIT, tail=True, stop_at=last_seen_message_id,
+            thread_id, limit=THREAD_FETCH_LIMIT, tail=True, stop_at=last_seen_message_id
         )
     except Exception as e:
         print(f"[thread] 拉取话题消息失败 thread={thread_id[:12]}...: {e}", flush=True)
@@ -533,7 +491,7 @@ async def build_thread_context(
             note += f"；话题较长，只取最近 {THREAD_FETCH_LIMIT} 条"
         head = "话题历史"
     elif last_seen_message_id in ids:
-        after = msgs[ids.index(last_seen_message_id) + 1:]
+        after = msgs[ids.index(last_seen_message_id) + 1 :]
         unseen = [m for m in after if (m.message_id or "") != current_message_id]
         head, note = "话题新增", "距上次处理后"
     else:
@@ -542,8 +500,7 @@ async def build_thread_context(
         unseen = pool[-THREAD_FALLBACK_TAIL:]
         head, note = "话题最近", "上次处理的位置已不在可读范围，只带最近这些"
         print(
-            f"[thread] last_seen 不在最近 {len(msgs)} 条里 thread={thread_id[:12]}...，"
-            f"退回最近 {len(unseen)} 条",
+            f"[thread] last_seen 不在最近 {len(msgs)} 条里 thread={thread_id[:12]}...，退回最近 {len(unseen)} 条",
             flush=True,
         )
 
@@ -609,9 +566,7 @@ async def build_chat_context(
 
 
 async def build_quoted_context(
-    feishu: FeishuClient,
-    parent_id: str,
-    cli_profile: str = "",
+    feishu: FeishuClient, parent_id: str, cli_profile: str = ""
 ) -> tuple[str, list[str], str | None]:
     """普通群里引用回复某条消息并 @ bot：把被引用的那条（含附件）拼成上下文。"""
     try:

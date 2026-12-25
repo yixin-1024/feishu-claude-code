@@ -55,13 +55,14 @@ def log(msg: str) -> None:
 
 # ── 配置 / 凭证 ──────────────────────────────────────────────────────────
 
+
 def load_config(path: str) -> dict:
     with open(path, encoding="utf-8") as f:
         cfg = json.load(f)
     cfg.setdefault("lark_domain", "https://open.larksuite.com")
     cfg.setdefault("poll_interval_sec", 1.5)
     cfg.setdefault("idle_finalize_sec", 8)
-    cfg.setdefault("max_reply_chars", 0)   # 0 = 不截断，完整镜像（仍按 _chunk_markdown 分元素）
+    cfg.setdefault("max_reply_chars", 0)  # 0 = 不截断，完整镜像（仍按 _chunk_markdown 分元素）
     cfg.setdefault("max_prompt_chars", 0)  # 0 = 不截断用户原文
     cfg.setdefault("routes", [])
     cfg.setdefault("exclude_prefixes", [])
@@ -112,6 +113,7 @@ def resolve_app_creds(cfg: dict) -> tuple[str, str]:
 
 # ── Lark HTTP（原始接口，stdlib urllib）─────────────────────────────────
 
+
 class Lark:
     def __init__(self, domain: str, app_id: str, app_secret: str, dry_run: bool = False):
         self.domain = domain.rstrip("/")
@@ -140,8 +142,10 @@ class Lark:
         if self._token and now < self._token_exp - 120:
             return self._token
         out = self._req(
-            "POST", "/open-apis/auth/v3/tenant_access_token/internal",
-            {"app_id": self.app_id, "app_secret": self.app_secret}, auth=False,
+            "POST",
+            "/open-apis/auth/v3/tenant_access_token/internal",
+            {"app_id": self.app_id, "app_secret": self.app_secret},
+            auth=False,
         )
         if out.get("code") != 0:
             raise RuntimeError(f"get tenant_access_token failed: {out}")
@@ -152,11 +156,11 @@ class Lark:
     def send_card(self, chat_id: str, card: dict) -> str:
         if self.dry_run:
             log(f"[dry-run] send_card -> {chat_id}\n{json.dumps(card, ensure_ascii=False)[:600]}")
-            return f"dry_{int(time.time()*1000)}"
+            return f"dry_{int(time.time() * 1000)}"
         out = self._req(
-            "POST", "/open-apis/im/v1/messages?receive_id_type=chat_id",
-            {"receive_id": chat_id, "msg_type": "interactive",
-             "content": json.dumps(card, ensure_ascii=False)},
+            "POST",
+            "/open-apis/im/v1/messages?receive_id_type=chat_id",
+            {"receive_id": chat_id, "msg_type": "interactive", "content": json.dumps(card, ensure_ascii=False)},
         )
         if out.get("code") != 0:
             raise RuntimeError(f"send_card failed: {out}")
@@ -165,11 +169,11 @@ class Lark:
     def reply_card(self, parent_message_id: str, card: dict, in_thread: bool = True) -> str:
         if self.dry_run:
             log(f"[dry-run] reply_card -> {parent_message_id} (thread={in_thread})")
-            return f"dry_{int(time.time()*1000)}"
+            return f"dry_{int(time.time() * 1000)}"
         out = self._req(
-            "POST", f"/open-apis/im/v1/messages/{parent_message_id}/reply",
-            {"msg_type": "interactive", "content": json.dumps(card, ensure_ascii=False),
-             "reply_in_thread": in_thread},
+            "POST",
+            f"/open-apis/im/v1/messages/{parent_message_id}/reply",
+            {"msg_type": "interactive", "content": json.dumps(card, ensure_ascii=False), "reply_in_thread": in_thread},
         )
         if out.get("code") != 0:
             raise RuntimeError(f"reply_card failed: {out}")
@@ -181,8 +185,7 @@ class Lark:
             return ""
         try:
             url = f"{self.domain}/open-apis/im/v1/messages/{message_id}"
-            req = urllib.request.Request(
-                url, headers={"Authorization": f"Bearer {self._tenant_token()}"}, method="GET")
+            req = urllib.request.Request(url, headers={"Authorization": f"Bearer {self._tenant_token()}"}, method="GET")
             with urllib.request.urlopen(req, timeout=15) as resp:
                 out = json.loads(resp.read().decode("utf-8"))
             items = (out.get("data") or {}).get("items") or []
@@ -197,15 +200,20 @@ class Lark:
             log(f"[dry-run] patch_card {message_id}\n{json.dumps(card, ensure_ascii=False)[:600]}")
             return
         out = self._req(
-            "PATCH", f"/open-apis/im/v1/messages/{message_id}",
-            {"content": json.dumps(card, ensure_ascii=False)},
+            "PATCH", f"/open-apis/im/v1/messages/{message_id}", {"content": json.dumps(card, ensure_ascii=False)}
         )
         if out.get("code") != 0:
             raise RuntimeError(f"patch_card failed: {out}")
 
     # multipart/form-data 上传图片，拿 image_key 给卡片 img 元素用（纯 stdlib）。
-    _IMG_EXT: ClassVar[dict[str, str]] = {"image/png": "png", "image/jpeg": "jpg", "image/jpg": "jpg",
-                "image/gif": "gif", "image/webp": "webp", "image/bmp": "bmp"}
+    _IMG_EXT: ClassVar[dict[str, str]] = {
+        "image/png": "png",
+        "image/jpeg": "jpg",
+        "image/jpg": "jpg",
+        "image/gif": "gif",
+        "image/webp": "webp",
+        "image/bmp": "bmp",
+    }
 
     def upload_image(self, raw: bytes, content_type: str = "image/png") -> str:
         if self.dry_run:
@@ -217,13 +225,17 @@ class Lark:
         body += b"--" + bb + b"\r\n"
         body += b'Content-Disposition: form-data; name="image_type"\r\n\r\nmessage\r\n'
         body += b"--" + bb + b"\r\n"
-        body += (f'Content-Disposition: form-data; name="image"; filename="image.{ext}"\r\n'
-                 f"Content-Type: {content_type}\r\n\r\n").encode()
+        body += (
+            f'Content-Disposition: form-data; name="image"; filename="image.{ext}"\r\n'
+            f"Content-Type: {content_type}\r\n\r\n"
+        ).encode()
         body += raw + b"\r\n"
         body += b"--" + bb + b"--\r\n"
         url = f"{self.domain}/open-apis/im/v1/images"
-        headers = {"Authorization": f"Bearer {self._tenant_token()}",
-                   "Content-Type": f"multipart/form-data; boundary={boundary}"}
+        headers = {
+            "Authorization": f"Bearer {self._tenant_token()}",
+            "Content-Type": f"multipart/form-data; boundary={boundary}",
+        }
         req = urllib.request.Request(url, data=body, headers=headers, method="POST")
         try:
             with urllib.request.urlopen(req, timeout=30) as resp:
@@ -238,6 +250,7 @@ class Lark:
 
 # ── 卡片渲染 ─────────────────────────────────────────────────────────────
 
+
 def _chunk_markdown(text: str, size: int = 2700) -> list[str]:
     if len(text) <= size:
         return [text]
@@ -248,7 +261,7 @@ def _chunk_markdown(text: str, size: int = 2700) -> list[str]:
                 chunks.append(cur)
                 cur = ""
             for i in range(0, len(line), size):
-                chunks.append(line[i:i + size])
+                chunks.append(line[i : i + size])
             continue
         if len(cur) + len(line) + 1 > size:
             chunks.append(cur)
@@ -278,17 +291,15 @@ def render_card(turn: dict, cfg: dict) -> dict:
         truncated = True
 
     status = "✅ 完成" if turn.get("finalized") else "⏳ 工作中…"
-    elements: list[dict] = [
-        {"tag": "markdown", "content": f"🧑 **你** · `{proj}`{title_part}"}
-    ]
+    elements: list[dict] = [{"tag": "markdown", "content": f"🧑 **你** · `{proj}`{title_part}"}]
     if prompt:
         quoted = "\n".join("> " + ln for ln in prompt.split("\n"))
         elements.append({"tag": "markdown", "content": quoted})
     for ik in turn.get("prompt_images", []):
         if ik:
-            elements.append({"tag": "img", "img_key": ik,
-                             "alt": {"tag": "plain_text", "content": "image"},
-                             "preview": True})
+            elements.append(
+                {"tag": "img", "img_key": ik, "alt": {"tag": "plain_text", "content": "image"}, "preview": True}
+            )
     elements.append({"tag": "hr"})
     elements.append({"tag": "markdown", "content": f"🤖 **Claude** · {status}"})
 
@@ -313,6 +324,7 @@ def render_card(turn: dict, cfg: dict) -> dict:
 
 # ── 事件解析 ─────────────────────────────────────────────────────────────
 
+
 def _ts_epoch(ev: dict) -> float:
     s = ev.get("timestamp")
     if not s:
@@ -333,10 +345,7 @@ def _user_text(ev: dict) -> str:
         # 含 tool_result 块的不是用户 prompt
         if any(isinstance(b, dict) and b.get("type") == "tool_result" for b in content):
             return ""
-        text = " ".join(
-            b.get("text", "") for b in content
-            if isinstance(b, dict) and b.get("type") == "text"
-        ).strip()
+        text = " ".join(b.get("text", "") for b in content if isinstance(b, dict) and b.get("type") == "text").strip()
     else:
         text = str(content).strip()
     return text
@@ -358,8 +367,7 @@ def _user_images(ev: dict) -> list[dict]:
         if isinstance(b, dict) and b.get("type") == "image":
             src = b.get("source", {}) or {}
             if src.get("type") == "base64" and src.get("data"):
-                out.append({"media_type": src.get("media_type", "image/png"),
-                            "data": src["data"]})
+                out.append({"media_type": src.get("media_type", "image/png"), "data": src["data"]})
     return out
 
 
@@ -383,6 +391,7 @@ def _assistant_blocks(ev: dict):
 
 
 # ── 镜像引擎 ─────────────────────────────────────────────────────────────
+
 
 class Mirror:
     def __init__(self, cfg: dict, lark: Lark):
@@ -455,8 +464,11 @@ class Mirror:
         """落 thread_id → {session_id, cwd} 映射，供 cc-lark get_current 做无缝衔接。"""
         try:
             link = {
-                "thread_id": thread_id, "session_id": session_id,
-                "cwd": cwd, "chat_id": chat_id, "preview": preview,
+                "thread_id": thread_id,
+                "session_id": session_id,
+                "cwd": cwd,
+                "chat_id": chat_id,
+                "preview": preview,
             }
             tmp = os.path.join(THREADS_DIR, f".{thread_id}.tmp")
             with open(tmp, "w", encoding="utf-8") as f:
@@ -495,9 +507,14 @@ class Mirror:
                             continue
                         if cur:
                             turns.append(cur)
-                        cur = {"prompt": text, "reply": "", "artifacts": [],
-                               "images": imgs,
-                               "uuids": [ev.get("uuid")], "ts": _ts_epoch(ev)}
+                        cur = {
+                            "prompt": text,
+                            "reply": "",
+                            "artifacts": [],
+                            "images": imgs,
+                            "uuids": [ev.get("uuid")],
+                            "ts": _ts_epoch(ev),
+                        }
                     elif etype == "assistant":
                         if not cur:
                             continue
@@ -506,8 +523,9 @@ class Mirror:
                             if bt == "text":
                                 cur["reply"] += b.get("text", "")
                             elif bt == "tool_use" and b.get("name") in WRITE_TOOLS:
-                                fp = (b.get("input") or {}).get("file_path") \
-                                    or (b.get("input") or {}).get("notebook_path")
+                                fp = (b.get("input") or {}).get("file_path") or (b.get("input") or {}).get(
+                                    "notebook_path"
+                                )
                                 if fp and fp not in cur["artifacts"]:
                                     cur["artifacts"].append(fp)
                         if ev.get("uuid"):
@@ -533,10 +551,15 @@ class Mirror:
         proj = os.path.basename(cwd.rstrip("/")) or "?"
         title_part = f" · {title}" if title else ""
         note = f"（更早 {omitted} 轮已省略）" if omitted else ""
-        banner = {"schema": "2.0", "body": {"elements": [
-            {"tag": "markdown", "content": f"📜 **历史会话回放** · `{proj}`{title_part}"},
-            {"tag": "markdown", "content": f"session `{sid[:8]}` · 共 {len(hist)} 轮{note}"},
-        ]}}
+        banner = {
+            "schema": "2.0",
+            "body": {
+                "elements": [
+                    {"tag": "markdown", "content": f"📜 **历史会话回放** · `{proj}`{title_part}"},
+                    {"tag": "markdown", "content": f"session `{sid[:8]}` · 共 {len(hist)} 轮{note}"},
+                ]
+            },
+        }
         try:
             root = self.lark.send_card(chat_id, banner)
         except Exception as e:
@@ -551,10 +574,16 @@ class Mirror:
         interval = float(self.cfg.get("backfill_send_interval", 0.25) or 0)
         for t in hist:
             img_keys = self._upload_images(t.get("images")) if t.get("images") else []
-            turn = {"session_id": sid, "cwd": cwd, "title": title,
-                    "prompt": t["prompt"], "reply": t["reply"],
-                    "artifacts": t["artifacts"], "prompt_images": img_keys,
-                    "finalized": True}
+            turn = {
+                "session_id": sid,
+                "cwd": cwd,
+                "title": title,
+                "prompt": t["prompt"],
+                "reply": t["reply"],
+                "artifacts": t["artifacts"],
+                "prompt_images": img_keys,
+                "finalized": True,
+            }
             try:
                 self.lark.reply_card(root, render_card(turn, self.cfg), in_thread=True)
             except Exception as e:
@@ -661,8 +690,7 @@ class Mirror:
                     if bt == "text":
                         turn["reply"] += b.get("text", "")
                     elif bt == "tool_use" and b.get("name") in WRITE_TOOLS:
-                        fp = (b.get("input") or {}).get("file_path") \
-                            or (b.get("input") or {}).get("notebook_path")
+                        fp = (b.get("input") or {}).get("file_path") or (b.get("input") or {}).get("notebook_path")
                         if fp and fp not in turn["artifacts"]:
                             turn["artifacts"].append(fp)
                 turn["dirty"] = True
@@ -680,8 +708,7 @@ class Mirror:
                 turn["last_patch_ts"] = now
         # 静默结算（不依赖 Stop hook）
         if turn and not turn.get("finalized"):
-            last_act = max(turn.get("last_event_ts", 0),
-                           os.path.getmtime(tpath) if os.path.isfile(tpath) else 0)
+            last_act = max(turn.get("last_event_ts", 0), os.path.getmtime(tpath) if os.path.isfile(tpath) else 0)
             if now - last_act > self.cfg["idle_finalize_sec"]:
                 self._finalize(turn)
 
@@ -706,7 +733,7 @@ class Mirror:
             last_nl = data.rfind(b"\n")
             if last_nl == -1:
                 return [], offset
-            consumed = data[:last_nl + 1]
+            consumed = data[: last_nl + 1]
             new_offset = offset + len(consumed)
             text = consumed.decode("utf-8", "replace")
             return text.split("\n"), new_offset
@@ -739,8 +766,7 @@ class Mirror:
                 tid = self.lark.get_thread_id(mid)
                 if tid:
                     st["thread_id"] = tid
-                    self._write_thread_link(tid, sid, marker.get("cwd", ""),
-                                            chat_id, prompt_text[:40])
+                    self._write_thread_link(tid, sid, marker.get("cwd", ""), chat_id, prompt_text[:40])
             else:
                 mid = self.lark.reply_card(root, card, in_thread=True)
             turn["card_message_id"] = mid
@@ -762,8 +788,10 @@ class Mirror:
     def _finalize(self, turn: dict) -> None:
         turn["finalized"] = True
         self._patch(turn)
-        log(f"finalized session={turn.get('session_id','')[:8]} "
-            f"reply_len={len(turn.get('reply',''))} arts={len(turn.get('artifacts',[]))}")
+        log(
+            f"finalized session={turn.get('session_id', '')[:8]} "
+            f"reply_len={len(turn.get('reply', ''))} arts={len(turn.get('artifacts', []))}"
+        )
 
     # ---- 主循环 ----
     def list_markers(self) -> list[dict]:
@@ -807,8 +835,10 @@ def main():
         sys.exit(1)
     lark = Lark(cfg["lark_domain"], app_id, app_secret, dry_run=args.dry_run)
     mirror = Mirror(cfg, lark)
-    log(f"started (once={args.once} dry_run={args.dry_run}) "
-        f"routes={len(cfg.get('routes', []))} default={cfg.get('default_chat_id') or '-'}")
+    log(
+        f"started (once={args.once} dry_run={args.dry_run}) "
+        f"routes={len(cfg.get('routes', []))} default={cfg.get('default_chat_id') or '-'}"
+    )
 
     if args.once:
         mirror.tick()

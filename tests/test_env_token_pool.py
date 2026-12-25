@@ -43,6 +43,7 @@ def _pool_ab():
 
 def _fake_probe(usage: dict):
     """按 token 填用量：usage = {token: (u5h, u7d)}；缺的 token 当 403。"""
+
     def probe(acc, is_current=False, *, refreshable=True):
         assert refreshable is False, "env token 没有 refresh_token，不许走刷新"
         now = int(time.time())
@@ -53,10 +54,12 @@ def _fake_probe(usage: dict):
         acc.r5h, acc.r7d = now + 3600, now + 86400
         acc.s5h = acc.s7d = "allowed"
         return acc
+
     return probe
 
 
 # ── 存储 / 选中 / 同步 env ─────────────────────────────────────────
+
 
 def test_empty_pool_keeps_env_token_untouched(monkeypatch):
     monkeypatch.setenv(KEY, "sk-ant-oat01-from-dotenv")
@@ -103,7 +106,7 @@ def test_spawn_hook_syncs_even_without_switcher(monkeypatch):
     monkeypatch.setattr(accs, "_DEFAULT_SWITCHER", None)
     pool = accs._load_env_tokens()
     pool["active"] = "b"
-    accs._save_env_tokens(pool)          # 模拟另一个进程改了选择
+    accs._save_env_tokens(pool)  # 模拟另一个进程改了选择
     monkeypatch.setenv(KEY, TOK_A)
     accs.maybe_switch_before_spawn()
     assert os.environ[KEY] == TOK_B
@@ -156,8 +159,7 @@ def test_add_accepts_chinese_name_so_a_renamed_token_can_be_replaced():
 
 
 def test_probe_one_not_refreshable_skips_refresh(monkeypatch):
-    monkeypatch.setattr(accs, "_refresh_account_inplace",
-                        mock.Mock(side_effect=AssertionError("不该按同名 slot 刷新")))
+    monkeypatch.setattr(accs, "_refresh_account_inplace", mock.Mock(side_effect=AssertionError("不该按同名 slot 刷新")))
     monkeypatch.setattr(accs, "urlopen_with_retry", mock.Mock(side_effect=_http_error(403)))
     acc = accs._probe_one(accs.Account(name="a", access_token=TOK_A), refreshable=False)
     assert "403" in acc.probe_error and "setup-token" in acc.probe_error
@@ -168,10 +170,12 @@ def _http_error(code):
 
     def raise_(*a, **k):
         raise urllib.error.HTTPError("u", code, "x", {}, None)
+
     return raise_
 
 
 # ── 撞墙自动切 ────────────────────────────────────────────────────
+
 
 def test_emergency_switch_moves_to_token_with_headroom(monkeypatch):
     _pool_ab()
@@ -213,6 +217,7 @@ def test_dispatcher_knows_pool_is_switchable():
 
 # ── /usage 卡片 + 按钮 + /switch ──────────────────────────────────
 
+
 def test_usage_card_shows_every_token_and_switch_buttons(monkeypatch):
     _pool_ab()
     monkeypatch.setattr(accs, "_probe_one", _fake_probe({TOK_A: (0.03, 0.94), TOK_B: (0.1, 0.2)}))
@@ -245,12 +250,14 @@ def test_usage_card_reports_dead_token(monkeypatch):
 
 def _drop_5h(probe, token):
     """模拟已取消 5h 限额的号：探测响应里只有 7d headers。"""
+
     def wrapped(acc, is_current=False, *, refreshable=True):
         acc = probe(acc, is_current, refreshable=refreshable)
         if acc.access_token == token:
             acc.u5h = acc.r5h = None
             acc.s5h = "unknown"
         return acc
+
     return wrapped
 
 
@@ -299,7 +306,11 @@ def test_switch_command_and_picker_use_tokens(monkeypatch):
     picker = commands._get_account_switch_picker("oc_chat")
     assert "切换 Claude token" in picker["text"] and "当前 token：`a`" in picker["text"]
     assert [b["value"]["cmd"] for b in picker["buttons"]] == [
-        "/switch a", "/switch b", "/switch fable:a", "/switch fable:b"]
+        "/switch a",
+        "/switch b",
+        "/switch fable:a",
+        "/switch fable:b",
+    ]
 
     msg = commands._switch_claude_account("b")
     assert msg.startswith("✅ 已切换到 token `b`")
@@ -318,8 +329,10 @@ def test_accounts_matrix_uses_tokens(monkeypatch):
 
 # ── CLI ──────────────────────────────────────────────────────────
 
+
 def test_cli_token_add_reads_stdin_and_lists_fingerprint(monkeypatch, capsys):
     import io
+
     monkeypatch.setattr(sys, "stdin", io.StringIO(TOK_A + "\n"))
     assert accs._cli_main(["token-add", "a"]) == 0
     assert accs._cli_main(["token-list"]) == 0

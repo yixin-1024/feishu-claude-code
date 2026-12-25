@@ -23,8 +23,11 @@ GROUP = GroupConfig(chat_id="oc_g", name="外部群", runner="agy", cwd="/tmp")
 @pytest.fixture
 def cfg(tmp_path):
     return ExternalWatcherConfig(
-        enabled=True, user_profile="spx", owner_name="Lu Yixin",
-        owner_open_id=OWNER, session_dir=str(tmp_path),
+        enabled=True,
+        user_profile="spx",
+        owner_name="Lu Yixin",
+        owner_open_id=OWNER,
+        session_dir=str(tmp_path),
         download_dir=str(tmp_path / "dl"),
     )
 
@@ -38,8 +41,13 @@ def state(tmp_path):
 def _fake_profile(monkeypatch):
     """别让测试去读真 .env 里的 profile 列表。"""
     p = Profile(
-        name="spx", app_id="cli_t", app_secret="s", platform="lark",
-        domain="open.larksuite.com", default_cwd="/tmp", runner="agy",
+        name="spx",
+        app_id="cli_t",
+        app_secret="s",
+        platform="lark",
+        domain="open.larksuite.com",
+        default_cwd="/tmp",
+        runner="agy",
     )
     monkeypatch.setattr(bridge, "_resolve_profile", lambda name: p)
     return p
@@ -71,10 +79,13 @@ async def run_turn(cfg, state, api, monkeypatch, *, incoming=None, spy=None, gro
     spy = spy or RunAgentSpy()
     monkeypatch.setattr(bridge, "run_agent", spy)
     await bridge.handle_external_message(
-        cfg=cfg, group=group, api=api, state=state,
-        msg=incoming or msg("om_cur", content="@Lu Yixin 帮我看下这个报错",
-                            mentions=mention()),
-        owner_open_id=OWNER, owner_name="Lu Yixin",
+        cfg=cfg,
+        group=group,
+        api=api,
+        state=state,
+        msg=incoming or msg("om_cur", content="@Lu Yixin 帮我看下这个报错", mentions=mention()),
+        owner_open_id=OWNER,
+        owner_name="Lu Yixin",
         download_dir=cfg.download_dir,
     )
     return spy
@@ -82,11 +93,14 @@ async def run_turn(cfg, state, api, monkeypatch, *, incoming=None, spy=None, gro
 
 # ── prompt 组装 ─────────────────────────────────────────────────
 
+
 async def test_prompt_has_turn_header_context_and_body(cfg, state, monkeypatch):
-    api = FakeLarkUserApi(thread_messages=[
-        msg("m0", content="项目进度怎么样", create_time="2026-09-04 09:00"),
-        msg("om_cur", content="@Lu Yixin 帮我看下这个报错", mentions=mention()),
-    ])
+    api = FakeLarkUserApi(
+        thread_messages=[
+            msg("m0", content="项目进度怎么样", create_time="2026-09-04 09:00"),
+            msg("om_cur", content="@Lu Yixin 帮我看下这个报错", mentions=mention()),
+        ]
+    )
     spy = await run_turn(cfg, state, api, monkeypatch)
 
     prompt = spy.prompt
@@ -113,7 +127,7 @@ async def test_system_prompt_is_external_persona(cfg, state, monkeypatch):
     assert "Lu Yixin 本人的身份" in sys_prompt
     assert "--as user" in sys_prompt
     assert "外部群" in sys_prompt
-    assert "${" not in sys_prompt          # 模板变量全部替换掉了
+    assert "${" not in sys_prompt  # 模板变量全部替换掉了
     assert "mcp__cc-lark__" not in sys_prompt or "当作不存在" in sys_prompt
 
 
@@ -130,9 +144,9 @@ async def test_no_runtime_mcp_context_leaks(cfg, state, monkeypatch):
 
 
 async def test_images_are_downloaded_and_described(cfg, state, monkeypatch):
-    incoming = msg("om_cur", msg_type="post",
-                   content="![Image](img_v3_a)\n@Lu Yixin 这个报错怎么解",
-                   mentions=mention())
+    incoming = msg(
+        "om_cur", msg_type="post", content="![Image](img_v3_a)\n@Lu Yixin 这个报错怎么解", mentions=mention()
+    )
     api = FakeLarkUserApi()
     spy = await run_turn(cfg, state, api, monkeypatch, incoming=incoming)
     assert api.downloads == [("om_cur", "img_v3_a", "image")]
@@ -142,17 +156,16 @@ async def test_images_are_downloaded_and_described(cfg, state, monkeypatch):
 
 
 async def test_image_download_failure_still_runs_with_text(cfg, state, monkeypatch):
-    incoming = msg("om_cur", msg_type="post",
-                   content="![Image](img_v3_a)\n@Lu Yixin 看下",
-                   mentions=mention())
+    incoming = msg("om_cur", msg_type="post", content="![Image](img_v3_a)\n@Lu Yixin 看下", mentions=mention())
     api = FakeLarkUserApi()
     api.fail_download = RuntimeError("410 gone")
     spy = await run_turn(cfg, state, api, monkeypatch, incoming=incoming)
-    assert "含" not in spy.prompt          # 没有图片就不吹嘘有图片
+    assert "含" not in spy.prompt  # 没有图片就不吹嘘有图片
     assert "看下" in spy.prompt
 
 
 # ── 回复 ────────────────────────────────────────────────────────
+
 
 async def test_reply_is_posted_in_thread_as_user(cfg, state, monkeypatch):
     api = FakeLarkUserApi()
@@ -189,15 +202,15 @@ async def test_reply_failure_notifies_owner_not_group(cfg, state, monkeypatch):
 
 # ── 会话与水位线 ────────────────────────────────────────────────
 
+
 async def test_session_is_created_then_resumed(cfg, state, monkeypatch):
     api = FakeLarkUserApi()
     spy = await run_turn(cfg, state, api, monkeypatch)
-    assert spy.calls[-1]["session_id"] is None            # 首轮开新会话
+    assert spy.calls[-1]["session_id"] is None  # 首轮开新会话
     assert state.get_thread("oc_g", "omt_1").session_id == "sess-new"
 
-    spy2 = await run_turn(cfg, state, api, monkeypatch,
-                          incoming=msg("om_cur2", mentions=mention()))
-    assert spy2.calls[-1]["session_id"] == "sess-new"     # 次轮续上
+    spy2 = await run_turn(cfg, state, api, monkeypatch, incoming=msg("om_cur2", mentions=mention()))
+    assert spy2.calls[-1]["session_id"] == "sess-new"  # 次轮续上
 
 
 async def test_last_seen_advances_on_success(cfg, state, monkeypatch):
@@ -219,8 +232,8 @@ async def test_agent_failure_notifies_owner_and_keeps_watermark(cfg, state, monk
     api = FakeLarkUserApi(thread_messages=[msg("m0"), msg("om_cur", mentions=mention())])
     spy = RunAgentSpy(exc=RuntimeError("runner died"))
     await run_turn(cfg, state, api, monkeypatch, spy=spy)
-    assert api.replies == []                                    # 外部群里一个字不发
-    assert state.get_thread("oc_g", "omt_1").last_seen == ""    # 水位线不推进
+    assert api.replies == []  # 外部群里一个字不发
+    assert state.get_thread("oc_g", "omt_1").last_seen == ""  # 水位线不推进
     assert any("runner died" in " ".join(c) for c in api.raw_calls)  # 私聊通报机主
 
 
@@ -233,8 +246,7 @@ async def test_error_notify_can_be_disabled(cfg, state, monkeypatch):
 
 async def test_group_runner_and_cwd_are_honored(cfg, state, monkeypatch):
     api = FakeLarkUserApi()
-    g = GroupConfig(chat_id="oc_g", name="外部群", runner="claude",
-                    model="opus", cwd="/srv/work")
+    g = GroupConfig(chat_id="oc_g", name="外部群", runner="claude", model="opus", cwd="/srv/work")
     spy = await run_turn(cfg, state, api, monkeypatch, group=g)
     call = spy.calls[-1]
     assert call["runner"] == "claude" and call["model"] == "opus" and call["cwd"] == "/srv/work"
@@ -242,9 +254,7 @@ async def test_group_runner_and_cwd_are_honored(cfg, state, monkeypatch):
 
 async def test_mention_only_message_with_history_still_runs(cfg, state, monkeypatch):
     """只 @ 一下没正文，但话题里有内容 → 照样跑，让它基于上下文回答。"""
-    api = FakeLarkUserApi(thread_messages=[
-        msg("m0", content="这个方案你怎么看"), msg("om_cur", mentions=mention()),
-    ])
+    api = FakeLarkUserApi(thread_messages=[msg("m0", content="这个方案你怎么看"), msg("om_cur", mentions=mention())])
     incoming = msg("om_cur", content="@Lu Yixin", mentions=mention())
     spy = await run_turn(cfg, state, api, monkeypatch, incoming=incoming)
     assert "没有新正文" in spy.prompt
@@ -258,13 +268,20 @@ async def test_mention_only_message_without_history_is_skipped(cfg, state, monke
     spy = RunAgentSpy()
     monkeypatch.setattr(bridge, "run_agent", spy)
     await bridge.handle_external_message(
-        cfg=cfg, group=GROUP, api=api, state=state, msg=incoming,
-        owner_open_id=OWNER, owner_name="Lu Yixin", download_dir=cfg.download_dir,
+        cfg=cfg,
+        group=GROUP,
+        api=api,
+        state=state,
+        msg=incoming,
+        owner_open_id=OWNER,
+        owner_name="Lu Yixin",
+        download_dir=cfg.download_dir,
     )
     assert spy.calls == [] and api.replies == []
 
 
 # ── 「可以不回」逃生阀的开关 ────────────────────────────────────
+
 
 async def test_skip_sentinel_not_offered_when_mention_required(cfg, state, monkeypatch):
     """回归：默认（必须 @ 才唤醒）不能告诉 agent 可以不回。
@@ -293,6 +310,7 @@ async def test_sentinel_still_honored_if_agent_emits_it(cfg, state, monkeypatch)
 
 # ── 发送被永久拒绝时的熔断 ──────────────────────────────────────
 
+
 async def test_permanent_send_denial_raises_blocked(cfg, state, monkeypatch):
     """230027 是永久性拒绝，重试无意义 → 抛 ExternalSendBlocked 让 watcher 熔断。"""
     api = FakeLarkUserApi()
@@ -308,17 +326,17 @@ async def test_transient_send_failure_does_not_block(cfg, state, monkeypatch):
     """网络抖动这类临时失败不熔断，下一条消息照常处理。"""
     api = FakeLarkUserApi()
     api.fail_reply = LarkCliError("timeout", code=0)
-    await run_turn(cfg, state, api, monkeypatch)   # 不抛
+    await run_turn(cfg, state, api, monkeypatch)  # 不抛
     assert api.replies == []
 
 
 # ── system prompt 变更 → 作废旧会话 ─────────────────────────────
 
+
 async def test_session_reused_when_prompt_unchanged(cfg, state, monkeypatch):
     api = FakeLarkUserApi()
     await run_turn(cfg, state, api, monkeypatch)
-    spy2 = await run_turn(cfg, state, api, monkeypatch,
-                          incoming=msg("om_cur2", mentions=mention()))
+    spy2 = await run_turn(cfg, state, api, monkeypatch, incoming=msg("om_cur2", mentions=mention()))
     assert spy2.calls[-1]["session_id"] == "sess-new"
 
 
@@ -334,8 +352,7 @@ async def test_session_dropped_when_prompt_changes(cfg, state, monkeypatch):
 
     # 换个群名 → system prompt 变 → 指纹变
     g2 = GroupConfig(chat_id="oc_g", name="改了名字的群", runner="agy", cwd="/tmp")
-    spy2 = await run_turn(cfg, state, api, monkeypatch, group=g2,
-                          incoming=msg("om_cur2", mentions=mention()))
+    spy2 = await run_turn(cfg, state, api, monkeypatch, group=g2, incoming=msg("om_cur2", mentions=mention()))
     assert spy2.calls[-1]["session_id"] is None
 
 
@@ -352,6 +369,7 @@ async def test_legacy_session_without_signature_is_dropped(cfg, state, monkeypat
 
 def test_prompt_sig_survives_state_reload(tmp_path):
     from external_watcher.state import WatcherState
+
     path = str(tmp_path / "s.json")
     s = WatcherState(path)
     s.update_thread("oc_g", "omt_1", session_id="a", prompt_sig="deadbeef1234")

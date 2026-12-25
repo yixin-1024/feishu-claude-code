@@ -151,11 +151,13 @@ def test_explicit_profile_name_still_wins_over_chat_filter():
 # 服务器上 Lark 的 GPT(codex) 和飞书的 codex 都是 "*"：飞书群里 research(claude)
 # 派 agent="gpt"，必须拿到飞书那个，不能拿到进不了飞书群的 Lark GPT。
 
+
 def _two_tenant_bots():
     def mk(name, runner, platform):
         b = _B(name, runner, {"*"})
         b.profile.platform = platform
         return b
+
     return {
         "main": mk("main", "claude", "lark"),
         "larkgpt": mk("larkgpt", "codex", "lark"),

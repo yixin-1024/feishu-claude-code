@@ -39,8 +39,12 @@ class FakeTransport:
 @pytest.fixture
 def bot(monkeypatch):
     profile = Profile(
-        name="tg", app_id="42", app_secret="42:secret", platform="telegram",
-        domain="https://api.telegram.org", default_cwd="/tmp/default",
+        name="tg",
+        app_id="42",
+        app_secret="42:secret",
+        platform="telegram",
+        domain="https://api.telegram.org",
+        default_cwd="/tmp/default",
         bot_token="42:secret",
         allowed_open_ids={"777"},
         allowed_group_chat_ids={"-100123", "-100999"},
@@ -74,6 +78,7 @@ def _fake_agent(recorder: list, reply: str = "结论：没问题"):
         if chunk:
             await chunk(reply)
         return reply, "sess-1", False
+
     return run_agent
 
 
@@ -84,6 +89,7 @@ async def _deliver(bot, msg: dict):
 
 
 # ── 触发规则 ─────────────────────────────────────────────────
+
 
 async def test_group_message_without_mention_does_not_run(bot):
     calls = []
@@ -132,6 +138,7 @@ async def test_unauthorized_user_in_allowed_group_is_ignored(bot):
 
 # ── 上下文（Telegram 没有话题群，靠自己的缓冲）───────────────
 
+
 async def test_unseen_group_messages_are_injected_as_context(bot):
     calls = []
     with mock.patch.object(dispatcher, "run_agent", _fake_agent(calls)):
@@ -173,6 +180,7 @@ async def test_bot_own_answer_is_visible_to_later_context(bot):
 
 # ── 每个群一个工作目录 ───────────────────────────────────────
 
+
 async def test_each_group_gets_its_own_workspace_and_session(bot):
     calls = []
     with mock.patch.object(dispatcher, "run_agent", _fake_agent(calls)):
@@ -199,11 +207,11 @@ async def test_same_group_second_turn_resumes_session(bot):
 
 # ── 斜杠命令 ─────────────────────────────────────────────────
 
+
 async def test_slash_command_runs_without_calling_agent(bot):
     calls = []
     with mock.patch.object(dispatcher, "run_agent", _fake_agent(calls)):
-        await _deliver(bot, _msg(60, "/ws", entities=[
-            {"type": "bot_command", "offset": 0, "length": 3}]))
+        await _deliver(bot, _msg(60, "/ws", entities=[{"type": "bot_command", "offset": 0, "length": 3}]))
     assert calls == []
     sends = bot.feishu._post_sync.of("sendMessage")
     assert len(sends) == 1
@@ -222,14 +230,14 @@ async def test_ws_set_changes_this_group_only(bot):
 
 async def test_stop_command_is_answered_outside_the_queue(bot):
     with mock.patch.object(dispatcher, "run_agent", _fake_agent([])):
-        await _deliver(bot, _msg(70, "/stop", entities=[
-            {"type": "bot_command", "offset": 0, "length": 5}]))
+        await _deliver(bot, _msg(70, "/stop", entities=[{"type": "bot_command", "offset": 0, "length": 5}]))
     sends = bot.feishu._post_sync.of("sendMessage")
     assert len(sends) == 1
     assert "没有" in sends[0]["text"] or "任务" in sends[0]["text"]
 
 
 # ── 系统提示 ─────────────────────────────────────────────────
+
 
 async def test_system_prompt_is_the_telegram_flavour(bot):
     calls = []
@@ -259,13 +267,12 @@ async def test_wake_context_points_at_this_telegram_chat(bot):
 
 # ── dispatch_task（Telegram 没有话题群，靠合成 thread 隔离子会话）───────
 
+
 async def test_dispatch_task_child_runs_in_its_own_session(bot):
     """派单：顶楼消息自成一条 thread，子会话不和群里的主对话抢 session。"""
-    with mock.patch.object(dispatcher, "handle_spawn",
-                           new_callable=mock.AsyncMock) as spawn:
+    with mock.patch.object(dispatcher, "handle_spawn", new_callable=mock.AsyncMock) as spawn:
         result = await dispatcher.dispatch_task(
-            bot, user_id="777", group_chat_id="-100123",
-            title="查余额", prompt="去查一下 uqpay 余额",
+            bot, user_id="777", group_chat_id="-100123", title="查余额", prompt="去查一下 uqpay 余额"
         )
     assert result["ok"] is True
     thread = result["thread_id"]
@@ -286,17 +293,13 @@ async def test_reply_to_a_dispatch_child_lands_in_the_child_session(bot):
     """在子会话的消息上回复 = 继续跟子会话说话，不该串回群主线。"""
     with mock.patch.object(dispatcher, "handle_spawn", new_callable=mock.AsyncMock):
         result = await dispatcher.dispatch_task(
-            bot, user_id="777", group_chat_id="-100123",
-            title="子任务", prompt="干活",
+            bot, user_id="777", group_chat_id="-100123", title="子任务", prompt="干活"
         )
     anchor_mid = int(result["anchor_message_id"].split(":")[1])
 
     calls = []
     with mock.patch.object(dispatcher, "run_agent", _fake_agent(calls)):
-        await _deliver(bot, _msg(
-            100, "换个方向",
-            reply_to_message={"message_id": anchor_mid, "from": {"id": 42}},
-        ))
+        await _deliver(bot, _msg(100, "换个方向", reply_to_message={"message_id": anchor_mid, "from": {"id": 42}}))
     assert calls, "回复子会话的消息应该触发（回复 bot 等于 @ 它）"
     ctx = calls[0]["wake_context"]
     assert ctx["CC_LARK_THREAD_ID"] == result["thread_id"]

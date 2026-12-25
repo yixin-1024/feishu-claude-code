@@ -31,6 +31,7 @@ def _clear_pins(monkeypatch):
 
 # ── pinned 探测 helper ───────────────────────────────────────────
 
+
 def test_pinned_env_credential_detects_and_ignores_blank(monkeypatch):
     _clear_pins(monkeypatch)
     assert accs.pinned_env_credential() == ("", "")
@@ -60,14 +61,16 @@ def test_probe_pinned_uses_env_token_not_pool(monkeypatch):
 
 # ── ① 撞墙不切号 + ③ 恢复时刻按真实席位算 ────────────────────────
 
+
 def test_emergency_switch_refuses_when_pinned(monkeypatch):
     _clear_pins(monkeypatch)
     monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "sk-ant-oat01-reg")
-    reset_at = int(time.time()) + 60          # 实际席位 1 分钟后重置
+    reset_at = int(time.time()) + 60  # 实际席位 1 分钟后重置
     monkeypatch.setattr(accs, "probe_all", mock.Mock(side_effect=AssertionError("不该探账户池")))
     monkeypatch.setattr(accs, "use_account", mock.Mock(side_effect=AssertionError("不该切号")))
-    monkeypatch.setattr(accs, "probe_pinned_env_credential",
-                        lambda: Account(name="env:x", u5h=1.0, u7d=0.21, r5h=reset_at))
+    monkeypatch.setattr(
+        accs, "probe_pinned_env_credential", lambda: Account(name="env:x", u5h=1.0, u7d=0.21, r5h=reset_at)
+    )
 
     out = accs.emergency_switch_on_limit(notify=False)
 
@@ -107,6 +110,7 @@ def test_spawn_switch_is_noop_when_pinned(monkeypatch):
 
 # ── ② 手动切号必须说清"切了也不生效" ─────────────────────────────
 
+
 def test_manual_switch_warns_when_pinned(monkeypatch):
     _clear_pins(monkeypatch)
     monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "sk-ant-oat01-reg")
@@ -124,25 +128,25 @@ def test_manual_switch_warns_when_pinned(monkeypatch):
 
 # ── ④ "resets 5:50am (UTC)" 不能按北京时间算 ─────────────────────
 
+
 def _sh_epoch(text: str) -> float:
     """北京时间字面量 → epoch（不依赖跑测试这台机器的时区，财务机是 UTC）。"""
     from datetime import datetime
     from zoneinfo import ZoneInfo
-    return datetime.strptime(text, "%Y-%m-%d %H:%M:%S").replace(
-        tzinfo=ZoneInfo("Asia/Shanghai")).timestamp()
+
+    return datetime.strptime(text, "%Y-%m-%d %H:%M:%S").replace(tzinfo=ZoneInfo("Asia/Shanghai")).timestamp()
 
 
 def test_parse_reset_minutes_honours_utc_suffix():
     # 北京 2026-09-14 13:49 = UTC 05:49；文案说 UTC 05:50 → 应是 1 分钟后，
     # 按北京解释则会变成次日 05:50（~960 分钟）。
     mins = dispatcher._parse_reset_minutes(
-        "You've hit your session limit · resets 5:50am (UTC)",
-        now=_sh_epoch("2026-09-14 13:49:00"))
+        "You've hit your session limit · resets 5:50am (UTC)", now=_sh_epoch("2026-09-14 13:49:00")
+    )
     assert mins is not None and mins <= 5, f"UTC 文案被当成本地时间了：{mins} 分钟"
 
 
 def test_parse_reset_minutes_local_text_unchanged():
     """没有 UTC 后缀的老文案仍按 Asia/Shanghai。"""
-    mins = dispatcher._parse_reset_minutes(
-        "resets 12:20pm", now=_sh_epoch("2026-09-14 11:00:00"))
+    mins = dispatcher._parse_reset_minutes("resets 12:20pm", now=_sh_epoch("2026-09-14 11:00:00"))
     assert mins is not None and 75 <= mins <= 85, mins

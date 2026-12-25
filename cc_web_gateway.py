@@ -61,27 +61,29 @@ PROFILE_TAG = "web"
 VERSION = "1"
 
 # 绝不允许出现在网页 agent 工具白名单里的工具（写文件 / 派子 agent）
-_FORBIDDEN_TOOLS = frozenset({
-    "Edit", "Write", "MultiEdit", "NotebookEdit", "Task", "Agent", "Workflow",
-})
+_FORBIDDEN_TOOLS = frozenset({"Edit", "Write", "MultiEdit", "NotebookEdit", "Task", "Agent", "Workflow"})
 _FORBIDDEN_PERMISSION_MODES = frozenset({"bypassPermissions", "acceptEdits", "auto"})
 
 _DEFAULT_TOOLS = "Bash(rg-tool:*),Read,Grep,Glob,WebSearch,WebFetch"
 
 # CC_WEB_CLAUDE_ENV_FILE 里只认这些键（中转站 / API key 的凭证和模型映射）。别的键一律丢掉，
 # 所以这个文件改不了 PATH、HOME、代理之类，也带不进订阅 token。
-_CLAUDE_ENV_FILE_KEYS = frozenset({
-    "ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY",
-    "ANTHROPIC_DEFAULT_OPUS_MODEL", "ANTHROPIC_DEFAULT_SONNET_MODEL", "ANTHROPIC_DEFAULT_HAIKU_MODEL",
-})
+_CLAUDE_ENV_FILE_KEYS = frozenset(
+    {
+        "ANTHROPIC_BASE_URL",
+        "ANTHROPIC_AUTH_TOKEN",
+        "ANTHROPIC_API_KEY",
+        "ANTHROPIC_DEFAULT_OPUS_MODEL",
+        "ANTHROPIC_DEFAULT_SONNET_MODEL",
+        "ANTHROPIC_DEFAULT_HAIKU_MODEL",
+    }
+)
 _CLAUDE_ENV_SECRET_KEYS = ("ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY")
 _DEFAULT_ENV_KEYS = "RG_RUN_TOKEN,RG_API_BASE,RG_LOCALE"
 
 _CONV_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$")
 _APP_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
-_SESSION_ID_RE = re.compile(
-    r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
-)
+_SESSION_ID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 _RUN_ID_RE = re.compile(r"^run_[0-9a-f]{32}$")
 _ENV_KEY_RE = re.compile(r"^[A-Z][A-Z0-9_]{0,63}$")
 _IDEM_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,200}$")
@@ -90,10 +92,26 @@ _CTX_TAG_RE = re.compile(r"<\s*/?\s*rg_context\b[^>]*>", re.IGNORECASE)
 
 # 子进程 env 从本进程继承的键（其余一律不给）。凭证另行注入。
 _INHERIT_ENV_KEYS = (
-    "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "LC_CTYPE", "TZ", "TMPDIR", "SHELL",
-    "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY",
-    "http_proxy", "https_proxy", "no_proxy", "all_proxy",
-    "SSL_CERT_FILE", "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS",
+    "HOME",
+    "USER",
+    "LOGNAME",
+    "LANG",
+    "LC_ALL",
+    "LC_CTYPE",
+    "TZ",
+    "TMPDIR",
+    "SHELL",
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "NO_PROXY",
+    "ALL_PROXY",
+    "http_proxy",
+    "https_proxy",
+    "no_proxy",
+    "all_proxy",
+    "SSL_CERT_FILE",
+    "SSL_CERT_DIR",
+    "NODE_EXTRA_CA_CERTS",
 )
 _BASE_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
@@ -110,13 +128,29 @@ _LIST_MAX_LIMIT = 200
 _LIST_ERROR_CHARS = 200
 # 列表只从 run 元数据里取这些键（白名单）；text / prompt / idempotency_key / env 一律不碰
 _LIST_META_FIELDS = (
-    "run_id", "app", "conversation_id", "status", "session_id", "resume_session_id",
-    "session_reset", "model", "effort", "created_at", "started_at", "ended_at", "pid",
-    "error", "usage",
+    "run_id",
+    "app",
+    "conversation_id",
+    "status",
+    "session_id",
+    "resume_session_id",
+    "session_reset",
+    "model",
+    "effort",
+    "created_at",
+    "started_at",
+    "ended_at",
+    "pid",
+    "error",
+    "usage",
 )
 _LIST_USAGE_KEYS = (
-    "input_tokens", "output_tokens", "cache_read_input_tokens",
-    "cache_creation_input_tokens", "total_cost_usd", "num_turns",
+    "input_tokens",
+    "output_tokens",
+    "cache_read_input_tokens",
+    "cache_creation_input_tokens",
+    "total_cost_usd",
+    "num_turns",
 )
 
 # agent 规则版本号：只哈希 system prompt 文件 + PATH_PREPEND 目录里的常规文件（不递归）
@@ -125,6 +159,7 @@ _AGENT_MAX_FILE_BYTES = 8 * 1024 * 1024
 
 
 # ── 配置 ──────────────────────────────────────────────────────
+
 
 class ConfigError(ValueError):
     pass
@@ -235,8 +270,7 @@ def load_config(env: dict | None = None) -> GatewayConfig:
         token=(env.get("CC_WEB_GATEWAY_TOKEN") or "").strip(),
         host=host,
         port=_env_int(env, "CC_WEB_GATEWAY_PORT", 8096),
-        state_dir=os.path.expanduser(
-            env.get("CC_WEB_STATE_DIR") or "~/.local/state/cc-lark-web"),
+        state_dir=os.path.expanduser(env.get("CC_WEB_STATE_DIR") or "~/.local/state/cc-lark-web"),
         claude_cli=(env.get("CC_WEB_CLAUDE_CLI") or _BOT_CLAUDE_CLI).strip(),
         max_concurrent=max(1, _env_int(env, "CC_WEB_MAX_CONCURRENT", 3)),
         max_queue=max(0, _env_int(env, "CC_WEB_MAX_QUEUE", 20)),
@@ -283,12 +317,17 @@ def load_config(env: dict | None = None) -> GatewayConfig:
                 raise ConfigError(f"{p}ENV_KEYS 含非法键 {k!r}")
         path_prepend = _csv(env.get(p + "PATH_PREPEND") or os.path.join(cwd, "bin"))
         cfg.apps[name] = AppConfig(
-            name=name, cwd=cwd, model=model, effort=effort, models=models,
-            allowed_tools=tools, permission_mode=perm, env_keys=env_keys,
+            name=name,
+            cwd=cwd,
+            model=model,
+            effort=effort,
+            models=models,
+            allowed_tools=tools,
+            permission_mode=perm,
+            env_keys=env_keys,
             path_prepend=path_prepend,
             system_prompt_file=(env.get(p + "SYSTEM_PROMPT_FILE") or "").strip(),
-            isolate_cwd=(env.get(p + "ISOLATE_CWD") or "1").strip().lower()
-            not in ("0", "false", "no", "off"),
+            isolate_cwd=(env.get(p + "ISOLATE_CWD") or "1").strip().lower() not in ("0", "false", "no", "off"),
         )
     return cfg
 
@@ -311,6 +350,7 @@ def read_env_file(path: str) -> dict[str, str]:
 
 # ── 凭证 ──────────────────────────────────────────────────────
 
+
 def claude_credential_env() -> dict[str, str]:
     """和主 bot 同一份 Claude 凭证：env token 池里选中的那个 / .env 钉死的那个。
 
@@ -319,6 +359,7 @@ def claude_credential_env() -> dict[str, str]:
     """
     try:
         from account_switcher import pinned_env_credential
+
         key, tok = pinned_env_credential()
         if key and tok:
             return {key: tok}
@@ -351,12 +392,12 @@ def load_claude_env_file(path: str) -> dict[str, str]:
             raise RunFailure("claude_env_unavailable", f"claude env file: bad value for {k}")
         out[k] = v.strip()
     if not any(out.get(k) for k in _CLAUDE_ENV_SECRET_KEYS):
-        raise RunFailure("claude_env_unavailable",
-                         "claude env file has no ANTHROPIC_AUTH_TOKEN / ANTHROPIC_API_KEY")
+        raise RunFailure("claude_env_unavailable", "claude env file has no ANTHROPIC_AUTH_TOKEN / ANTHROPIC_API_KEY")
     return out
 
 
 # ── 摘要 / 脱敏 ───────────────────────────────────────────────
+
 
 def _clip(text: str, n: int = _SUMMARY_CHARS) -> str:
     text = " ".join(str(text or "").split())
@@ -366,10 +407,7 @@ def _clip(text: str, n: int = _SUMMARY_CHARS) -> str:
 def summarize_tool_input(name: str, inp: Any) -> str:
     if not isinstance(inp, dict):
         return _clip(json.dumps(inp, ensure_ascii=False) if inp is not None else "")
-    key = {
-        "Bash": "command", "Read": "file_path", "Glob": "pattern",
-        "WebFetch": "url", "WebSearch": "query",
-    }.get(name)
+    key = {"Bash": "command", "Read": "file_path", "Glob": "pattern", "WebFetch": "url", "WebSearch": "query"}.get(name)
     if key and inp.get(key):
         return _clip(str(inp[key]))
     if name == "Grep":
@@ -414,6 +452,7 @@ class Redactor:
 
 # ── 落盘 ──────────────────────────────────────────────────────
 
+
 def _atomic_write_json(path: str, data: Any) -> None:
     tmp = f"{path}.tmp.{os.getpid()}"
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
@@ -444,13 +483,30 @@ def _iso(ts: float | None) -> str | None:
 
 # ── Run ───────────────────────────────────────────────────────
 
+
 class Run:
     """一次 Claude 调用。事件只追加，每条带递增 seq，同步落盘 runs/<id>.jsonl。"""
 
     _META_FIELDS = (
-        "run_id", "app", "conversation_id", "status", "session_id", "resume_session_id",
-        "session_reset", "text", "usage", "error", "model", "effort", "created_at",
-        "started_at", "ended_at", "pid", "prompt_chars", "idempotency_key", "agent_version",
+        "run_id",
+        "app",
+        "conversation_id",
+        "status",
+        "session_id",
+        "resume_session_id",
+        "session_reset",
+        "text",
+        "usage",
+        "error",
+        "model",
+        "effort",
+        "created_at",
+        "started_at",
+        "ended_at",
+        "pid",
+        "prompt_chars",
+        "idempotency_key",
+        "agent_version",
     )
 
     def __init__(self, gw: Gateway, run_id: str, app: str, conversation_id: str):
@@ -526,8 +582,7 @@ class Run:
         }
 
     async def emit(self, etype: str, data: dict) -> dict:
-        evt = {"seq": self.last_seq + 1, "type": etype, "ts": _iso(_now()),
-               "data": self.redact(data)}
+        evt = {"seq": self.last_seq + 1, "type": etype, "ts": _iso(_now()), "data": self.redact(data)}
         line = json.dumps(evt, ensure_ascii=False)
         with open(self.events_path, "a", encoding="utf-8") as f:
             f.write(line + "\n")
@@ -567,6 +622,7 @@ class RunFailure(Exception):
 
 # ── 运维列表（GET /v1/apps/{app}/runs）────────────────────────
 
+
 def _slim_meta(meta: dict) -> dict:
     """只留列表要用的白名单键（缓存里也只存这些，正文 text 不进内存缓存）。"""
     return {k: meta.get(k) for k in _LIST_META_FIELDS}
@@ -591,8 +647,7 @@ def run_brief(meta: dict, now: float) -> dict:
     duration_ms：开跑 → 结束（在跑 = 到现在；没开跑过 = null）。
     """
     status = str(meta.get("status") or "")
-    created, started, ended = (_ts(meta.get(k)) for k in ("created_at", "started_at",
-                                                          "ended_at"))
+    created, started, ended = (_ts(meta.get(k)) for k in ("created_at", "started_at", "ended_at"))
     active = status in ACTIVE_STATUSES
     if started is not None:
         wait_ms = _span_ms(created, started)
@@ -603,14 +658,15 @@ def run_brief(meta: dict, now: float) -> dict:
     err = meta.get("error")
     error = None
     if isinstance(err, dict):
-        error = {"code": str(err.get("code") or ""),
-                 "message": _clip(str(err.get("message") or ""), _LIST_ERROR_CHARS)}
+        error = {"code": str(err.get("code") or ""), "message": _clip(str(err.get("message") or ""), _LIST_ERROR_CHARS)}
     raw_usage = meta.get("usage")
     usage = None
     if isinstance(raw_usage, dict):
-        usage = {k: raw_usage[k] for k in _LIST_USAGE_KEYS
-                 if isinstance(raw_usage.get(k), (int, float))
-                 and not isinstance(raw_usage.get(k), bool)} or None
+        usage = {
+            k: raw_usage[k]
+            for k in _LIST_USAGE_KEYS
+            if isinstance(raw_usage.get(k), (int, float)) and not isinstance(raw_usage.get(k), bool)
+        } or None
     pid = meta.get("pid")
     return {
         "run_id": str(meta.get("run_id") or ""),
@@ -630,12 +686,12 @@ def run_brief(meta: dict, now: float) -> dict:
         "error": error,
         "usage": usage,
         # 只有在跑的 run 给 pid（运维要看 / 杀进程组时用）
-        "pid": pid if status == "running" and isinstance(pid, int)
-        and not isinstance(pid, bool) else None,
+        "pid": pid if status == "running" and isinstance(pid, int) and not isinstance(pid, bool) else None,
     }
 
 
 # ── Gateway ───────────────────────────────────────────────────
+
 
 class Gateway:
     def __init__(self, cfg: GatewayConfig):
@@ -711,11 +767,9 @@ class Gateway:
                 _kill_orphan(run.pid)
                 run.status = "interrupted"
                 run.ended_at = _now()
-                run.error = {"code": "interrupted",
-                             "message": "gateway restarted while the run was in flight"}
+                run.error = {"code": "interrupted", "message": "gateway restarted while the run was in flight"}
                 if not run.events or run.events[-1].get("type") not in TERMINAL_EVENTS:
-                    evt = {"seq": run.last_seq + 1, "type": "error", "ts": _iso(_now()),
-                           "data": dict(run.error)}
+                    evt = {"seq": run.last_seq + 1, "type": "error", "ts": _iso(_now()), "data": dict(run.error)}
                     with open(run.events_path, "a", encoding="utf-8") as f:
                         f.write(json.dumps(evt, ensure_ascii=False) + "\n")
                     run.events.append(evt)
@@ -733,9 +787,9 @@ class Gateway:
         # 隔离工作目录（state_dir/work/<app>/<hash>）：久未使用的整个删掉（里面只有 rg-tool
         # 落地的原件缓存，会话本身在 ~/.claude 里）。
         work_root = os.path.join(self.cfg.state_dir, "work")
-        for app_name in (os.listdir(work_root) if os.path.isdir(work_root) else []):
+        for app_name in os.listdir(work_root) if os.path.isdir(work_root) else []:
             app_dir = os.path.join(work_root, app_name)
-            for h in (os.listdir(app_dir) if os.path.isdir(app_dir) else []):
+            for h in os.listdir(app_dir) if os.path.isdir(app_dir) else []:
                 d = os.path.join(app_dir, h)
                 try:
                     if os.path.getmtime(d) < cutoff:
@@ -743,8 +797,7 @@ class Gateway:
                 except OSError:
                     pass
         now = _now()
-        self.idempotency = {k: v for k, v in self.idempotency.items()
-                            if now - float(v.get("at", 0)) < 86400}
+        self.idempotency = {k: v for k, v in self.idempotency.items() if now - float(v.get("at", 0)) < 86400}
         _atomic_write_json(self.idem_path, self.idempotency)
         return {"interrupted": interrupted, "pruned": pruned}
 
@@ -769,20 +822,27 @@ class Gateway:
         now = _now()
         rec = self.conversations.get(key) or {}
         changed = rec.get("session_id") != session_id
-        rec.update({"app": run.app, "conversation_id": run.conversation_id,
-                    "session_id": session_id, "last_run_id": run.run_id, "updated_at": now})
+        rec.update(
+            {
+                "app": run.app,
+                "conversation_id": run.conversation_id,
+                "session_id": session_id,
+                "last_run_id": run.run_id,
+                "updated_at": now,
+            }
+        )
         rec.setdefault("created_at", now)
         self.conversations[key] = rec
         _atomic_write_json(self.conv_path, self.conversations)
         if changed or session_id not in self.sessions:
-            self.sessions[session_id] = {"app": run.app, "conversation_id": run.conversation_id,
-                                         "created_at": now}
+            self.sessions[session_id] = {"app": run.app, "conversation_id": run.conversation_id, "created_at": now}
             _atomic_write_json(self.sessions_path, self.sessions)
 
     # ── agent 规则版本 ──
     @staticmethod
     def _agent_files(app: AppConfig) -> list[tuple[str, str]]:
         """(展示名, 绝对路径)：system prompt 文件 + PATH_PREPEND 目录里的常规文件（不递归、跳过隐藏）。"""
+
         def label(path: str) -> str:
             rel = os.path.relpath(path, app.cwd)
             return path if rel.startswith("..") else rel
@@ -860,8 +920,7 @@ class Gateway:
     # ── HTTP 入口（非 SSE）──
     def authorized(self, headers: dict) -> tuple[bool, int, dict]:
         if not self.cfg.token_ok:
-            return False, 503, _err("gateway_not_configured",
-                                    "CC_WEB_GATEWAY_TOKEN 未配置（或太短），网关拒绝服务")
+            return False, 503, _err("gateway_not_configured", "CC_WEB_GATEWAY_TOKEN 未配置（或太短），网关拒绝服务")
         raw = headers.get("authorization", "")
         tok = raw[7:].strip() if raw[:7].lower() == "bearer " else ""
         # 常量时间比较；空 token 也走一遍 compare，避免时序上区分"没带"和"带错"
@@ -870,8 +929,7 @@ class Gateway:
             return False, 401, _err("unauthorized", "missing or invalid bearer token")
         return True, 200, {}
 
-    async def handle(self, method: str, path: str, query: dict, headers: dict,
-                     body: bytes) -> tuple[int, dict]:
+    async def handle(self, method: str, path: str, query: dict, headers: dict, body: bytes) -> tuple[int, dict]:
         ok, code, payload = self.authorized(headers)
         if not ok:
             return code, payload
@@ -957,11 +1015,16 @@ class Gateway:
             st = m.get("status")
             (running if st == "running" else queued if st == "queued" else done).append(m)
         # 在跑：开跑早的在前；排队：先来的在前（= 信号量 FIFO 顺序）；最近：结束晚的在前
-        running.sort(key=lambda m: (_ts(m.get("started_at")) or _ts(m.get("created_at")) or 0,
-                                    m["run_id"]))
+        running.sort(key=lambda m: (_ts(m.get("started_at")) or _ts(m.get("created_at")) or 0, m["run_id"]))
         queued.sort(key=lambda m: (_ts(m.get("created_at")) or 0, m["run_id"]))
-        done.sort(key=lambda m: (_ts(m.get("ended_at")) or _ts(m.get("created_at")) or 0,
-                                 _ts(m.get("created_at")) or 0, m["run_id"]), reverse=True)
+        done.sort(
+            key=lambda m: (
+                _ts(m.get("ended_at")) or _ts(m.get("created_at")) or 0,
+                _ts(m.get("created_at")) or 0,
+                m["run_id"],
+            ),
+            reverse=True,
+        )
         return 200, {
             "app": app_name,
             "generated_at": _iso(now),
@@ -1020,8 +1083,7 @@ class Gateway:
             return 400, _err("unknown_app", "app is not configured on this gateway")
         conv = req.get("conversation_id")
         if not isinstance(conv, str) or not _CONV_ID_RE.match(conv):
-            return 400, _err("invalid_conversation_id",
-                             "conversation_id must match [A-Za-z0-9][A-Za-z0-9_.:-]{0,127}")
+            return 400, _err("invalid_conversation_id", "conversation_id must match [A-Za-z0-9][A-Za-z0-9_.:-]{0,127}")
         prompt = req.get("prompt")
         if not isinstance(prompt, str) or not prompt.strip():
             return 400, _err("invalid_prompt", "prompt must be a non-empty string")
@@ -1031,18 +1093,15 @@ class Gateway:
         if ctx is not None and not isinstance(ctx, str):
             return 400, _err("invalid_system_context", "system_context must be a string")
         if ctx and len(ctx) > self.cfg.max_context_chars:
-            return 413, _err("system_context_too_long",
-                             f"system_context > {self.cfg.max_context_chars} chars")
+            return 413, _err("system_context_too_long", f"system_context > {self.cfg.max_context_chars} chars")
         env_in = req.get("env") or {}
         if not isinstance(env_in, dict):
             return 400, _err("invalid_env", "env must be an object of strings")
         bad_keys = sorted(k for k in env_in if k not in app.env_keys)
         if bad_keys:
-            return 400, _err("env_key_not_allowed",
-                             f"env keys not allowed: {bad_keys}; allowed: {app.env_keys}")
+            return 400, _err("env_key_not_allowed", f"env keys not allowed: {bad_keys}; allowed: {app.env_keys}")
         for k, v in env_in.items():
-            if not isinstance(v, str) or len(v) > self.cfg.max_env_value_chars \
-                    or "\x00" in v or "\n" in v:
+            if not isinstance(v, str) or len(v) > self.cfg.max_env_value_chars or "\x00" in v or "\n" in v:
                 return 400, _err("invalid_env", f"env {k} must be a single-line string")
         model = req.get("model") or app.model
         if not isinstance(model, str) or model not in app.models:
@@ -1055,17 +1114,16 @@ class Gateway:
             return 400, _err("invalid_new_session", "new_session must be a boolean")
         resume_sid = req.get("resume_session_id")
         if resume_sid is not None and new_session:
-            return 400, _err("conflicting_session_options",
-                             "resume_session_id and new_session are mutually exclusive")
+            return 400, _err("conflicting_session_options", "resume_session_id and new_session are mutually exclusive")
         if resume_sid is not None:
             if not isinstance(resume_sid, str) or not _SESSION_ID_RE.match(resume_sid):
                 return 400, _err("invalid_session_id", "resume_session_id must be a UUID")
             owner = self.sessions.get(resume_sid)
-            if not owner or owner.get("app") != app.name \
-                    or owner.get("conversation_id") != conv:
-                return 409, _err("session_not_owned",
-                                 "resume_session_id was not created by this gateway for this "
-                                 "app + conversation_id")
+            if not owner or owner.get("app") != app.name or owner.get("conversation_id") != conv:
+                return 409, _err(
+                    "session_not_owned",
+                    "resume_session_id was not created by this gateway for this app + conversation_id",
+                )
 
         idem = (headers.get("idempotency-key") or "").strip()
         if idem and not _IDEM_RE.match(idem):
@@ -1074,17 +1132,22 @@ class Gateway:
         if idem_key and idem_key in self.idempotency:
             prev = self.load_run(self.idempotency[idem_key].get("run_id", ""))
             if prev is not None:
-                return 200, {"run_id": prev.run_id, "status": prev.status,
-                             "conversation_id": prev.conversation_id, "idempotent_replay": True}
+                return 200, {
+                    "run_id": prev.run_id,
+                    "status": prev.status,
+                    "conversation_id": prev.conversation_id,
+                    "idempotent_replay": True,
+                }
 
         ckey = self._conv_key(app.name, conv)
         active_id = self.active_by_conv.get(ckey)
         if active_id:
             active = self.runs.get(active_id)
             if active is not None and not active.finished:
-                return 409, {**_err("conversation_busy",
-                                    "this conversation already has a run in flight"),
-                             "active_run_id": active_id}
+                return 409, {
+                    **_err("conversation_busy", "this conversation already has a run in flight"),
+                    "active_run_id": active_id,
+                }
         if self.queued >= self.cfg.max_queue and self.running >= self.cfg.max_concurrent:
             return 429, _err("queue_full", "too many runs queued; retry later")
 
@@ -1106,15 +1169,22 @@ class Gateway:
             _atomic_write_json(self.idem_path, self.idempotency)
         await run.emit("status", {"state": "queued", "resume_session_id": resume_sid})
         self.queued += 1
-        run.task = asyncio.create_task(
-            self._execute(run, app, prompt, ctx or "", dict(env_in)))
-        log(PROFILE_TAG, "gateway", "info",
+        run.task = asyncio.create_task(self._execute(run, app, prompt, ctx or "", dict(env_in)))
+        log(
+            PROFILE_TAG,
+            "gateway",
+            "info",
             f"run {run.run_id} app={app.name} conv={conv} model={model} effort={effort} "
             f"resume={'yes' if resume_sid else 'no'} prompt_chars={len(prompt)} "
-            f"ctx_chars={len(ctx or '')} env_keys={sorted(env_in)}")
-        return 202, {"run_id": run.run_id, "status": run.status, "conversation_id": conv,
-                     "resume_session_id": resume_sid,
-                     "agent_version": self.agent_brief(app)["version"]}
+            f"ctx_chars={len(ctx or '')} env_keys={sorted(env_in)}",
+        )
+        return 202, {
+            "run_id": run.run_id,
+            "status": run.status,
+            "conversation_id": conv,
+            "resume_session_id": resume_sid,
+            "agent_version": self.agent_brief(app)["version"],
+        }
 
     async def cancel_run(self, run: Run) -> tuple[int, dict]:
         if run.finished:
@@ -1133,8 +1203,7 @@ class Gateway:
         return 200, {"run_id": run.run_id, "status": run.status}
 
     # ── 执行 ──
-    async def _execute(self, run: Run, app: AppConfig, prompt: str, ctx: str,
-                       env_in: dict) -> None:
+    async def _execute(self, run: Run, app: AppConfig, prompt: str, ctx: str, env_in: dict) -> None:
         acquired = False
         try:
             try:
@@ -1157,8 +1226,9 @@ class Gateway:
             run.status = "succeeded"
             run.ended_at = _now()
             run.save_meta()
-            await run.emit("done", {"session_id": run.session_id, "text": run.text,
-                                    "usage": usage, "session_reset": reset})
+            await run.emit(
+                "done", {"session_id": run.session_id, "text": run.text, "usage": usage, "session_reset": reset}
+            )
         except asyncio.CancelledError:
             await self._fail(run, RunFailure("cancelled", "cancelled by client", "cancelled"))
         except RunFailure as exc:
@@ -1166,8 +1236,12 @@ class Gateway:
                 exc = RunFailure("cancelled", "cancelled by client", "cancelled")
             await self._fail(run, exc)
         except Exception as exc:
-            log(PROFILE_TAG, "gateway", "error",
-                f"run {run.run_id} crashed: {type(exc).__name__}: {_clip(str(exc), 200)}")
+            log(
+                PROFILE_TAG,
+                "gateway",
+                "error",
+                f"run {run.run_id} crashed: {type(exc).__name__}: {_clip(str(exc), 200)}",
+            )
             await self._fail(run, RunFailure("internal_error", f"{type(exc).__name__}"))
         finally:
             if acquired:
@@ -1182,33 +1256,34 @@ class Gateway:
         if run.finished:
             return
         if self.shutting_down:
-            exc = RunFailure("interrupted", "gateway stopped while the run was in flight",
-                             "interrupted")
+            exc = RunFailure("interrupted", "gateway stopped while the run was in flight", "interrupted")
         run.status = exc.status
         run.error = run.redact({"code": exc.code, "message": exc.message})
         run.ended_at = _now()
         run.save_meta()
-        await run.emit("error", {"code": exc.code, "message": exc.message,
-                                 "session_id": run.session_id})
-        log(PROFILE_TAG, "gateway", "warn",
-            f"run {run.run_id} {exc.status}: {exc.code} {_clip(exc.message, 200)}")
+        await run.emit("error", {"code": exc.code, "message": exc.message, "session_id": run.session_id})
+        log(PROFILE_TAG, "gateway", "warn", f"run {run.run_id} {exc.status}: {exc.code} {_clip(exc.message, 200)}")
 
-    def build_cmd(self, app: AppConfig, model: str, effort: str,
-                  resume_sid: str | None) -> list[str]:
+    def build_cmd(self, app: AppConfig, model: str, effort: str, resume_sid: str | None) -> list[str]:
         cmd = [
             self.cfg.claude_cli,
             "--print",
-            "--output-format", "stream-json",
+            "--output-format",
+            "stream-json",
             "--verbose",
             "--include-partial-messages",
             # 文件工具锁在 cwd、不读 user/project/local settings（hooks、全局权限放行）
             "--restricted",
             # 不带任何 MCP server（user 级配置里有浏览器 / Mac 控制类 MCP）
             "--strict-mcp-config",
-            "--tools", ",".join(app.builtin_tools),
-            "--allowedTools", *app.allowed_tools,
-            "--permission-mode", app.permission_mode,
-            "--model", model,
+            "--tools",
+            ",".join(app.builtin_tools),
+            "--allowedTools",
+            *app.allowed_tools,
+            "--permission-mode",
+            app.permission_mode,
+            "--model",
+            model,
         ]
         if effort:
             cmd += ["--effort", effort]
@@ -1234,8 +1309,7 @@ class Gateway:
         env = {k: os.environ[k] for k in _INHERIT_ENV_KEYS if os.environ.get(k)}
         env.setdefault("HOME", os.path.expanduser("~"))
         env.setdefault("LANG", "C.UTF-8")
-        env["PATH"] = ":".join([*app.path_prepend, _BASE_PATH,
-                                os.path.expanduser("~/.local/bin")])
+        env["PATH"] = ":".join([*app.path_prepend, _BASE_PATH, os.path.expanduser("~/.local/bin")])
         if self.cfg.claude_env_file:
             # 中转站 / API key：只用这个文件里的白名单键，订阅凭证不进子进程
             env.update(load_claude_env_file(self.cfg.claude_env_file))
@@ -1272,8 +1346,9 @@ class Gateway:
         os.utime(d)  # 在用的目录不会被启动清理当成过期
         return d
 
-    async def _run_claude(self, run: Run, app: AppConfig, prompt: str, ctx: str,
-                          env_in: dict) -> tuple[str | None, str, dict | None, bool]:
+    async def _run_claude(
+        self, run: Run, app: AppConfig, prompt: str, ctx: str, env_in: dict
+    ) -> tuple[str | None, str, dict | None, bool]:
         if not os.path.isdir(app.cwd):
             raise RunFailure("app_cwd_missing", "configured app cwd does not exist")
         message = self.build_message(prompt, ctx)
@@ -1285,16 +1360,14 @@ class Gateway:
             if not (resume and exc.code == "session_missing") or run.cancel_requested:
                 raise
         # resume 目标已被 Claude 清理（默认 30 天）：开新会话兜底，并告诉调用方上下文丢了
-        log(PROFILE_TAG, "gateway", "warn",
-            f"run {run.run_id} resume target gone; starting a fresh session")
-        await run.emit("status", {"state": "session_reset", "reason": "session_missing",
-                                  "lost_session_id": resume})
+        log(PROFILE_TAG, "gateway", "warn", f"run {run.run_id} resume target gone; starting a fresh session")
+        await run.emit("status", {"state": "session_reset", "reason": "session_missing", "lost_session_id": resume})
         run.session_reset = True
         return (*await self._spawn_once(run, app, message, env, None), True)
 
-    async def _spawn_once(self, run: Run, app: AppConfig, message: str, env: dict,  # noqa: C901
-                          resume_sid: str | None
-                          ) -> tuple[str | None, str, dict | None]:
+    async def _spawn_once(  # noqa: C901
+        self, run: Run, app: AppConfig, message: str, env: dict, resume_sid: str | None
+    ) -> tuple[str | None, str, dict | None]:
         cmd = self.build_cmd(app, run.model, run.effort, resume_sid)
         try:
             run.agent_version = self.agent_brief(app)["version"]
@@ -1353,12 +1426,11 @@ class Gateway:
                 if cfg.wall_clock > 0 and now - start >= cfg.wall_clock:
                     await _kill_group(proc)
                     failure = RunFailure(
-                        "wall_clock_timeout",
-                        f"run exceeded wall-clock limit ({int(cfg.wall_clock)}s)", "timeout")
+                        "wall_clock_timeout", f"run exceeded wall-clock limit ({int(cfg.wall_clock)}s)", "timeout"
+                    )
                     break
                 try:
-                    raw = await asyncio.wait_for(proc.stdout.readline(),
-                                                 timeout=cfg.check_interval)
+                    raw = await asyncio.wait_for(proc.stdout.readline(), timeout=cfg.check_interval)
                 except TimeoutError:
                     idle = loop.time() - last_output
                     has_kids = await loop.run_in_executor(None, _has_children, proc.pid)
@@ -1368,8 +1440,9 @@ class Gateway:
                         failure = RunFailure(
                             "idle_timeout",
                             f"no output for {int(idle)}s"
-                            + (" (child process stuck)" if has_kids else
-                               " and no child process"), "timeout")
+                            + (" (child process stuck)" if has_kids else " and no child process"),
+                            "timeout",
+                        )
                         break
                     continue
                 except ValueError:  # 单行超过 limit
@@ -1392,9 +1465,15 @@ class Gateway:
                         run.save_meta()
                         self._remember_session(run, sid)
                         if data.get("subtype") == "init":
-                            await run.emit("status", {"state": "session", "session_id": sid,
-                                                      "model": data.get("model"),
-                                                      "agent_version": run.agent_version})
+                            await run.emit(
+                                "status",
+                                {
+                                    "state": "session",
+                                    "session_id": sid,
+                                    "model": data.get("model"),
+                                    "agent_version": run.agent_version,
+                                },
+                            )
                 elif et == "stream_event":
                     evt = data.get("event") or {}
                     if evt.get("type") == "content_block_delta":
@@ -1408,20 +1487,24 @@ class Gateway:
                             name = str(block.get("name") or "")
                             tid = str(block.get("id") or "")
                             tool_names[tid] = name
-                            await run.emit("tool_use", {
-                                "id": tid, "name": name,
-                                "summary": summarize_tool_input(name, block.get("input")),
-                            })
+                            await run.emit(
+                                "tool_use",
+                                {"id": tid, "name": name, "summary": summarize_tool_input(name, block.get("input"))},
+                            )
                 elif et == "user":
                     content = (data.get("message") or {}).get("content")
                     for block in content if isinstance(content, list) else []:
                         if isinstance(block, dict) and block.get("type") == "tool_result":
                             tid = str(block.get("tool_use_id") or "")
-                            await run.emit("tool_result", {
-                                "id": tid, "name": tool_names.get(tid, ""),
-                                "is_error": bool(block.get("is_error")),
-                                "summary": summarize_tool_result(block.get("content")),
-                            })
+                            await run.emit(
+                                "tool_result",
+                                {
+                                    "id": tid,
+                                    "name": tool_names.get(tid, ""),
+                                    "is_error": bool(block.get("is_error")),
+                                    "summary": summarize_tool_result(block.get("content")),
+                                },
+                            )
                 elif et == "result":
                     sid = data.get("session_id")
                     if sid and sid != session_id:
@@ -1471,17 +1554,16 @@ class Gateway:
         rc = proc.returncode
         if rc and rc < 0:
             raise RunFailure("killed", f"claude killed by signal {-rc}")
-        raise RunFailure("claude_exit",
-                         f"claude exited with code {rc} without a result: "
-                         f"{_clip(stderr_text, 300) or 'no stderr'}")
+        raise RunFailure(
+            "claude_exit", f"claude exited with code {rc} without a result: {_clip(stderr_text, 300) or 'no stderr'}"
+        )
 
 
 def _usage_from_result(data: dict) -> dict | None:
     usage = data.get("usage")
     out: dict = {}
     if isinstance(usage, dict):
-        for k in ("input_tokens", "output_tokens", "cache_read_input_tokens",
-                  "cache_creation_input_tokens"):
+        for k in ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"):
             if isinstance(usage.get(k), (int, float)):
                 out[k] = usage[k]
     for k in ("total_cost_usd", "duration_ms", "duration_api_ms", "num_turns"):
@@ -1557,19 +1639,30 @@ def _kill_orphan(pid: Any) -> None:
 
 # ── HTTP 层（asyncio 裸实现：只服务本机 rg-next server，不引第三方依赖）──
 
-_REASONS = {200: "OK", 202: "Accepted", 400: "Bad Request", 401: "Unauthorized",
-            404: "Not Found", 405: "Method Not Allowed", 409: "Conflict",
-            413: "Payload Too Large", 429: "Too Many Requests",
-            500: "Internal Server Error", 503: "Service Unavailable"}
+_REASONS = {
+    200: "OK",
+    202: "Accepted",
+    400: "Bad Request",
+    401: "Unauthorized",
+    404: "Not Found",
+    405: "Method Not Allowed",
+    409: "Conflict",
+    413: "Payload Too Large",
+    429: "Too Many Requests",
+    500: "Internal Server Error",
+    503: "Service Unavailable",
+}
 
 
 async def _write_json(writer: asyncio.StreamWriter, status: int, payload: dict) -> None:
     body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-    head = (f"HTTP/1.1 {status} {_REASONS.get(status, 'OK')}\r\n"
-            "Content-Type: application/json; charset=utf-8\r\n"
-            f"Content-Length: {len(body)}\r\n"
-            "Cache-Control: no-store\r\n"
-            "Connection: close\r\n\r\n").encode()
+    head = (
+        f"HTTP/1.1 {status} {_REASONS.get(status, 'OK')}\r\n"
+        "Content-Type: application/json; charset=utf-8\r\n"
+        f"Content-Length: {len(body)}\r\n"
+        "Cache-Control: no-store\r\n"
+        "Connection: close\r\n\r\n"
+    ).encode()
     writer.write(head + body)
     await writer.drain()
 
@@ -1579,15 +1672,15 @@ def _sse_frame(evt: dict) -> bytes:
     return (f"id: {evt['seq']}\nevent: {evt['type']}\ndata: {payload}\n\n").encode()
 
 
-async def _serve_sse(gw: Gateway, run: Run, after: int,
-                     writer: asyncio.StreamWriter) -> None:
+async def _serve_sse(gw: Gateway, run: Run, after: int, writer: asyncio.StreamWriter) -> None:
     writer.write(
         b"HTTP/1.1 200 OK\r\n"
         b"Content-Type: text/event-stream; charset=utf-8\r\n"
         b"Cache-Control: no-store\r\n"
         b"X-Accel-Buffering: no\r\n"
         b"Connection: close\r\n\r\n"
-        b"retry: 2000\n\n")
+        b"retry: 2000\n\n"
+    )
     await writer.drain()
     sent = after
     terminal_sent = False
@@ -1608,14 +1701,14 @@ async def _serve_sse(gw: Gateway, run: Run, after: int,
             try:
                 await asyncio.wait_for(
                     run.cond.wait_for(lambda: run.last_seq > sent),  # noqa: B023 — 当场 await，不会留到下一圈
-                    timeout=gw.cfg.heartbeat_sec)
+                    timeout=gw.cfg.heartbeat_sec,
+                )
             except TimeoutError:
                 writer.write(b": ping\n\n")
                 await writer.drain()
 
 
-async def handle_connection(gw: Gateway, reader: asyncio.StreamReader,
-                            writer: asyncio.StreamWriter) -> None:
+async def handle_connection(gw: Gateway, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
     try:
         try:
             head = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), timeout=30)
@@ -1689,11 +1782,11 @@ async def handle_connection(gw: Gateway, reader: asyncio.StreamReader,
             pass
 
 
-async def start_server(gw: Gateway, host: str | None = None,
-                       port: int | None = None) -> asyncio.base_events.Server:
+async def start_server(gw: Gateway, host: str | None = None, port: int | None = None) -> asyncio.base_events.Server:
     return await asyncio.start_server(
         lambda r, w: handle_connection(gw, r, w),
-        host or gw.cfg.host, gw.cfg.port if port is None else port,
+        host or gw.cfg.host,
+        gw.cfg.port if port is None else port,
         limit=_MAX_BODY_BYTES + 64 * 1024,
     )
 
@@ -1710,10 +1803,14 @@ async def _amain(env_file: str) -> int:
     gw = Gateway(cfg)
     rec = gw.recover()
     server = await start_server(gw)
-    log(PROFILE_TAG, "gateway", "info",
+    log(
+        PROFILE_TAG,
+        "gateway",
+        "info",
         f"listening on {cfg.host}:{cfg.port} apps={sorted(cfg.apps)} "
         f"max_concurrent={cfg.max_concurrent} token={'set' if cfg.token_ok else 'MISSING'} "
-        f"recovered={rec}")
+        f"recovered={rec}",
+    )
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGTERM, signal.SIGINT):
@@ -1739,8 +1836,11 @@ async def _amain(env_file: str) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="cc-lark web gateway")
-    ap.add_argument("--env-file", default=os.getenv("CC_WEB_ENV_FILE", ""),
-                    help="额外读一份 KEY=VALUE 配置（systemd 下用 EnvironmentFile，不需要）")
+    ap.add_argument(
+        "--env-file",
+        default=os.getenv("CC_WEB_ENV_FILE", ""),
+        help="额外读一份 KEY=VALUE 配置（systemd 下用 EnvironmentFile，不需要）",
+    )
     args = ap.parse_args(argv)
     return asyncio.run(_amain(args.env_file))
 

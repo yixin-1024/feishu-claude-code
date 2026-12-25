@@ -39,7 +39,9 @@ class _Bot:
     def __init__(self, name="main"):
         self.profile = _Profile(name)
         self.store = SessionStore(
-            profile=f"t-{name}", default_cwd="/tmp", default_runner="claude",
+            profile=f"t-{name}",
+            default_cwd="/tmp",
+            default_runner="claude",
             default_model=self.profile.default_model,
             chat_default_model=self.profile.chat_default_model,
             chat_default_effort=self.profile.chat_default_effort,
@@ -55,8 +57,11 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setenv("CLAUDE_EFFORT", "xhigh")
     for key in (f"MAIN_CHAT_MODEL_{GROUP}", f"MAIN_CHAT_EFFORT_{GROUP}"):
         monkeypatch.delenv(key, raising=False)
-    monkeypatch.setattr(commands, "_get_usage", lambda chat_id, compact=False: {
-        "text": "📊 **Claude 用量**\n\n剩余 **43%**", "buttons": []})
+    monkeypatch.setattr(
+        commands,
+        "_get_usage",
+        lambda chat_id, compact=False: {"text": "📊 **Claude 用量**\n\n剩余 **43%**", "buttons": []},
+    )
     monkeypatch.setattr(server_stats, "get_report", lambda compact=False: "server")
     return path
 
@@ -72,6 +77,7 @@ def _rows(out):
 
 
 # ── 卡片 ─────────────────────────────────────────────────────
+
 
 def test_group_card_shows_group_rows_following_global(env):
     bot = _Bot()
@@ -100,6 +106,7 @@ def test_group_rows_hidden_for_non_admin(env):
 
 
 # ── 改本群 ───────────────────────────────────────────────────
+
 
 def test_group_model_only_changes_this_group(env):
     bot = _Bot()
@@ -180,8 +187,8 @@ def test_group_unknown_value(env):
 def test_global_change_does_not_touch_group_setting(env, monkeypatch):
     bot = _Bot()
     monkeypatch.setattr(commands, "_registered_bots", lambda b: [bot])
-    _all(bot, "model sonnet")                 # 本群
-    _all(bot, "model fable", chat=ADMIN)      # 私聊 → 全局
+    _all(bot, "model sonnet")  # 本群
+    _all(bot, "model fable", chat=ADMIN)  # 私聊 → 全局
     assert bot.store.default_model == "fable[1m]"
     get = lambda chat: asyncio.run(bot.store.get_current(ADMIN, chat)).model
     assert get(TOPIC) == "sonnet[1m]" and get(OTHER) == "fable[1m]"
@@ -197,6 +204,7 @@ def test_toasts_for_follow_global():
 
 # ── 配置 / 存储 ──────────────────────────────────────────────
 
+
 def test_profile_scans_chat_effort_env(monkeypatch):
     monkeypatch.setenv("CE1_APP_ID", "a")
     monkeypatch.setenv("CE1_APP_SECRET", "s")
@@ -206,8 +214,13 @@ def test_profile_scans_chat_effort_env(monkeypatch):
 
 
 def test_group_effort_only_for_claude_runner():
-    store = SessionStore(profile="t-codex", default_cwd="/tmp", default_runner="codex",
-                         default_model="gpt-5.5", chat_default_effort={GROUP: "max"})
+    store = SessionStore(
+        profile="t-codex",
+        default_cwd="/tmp",
+        default_runner="codex",
+        default_model="gpt-5.5",
+        chat_default_effort={GROUP: "max"},
+    )
     assert store.default_effort_for(GROUP, "codex") is None
     assert store.default_effort_for(GROUP, "claude") == "max"
     assert store.default_effort_for(OTHER, "claude") is None

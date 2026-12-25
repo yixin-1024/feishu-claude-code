@@ -43,8 +43,7 @@ def test_two_writers_at_once_do_not_share_a_temp_file(tmp_path, monkeypatch):
         return real_replace(src, dst)
 
     monkeypatch.setattr(session_store.os, "replace", slow_replace)
-    payloads = [json.dumps({"who": "a", "pad": "x" * 50_000}),
-                json.dumps({"who": "b", "pad": "y" * 80_000})]
+    payloads = [json.dumps({"who": "a", "pad": "x" * 50_000}), json.dumps({"who": "b", "pad": "y" * 80_000})]
     errors: list[BaseException] = []
 
     def write(p):

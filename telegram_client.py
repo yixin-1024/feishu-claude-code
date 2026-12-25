@@ -43,8 +43,7 @@ from tg_md import render_html, split_md, tail_md
 
 # Bot API 根地址。留出 env 覆盖是为了本机跑"假 Bot API"做端到端联调
 # （tests/manual_tg_e2e.py 那个 harness），生产不要设。
-API_ROOT = (os.environ.get("CC_TG_API_ROOT", "").strip().rstrip("/")
-            or "https://api.telegram.org")
+API_ROOT = os.environ.get("CC_TG_API_ROOT", "").strip().rstrip("/") or "https://api.telegram.org"
 
 # 同一条消息两次 editMessageText 的最小间隔。dispatcher 的流式 push 是 0.4s 一帧、
 # 心跳 1.5s 一帧，全打过去必定撞 Telegram 的 flood control（429）。中间帧丢了没关系
@@ -73,10 +72,7 @@ class TelegramApiError(RuntimeError):
 
 
 def _is_not_modified(exc: BaseException) -> bool:
-    return (
-        isinstance(exc, TelegramApiError)
-        and "message is not modified" in (exc.description or "").lower()
-    )
+    return isinstance(exc, TelegramApiError) and "message is not modified" in (exc.description or "").lower()
 
 
 def _is_parse_error(exc: BaseException) -> bool:
@@ -195,8 +191,7 @@ class TelegramClient:
                 pass
             self._local.session = None
 
-    def _post_sync(self, method: str, payload: dict, timeout: float,
-                   fresh: bool = False) -> dict:
+    def _post_sync(self, method: str, payload: dict, timeout: float, fresh: bool = False) -> dict:
         # None 一律剔掉：Telegram 目前容忍 "offset": null，但那是运气不是契约
         # （poll_once 为了自己的长轮询超时会直接调这里，绕过 call() 的过滤）。
         payload = {k: v for k, v in (payload or {}).items() if v is not None}
@@ -206,8 +201,7 @@ class TelegramClient:
             # 而复用带来的响应错位会把整条入站打死（见 reset_session）。
             self.reset_session()
             headers = {"Connection": "close"}
-        resp = self._session.post(self._url(method), json=payload, timeout=timeout,
-                                  headers=headers)
+        resp = self._session.post(self._url(method), json=payload, timeout=timeout, headers=headers)
         try:
             data = resp.json()
         except ValueError:
@@ -222,8 +216,7 @@ class TelegramClient:
             )
         return data.get("result")
 
-    async def call(self, method: str, payload: dict | None = None, *,
-                   retries: int = 2, timeout: float = _HTTP_TIMEOUT):
+    async def call(self, method: str, payload: dict | None = None, *, retries: int = 2, timeout: float = _HTTP_TIMEOUT):
         """调一次 Bot API。429 按 retry_after 等待重试，网络/5xx 指数退避。"""
         body = {k: v for k, v in (payload or {}).items() if v is not None}
         delay = 0.5
@@ -296,8 +289,9 @@ class TelegramClient:
         with self._lock:
             return self._card_text_cache.get(message_id, "")
 
-    def save_outbox(self, content: str, *, kind: str = "result", error: str = "",
-                    meta: dict | None = None) -> str | None:
+    def save_outbox(
+        self, content: str, *, kind: str = "result", error: str = "", meta: dict | None = None
+    ) -> str | None:
         return outbox.record(self.label, content, kind=kind, error=error, meta=meta)
 
     # ── 按钮 ──────────────────────────────────────────────────
@@ -307,15 +301,12 @@ class TelegramClient:
             if len(self._callbacks) >= self._CALLBACK_MAX:
                 for k in list(self._callbacks.keys())[: self._CALLBACK_MAX // 4]:
                     self._callbacks.pop(k, None)
-            self._callbacks[token] = {
-                "value": dict(value or {}),
-                "card": key,
-                "ts": time.time(),
-            }
+            self._callbacks[token] = {"value": dict(value or {}), "card": key, "ts": time.time()}
         return token
 
-    def resolve_callback(self, token: str, *, card_key: str = "",
-                         dedup_window: float = _CALLBACK_DEDUP_SEC) -> dict | None:
+    def resolve_callback(
+        self, token: str, *, card_key: str = "", dedup_window: float = _CALLBACK_DEDUP_SEC
+    ) -> dict | None:
         """按 token 取回业务 value，并做三道校验（Lark 侧对应 HMAC + TTL + claim_event）：
 
         1. TTL：太老的按钮不认（重启后表是空的，本来就会回"已过期"）；
@@ -367,9 +358,15 @@ class TelegramClient:
         return {"inline_keyboard": rows} if rows else None
 
     # ── 发送 / 编辑 ───────────────────────────────────────────
-    async def _send_chunk(self, chat_id: str, text: str, *, reply_to: str = "",
-                          keyboard: dict | None = None,
-                          message_thread_id: int | None = None) -> str:
+    async def _send_chunk(
+        self,
+        chat_id: str,
+        text: str,
+        *,
+        reply_to: str = "",
+        keyboard: dict | None = None,
+        message_thread_id: int | None = None,
+    ) -> str:
         payload = {
             "chat_id": chat_id,
             "text": _safe_html(text),
@@ -381,10 +378,7 @@ class TelegramClient:
             payload["message_thread_id"] = int(message_thread_id)
         if reply_to:
             # allow_sending_without_reply：被回复的消息被删了也别整条发不出去
-            payload["reply_parameters"] = {
-                "message_id": int(reply_to),
-                "allow_sending_without_reply": True,
-            }
+            payload["reply_parameters"] = {"message_id": int(reply_to), "allow_sending_without_reply": True}
         try:
             result = await self.call("sendMessage", payload)
         except TelegramApiError as e:
@@ -404,8 +398,11 @@ class TelegramClient:
         这几张表就只涨不减。所以每张表各自收口。
         """
         with self._lock:
-            drop = (list(self._rendered.keys())[: self._CARD_STATE_MAX // 4]
-                    if len(self._rendered) >= self._CARD_STATE_MAX else [])
+            drop = (
+                list(self._rendered.keys())[: self._CARD_STATE_MAX // 4]
+                if len(self._rendered) >= self._CARD_STATE_MAX
+                else []
+            )
             for key in drop:
                 self._rendered.pop(key, None)
                 self._last_edit.pop(key, None)
@@ -436,9 +433,17 @@ class TelegramClient:
         self._prune_card_state()
         return seq
 
-    async def _send(self, chat_id: str, content: str, *, reply_to: str = "",
-                    buttons: list[dict] | None = None, flow: bool = False,
-                    record: bool = True, as_new_thread: bool = False) -> str:
+    async def _send(
+        self,
+        chat_id: str,
+        content: str,
+        *,
+        reply_to: str = "",
+        buttons: list[dict] | None = None,
+        flow: bool = False,
+        record: bool = True,
+        as_new_thread: bool = False,
+    ) -> str:
         text = content if (content or "").strip() else _LOADING_TEXT
         chunks = split_md(text) or [text]
         first_key = ""
@@ -461,10 +466,7 @@ class TelegramClient:
                 last_keyboard = keyboard
             try:
                 key = await self._send_chunk(
-                    chat_id, chunk,
-                    reply_to=reply_to if i == 0 else "",
-                    keyboard=keyboard,
-                    message_thread_id=topic_id,
+                    chat_id, chunk, reply_to=reply_to if i == 0 else "", keyboard=keyboard, message_thread_id=topic_id
                 )
             except Exception as e:
                 # 第一段就失败 → 上层需要知道（它会走"发送失败"兜底）。
@@ -488,12 +490,10 @@ class TelegramClient:
         self._remember_card_text(first_key, text)
         self._prune_card_state()
         if record:
-            self._record_outgoing(
-                first_key, text, reply_to=reply_to, as_new_thread=as_new_thread)
+            self._record_outgoing(first_key, text, reply_to=reply_to, as_new_thread=as_new_thread)
         return first_key
 
-    def _record_outgoing(self, key: str, text: str, reply_to: str = "",
-                         as_new_thread: bool = False) -> None:
+    def _record_outgoing(self, key: str, text: str, reply_to: str = "", as_new_thread: bool = False) -> None:
         """把 bot 自己发的消息记进缓冲——Telegram 不会把 bot 自己的消息推回来，
         不自己记的话 /new 之后的新 session 就完全看不到 bot 之前说过什么。
 
@@ -519,20 +519,23 @@ class TelegramClient:
             reply_to=make_key(chat_id, reply_to) if reply_to else "",
         )
 
-    async def send_card_to_user(self, open_id: str, content: str = "",
-                                loading: bool = True) -> str:
+    async def send_card_to_user(self, open_id: str, content: str = "", loading: bool = True) -> str:
         return await self._send(str(open_id), content or (_LOADING_TEXT if loading else ""))
 
-    async def reply_card(self, message_id: str, content: str = "",
-                         loading: bool = True) -> str:
+    async def reply_card(self, message_id: str, content: str = "", loading: bool = True) -> str:
         chat_id, mid = split_key(message_id)
-        return await self._send(
-            chat_id, content or (_LOADING_TEXT if loading else ""), reply_to=mid,
-        )
+        return await self._send(chat_id, content or (_LOADING_TEXT if loading else ""), reply_to=mid)
 
-    async def _edit(self, key: str, text: str, *, keyboard: dict | None = None,
-                    keep_keyboard: bool = False, seq: int | None = None,
-                    lock_timeout: float | None = None) -> bool:
+    async def _edit(
+        self,
+        key: str,
+        text: str,
+        *,
+        keyboard: dict | None = None,
+        keep_keyboard: bool = False,
+        seq: int | None = None,
+        lock_timeout: float | None = None,
+    ) -> bool:
         """改写一条消息。返回是否真的发了请求（False = 被更新的写抢先，主动作废）。
 
         seq：调用入口领的单调号。等锁期间若有更大的号已经落地，这一帧就是旧内容，
@@ -568,8 +571,7 @@ class TelegramClient:
             if acquired:
                 lock.release()
 
-    async def _edit_request(self, key: str, text: str, keyboard: dict | None,
-                            keep_keyboard: bool) -> bool:
+    async def _edit_request(self, key: str, text: str, keyboard: dict | None, keep_keyboard: bool) -> bool:
         chat_id, mid = split_key(key)
         payload = {
             "chat_id": chat_id,
@@ -581,8 +583,7 @@ class TelegramClient:
         if keyboard is not None or not keep_keyboard:
             payload["reply_markup"] = keyboard
         try:
-            await self.call("editMessageText", payload,
-                            retries=1, timeout=_EDIT_TIMEOUT)
+            await self.call("editMessageText", payload, retries=1, timeout=_EDIT_TIMEOUT)
         except TelegramApiError as e:
             if _is_not_modified(e):
                 # 正文没变但按钮要挂：editMessageText 会被 Telegram 拒（not modified），
@@ -597,8 +598,7 @@ class TelegramClient:
             payload["text"] = text
             payload.pop("parse_mode", None)
             try:
-                await self.call("editMessageText", payload,
-                                retries=1, timeout=_EDIT_TIMEOUT)
+                await self.call("editMessageText", payload, retries=1, timeout=_EDIT_TIMEOUT)
             except TelegramApiError as e2:
                 if not _is_not_modified(e2):
                     raise
@@ -606,11 +606,9 @@ class TelegramClient:
 
     async def _edit_markup(self, key: str, keyboard: dict | None) -> None:
         chat_id, mid = split_key(key)
-        await self.call("editMessageReplyMarkup", {
-            "chat_id": chat_id,
-            "message_id": int(mid),
-            "reply_markup": keyboard,
-        })
+        await self.call(
+            "editMessageReplyMarkup", {"chat_id": chat_id, "message_id": int(mid), "reply_markup": keyboard}
+        )
 
     def _issue(self, message_id: str) -> int:
         with self._lock:
@@ -640,8 +638,7 @@ class TelegramClient:
             loop = asyncio.get_running_loop()
         except RuntimeError:
             return  # 没有事件循环（同步调用方）→ 交给心跳 / 收尾兜底
-        self._flush_tasks[message_id] = loop.create_task(
-            self._flush_later(message_id, delay))
+        self._flush_tasks[message_id] = loop.create_task(self._flush_later(message_id, delay))
 
     async def _flush_later(self, message_id: str, delay: float) -> None:
         """节流窗口过去之后，把攒着的最新一帧写出去（还在攒就继续等下一窗口）。"""
@@ -657,8 +654,7 @@ class TelegramClient:
                         return
                     self._last_edit[message_id] = time.time()
                 try:
-                    ok = await self._edit(
-                        message_id, text, keep_keyboard=True, seq=seq)
+                    ok = await self._edit(message_id, text, keep_keyboard=True, seq=seq)
                 except Exception as e:
                     print(f"[tg] 补帧失败（忽略） key={message_id}: {e}", flush=True)
                     return
@@ -712,8 +708,7 @@ class TelegramClient:
             self._last_edit[message_id] = time.time()
             same = self._rendered.get(message_id) == chunks[0]
         if not same:
-            if await self._edit(message_id, chunks[0], keep_keyboard=True,
-                                seq=seq, lock_timeout=_EDIT_TIMEOUT + 2):
+            if await self._edit(message_id, chunks[0], keep_keyboard=True, seq=seq, lock_timeout=_EDIT_TIMEOUT + 2):
                 with self._lock:
                     self._rendered[message_id] = chunks[0]
         self._remember_card_text(message_id, text)
@@ -734,8 +729,7 @@ class TelegramClient:
         try:
             # 沿用终态那一次的号（不领新号）：这 0.8s 里如果有**更新**的写落地了
             # （比如用户点按钮改了这条卡片），确认写就该自动作废，不能把它盖回去。
-            await self._edit(message_id, text, keep_keyboard=True, seq=seq,
-                             lock_timeout=_EDIT_TIMEOUT + 2)
+            await self._edit(message_id, text, keep_keyboard=True, seq=seq, lock_timeout=_EDIT_TIMEOUT + 2)
         except Exception as e:
             print(f"[tg] 终态确认写失败（忽略） key={message_id}: {e}", flush=True)
 
@@ -770,7 +764,7 @@ class TelegramClient:
                 break
             updated.append(key)
             anchor = split_key(key)[1]
-        for stale in existing[len(rest):]:
+        for stale in existing[len(rest) :]:
             try:
                 await self._edit(stale, "（这一段已被更新，见上文）", keep_keyboard=True)
             except Exception:
@@ -782,9 +776,7 @@ class TelegramClient:
                 else:
                     self._continuations.pop(message_id, None)
 
-    async def finalize_streaming_card(self, message_id: str,
-                                      buttons: list[dict] | None = None,
-                                      flow: bool = False):
+    async def finalize_streaming_card(self, message_id: str, buttons: list[dict] | None = None, flow: bool = False):
         """收尾：把被节流丢掉的最后一帧补上，可选挂按钮。永不抛异常。"""
         try:
             self._cancel_flush(message_id)
@@ -799,22 +791,28 @@ class TelegramClient:
             if buttons:
                 keyboard = self._keyboard(buttons, message_id, flow)
                 chat_id, mid = split_key(message_id)
-                await self.call("editMessageReplyMarkup", {
-                    "chat_id": chat_id,
-                    "message_id": int(mid),
-                    "reply_markup": keyboard,
-                })
+                await self.call(
+                    "editMessageReplyMarkup", {"chat_id": chat_id, "message_id": int(mid), "reply_markup": keyboard}
+                )
         except Exception as e:
             print(f"[tg] finalize 失败（忽略） key={message_id}: {e}", flush=True)
 
-    async def update_card_with_buttons(self, message_id: str, content: str,
-                                       buttons: list[dict], flow: bool = False,
-                                       corner: str = "", after: str = "",
-                                       *, head: dict | None = None, summary: str = "",
-                                       body: list[dict] | None = None,
-                                       select: dict | None = None,
-                                       lead: list[dict] | None = None,
-                                       trail: list[dict] | None = None):
+    async def update_card_with_buttons(
+        self,
+        message_id: str,
+        content: str,
+        buttons: list[dict],
+        flow: bool = False,
+        corner: str = "",
+        after: str = "",
+        *,
+        head: dict | None = None,
+        summary: str = "",
+        body: list[dict] | None = None,
+        select: dict | None = None,
+        lead: list[dict] | None = None,
+        trail: list[dict] | None = None,
+    ):
         # head / summary / body / select / lead / trail 是飞书富卡片的排版（标题栏、
         # 折叠面板、下拉框、图表），Telegram 没有，只认 content + buttons。
         # corner / after 是飞书卡片的排版（右上角小字、按钮下面的正文）；Telegram
@@ -838,8 +836,7 @@ class TelegramClient:
             # editMessageText 必然被判 not modified，直接改按钮。
             await self._edit_markup(message_id, keyboard)
         else:
-            await self._edit(message_id, chunks[0], keyboard=keyboard, seq=seq,
-                             lock_timeout=_EDIT_TIMEOUT + 2)
+            await self._edit(message_id, chunks[0], keyboard=keyboard, seq=seq, lock_timeout=_EDIT_TIMEOUT + 2)
         with self._lock:
             self._rendered[message_id] = chunks[0]
         self._remember_card_text(message_id, text)
@@ -894,20 +891,13 @@ class TelegramClient:
 
         visit(elements)
         # 菜单类卡片按钮很多，横排 3 个一行才不至于刷屏
-        await self.update_card_with_buttons(
-            message_id, "\n".join(texts) or "·", buttons, flow=True,
-        )
+        await self.update_card_with_buttons(message_id, "\n".join(texts) or "·", buttons, flow=True)
 
     # ── 纯文本 / post ─────────────────────────────────────────
     # dispatcher 的带外提示有几条是"裸 emoji"（收尾的 ✅）。Telegram 对**只含 emoji**
     # 的消息会放大到贴纸尺寸，手机上占掉半屏（真机实测），所以给它们配个词 ——
     # 顺带更有信息量：editMessageText 不推通知，这条 ping 才是通知载体。
-    _EMOJI_ONLY_LABEL: ClassVar[dict[str, str]] = {
-        "✅": "✅ 完成",
-        "⚠️": "⚠️ 有异常",
-        "⏹": "⏹ 已停止",
-        "❌": "❌ 出错了",
-    }
+    _EMOJI_ONLY_LABEL: ClassVar[dict[str, str]] = {"✅": "✅ 完成", "⚠️": "⚠️ 有异常", "⏹": "⏹ 已停止", "❌": "❌ 出错了"}
 
     async def _send_plain(self, chat_id: str, text: str, reply_to: str = "") -> str:
         """纯文本走的都是"带外提示"（✅ 收尾 / 📬 排队中 / ❌ 报错 / ♻️ 重启公告）。
@@ -933,14 +923,12 @@ class TelegramClient:
     async def send_text_to_user(self, open_id: str, text: str) -> str:
         return await self._send_plain(str(open_id), text)
 
-    async def send_post_to_chat(self, chat_id: str, title: str, body_text: str,
-                                mention_open_id: str = "") -> str:
+    async def send_post_to_chat(self, chat_id: str, title: str, body_text: str, mention_open_id: str = "") -> str:
         mention = ""
         if mention_open_id:
             name = self.buffer.name_of(mention_open_id) or "you"
-            mention = f'[{name}](tg://user?id={mention_open_id}) '
-        return await self._send(
-            str(chat_id), f"**{title}**\n{mention}{body_text}", as_new_thread=True)
+            mention = f"[{name}](tg://user?id={mention_open_id}) "
+        return await self._send(str(chat_id), f"**{title}**\n{mention}{body_text}", as_new_thread=True)
 
     async def reply_post(self, message_id: str, title: str, body_text: str) -> str:
         chat_id, mid = split_key(message_id)
@@ -950,8 +938,7 @@ class TelegramClient:
     async def download_image(self, message_id: str, image_key: str) -> str:
         return await asyncio.to_thread(self._download_sync, image_key, "image", "")
 
-    async def download_file(self, message_id: str, file_key: str,
-                            msg_type: str = "file", file_name: str = "") -> str:
+    async def download_file(self, message_id: str, file_key: str, msg_type: str = "file", file_name: str = "") -> str:
         return await asyncio.to_thread(self._download_sync, file_key, msg_type, file_name)
 
     def _download_sync(self, file_id: str, msg_type: str, file_name: str) -> str:
@@ -964,8 +951,7 @@ class TelegramClient:
             safe = os.path.basename(file_name).replace("/", "_")[:120]
             local = os.path.join(tempfile.gettempdir(), f"tg-{uuid.uuid4().hex[:6]}-{safe}")
         else:
-            local = os.path.join(
-                tempfile.gettempdir(), f"tg-{msg_type}-{uuid.uuid4().hex[:8]}{ext}")
+            local = os.path.join(tempfile.gettempdir(), f"tg-{msg_type}-{uuid.uuid4().hex[:8]}{ext}")
         url = f"{API_ROOT}/file/bot{self._token}/{remote}"
         with self._session.get(url, stream=True, timeout=120) as r:
             if r.status_code != 200:
@@ -996,7 +982,7 @@ class TelegramClient:
         return new_thread_id(chat_id, mid) if mid else ""
 
     async def list_thread_messages(
-        self, thread_id: str, limit: int = 200, tail: bool = False, stop_at: str = "",
+        self, thread_id: str, limit: int = 200, tail: bool = False, stop_at: str = ""
     ) -> list:
         # 缓冲里本来就只留每条 thread 最近的消息、按时间升序，tail / stop_at 不用另外处理。
         return self.buffer.thread_messages(thread_id, limit=limit)
@@ -1034,23 +1020,21 @@ class TelegramClient:
     async def set_my_commands(self) -> None:
         """注册斜杠命令菜单。失败只 log —— 菜单没了不影响任何功能。"""
         try:
-            await self.call("setMyCommands", {
-                "commands": [
-                    {"command": name, "description": desc}
-                    for name, desc in self.MENU_COMMANDS
-                ],
-            }, retries=1)
+            await self.call(
+                "setMyCommands",
+                {"commands": [{"command": name, "description": desc} for name, desc in self.MENU_COMMANDS]},
+                retries=1,
+            )
         except Exception as e:
             print(f"[tg] setMyCommands 失败（忽略）: {e}", flush=True)
 
     # ── callback 回执 ─────────────────────────────────────────
-    async def answer_callback(self, callback_id: str, text: str = "",
-                              alert: bool = False) -> None:
+    async def answer_callback(self, callback_id: str, text: str = "", alert: bool = False) -> None:
         try:
-            await self.call("answerCallbackQuery", {
-                "callback_query_id": callback_id,
-                "text": (text or "")[:200],
-                "show_alert": alert,
-            }, retries=0)
+            await self.call(
+                "answerCallbackQuery",
+                {"callback_query_id": callback_id, "text": (text or "")[:200], "show_alert": alert},
+                retries=0,
+            )
         except Exception as e:
             print(f"[tg] answerCallbackQuery 失败（忽略）: {e}", flush=True)

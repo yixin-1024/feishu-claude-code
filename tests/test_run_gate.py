@@ -38,6 +38,7 @@ def _fast_abort_poll(monkeypatch):
 
 # ── 闸门本身 ─────────────────────────────────────────────────────────────
 
+
 async def test_never_exceeds_limit():
     gate = RunGate(4)
     live = 0
@@ -64,7 +65,7 @@ async def test_never_exceeds_limit():
 
 async def test_queues_fifo():
     gate = RunGate(1)
-    assert await gate.acquire() == "ok"      # 占满
+    assert await gate.acquire() == "ok"  # 占满
     order: list[int] = []
 
     async def waiter(i: int):
@@ -77,7 +78,7 @@ async def test_queues_fifo():
     assert gate.waiting == 3
     assert gate.full()
 
-    gate.release()                          # 放一个额度，链式跑完
+    gate.release()  # 放一个额度，链式跑完
     await asyncio.gather(*tasks)
 
     assert order == [1, 2, 3], f"排队没按先来先跑：{order}"
@@ -93,7 +94,7 @@ async def test_abort_cancels_wait_without_leaking_slot():
     await asyncio.sleep(0.05)
     assert gate.waiting == 1
 
-    aborted = True                          # 相当于 /stop 落在排队中的 run 上
+    aborted = True  # 相当于 /stop 落在排队中的 run 上
     assert await task == "aborted"
     assert gate.waiting == 0
 
@@ -103,7 +104,7 @@ async def test_abort_cancels_wait_without_leaking_slot():
     assert not gate.full()
     assert await gate.acquire() == "ok"
     gate.release()
-    assert await gate.acquire() == "ok"     # 还能再拿，说明额度没漏
+    assert await gate.acquire() == "ok"  # 还能再拿，说明额度没漏
     gate.release()
 
 
@@ -114,11 +115,11 @@ async def test_abort_losing_race_returns_slot():
 
     task = asyncio.create_task(gate.acquire(abort=lambda: True))
     await asyncio.sleep(0.05)
-    gate.release()                          # 额度在 abort 生效的同一轮里放出
+    gate.release()  # 额度在 abort 生效的同一轮里放出
     result = await task
 
     assert result in {"aborted", "ok"}
-    if result == "ok":                      # 抢赢了就正常还
+    if result == "ok":  # 抢赢了就正常还
         gate.release()
     assert not gate.full(), "额度漏了：闸门还是满的"
     assert await gate.acquire() == "ok"
@@ -174,9 +175,9 @@ def test_gate_is_wired_to_env(monkeypatch):
     monkeypatch.setenv("CC_LARK_MAX_CONCURRENT_RUNS", "100")
     assert run_control._env_int("CC_LARK_MAX_CONCURRENT_RUNS", 4) == 100
 
-    monkeypatch.setenv("CC_LARK_MAX_CONCURRENT_RUNS", "  ")      # 空白 = 用缺省
+    monkeypatch.setenv("CC_LARK_MAX_CONCURRENT_RUNS", "  ")  # 空白 = 用缺省
     assert run_control._env_int("CC_LARK_MAX_CONCURRENT_RUNS", 4) == 4
-    monkeypatch.setenv("CC_LARK_MAX_CONCURRENT_RUNS", "abc")     # 垃圾值也不能崩
+    monkeypatch.setenv("CC_LARK_MAX_CONCURRENT_RUNS", "abc")  # 垃圾值也不能崩
     assert run_control._env_int("CC_LARK_MAX_CONCURRENT_RUNS", 4) == 4
 
     # 进程里那个真闸门确实按这两个变量装起来了
@@ -186,14 +187,14 @@ def test_gate_is_wired_to_env(monkeypatch):
 
 # ── dispatcher 集成：排队卡片 / 排队中被 /stop ────────────────────────────
 
+
 def _bot() -> BotInstance:
     bot = BotInstance.__new__(BotInstance)
     bot.profile = Profile(
-        name="test", app_id="cli_x", app_secret="s",
-        platform="lark", domain="open.larksuite.com", default_cwd="/tmp",
+        name="test", app_id="cli_x", app_secret="s", platform="lark", domain="open.larksuite.com", default_cwd="/tmp"
     )
     bot.feishu = mock.AsyncMock()
-    bot.active_runs = ActiveRunRegistry()      # 用真 registry：排队态也要能被 /stop
+    bot.active_runs = ActiveRunRegistry()  # 用真 registry：排队态也要能被 /stop
     bot.store = mock.MagicMock()
     bot.store.on_agent_response = mock.AsyncMock()
     return bot
@@ -201,8 +202,12 @@ def _bot() -> BotInstance:
 
 def _session():
     return mock.Mock(
-        session_id=None, model="claude-opus-5[1m]", effort=None, cwd="/tmp",
-        permission_mode="bypassPermissions", runner="claude",
+        session_id=None,
+        model="claude-opus-5[1m]",
+        effort=None,
+        cwd="/tmp",
+        permission_mode="bypassPermissions",
+        runner="claude",
     )
 
 
@@ -211,8 +216,13 @@ async def _run(bot, chat_id: str):
     每个 run 各自 with 一次时，先结束的那个会把 dispatcher.run_agent 还原成真
     实现，排在后面的 run 就会真的去拉一个 claude 进程。"""
     return await dispatcher._run_and_display(
-        bot, user_id="u1", chat_id=chat_id, is_group=True,
-        text="干活", card_msg_id=f"card_{chat_id}", session=_session(),
+        bot,
+        user_id="u1",
+        chat_id=chat_id,
+        is_group=True,
+        text="干活",
+        card_msg_id=f"card_{chat_id}",
+        session=_session(),
         notify_msg_id="msg_orig",
     )
 

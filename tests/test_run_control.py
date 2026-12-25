@@ -121,11 +121,7 @@ class RunControlTests(unittest.IsolatedAsyncioTestCase):
 
         with mock.patch.object(run_control, "_KILL_WAIT_TIMEOUT_SECONDS", 0.01):
             stopped = await asyncio.wait_for(
-                stop_run(
-                    registry, "user-1", "chat-1",
-                    on_stopped=on_stopped, grace_seconds=0.01,
-                ),
-                timeout=0.2,
+                stop_run(registry, "user-1", "chat-1", on_stopped=on_stopped, grace_seconds=0.01), timeout=0.2
             )
 
         self.assertTrue(stopped)

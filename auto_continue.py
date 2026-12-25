@@ -35,6 +35,7 @@ def has_final_sentinel(text: str, sentinel: str) -> bool:
     lines = text.rstrip().splitlines()
     return bool(sentinel and lines and lines[-1].strip() == sentinel)
 
+
 CONTINUE_SYSTEM_HINT = (
     "【运行环境：自动续跑】你运行在一个会自动让你续跑的环境里——你这一轮回复结束后，"
     "只要任务还没真正全部完成，系统会自动把你唤醒继续，无需用户催促。因此：任务未完成时"

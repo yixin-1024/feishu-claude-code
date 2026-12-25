@@ -78,11 +78,7 @@ def _new_client() -> httpx.AsyncClient:
     stats["clients"] += 1
     client = httpx.AsyncClient(
         cookies=jar,
-        limits=httpx.Limits(
-            max_connections=None,
-            max_keepalive_connections=_MAX_IDLE,
-            keepalive_expiry=idle_seconds(),
-        ),
+        limits=httpx.Limits(max_connections=None, max_keepalive_connections=_MAX_IDLE, keepalive_expiry=idle_seconds()),
     )
     client._cc_lark_inflight = 0
     client._cc_lark_retired = False
@@ -182,8 +178,14 @@ class _HttpxShim:
 
 
 # 连接本身坏了：这条连接（多半连同池里别的空闲连接）不能再用
-_BROKEN = (httpx.ReadError, httpx.WriteError, httpx.CloseError, httpx.RemoteProtocolError,
-           httpx.ReadTimeout, httpx.WriteTimeout)
+_BROKEN = (
+    httpx.ReadError,
+    httpx.WriteError,
+    httpx.CloseError,
+    httpx.RemoteProtocolError,
+    httpx.ReadTimeout,
+    httpx.WriteTimeout,
+)
 # 其中这几种是对端把连接关了 / 重置了：请求没被处理，换一条新连接重发是安全的。
 # 超时不算：请求可能已经在处理，重发交给上层（它知道这个操作能不能重发）。
 _PEER_CLOSED = (httpx.ReadError, httpx.WriteError, httpx.CloseError, httpx.RemoteProtocolError)
@@ -223,8 +225,10 @@ def describe() -> str:
         return "未启用（没有登记事件循环）"
     if not enabled():
         return "已关闭（CC_LARK_HTTP_KEEPALIVE=0）"
-    return (f"复用中：请求 {stats['requests']}、建过 {stats['clients']} 个客户端、"
-            f"退役 {stats['retired']} 次、换连接重发 {stats['resent']} 次")
+    return (
+        f"复用中：请求 {stats['requests']}、建过 {stats['clients']} 个客户端、"
+        f"退役 {stats['retired']} 次、换连接重发 {stats['resent']} 次"
+    )
 
 
 _last_log = 0.0
@@ -237,5 +241,4 @@ def note_resend(exc: BaseException) -> None:
     now = time.monotonic()
     if now - _last_log >= 10:
         _last_log = now
-        print(f"[lark-http] 复用的连接被对端关了（{type(exc).__name__}），换新连接重发；"
-              f"{describe()}", flush=True)
+        print(f"[lark-http] 复用的连接被对端关了（{type(exc).__name__}），换新连接重发；{describe()}", flush=True)

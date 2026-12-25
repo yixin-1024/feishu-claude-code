@@ -40,8 +40,7 @@ def _fast_push(monkeypatch):
 def _bot() -> BotInstance:
     bot = BotInstance.__new__(BotInstance)
     bot.profile = Profile(
-        name="test", app_id="cli_x", app_secret="s",
-        platform="lark", domain="open.larksuite.com", default_cwd="/tmp",
+        name="test", app_id="cli_x", app_secret="s", platform="lark", domain="open.larksuite.com", default_cwd="/tmp"
     )
     bot.feishu = mock.AsyncMock()
     bot.active_runs = mock.MagicMock()
@@ -55,8 +54,12 @@ def _bot() -> BotInstance:
 
 def _session():
     return mock.Mock(
-        session_id=None, model="claude-opus-5[1m]", effort=None, cwd="/tmp",
-        permission_mode="bypassPermissions", runner="claude",
+        session_id=None,
+        model="claude-opus-5[1m]",
+        effort=None,
+        cwd="/tmp",
+        permission_mode="bypassPermissions",
+        runner="claude",
     )
 
 
@@ -64,8 +67,12 @@ async def _run(bot, fake_run_agent):
     with mock.patch.object(dispatcher, "run_agent", fake_run_agent):
         await dispatcher._run_and_display(
             bot,
-            user_id="u1", chat_id="c1", is_group=True,
-            text="跑个活", card_msg_id="card_1", session=_session(),
+            user_id="u1",
+            chat_id="c1",
+            is_group=True,
+            text="跑个活",
+            card_msg_id="card_1",
+            session=_session(),
             notify_msg_id="msg_orig",
         )
 
@@ -86,7 +93,7 @@ async def test_hung_patch_does_not_wedge_the_run():
     async def fake_run_agent(**kwargs):
         on_tool = kwargs["on_tool_use"]
         t0 = time.monotonic()
-        await on_tool("Bash", {"command": "echo hi"})   # 撞上死连接的那一帧
+        await on_tool("Bash", {"command": "echo hi"})  # 撞上死连接的那一帧
         timings.append(time.monotonic() - t0)
         t1 = time.monotonic()
         await on_tool("Read", {"file_path": "/tmp/a"})  # 锁必须已经还回来了
@@ -113,8 +120,7 @@ async def test_stop_card_writes_even_when_lock_is_wedged():
     active_run.last_body = "已经跑了一半"
     await active_run.card_update_lock.acquire()  # 模拟被挂死的 push 占住
 
-    await asyncio.wait_for(
-        dispatcher._announce_stopped_run(bot, active_run), timeout=5.0)
+    await asyncio.wait_for(dispatcher._announce_stopped_run(bot, active_run), timeout=5.0)
 
     bot.feishu.update_card.assert_awaited()
     content = bot.feishu.update_card.await_args.args[1]
@@ -156,8 +162,10 @@ async def test_push_failures_mute_then_recover():
 
     await _run(bot, fake_run_agent)
 
-    assert seen["at_limit"] == dispatcher._PUSH_FAILURE_LIMIT, \
+    assert seen["at_limit"] == dispatcher._PUSH_FAILURE_LIMIT, (
         f"前 {dispatcher._PUSH_FAILURE_LIMIT} 帧都该真的发出去过：{seen}"
+    )
     assert seen["while_muted"] == seen["at_limit"], "达到失败上限后应当静音，别继续空烧请求"
-    assert seen["after_mute"] == seen["at_limit"] + 1, \
+    assert seen["after_mute"] == seen["at_limit"] + 1, (
         f"静音窗口过后必须恢复推送（老代码 push_failures>=3 是永久开关）：{seen}"
+    )

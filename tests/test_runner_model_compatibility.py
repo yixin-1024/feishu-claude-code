@@ -73,12 +73,7 @@ async def test_session_store_self_heals_incompatible_model_override(monkeypatch,
     }
     file_path.write_text(json.dumps(dirty_data), encoding="utf-8")
 
-    store = SessionStore(
-        profile="agy",
-        default_model="gemini-3.8-flash",
-        default_cwd="/tmp",
-        default_runner="agy",
-    )
+    store = SessionStore(profile="agy", default_model="gemini-3.8-flash", default_cwd="/tmp", default_runner="agy")
 
     session = await store.get_current("ou_test", "oc_chat:omt_thread")
     # model_override should be cleaned because opus[1m] is incompatible with agy
@@ -92,12 +87,7 @@ async def test_session_store_self_heals_incompatible_model_override(monkeypatch,
 @pytest.mark.asyncio
 async def test_session_store_blocks_incompatible_set_model(monkeypatch, tmp_path):
     monkeypatch.setattr(session_store, "SESSIONS_DIR", str(tmp_path))
-    store = SessionStore(
-        profile="agy",
-        default_model="gemini-3.8-flash",
-        default_cwd="/tmp",
-        default_runner="agy",
-    )
+    store = SessionStore(profile="agy", default_model="gemini-3.8-flash", default_cwd="/tmp", default_runner="agy")
 
     # Setting an incompatible model should reset model_override to None
     await store.set_model("ou_test", "oc_chat:omt_thread", "opus[1m]")
@@ -111,20 +101,11 @@ async def test_session_store_blocks_incompatible_set_model(monkeypatch, tmp_path
 @pytest.mark.asyncio
 async def test_model_command_rejects_incompatible_runner_model(monkeypatch, tmp_path):
     monkeypatch.setattr(session_store, "SESSIONS_DIR", str(tmp_path))
-    store = SessionStore(
-        profile="agy",
-        default_model="gemini-3.8-flash",
-        default_cwd="/tmp",
-        default_runner="agy",
-    )
+    store = SessionStore(profile="agy", default_model="gemini-3.8-flash", default_cwd="/tmp", default_runner="agy")
 
     # In agy session, /model opus should be rejected
     res = await commands.handle_command(
-        cmd="model",
-        args="opus",
-        user_id="ou_test",
-        chat_id="oc_chat:omt_thread",
-        store=store,
+        cmd="model", args="opus", user_id="ou_test", chat_id="oc_chat:omt_thread", store=store
     )
     assert isinstance(res, str)
     assert "与当前 runner `agy` 不兼容" in res

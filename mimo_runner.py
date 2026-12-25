@@ -71,11 +71,7 @@ def _context_window_for_model(model: str | None) -> int:
 
 
 def ensure_provider_config(
-    provider: str,
-    base_url: str,
-    api_key: str,
-    models: list[str] | None = None,
-    config_path: str = CONFIG_PATH,
+    provider: str, base_url: str, api_key: str, models: list[str] | None = None, config_path: str = CONFIG_PATH
 ) -> bool:
     """幂等地把一个 OpenAI 兼容 provider 合并进 mimocode.json。
 
@@ -127,10 +123,7 @@ async def _fire_callback(cb, *args):
 def _normalize_usage(tokens: dict[str, Any], model: str | None) -> dict[str, int]:
     """把 mimo step_finish 的 tokens 映射到 footer 字段名。"""
     cache = tokens.get("cache") if isinstance(tokens.get("cache"), dict) else {}
-    usage = {
-        "input_tokens": int(tokens.get("input", 0) or 0),
-        "output_tokens": int(tokens.get("output", 0) or 0),
-    }
+    usage = {"input_tokens": int(tokens.get("input", 0) or 0), "output_tokens": int(tokens.get("output", 0) or 0)}
     cache_read = int(cache.get("read", 0) or 0)
     cache_write = int(cache.get("write", 0) or 0)
     if cache_read:
@@ -201,10 +194,7 @@ async def run_mimo(  # noqa: C901
     if base_url and api_key:
         bare = (resolved_model or "").split("/", 1)[-1] if resolved_model else ""
         try:
-            ensure_provider_config(
-                resolved_provider, base_url, api_key,
-                models=[bare] if bare else None,
-            )
+            ensure_provider_config(resolved_provider, base_url, api_key, models=[bare] if bare else None)
         except OSError:
             pass
 
@@ -234,9 +224,7 @@ async def run_mimo(  # noqa: C901
     )
     await _fire_callback(on_process_start, proc)
 
-    stderr_task = asyncio.create_task(
-        proc.stderr.read() if proc.stderr else asyncio.sleep(0, result=b"")
-    )
+    stderr_task = asyncio.create_task(proc.stderr.read() if proc.stderr else asyncio.sleep(0, result=b""))
     thread_id: str | None = None
     text_parts: dict[str, str] = {}
     last_emitted = ""
@@ -246,19 +234,14 @@ async def run_mimo(  # noqa: C901
     try:
         while True:
             try:
-                raw = await asyncio.wait_for(
-                    proc.stdout.readline(),
-                    timeout=idle_timeout_sec or None,
-                )
+                raw = await asyncio.wait_for(proc.stdout.readline(), timeout=idle_timeout_sec or None)
             except TimeoutError:
                 try:
                     os.killpg(os.getpgid(proc.pid), signal.SIGTERM)
                 except Exception:
                     proc.terminate()
                 await proc.wait()
-                raise RuntimeError(
-                    f"mimo 长时间无输出（>{idle_timeout_sec}s），进程已终止。"
-                ) from None
+                raise RuntimeError(f"mimo 长时间无输出（>{idle_timeout_sec}s），进程已终止。") from None
 
             if not raw:
                 break
@@ -287,11 +270,7 @@ async def run_mimo(  # noqa: C901
                     text_parts[pid] = text
                     live_text = _compose_text(text_parts)
                     if live_text and live_text != last_emitted:
-                        delta = (
-                            live_text[len(last_emitted):]
-                            if live_text.startswith(last_emitted)
-                            else live_text
-                        )
+                        delta = live_text[len(last_emitted) :] if live_text.startswith(last_emitted) else live_text
                         await _fire_callback(on_text_chunk, delta)
                         last_emitted = live_text
             elif etype == "tool_use":
@@ -309,11 +288,7 @@ async def run_mimo(  # noqa: C901
             await proc.wait()
 
     stderr_raw = await stderr_task
-    stderr_text = (
-        stderr_raw.decode("utf-8", errors="replace").strip()
-        if isinstance(stderr_raw, bytes)
-        else ""
-    )
+    stderr_text = stderr_raw.decode("utf-8", errors="replace").strip() if isinstance(stderr_raw, bytes) else ""
     final_text = _compose_text(text_parts)
     if not final_text:
         merged = ("\n".join(stdout_lines) + "\n" + stderr_text).strip()

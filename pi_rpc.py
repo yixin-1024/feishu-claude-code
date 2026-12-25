@@ -59,14 +59,14 @@ class PiRunInput:
     def __init__(self, proc):
         self._proc = proc
         self._closed = False
-        self.stopped = False      # /stop：收尾时别当成出错
-        self.preempting = False   # `!` 打断：随后那个 aborted 是自己造成的
-        self.settled = False      # pi 说「不会再自动往下跑了」，且还没开始新的一轮
-        self.failed = ""          # 插话塞不回去之类的硬伤，读流循环据此报错
+        self.stopped = False  # /stop：收尾时别当成出错
+        self.preempting = False  # `!` 打断：随后那个 aborted 是自己造成的
+        self.settled = False  # pi 说「不会再自动往下跑了」，且还没开始新的一轮
+        self.failed = ""  # 插话塞不回去之类的硬伤，读流循环据此报错
         # 写进去、模型还没收到的插话：uid → (正文, streamingBehavior)
         self._outstanding: dict[str, tuple[str, str]] = {}
         self._waiters: dict[str, asyncio.Future] = {}
-        self._ops = 0             # 正在进行的多步操作数：期间不许关 stdin
+        self._ops = 0  # 正在进行的多步操作数：期间不许关 stdin
         self._lock = asyncio.Lock()
         self._recover_task: asyncio.Task | None = None
         self.on_started: Callable[[str], Any] | None = None
@@ -80,7 +80,9 @@ class PiRunInput:
 
     def to_state(self) -> dict:
         return {
-            "closed": self._closed, "stopped": self.stopped, "settled": self.settled,
+            "closed": self._closed,
+            "stopped": self.stopped,
+            "settled": self.settled,
             "outstanding": [[u, t, b] for u, (t, b) in self._outstanding.items()],
         }
 

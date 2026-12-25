@@ -52,15 +52,17 @@ def test_run_agent_dispatches_to_qoder(monkeypatch):
     profile.qoder_bin = "/opt/qodercli"
     profile.qoder_api_key = "pat"
     profile.qoder_idle_timeout_sec = 900
-    result = asyncio.run(run_agent(
-        profile=profile,
-        runner="qoder",
-        message="hi",
-        model="Qwen3.8-Max",
-        effort="high",
-        cwd="/tmp",
-        wake_context={"CC_LARK_THREAD_ID": "omt_q"},
-    ))
+    result = asyncio.run(
+        run_agent(
+            profile=profile,
+            runner="qoder",
+            message="hi",
+            model="Qwen3.8-Max",
+            effort="high",
+            cwd="/tmp",
+            wake_context={"CC_LARK_THREAD_ID": "omt_q"},
+        )
+    )
 
     assert result == ("ok", "sid-q", False)
     assert captured["model"] == "Qwen3.8-Max"
@@ -92,16 +94,31 @@ def test_load_profile_accepts_qoder_runner(monkeypatch):
     assert profile.qoder_dangerous_skip == 0
 
 
-@pytest.mark.parametrize("model,ok", [
-    ("Auto", True), ("auto", True), ("Ultimate", True), ("Efficient", True),
-    ("Sonus", True), ("Cantus", True), ("Qwen4-Max", True), ("Qwen3.8-Max", True),
-    ("Kimi-K3.1-Pro", True), ("GLM-5.3-Flash", True), ("DeepSeek-V4-Pro", True),
-    ("DeepSeek-Flash", True), ("MiniMax-M3.1-Flash", True), ("qoder-qwen", True),
-    # 还没拉到实时表时按静态规则：已下架的档位不放行，具体模型按家族前缀放行
-    ("Performance", False),
-    ("opus", False), ("claude-sonnet-4-6", False), ("gpt-5.5", False),
-    ("gemini-3.8-flash", False),
-])
+@pytest.mark.parametrize(
+    "model,ok",
+    [
+        ("Auto", True),
+        ("auto", True),
+        ("Ultimate", True),
+        ("Efficient", True),
+        ("Sonus", True),
+        ("Cantus", True),
+        ("Qwen4-Max", True),
+        ("Qwen3.8-Max", True),
+        ("Kimi-K3.1-Pro", True),
+        ("GLM-5.3-Flash", True),
+        ("DeepSeek-V4-Pro", True),
+        ("DeepSeek-Flash", True),
+        ("MiniMax-M3.1-Flash", True),
+        ("qoder-qwen", True),
+        # 还没拉到实时表时按静态规则：已下架的档位不放行，具体模型按家族前缀放行
+        ("Performance", False),
+        ("opus", False),
+        ("claude-sonnet-4-6", False),
+        ("gpt-5.5", False),
+        ("gemini-3.8-flash", False),
+    ],
+)
 def test_model_compat_for_qoder(model, ok):
     assert is_model_compatible_with_runner(model, "qoder") is ok
 
@@ -125,12 +142,7 @@ def store(tmp_path, monkeypatch):
     sessions_dir = tmp_path / "state"
     sessions_dir.mkdir()
     monkeypatch.setattr(session_store_module, "SESSIONS_DIR", str(sessions_dir))
-    return SessionStore(
-        profile="mac",
-        default_cwd=str(tmp_path),
-        default_runner="qoder",
-        default_model="Auto",
-    )
+    return SessionStore(profile="mac", default_cwd=str(tmp_path), default_runner="qoder", default_model="Auto")
 
 
 def _bot():
@@ -147,13 +159,17 @@ async def test_set_runner_normalizes_qodercli(tmp_path, monkeypatch):
     sessions_dir = tmp_path / "state2"
     sessions_dir.mkdir()
     monkeypatch.setattr(session_store_module, "SESSIONS_DIR", str(sessions_dir))
-    s = SessionStore(profile="p", default_cwd=str(tmp_path), default_runner="claude",
-                     default_model="sonnet")
+    s = SessionStore(profile="p", default_cwd=str(tmp_path), default_runner="claude", default_model="sonnet")
     # 别名归一 + 校验集放行（之前只认 7 个后端，传 qoder 会直接 ValueError）。
     # 注意 runner 由 profile 钉死，下次 get_current 会拉回 profile 默认，所以看落盘那一刻的值。
     await s.set_runner("u", "oc_1", "qodercli", model="Auto")
-    stored = [c["current"]["runner"] for u in s._data.values() if isinstance(u, dict)
-              for c in u.values() if isinstance(c, dict) and "current" in c]
+    stored = [
+        c["current"]["runner"]
+        for u in s._data.values()
+        if isinstance(u, dict)
+        for c in u.values()
+        if isinstance(c, dict) and "current" in c
+    ]
     assert "qoder" in stored
 
 
@@ -162,8 +178,7 @@ async def test_runner_command_switches_to_qoder(tmp_path, monkeypatch):
     sessions_dir = tmp_path / "state3"
     sessions_dir.mkdir()
     monkeypatch.setattr(session_store_module, "SESSIONS_DIR", str(sessions_dir))
-    s = SessionStore(profile="p", default_cwd=str(tmp_path), default_runner="claude",
-                     default_model="sonnet")
+    s = SessionStore(profile="p", default_cwd=str(tmp_path), default_runner="claude", default_model="sonnet")
     bot = SimpleNamespace(profile=SimpleNamespace(name="p", runner="claude", default_model="sonnet"))
 
     picker = await handle_command("runner", "", "u", "oc_1", s, bot=bot)
@@ -274,14 +289,20 @@ async def test_effort_levels_for_qoder(store):
 
 def test_footer_and_status_show_estimated_tokens_and_window():
     # 用户截图里那一轮：69.4%、69.78 credits，Auto 窗口 200K
-    usage = {"_context_ratio": 0.694, "_context_window": 200_000, "_context_tokens": 138800,
-             "_turn_credits": 2.67, "_session_credits": 69.78}
-    assert _format_usage_footer(usage, "Auto") == \
-        "— 📊 上下文 138.8k / 200k (69.4%) · 本轮 2.67 credits · 会话累计 69.78 credits"
+    usage = {
+        "_context_ratio": 0.694,
+        "_context_window": 200_000,
+        "_context_tokens": 138800,
+        "_turn_credits": 2.67,
+        "_session_credits": 69.78,
+    }
+    assert (
+        _format_usage_footer(usage, "Auto")
+        == "— 📊 上下文 138.8k / 200k (69.4%) · 本轮 2.67 credits · 会话累计 69.78 credits"
+    )
     free = {**usage, "_turn_credits": 0.0, "_turn_free_credits": 1.25}
     assert _format_usage_footer(free, "Qwen3.8-Flash").endswith("· 本轮免费 · 会话累计 69.78 credits")
-    assert _format_context_line(None, "Auto", runner="qoder", current_usage=usage) == \
-        "上下文: `138.8k / 200k (69.4%)`"
+    assert _format_context_line(None, "Auto", runner="qoder", current_usage=usage) == "上下文: `138.8k / 200k (69.4%)`"
 
 
 def test_footer_falls_back_to_ratio_only_for_old_usage():
@@ -311,10 +332,17 @@ def test_qoder_prompt_uses_claude_runtime_mcp_section():
 @pytest.mark.asyncio
 async def test_usage_command_shows_qoder_plan_credits(store, monkeypatch):
     import qoder_runner
-    monkeypatch.setattr(qoder_runner, "fetch_qoder_plan_usage", lambda *a, **k: {
-        "plan": "Pro Trial", "expires": "2026-10-19 10:36",
-        "plan_credits": (37.0, 300.0), "addon_credits": (0.0, 100.0),
-    })
+
+    monkeypatch.setattr(
+        qoder_runner,
+        "fetch_qoder_plan_usage",
+        lambda *a, **k: {
+            "plan": "Pro Trial",
+            "expires": "2026-10-19 10:36",
+            "plan_credits": (37.0, 300.0),
+            "addon_credits": (0.0, 100.0),
+        },
+    )
     reply = await handle_command("usage", "", "u", "oc_1", store, bot=_bot())
     text = reply["text"] if isinstance(reply, dict) else reply
     assert "Qoder CLI 用量" in text

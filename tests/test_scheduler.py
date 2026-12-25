@@ -20,13 +20,13 @@ import scheduler
 
 # ────────────────── _fire 集成：耗尽时不调 spawn ──────────────────
 
+
 class _FakeFeishu:
     def __init__(self):
         self.posts: list[dict] = []
 
     async def send_post_to_chat(self, *, chat_id, title, body_text, mention_open_id=""):
-        self.posts.append({"chat_id": chat_id, "title": title,
-                           "body": body_text, "mention": mention_open_id})
+        self.posts.append({"chat_id": chat_id, "title": title, "body": body_text, "mention": mention_open_id})
         return "om_fake_anchor"
 
 
@@ -46,9 +46,15 @@ class _FakeBot:
 
 def _make_task():
     return scheduler.ScheduledTask(
-        name="t1", profile="spx", cron="0 0 * * *", timezone="Asia/Shanghai",
-        chat_id="oc_test", user_id="ou_user", topic_title="日报",
-        topic_body="🧵 接管", prompt="hello",
+        name="t1",
+        profile="spx",
+        cron="0 0 * * *",
+        timezone="Asia/Shanghai",
+        chat_id="oc_test",
+        user_id="ou_user",
+        topic_title="日报",
+        topic_body="🧵 接管",
+        prompt="hello",
     )
 
 
@@ -68,9 +74,15 @@ def test_fire_never_skips_for_quota(monkeypatch, runner):
 
     def _fetch():
         fetched.append(1)
-        return {"ok": True, "u5h": 1.0, "u7d": 1.0,
-                "r5h": 9999999999, "r7d": 9999999999,
-                "s5h": "exceeded", "s7d": "exceeded"}
+        return {
+            "ok": True,
+            "u5h": 1.0,
+            "u7d": 1.0,
+            "r5h": 9999999999,
+            "r7d": 9999999999,
+            "s5h": "exceeded",
+            "s7d": "exceeded",
+        }
 
     monkeypatch.setattr(commands, "fetch_quota_headers", _fetch)
 
@@ -91,6 +103,7 @@ def test_brake_line_helpers_are_gone():
 
 
 # ────────────────── schedule_wake：排定后往话题贴可见公告 ──────────────────
+
 
 class _RecordingFeishu:
     def __init__(self):
@@ -142,9 +155,13 @@ def test_schedule_wake_posts_visible_announcement(monkeypatch):
 
     try:
         res = scheduler.schedule_wake(
-            profile="spx", chat_id="oc_x", thread_id="omt_abcd1234",
-            anchor_message_id="om_anchor", user_id="ou_user",
-            minutes=5, note="check CI status",
+            profile="spx",
+            chat_id="oc_x",
+            thread_id="omt_abcd1234",
+            anchor_message_id="om_anchor",
+            user_id="ou_user",
+            minutes=5,
+            note="check CI status",
         )
         assert res["ok"] is True
         assert len(sched.jobs) == 1, "应挂一个一次性 wake job"
@@ -182,9 +199,13 @@ def test_schedule_wake_reply_failure_does_not_break_scheduling(monkeypatch):
 
     try:
         res = scheduler.schedule_wake(
-            profile="spx", chat_id="oc_x", thread_id="omt_abcd1234",
-            anchor_message_id="om_anchor", user_id="ou_user",
-            minutes=10, note="deploy check",
+            profile="spx",
+            chat_id="oc_x",
+            thread_id="omt_abcd1234",
+            anchor_message_id="om_anchor",
+            user_id="ou_user",
+            minutes=10,
+            note="deploy check",
         )
         assert res["ok"] is True, "公告失败不应让唤醒排定失败"
         assert len(sched.jobs) == 1
@@ -197,9 +218,16 @@ def test_schedule_wake_reply_failure_does_not_break_scheduling(monkeypatch):
 
 # ────────────────── model / effort：任务级模型与推理强度 ──────────────────
 
+
 def _raw_task(**extra):
-    raw = {"name": "t1", "profile": "spx", "cron": "0 0 * * *",
-           "chat_id": "oc_test", "user_id": "ou_user", "prompt": "hello"}
+    raw = {
+        "name": "t1",
+        "profile": "spx",
+        "cron": "0 0 * * *",
+        "chat_id": "oc_test",
+        "user_id": "ou_user",
+        "prompt": "hello",
+    }
     raw.update(extra)
     return raw
 
@@ -212,19 +240,16 @@ def test_from_dict_defaults_model_and_effort_to_empty():
 
 
 def test_from_dict_resolves_model_alias_and_effort():
-    task = scheduler.ScheduledTask.from_dict(
-        _raw_task(model="opus", effort="HIGH"), base_dir="."
-    )
+    task = scheduler.ScheduledTask.from_dict(_raw_task(model="opus", effort="HIGH"), base_dir=".")
     from commands import MODEL_ALIASES
+
     assert task.model == MODEL_ALIASES["opus"]
     assert task.effort == "high"
 
 
 def test_from_dict_keeps_unknown_model_string_verbatim():
     """非别名的完整模型串原样透传，别把新模型挡在外面。"""
-    task = scheduler.ScheduledTask.from_dict(
-        _raw_task(model="claude-something-new[1m]"), base_dir="."
-    )
+    task = scheduler.ScheduledTask.from_dict(_raw_task(model="claude-something-new[1m]"), base_dir=".")
     assert task.model == "claude-something-new[1m]"
 
 
@@ -241,19 +266,27 @@ def test_from_dict_rejects_bogus_effort():
 def test_fire_passes_model_and_effort_to_spawn(monkeypatch):
     """任务里声明的 model/effort 必须透传给 spawn —— 新话题不继承任何设置。"""
     bot = _FakeBot()
-    task = scheduler.ScheduledTask.from_dict(
-        _raw_task(model="opus", effort="xhigh"), base_dir="."
-    )
+    task = scheduler.ScheduledTask.from_dict(_raw_task(model="opus", effort="xhigh"), base_dir=".")
     spawn_called: list[dict] = []
 
     async def spawn_fn(bot_, **kw):
         spawn_called.append(kw)
 
     import commands
-    monkeypatch.setattr(commands, "fetch_quota_headers",
-                        lambda: {"ok": True, "u5h": 0.2, "u7d": 0.1,
-                                 "r5h": 9999999999, "r7d": 9999999999,
-                                 "s5h": "allowed", "s7d": "allowed"})
+
+    monkeypatch.setattr(
+        commands,
+        "fetch_quota_headers",
+        lambda: {
+            "ok": True,
+            "u5h": 0.2,
+            "u7d": 0.1,
+            "r5h": 9999999999,
+            "r7d": 9999999999,
+            "s5h": "allowed",
+            "s7d": "allowed",
+        },
+    )
 
     asyncio.run(scheduler._make_async_fire(task, bot, spawn_fn)())
 
@@ -264,13 +297,12 @@ def test_fire_passes_model_and_effort_to_spawn(monkeypatch):
 
 # ────────────────── user_id 归一：顶楼 @ 必须能落到人 ──────────────────
 
+
 def test_from_dict_takes_first_open_id_when_user_id_is_a_list():
     """yaml 里 user_id 常直接引 ${*_ALLOWED_OPEN_IDS}（逗号串）。
     at tag 只认单个 open_id，整串塞进去 Lark 不报错但解析不出 mention
     → 渲染成光秃秃的「@」、归属人收不到通知。必须取第一个。"""
-    task = scheduler.ScheduledTask.from_dict(
-        _raw_task(user_id="ou_first, ou_second ,ou_third"), base_dir="."
-    )
+    task = scheduler.ScheduledTask.from_dict(_raw_task(user_id="ou_first, ou_second ,ou_third"), base_dir=".")
     assert task.user_id == "ou_first"
 
 
@@ -279,18 +311,26 @@ def test_fire_mentions_single_open_id(monkeypatch):
     # 显式打开 @（本机 .env 可能把 SCHED_MENTION_OWNER 关了，这条测的是归一不是默认）
     monkeypatch.setenv("SCHED_MENTION_OWNER", "1")
     bot = _FakeBot()
-    task = scheduler.ScheduledTask.from_dict(
-        _raw_task(user_id="ou_first,ou_second"), base_dir="."
-    )
+    task = scheduler.ScheduledTask.from_dict(_raw_task(user_id="ou_first,ou_second"), base_dir=".")
 
     async def spawn_fn(bot_, **kw):
         pass
 
     import commands
-    monkeypatch.setattr(commands, "fetch_quota_headers",
-                        lambda: {"ok": True, "u5h": 0.2, "u7d": 0.1,
-                                 "r5h": 9999999999, "r7d": 9999999999,
-                                 "s5h": "allowed", "s7d": "allowed"})
+
+    monkeypatch.setattr(
+        commands,
+        "fetch_quota_headers",
+        lambda: {
+            "ok": True,
+            "u5h": 0.2,
+            "u7d": 0.1,
+            "r5h": 9999999999,
+            "r7d": 9999999999,
+            "s5h": "allowed",
+            "s7d": "allowed",
+        },
+    )
 
     asyncio.run(scheduler._make_async_fire(task, bot, spawn_fn)())
 
@@ -299,6 +339,7 @@ def test_fire_mentions_single_open_id(monkeypatch):
 
 
 # ────────────────── mention 开关：顶楼要不要 @ 归属人 ──────────────────
+
 
 def test_from_dict_mentions_owner_by_default(monkeypatch):
     monkeypatch.delenv("SCHED_MENTION_OWNER", raising=False)
@@ -317,15 +358,12 @@ def test_env_can_turn_mention_off_globally(monkeypatch):
     monkeypatch.setenv("SCHED_MENTION_OWNER", "0")
     assert scheduler.ScheduledTask.from_dict(_raw_task(), base_dir=".").mention is False
     # 单条任务可以把它顶回来
-    assert scheduler.ScheduledTask.from_dict(
-        _raw_task(mention=True), base_dir="."
-    ).mention is True
+    assert scheduler.ScheduledTask.from_dict(_raw_task(mention=True), base_dir=".").mention is True
 
 
 def test_from_dict_mention_accepts_yaml_strings(monkeypatch):
     monkeypatch.delenv("SCHED_MENTION_OWNER", raising=False)
-    for raw, want in (("false", False), ("no", False), ("off", False),
-                      ("true", True), ("1", True), ("绝对不行", True)):
+    for raw, want in (("false", False), ("no", False), ("off", False), ("true", True), ("1", True), ("绝对不行", True)):
         # 看不懂的值不该把任务弄坏 —— 回落到默认（此处 = 开）
         task = scheduler.ScheduledTask.from_dict(_raw_task(mention=raw), base_dir=".")
         assert task.mention is want, raw
@@ -342,10 +380,20 @@ def test_fire_omits_at_tag_when_mention_disabled(monkeypatch):
         spawn_called.append(kw)
 
     import commands
-    monkeypatch.setattr(commands, "fetch_quota_headers",
-                        lambda: {"ok": True, "u5h": 0.2, "u7d": 0.1,
-                                 "r5h": 9999999999, "r7d": 9999999999,
-                                 "s5h": "allowed", "s7d": "allowed"})
+
+    monkeypatch.setattr(
+        commands,
+        "fetch_quota_headers",
+        lambda: {
+            "ok": True,
+            "u5h": 0.2,
+            "u7d": 0.1,
+            "r5h": 9999999999,
+            "r7d": 9999999999,
+            "s5h": "allowed",
+            "s7d": "allowed",
+        },
+    )
 
     asyncio.run(scheduler._make_async_fire(task, bot, spawn_fn)())
 
@@ -354,4 +402,3 @@ def test_fire_omits_at_tag_when_mention_disabled(monkeypatch):
     assert bot.feishu.posts[0]["title"] == "t1", "顶楼本身照发，只是没了 at tag"
     assert len(spawn_called) == 1
     assert spawn_called[0]["user_id"] == "ou_user", "归属人不能因为不 @ 就丢"
-

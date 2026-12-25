@@ -82,11 +82,17 @@ def test_schedule_wake_persists_record_and_fire_removes_it(monkeypatch):
         return True
 
     import dispatcher
+
     monkeypatch.setattr(dispatcher, "wake_thread_announced", fake_wake)
     try:
         res = scheduler.schedule_wake(
-            profile="spx", chat_id="oc_x", thread_id="omt_abcd1234",
-            anchor_message_id="om_anchor", user_id="ou_user", minutes=7, note="check CI",
+            profile="spx",
+            chat_id="oc_x",
+            thread_id="omt_abcd1234",
+            anchor_message_id="om_anchor",
+            user_id="ou_user",
+            minutes=7,
+            note="check CI",
         )
         assert res["ok"] is True
         data = _store()
@@ -120,18 +126,36 @@ def test_restore_rearms_future_and_replays_overdue(monkeypatch):
     tz = ZoneInfo("Asia/Shanghai")
     now = datetime.now(tz)
     past = {
-        "job_id": "wake-past-1", "profile": "spx", "chat_id": "oc_x", "thread_id": "omt_p",
-        "anchor": "om_p", "user_id": "ou_u", "minutes": 30, "note": "deploy check",
+        "job_id": "wake-past-1",
+        "profile": "spx",
+        "chat_id": "oc_x",
+        "thread_id": "omt_p",
+        "anchor": "om_p",
+        "user_id": "ou_u",
+        "minutes": 30,
+        "note": "deploy check",
         "fire_at": (now - timedelta(minutes=20)).isoformat(),
     }
     future = {
-        "job_id": "wake-future-1", "profile": "spx", "chat_id": "oc_x", "thread_id": "omt_f",
-        "anchor": "om_f", "user_id": "ou_u", "minutes": 60, "note": "poll CI",
+        "job_id": "wake-future-1",
+        "profile": "spx",
+        "chat_id": "oc_x",
+        "thread_id": "omt_f",
+        "anchor": "om_f",
+        "user_id": "ou_u",
+        "minutes": 60,
+        "note": "poll CI",
         "fire_at": (now + timedelta(minutes=40)).isoformat(),
     }
     orphan = {  # profile 不存在 → 丢弃
-        "job_id": "wake-orphan", "profile": "gone", "chat_id": "oc_x", "thread_id": "omt_o",
-        "anchor": "om_o", "user_id": "ou_u", "minutes": 5, "note": "x",
+        "job_id": "wake-orphan",
+        "profile": "gone",
+        "chat_id": "oc_x",
+        "thread_id": "omt_o",
+        "anchor": "om_o",
+        "user_id": "ou_u",
+        "minutes": 5,
+        "note": "x",
         "fire_at": (now + timedelta(minutes=5)).isoformat(),
     }
     scheduler._save_pending_wakes({r["job_id"]: r for r in (past, future, orphan)})
@@ -171,16 +195,31 @@ def test_cancel_wake_by_thread_and_job_id(monkeypatch):
 
     # 排 3 个 wake，其中 2 个在同一 thread
     r1 = scheduler.schedule_wake(
-        profile="spx", chat_id="oc_x", thread_id="omt_thread1",
-        anchor_message_id="om_1", user_id="ou_u", minutes=10, note="task 1",
+        profile="spx",
+        chat_id="oc_x",
+        thread_id="omt_thread1",
+        anchor_message_id="om_1",
+        user_id="ou_u",
+        minutes=10,
+        note="task 1",
     )
     r2 = scheduler.schedule_wake(
-        profile="spx", chat_id="oc_x", thread_id="omt_thread1",
-        anchor_message_id="om_2", user_id="ou_u", minutes=20, note="task 2",
+        profile="spx",
+        chat_id="oc_x",
+        thread_id="omt_thread1",
+        anchor_message_id="om_2",
+        user_id="ou_u",
+        minutes=20,
+        note="task 2",
     )
     r3 = scheduler.schedule_wake(
-        profile="spx", chat_id="oc_x", thread_id="omt_thread2",
-        anchor_message_id="om_3", user_id="ou_u", minutes=15, note="task 3",
+        profile="spx",
+        chat_id="oc_x",
+        thread_id="omt_thread2",
+        anchor_message_id="om_3",
+        user_id="ou_u",
+        minutes=15,
+        note="task 3",
     )
     assert len(_store()) == 3
 
@@ -228,11 +267,17 @@ def test_cancel_wake_prevents_firing_if_job_executed(monkeypatch):
         return True
 
     import dispatcher
+
     monkeypatch.setattr(dispatcher, "wake_thread_announced", fake_wake)
     try:
         scheduler.schedule_wake(
-            profile="spx", chat_id="oc_x", thread_id="omt_cancel_test",
-            anchor_message_id="om_anchor", user_id="ou_user", minutes=5, note="will cancel",
+            profile="spx",
+            chat_id="oc_x",
+            thread_id="omt_cancel_test",
+            anchor_message_id="om_anchor",
+            user_id="ou_user",
+            minutes=5,
+            note="will cancel",
         )
         assert len(sched.jobs) == 1
         fn, _kw = sched.jobs[0]
@@ -267,8 +312,13 @@ def test_dispatcher_turn_header_wake_reminder(monkeypatch):
     bot = _Bot()
     _state(monkeypatch, sched, {"spx": bot}, loop)
     scheduler.schedule_wake(
-        profile="spx", chat_id="oc_x", thread_id="omt_with_wake",
-        anchor_message_id="om_a", user_id="ou_u", minutes=15, note="等待CI跑完",
+        profile="spx",
+        chat_id="oc_x",
+        thread_id="omt_with_wake",
+        anchor_message_id="om_a",
+        user_id="ou_u",
+        minutes=15,
+        note="等待CI跑完",
     )
 
     header_with = dispatcher._turn_header("om_123", "ou_456", thread_id="omt_with_wake")
@@ -276,4 +326,3 @@ def test_dispatcher_turn_header_wake_reminder(monkeypatch):
     assert "等待CI跑完" in header_with
     assert "cancel_wake" in header_with
     loop.close()
-

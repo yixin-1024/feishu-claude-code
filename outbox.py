@@ -34,14 +34,7 @@ def outbox_path(label: str) -> str:
     return os.path.join(_LOG_DIR, f"outbox-{_safe_label(label)}.md")
 
 
-def record(
-    label: str,
-    content: str,
-    *,
-    kind: str = "result",
-    error: str = "",
-    meta: dict | None = None,
-) -> str | None:
+def record(label: str, content: str, *, kind: str = "result", error: str = "", meta: dict | None = None) -> str | None:
     """
     把一条发不出去的内容追加到 outbox 文件。返回写入的文件路径；失败返回 None。
 

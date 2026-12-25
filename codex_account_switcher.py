@@ -251,10 +251,7 @@ def _account_path(name: str) -> str:
 
 def list_account_files() -> list[str]:
     try:
-        return sorted(
-            f[:-5] for f in os.listdir(accounts_dir())
-            if f.endswith(".json") and not f.startswith(".")
-        )
+        return sorted(f[:-5] for f in os.listdir(accounts_dir()) if f.endswith(".json") and not f.startswith("."))
     except OSError:
         return []
 
@@ -299,8 +296,7 @@ def _write_snapshot(name: str, blob: dict) -> None:
     _atomic_write_json(_account_path(name), payload)
 
 
-def _save_blob_as(blob: dict, name: str | None, *, overwrite: bool,
-                  guard_email: bool) -> tuple[bool, str]:
+def _save_blob_as(blob: dict, name: str | None, *, overwrite: bool, guard_email: bool) -> tuple[bool, str]:
     """不加锁的内部版本（调用方持锁）。"""
     if not is_chatgpt_blob(blob):
         return False, "凭证里没有 ChatGPT 登录态（refresh_token / account_id），可能是 API key 模式，不用切号"
@@ -325,8 +321,9 @@ def _save_blob_as(blob: dict, name: str | None, *, overwrite: bool,
     return True, name
 
 
-def save_current_account(name: str | None = None, *, overwrite: bool = True,
-                         guard_email: bool = True) -> tuple[bool, str]:
+def save_current_account(
+    name: str | None = None, *, overwrite: bool = True, guard_email: bool = True
+) -> tuple[bool, str]:
     """把当前 auth.json 存成快照。name 省略：已有同号快照就用它，否则取 email 用户名。"""
     cur = current_blob()
     if not cur:
@@ -448,13 +445,16 @@ def fetch_usage(blob: dict | None, timeout: float = _USAGE_TIMEOUT) -> dict:
     access, acc = t.get("access_token") or "", t.get("account_id") or ""
     if not access or not acc:
         return {"ok": False, "error": "快照里没有 access_token"}
-    req = urllib.request.Request(USAGE_URL, headers={
-        "Authorization": f"Bearer {access}",
-        "chatgpt-account-id": acc,
-        "User-Agent": "codex_cli_rs",
-        "originator": "codex_cli_rs",
-        "Accept": "application/json",
-    })
+    req = urllib.request.Request(
+        USAGE_URL,
+        headers={
+            "Authorization": f"Bearer {access}",
+            "chatgpt-account-id": acc,
+            "User-Agent": "codex_cli_rs",
+            "originator": "codex_cli_rs",
+            "Accept": "application/json",
+        },
+    )
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
             data = json.loads(r.read().decode("utf-8"))
@@ -513,14 +513,16 @@ def list_accounts_summary(with_usage: bool = False) -> list[dict]:
     for n in names:
         snap = load_account(n) or {}
         meta = snap.get("_meta") or {}
-        out.append({
-            "name": n,
-            "active": n == active,
-            "email": blob_email(snap),
-            "plan": blob_plan(snap),
-            "saved_at": meta.get("saved_at"),
-            "usage": usages.get(n),
-        })
+        out.append(
+            {
+                "name": n,
+                "active": n == active,
+                "email": blob_email(snap),
+                "plan": blob_plan(snap),
+                "saved_at": meta.get("saved_at"),
+                "usage": usages.get(n),
+            }
+        )
     return out
 
 
@@ -573,8 +575,7 @@ def render_accounts_text(with_usage: bool = True) -> str:
         lines.append("当前：没有登录（auth.json 不存在）")
     lines.append("")
     if not rows:
-        lines.append("还没有保存任何账号 —— 发 `/switch save` 把当前号存下来，"
-                     "`/switch add` 用手机登一个新号。")
+        lines.append("还没有保存任何账号 —— 发 `/switch save` 把当前号存下来，`/switch add` 用手机登一个新号。")
         return "\n".join(lines)
     lines.append("已保存：")
     for r in rows:
@@ -585,16 +586,20 @@ def render_accounts_text(with_usage: bool = True) -> str:
     lines.append("")
     auto = "✅ 已开" if switch_on_limit_enabled() else "⏸ 已关（`.env` 的 `CODEX_ACCOUNT_SWITCH_ON_LIMIT=0`）"
     lines.append(f"撞墙自动切换：{auto}")
-    lines.append("`/switch <名字>` 切换 · `/switch save [名字]` 存当前号 · "
-                 "`/switch add` 加新号 · `/switch remove <名字>` 删快照")
+    lines.append(
+        "`/switch <名字>` 切换 · `/switch save [名字]` 存当前号 · `/switch add` 加新号 · `/switch remove <名字>` 删快照"
+    )
     return "\n".join(lines)
 
 
 # ── 撞墙自动切换 ────────────────────────────────────────────────
 
 LIMIT_MARKERS = (
-    "hit your usage limit", "usage limit reached", "usagelimitexceeded",
-    "usage_limit_reached", "usage_limit_exceeded",
+    "hit your usage limit",
+    "usage limit reached",
+    "usagelimitexceeded",
+    "usage_limit_reached",
+    "usage_limit_exceeded",
 )
 
 
@@ -651,22 +656,22 @@ def emergency_switch_on_limit(run_account: str = "", exclude: tuple = ()) -> dic
             # 别的任务 / 手动已经切走了：池子里现在的号不是撞墙那个，直接续跑
             if run_account and active and active != run_account and active not in exclude:
                 _atomic_write_json(_state_path(), state)
-                return {"switched": active, "from": run_account, "kept": True,
-                        "reason": "已经是别的号了"}
+                return {"switched": active, "from": run_account, "kept": True, "reason": "已经是别的号了"}
             now = time.time()
             walled = state.get("walled") or {}
             skip = set(exclude) | {walled_src} | {n for n, until in walled.items() if until > now}
             candidates = [n for n in names if n not in skip]
             if not candidates:
                 _atomic_write_json(_state_path(), state)
-                return {"switched": None, "from": walled_src,
-                        "reason": "其他号都在冷却（最近撞过墙）"}
+                return {"switched": None, "from": walled_src, "reason": "其他号都在冷却（最近撞过墙）"}
             with ThreadPoolExecutor(max_workers=min(6, len(candidates))) as ex:
                 usages = dict(zip(candidates, ex.map(lambda n: fetch_usage(load_account(n)), candidates), strict=True))
             known = sorted(
-                (n for n in candidates
-                 if usages[n].get("ok") and not usages[n].get("limit_reached")
-                 and (usages[n].get("used") or 0) < 100),
+                (
+                    n
+                    for n in candidates
+                    if usages[n].get("ok") and not usages[n].get("limit_reached") and (usages[n].get("used") or 0) < 100
+                ),
                 key=lambda n: usages[n].get("used") or 0,
             )
             for n in candidates:
@@ -687,8 +692,11 @@ def emergency_switch_on_limit(run_account: str = "", exclude: tuple = ()) -> dic
             state["last_switch"] = {"from": walled_src, "to": target, "at": int(now)}
             _atomic_write_json(_state_path(), state)
             u = usages[target]
-            reason = (f"{target} 已用 {u['used']:.0f}%" if u.get("ok") and u.get("used") is not None
-                      else f"{target} 额度未知，先试")
+            reason = (
+                f"{target} 已用 {u['used']:.0f}%"
+                if u.get("ok") and u.get("used") is not None
+                else f"{target} 额度未知，先试"
+            )
             return {"switched": target, "from": walled_src, "kept": False, "reason": reason}
     except TimeoutError as e:
         return {"switched": None, "reason": str(e)}
@@ -698,7 +706,7 @@ def emergency_switch_on_limit(run_account: str = "", exclude: tuple = ()) -> dic
 
 # ── 设备码登录（加新号，不动当前 auth.json）───────────────────
 
-LOGIN_TTL_SEC = 15 * 60          # codex 的设备码 15 分钟过期
+LOGIN_TTL_SEC = 15 * 60  # codex 的设备码 15 分钟过期
 _LOGIN_START_TIMEOUT = 40.0
 _ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 _URL_RE = re.compile(r"https://\S+")
@@ -715,7 +723,7 @@ class LoginSession:
         self.proc: subprocess.Popen | None = None
         self.url = ""
         self.code = ""
-        self.state = "starting"   # starting / waiting / saved / failed / expired / cancelled
+        self.state = "starting"  # starting / waiting / saved / failed / expired / cancelled
         self.result = ""
         self.saved_name = ""
         self._ready = threading.Event()
@@ -726,9 +734,16 @@ class LoginSession:
         return self.started + LOGIN_TTL_SEC
 
     def public(self) -> dict:
-        return {"id": self.id, "state": self.state, "url": self.url, "code": self.code,
-                "expires_at": self.expires_at, "result": self.result,
-                "saved_name": self.saved_name, "user_id": self.user_id}
+        return {
+            "id": self.id,
+            "state": self.state,
+            "url": self.url,
+            "code": self.code,
+            "expires_at": self.expires_at,
+            "result": self.result,
+            "saved_name": self.saved_name,
+            "user_id": self.user_id,
+        }
 
 
 _LOGINS: dict[str, LoginSession] = {}
@@ -738,6 +753,7 @@ _LOGINS_LOCK = threading.Lock()
 def _codex_bin() -> str:
     try:
         from codex_runner import resolve_codex_bin
+
         return resolve_codex_bin(os.getenv("CODEX_BIN", "").strip() or None)
     except Exception:
         return shutil.which("codex") or "codex"
@@ -794,9 +810,11 @@ def _finish_login(sess: LoginSession) -> None:
             if ok:
                 sess.state, sess.saved_name = "saved", info
                 plan = blob_plan(blob)
-                sess.result = (f"已保存 `{info}` — {mask_email(blob_email(blob))}"
-                               + (f"（{plan}）" if plan else "")
-                               + ("，覆盖了同号旧快照" if existing else ""))
+                sess.result = (
+                    f"已保存 `{info}` — {mask_email(blob_email(blob))}"
+                    + (f"（{plan}）" if plan else "")
+                    + ("，覆盖了同号旧快照" if existing else "")
+                )
             else:
                 sess.state, sess.result = "failed", f"登录成功但保存失败：{info}"
         elif time.time() >= sess.expires_at:
@@ -810,8 +828,9 @@ def _finish_login(sess: LoginSession) -> None:
         shutil.rmtree(sess.home, ignore_errors=True)
 
 
-def start_device_login(requested_name: str = "", user_id: str = "",
-                       on_done: Callable[[dict], None] | None = None) -> tuple[bool, dict | str]:
+def start_device_login(
+    requested_name: str = "", user_id: str = "", on_done: Callable[[dict], None] | None = None
+) -> tuple[bool, dict | str]:
     """起一个 `codex login --device-auth`（临时 CODEX_HOME），返回链接 + 一次性码。
 
     已有一个还在等的登录就直接复用它（同一组链接+码）。登录完成 / 失败 / 过期后
@@ -839,9 +858,14 @@ def start_device_login(requested_name: str = "", user_id: str = "",
     try:
         sess.proc = subprocess.Popen(
             [_codex_bin(), "login", "--device-auth"],
-            env=env, cwd=home, stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-            text=True, bufsize=1, start_new_session=True,
+            env=env,
+            cwd=home,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            bufsize=1,
+            start_new_session=True,
         )
     except OSError as e:
         sess.state, sess.result = "failed", f"起不来 codex：{type(e).__name__}"

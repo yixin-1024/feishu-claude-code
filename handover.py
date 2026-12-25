@@ -37,9 +37,7 @@ def _control_token() -> str:
     token = _setting("CC_LARK_CONTROL_TOKEN")
     if token:
         return token
-    token_file = os.path.expanduser(
-        _setting("CC_LARK_CONTROL_TOKEN_FILE", "~/.feishu-claude/control-token")
-    )
+    token_file = os.path.expanduser(_setting("CC_LARK_CONTROL_TOKEN_FILE", "~/.feishu-claude/control-token"))
     try:
         with open(token_file, encoding="utf-8") as f:
             return f.read().strip()
@@ -58,7 +56,10 @@ def _find_session(fingerprint: str) -> tuple[str, str] | None:
     try:
         result = subprocess.run(
             ["grep", "-rl", "--include=*.jsonl", fingerprint, CLAUDE_PROJECTS_DIR],
-            capture_output=True, text=True, timeout=15, check=False,
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=False,
         )
     except Exception:
         return None
@@ -89,10 +90,7 @@ def main():
         sys.exit(1)
 
     session_id, cwd = found
-    query = {
-        "session_id": session_id,
-        "cwd": cwd,
-    }
+    query = {"session_id": session_id, "cwd": cwd}
     # 只有显式设了 CLAUDE_MODEL 才带模型；否则接管后跟随 profile 默认模型
     _model = os.environ.get("CLAUDE_MODEL", "").strip()
     if _model:
@@ -106,10 +104,7 @@ def main():
         print("ERROR: 找不到 cc-lark control token；请先启动新版 bot", file=sys.stderr)
         sys.exit(1)
 
-    req = urllib.request.Request(
-        f"{_handover_url()}?{params}",
-        headers={"Authorization": f"Bearer {token}"},
-    )
+    req = urllib.request.Request(f"{_handover_url()}?{params}", headers={"Authorization": f"Bearer {token}"})
     try:
         with urllib.request.urlopen(req, timeout=10) as resp:
             result = json.loads(resp.read())

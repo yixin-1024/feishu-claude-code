@@ -46,7 +46,7 @@ CLAUDE_PROJECTS_DIR = os.path.expanduser("~/.claude/projects")
 CLAUDE_CONFIG_PATH = os.path.expanduser("~/.claude.json")
 
 # 与 claude_runner.py 保持语义一致的超时参数
-IDLE_TIMEOUT = 300        # 第一条 assistant 之后又卡住的"空闲"阈值
+IDLE_TIMEOUT = 300  # 第一条 assistant 之后又卡住的"空闲"阈值
 STUCK_CHILD_TIMEOUT = int(os.getenv("STUCK_CHILD_TIMEOUT_SEC", "3600"))  # 有子进程但 Claude 端持续无新输出
 # 单轮 wall-clock 兜底。默认 60 分钟，可用 CLAUDE_WALL_CLOCK_LIMIT_SEC（或
 # <PROFILE>_ 前缀）覆盖；设 0 = 永不因 wall-clock 强杀。见
@@ -70,9 +70,9 @@ NO_ASSISTANT_TIMEOUT = 600
 #   1. PID 24808 fresh session 初始化卡死 → 没人写 JSONL，180s 也没救
 #   2. PID 46588 P2P resume 只发 2.5KB 到 anthropic 就停摆 → 5 min CPU 累计 5s
 # 三个信号都靠 bot 端能直接观察，零侵入 claude。
-WATCHDOG_INTERVAL = 30.0       # 每 30s 检查一次
-WATCHDOG_MAX_STALL = 90.0      # 任何信号没动这么久 → 判 hung
-WATCHDOG_CPU_MIN_INC = 0.5     # 30s 窗口里累计 CPU 增长少于 0.5s 视为 0 增长
+WATCHDOG_INTERVAL = 30.0  # 每 30s 检查一次
+WATCHDOG_MAX_STALL = 90.0  # 任何信号没动这么久 → 判 hung
+WATCHDOG_CPU_MIN_INC = 0.5  # 30s 窗口里累计 CPU 增长少于 0.5s 视为 0 增长
 # resume 大上下文的「首响应等待期」专用 stall 阈值：--resume 几百 KB~MB 的 session
 # 后，CLI 把整段对话发给 Anthropic、在等第一个 token 落地，这段 CPU/PTY/JSONL 全 0
 # 的纯静默单独就能 >90s（long-context first-token 实测 1-2 min）。base 90s 会误杀，
@@ -83,14 +83,16 @@ WATCHDOG_CPU_MIN_INC = 0.5     # 30s 窗口里累计 CPU 增长少于 0.5s 视�
 WATCHDOG_RESUME_FIRST_STALL = 300.0
 
 # PTY / JSONL 轮询参数
-_JSONL_POLL_INTERVAL = 0.2    # 200ms 拉一次 jsonl 增量
-_NEW_SESSION_WAIT = 300.0     # 起新 session 时，最多等多久 jsonl 文件出现（MCP 冷启动 / 大 paste / URL detect 都可能 >90s）
-_RESUBMIT_INTERVAL = 30.0     # fresh session 没有 JSONL 时，多久重发一次输入
+_JSONL_POLL_INTERVAL = 0.2  # 200ms 拉一次 jsonl 增量
+_NEW_SESSION_WAIT = (
+    300.0  # 起新 session 时，最多等多久 jsonl 文件出现（MCP 冷启动 / 大 paste / URL detect 都可能 >90s）
+)
+_RESUBMIT_INTERVAL = 30.0  # fresh session 没有 JSONL 时，多久重发一次输入
 _RESUBMIT_MAX_ATTEMPTS = 3
-_PTY_INIT_GRACE = 2.0         # 看到 TUI 第一字节后再等多久才发输入（MCP 启动期 stdin 会被吞）
-_PTY_READY_TIMEOUT = 4.0      # 等 TUI 起来的硬上限
-_DONE_QUIET_PERIOD = 1.2      # stop_reason=end_turn 后再静默这么久才算彻底完事
-_PTY_TAIL_BUFFER = 8192       # PTY 输出最多留多少字节做错误诊断
+_PTY_INIT_GRACE = 2.0  # 看到 TUI 第一字节后再等多久才发输入（MCP 启动期 stdin 会被吞）
+_PTY_READY_TIMEOUT = 4.0  # 等 TUI 起来的硬上限
+_DONE_QUIET_PERIOD = 1.2  # stop_reason=end_turn 后再静默这么久才算彻底完事
+_PTY_TAIL_BUFFER = 8192  # PTY 输出最多留多少字节做错误诊断
 
 # PTY 输出里出现这些字面 → 父 claude 在等 Anthropic API 重试，bot 端可以暴露
 # 给用户（jsonl 不会写任何事件，只能从 TUI 输出抓）。pattern 用 7-bit ASCII，
@@ -98,7 +100,7 @@ _PTY_TAIL_BUFFER = 8192       # PTY 输出最多留多少字节做错误诊断
 _RATE_LIMIT_PATTERNS: tuple[tuple[bytes, str], ...] = (
     (b"rate_limit_error", "API 限流 (rate_limit_error)"),
     (b"overloaded_error", "API 过载 (overloaded_error)"),
-    (b"Overloaded",       "API 过载 (Overloaded)"),
+    (b"Overloaded", "API 过载 (Overloaded)"),
 )
 _PTY_WARNING_MIN_IDLE = 30.0  # JSONL 静默至少多久才扫 tail——避免历史 buffer 误报
 
@@ -108,6 +110,7 @@ _BRACKETED_PASTE_END = b"\x1b[201~"
 
 
 # ────────────────── 工具函数 ──────────────────
+
 
 def _encode_cwd_to_project_dir(cwd: str) -> str:
     """Claude Code 把绝对路径 '/foo/bar' 编码成目录名 '-foo-bar'。"""
@@ -288,11 +291,7 @@ def _expected_match_prefix(message: str) -> str | None:
 # 自己的，从此 tail 别人的输出，两个会话的卡片内容会完全串台（2026-05-24 真实事故：
 # hourly_optimize 和 e2e_patrol 17:45 同时触发，patrol 的卡片正文显示成
 # optimize 的内容）。修复：content==None 一律 return None，等 PTY 把 user 行落出来再判。
-def _jsonl_owns_message(
-    path: str,
-    expected_prefix: str | None,
-    only_candidate: bool,
-) -> bool | None:
+def _jsonl_owns_message(path: str, expected_prefix: str | None, only_candidate: bool) -> bool | None:
     content = _jsonl_first_user_content(path)
     if expected_prefix is None:
         # 短消息无 prefix 可匹配——单候选放行，多候选无法分辨保守等。
@@ -306,11 +305,7 @@ def _jsonl_owns_message(
 
 
 def _jsonl_owns_message_since(
-    path: str,
-    expected_prefix: str | None,
-    start_offset: int,
-    *,
-    max_lines: int = 120,
+    path: str, expected_prefix: str | None, start_offset: int, *, max_lines: int = 120
 ) -> bool | None:
     """Whether JSONL content appended after start_offset belongs to this prompt.
 
@@ -373,9 +368,7 @@ def _jsonl_owns_message_since(
 
 
 def _find_matching_session_jsonl(
-    project_dir: str,
-    before_files: dict[str, tuple[str, int]],
-    expected_prefix: str | None,
+    project_dir: str, before_files: dict[str, tuple[str, int]], expected_prefix: str | None
 ) -> tuple[str, str, int] | None:
     """Find the actual JSONL produced by a fresh interactive Claude run.
 
@@ -407,11 +400,7 @@ def _find_matching_session_jsonl(
     if len(matches) == 1:
         return matches[0]
     if len(matches) > 1:
-        print(
-            f"[run_claude_pty] fresh jsonl 匹配到多个候选，保守等待: "
-            f"{[m[0] for m in matches]}",
-            flush=True,
-        )
+        print(f"[run_claude_pty] fresh jsonl 匹配到多个候选，保守等待: {[m[0] for m in matches]}", flush=True)
     return None
 
 
@@ -464,11 +453,7 @@ def _ensure_cwd_trusted(cwd: str) -> None:
 
 def _has_children(pid: int) -> bool:
     try:
-        return sp.run(
-            ["pgrep", "-P", str(pid)],
-            capture_output=True,
-            timeout=5, check=False,
-        ).returncode == 0
+        return sp.run(["pgrep", "-P", str(pid)], capture_output=True, timeout=5, check=False).returncode == 0
     except Exception:
         return False
 
@@ -480,10 +465,7 @@ def _get_proc_cpu_seconds(pid: int) -> float:
     JSONL 不写 + TUI 不输出 三个全 0 增长 90s = client 端 hung。
     """
     try:
-        result = sp.run(
-            ["ps", "-o", "time=", "-p", str(pid)],
-            capture_output=True, text=True, timeout=2, check=False,
-        )
+        result = sp.run(["ps", "-o", "time=", "-p", str(pid)], capture_output=True, text=True, timeout=2, check=False)
         if result.returncode != 0:
             return -1.0
         s = result.stdout.strip()
@@ -548,6 +530,7 @@ async def _fire(cb, *args):
 
 # ────────────────── PTY 辅助 ──────────────────
 
+
 def _set_winsize(fd: int, rows: int = 40, cols: int = 160):
     try:
         fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
@@ -562,10 +545,7 @@ def _set_fd_nonblocking(fd: int):
 
 
 async def _drain_pty(
-    master_fd: int,
-    tail_buffer: bytearray,
-    ready_event: asyncio.Event | None = None,
-    bytes_counter: list | None = None,
+    master_fd: int, tail_buffer: bytearray, ready_event: asyncio.Event | None = None, bytes_counter: list | None = None
 ):
     """非阻塞 drain PTY 输出 + 可选的"第一个字节到达"信号。
 
@@ -654,6 +634,7 @@ async def _wait_for_ready(ready_event: asyncio.Event, timeout: float) -> bool:
 # 定义抽到零依赖的 passthrough 模块，让 dispatcher（不能 import 带 termios 的本
 # 文件）也能共享同一份白名单——话题群注入上下文前要先识别这类控制命令。
 
+
 def _escape_for_pty(message: str) -> str:
     """把消息处理成 PTY 安全的格式，避免 Claude Code 把它当成内置控制操作。
 
@@ -675,12 +656,7 @@ def _escape_for_pty(message: str) -> str:
     return message
 
 
-async def _write_all_to_pty(
-    master_fd: int,
-    data: bytes,
-    chunk: int = 512,
-    inter_chunk_sleep: float = 0.005,
-) -> None:
+async def _write_all_to_pty(master_fd: int, data: bytes, chunk: int = 512, inter_chunk_sleep: float = 0.005) -> None:
     """把整段 data 全部写到 PTY master fd。
 
     master_fd 在 _drain_pty 里被设成 O_NONBLOCK，单次 os.write 超过 PTY 输入
@@ -714,11 +690,7 @@ async def _write_all_to_pty(
 
 
 async def _wait_pty_quiet(
-    bytes_counter: list,
-    *,
-    quiet_seconds: float = 0.25,
-    max_wait: float = 5.0,
-    poll_interval: float = 0.04,
+    bytes_counter: list, *, quiet_seconds: float = 0.25, max_wait: float = 5.0, poll_interval: float = 0.04
 ) -> bool:
     """等 PTY 输出连续 quiet_seconds 没有新字节 → TUI 已经处理完前面的输入。
 
@@ -753,11 +725,7 @@ async def _wait_pty_quiet(
     return False
 
 
-async def _send_user_input(
-    master_fd: int,
-    message: str,
-    bytes_counter: list,
-):
+async def _send_user_input(master_fd: int, message: str, bytes_counter: list):
     """把用户消息送进 Claude Code 的输入框并提交。
 
     bracketed-paste 结束序列后立刻跟 \\r 会被 Claude Code 当 paste 内换行
@@ -793,11 +761,7 @@ async def _send_user_input(
     await _write_all_to_pty(master_fd, b"\r")
 
 
-async def _clear_and_resend_user_input(
-    master_fd: int,
-    message: str,
-    bytes_counter: list,
-) -> None:
+async def _clear_and_resend_user_input(master_fd: int, message: str, bytes_counter: list) -> None:
     """Clear Claude Code's input box, then send the whole message again.
 
     This is used only before a fresh session JSONL exists. At that point Claude
@@ -812,6 +776,7 @@ async def _clear_and_resend_user_input(
 
 
 # ────────────────── 主入口 ──────────────────
+
 
 async def run_claude(  # noqa: C901
     message: str,
@@ -854,27 +819,18 @@ async def run_claude(  # noqa: C901
         # user 事件内容”接管实际 JSONL。之前强制 --session-id 可以避免扫描，但
         # 2.1.201 现场出现过 TUI 已响应、forced JSONL 却完全不落盘的情况；默认
         # 回到内容匹配，保留 CLAUDE_PTY_FORCE_SESSION_ID=1 作为诊断/回滚开关。
-        force_fresh_session_id = (
-            os.getenv("CLAUDE_PTY_FORCE_SESSION_ID", "").strip().lower()
-            in {"1", "true", "yes", "on"}
-        )
-        forced_session_id = (
-            active_session_id
-            or (str(uuid.uuid4()) if force_fresh_session_id else None)
-        )
-        jsonl_path: str | None = (
-            os.path.join(project_dir, f"{forced_session_id}.jsonl")
-            if forced_session_id
-            else None
-        )
-        before_session_files = (
-            _snapshot_session_files(project_dir) if not active_session_id else {}
-        )
+        force_fresh_session_id = os.getenv("CLAUDE_PTY_FORCE_SESSION_ID", "").strip().lower() in {
+            "1",
+            "true",
+            "yes",
+            "on",
+        }
+        forced_session_id = active_session_id or (str(uuid.uuid4()) if force_fresh_session_id else None)
+        jsonl_path: str | None = os.path.join(project_dir, f"{forced_session_id}.jsonl") if forced_session_id else None
+        before_session_files = _snapshot_session_files(project_dir) if not active_session_id else {}
         expected_prefix = _expected_match_prefix(message)
         if active_session_id:
-            start_offset = (
-                os.path.getsize(jsonl_path) if os.path.isfile(jsonl_path) else 0
-            )
+            start_offset = os.path.getsize(jsonl_path) if os.path.isfile(jsonl_path) else 0
         else:
             start_offset = 0
 
@@ -891,17 +847,10 @@ async def run_claude(  # noqa: C901
             cmd += ["--session-id", forced_session_id]
         if effective_model:
             cmd += ["--model", effective_model]
-        _cc_effort = (
-            effort
-            or (extra_env or {}).get("CLAUDE_EFFORT")
-            or os.getenv("CLAUDE_EFFORT")
-        )
+        _cc_effort = effort or (extra_env or {}).get("CLAUDE_EFFORT") or os.getenv("CLAUDE_EFFORT")
         _cc_effort = str(_cc_effort).strip().lower() if _cc_effort else ""
         if _cc_effort and _cc_effort not in CLAUDE_EFFORT_LEVELS:
-            raise ValueError(
-                f"invalid Claude effort {_cc_effort!r}; "
-                f"expected one of {list(CLAUDE_EFFORT_LEVELS)}"
-            )
+            raise ValueError(f"invalid Claude effort {_cc_effort!r}; expected one of {list(CLAUDE_EFFORT_LEVELS)}")
         if _cc_effort:
             cmd += ["--effort", _cc_effort]
         if append_system_prompt:
@@ -917,10 +866,7 @@ async def run_claude(  # noqa: C901
         #        用 wake_me_in（bot scheduler 真兑现）替代。
         #   · 内置 cron：CronCreate / CronDelete / CronList —— 同理不被兑现，用 schedule_cron。
         # 可用 CC_LARK_DISALLOWED_TOOLS（逗号分隔）整体覆盖；设为空串则一个都不禁。
-        _default_deny = (
-            "Task,Workflow,SendMessage,RemoteTrigger,"
-            "ScheduleWakeup,Monitor,CronCreate,CronDelete,CronList"
-        )
+        _default_deny = "Task,Workflow,SendMessage,RemoteTrigger,ScheduleWakeup,Monitor,CronCreate,CronDelete,CronList"
         _deny = os.getenv("CC_LARK_DISALLOWED_TOOLS", _default_deny).strip()
         if _deny:
             cmd += ["--disallowedTools", _deny]
@@ -934,28 +880,17 @@ async def run_claude(  # noqa: C901
         # CC_LARK_WAKE_MCP=0 可一键关闭。
         if (extra_env or {}).get("CC_LARK_THREAD_ID") and os.getenv("CC_LARK_WAKE_MCP", "1") != "0":
             try:
-                _cc_server = os.path.join(
-                    os.path.dirname(os.path.abspath(__file__)), "cc_mcp_server.py"
-                )
+                _cc_server = os.path.join(os.path.dirname(os.path.abspath(__file__)), "cc_mcp_server.py")
                 if os.path.isfile(_cc_server):
-                    _cc_env = {
-                        k: str(v) for k, v in extra_env.items()
-                        if k.startswith("CC_LARK_") and v is not None
-                    }
+                    _cc_env = {k: str(v) for k, v in extra_env.items() if k.startswith("CC_LARK_") and v is not None}
                     # 能力闸门（显式配 0/false 才关；未设=开）。支持 per-profile 覆盖
                     # （<PROFILE>_<FLAG> 优先于全局 <FLAG>），透传给 cc_mcp_server：
                     # 关掉的能力对应工具直接不注册 = 对 agent 隐形。见 cc_mcp_server._allow。
                     from bot_config import resolve_cc_lark_gates
-                    _cc_env.update(resolve_cc_lark_gates(
-                        (extra_env or {}).get("CC_LARK_PROFILE") or ""))
+
+                    _cc_env.update(resolve_cc_lark_gates((extra_env or {}).get("CC_LARK_PROFILE") or ""))
                     _cc_cfg = {
-                        "mcpServers": {
-                            "cc-lark": {
-                                "command": sys.executable,
-                                "args": [_cc_server],
-                                "env": _cc_env,
-                            }
-                        }
+                        "mcpServers": {"cc-lark": {"command": sys.executable, "args": [_cc_server], "env": _cc_env}}
                     }
                     cmd += ["--mcp-config", json.dumps(_cc_cfg)]
             except Exception as _e:
@@ -1028,9 +963,7 @@ async def run_claude(  # noqa: C901
             # （先 _wait_pty_ready 撤掉 reader，再 _drain_pty 加 reader），中间
             # 0.6s 空窗已经在生产上把单一并发 claude 整死过。
             ready_event = asyncio.Event()
-            drain_task = asyncio.create_task(
-                _drain_pty(master_fd, tail_buffer, ready_event, pty_bytes_counter)
-            )
+            drain_task = asyncio.create_task(_drain_pty(master_fd, tail_buffer, ready_event, pty_bytes_counter))
 
             # ── 等 TUI 起来 ──────────────────────────────
             ready = await _wait_for_ready(ready_event, _PTY_READY_TIMEOUT)
@@ -1044,11 +977,7 @@ async def run_claude(  # noqa: C901
                 try:
                     await _send_user_input(master_fd, message, pty_bytes_counter)
                 except (OSError, BrokenPipeError):
-                    early_return = (
-                        "", None,
-                        proc.returncode or -1,
-                        _decode_tail(tail_buffer) or "PTY broken on send",
-                    )
+                    early_return = ("", None, proc.returncode or -1, _decode_tail(tail_buffer) or "PTY broken on send")
 
             # ── fresh session：等实际 jsonl 落出本轮 user 行 ────────────────
             # 首选 forced path（开启 CLAUDE_PTY_FORCE_SESSION_ID 时），否则扫描本
@@ -1065,17 +994,11 @@ async def run_claude(  # noqa: C901
                     if jsonl_path and _jsonl_has_real_user_event(jsonl_path):
                         input_accepted = True
                         break
-                    actual_jsonl = _find_matching_session_jsonl(
-                        project_dir, before_session_files, expected_prefix
-                    )
+                    actual_jsonl = _find_matching_session_jsonl(project_dir, before_session_files, expected_prefix)
                     if actual_jsonl is not None:
                         actual_sid, actual_path, actual_offset = actual_jsonl
                         if actual_path != jsonl_path:
-                            print(
-                                "[run_claude_pty] 接管 Claude 实际生成的 fresh "
-                                f"jsonl: sid={actual_sid}",
-                                flush=True,
-                            )
+                            print(f"[run_claude_pty] 接管 Claude 实际生成的 fresh jsonl: sid={actual_sid}", flush=True)
                         new_session_id = actual_sid
                         jsonl_path = actual_path
                         start_offset = actual_offset
@@ -1084,14 +1007,9 @@ async def run_claude(  # noqa: C901
                     if proc.returncode is not None:
                         break
                     # 超长 paste fold + MCP init race 兜底：周期性清空并重发
-                    if (
-                        resubmit_attempts < _RESUBMIT_MAX_ATTEMPTS
-                        and loop.time() - last_resubmit >= _RESUBMIT_INTERVAL
-                    ):
+                    if resubmit_attempts < _RESUBMIT_MAX_ATTEMPTS and loop.time() - last_resubmit >= _RESUBMIT_INTERVAL:
                         try:
-                            await _clear_and_resend_user_input(
-                                master_fd, message, pty_bytes_counter
-                            )
+                            await _clear_and_resend_user_input(master_fd, message, pty_bytes_counter)
                             print(
                                 f"[run_claude_pty] jsonl 未出现 "
                                 f"{loop.time() - last_resubmit:.0f}s，清空输入框并重发消息 "
@@ -1115,31 +1033,29 @@ async def run_claude(  # noqa: C901
                 leftover = b""
                 last_event_time = loop.time()
                 idle_seconds = 0.0
-                announce_user_seen = False        # JSONL 出现 user 行 = 输入已被 claude 接收
+                announce_user_seen = False  # JSONL 出现 user 行 = 输入已被 claude 接收
                 announce_assistant_started = False
                 last_warning: str | None = None  # 当前向 dispatcher 暴露的 PTY warning
-                pending_synthetic_assistant = False  # 上一条 user 是 isMeta=True → 下一条 assistant 是 resume 收尾 dummy
-                synthetic_cycle_seen = False         # 本轮是否经历过 orphan-resume 修复对话——用于事后判断要不要 fresh 重试
+                pending_synthetic_assistant = (
+                    False  # 上一条 user 是 isMeta=True → 下一条 assistant 是 resume 收尾 dummy
+                )
+                synthetic_cycle_seen = False  # 本轮是否经历过 orphan-resume 修复对话——用于事后判断要不要 fresh 重试
 
                 # Watchdog 状态：跟踪三个独立的"claude 还活着"信号
-                last_progress_time = loop.time()   # 任一信号有进展就刷新
+                last_progress_time = loop.time()  # 任一信号有进展就刷新
                 wd_last_check = loop.time()
                 wd_last_cpu = _get_proc_cpu_seconds(proc.pid)
                 wd_last_tail_size = len(tail_buffer)
-                wd_progressed_in_window = False    # 本窗口内 JSONL 有事件吗
+                wd_progressed_in_window = False  # 本窗口内 JSONL 有事件吗
 
                 while True:
                     now = loop.time()
                     if wall_clock_limit > 0 and now - start_time >= wall_clock_limit:
                         raise RuntimeError(
-                            f"Claude 单轮执行超过 wall-clock 最终上限"
-                            f"（{int(wall_clock_limit)}秒），已终止进程。"
+                            f"Claude 单轮执行超过 wall-clock 最终上限（{int(wall_clock_limit)}秒），已终止进程。"
                         )
 
-                    if (
-                        last_stop_reason == "end_turn"
-                        and now - last_event_time >= _DONE_QUIET_PERIOD
-                    ):
+                    if last_stop_reason == "end_turn" and now - last_event_time >= _DONE_QUIET_PERIOD:
                         break
 
                     # Watchdog: CPU + tail + JSONL 三信号 0 增长 → client 端 hung
@@ -1151,16 +1067,12 @@ async def run_claude(  # noqa: C901
                     # "客户端疑似 hung" → 走 fresh 兜底自动恢复），只是慢到 300s；第一条真实
                     # assistant 事件一落地（announce_assistant_started=True）阈值即回落 90s。
                     # 只认 started_as_resume，fresh-init-hang 不在宽限内，仍 90s 抓。
-                    resume_first_response_pending = (
-                        started_as_resume and not announce_assistant_started
-                    )
+                    resume_first_response_pending = started_as_resume and not announce_assistant_started
                     if not is_builtin_slash and now - wd_last_check >= WATCHDOG_INTERVAL:
                         cur_cpu = _get_proc_cpu_seconds(proc.pid)
                         cur_tail_size = len(tail_buffer)
                         cpu_advanced = (
-                            cur_cpu >= 0
-                            and wd_last_cpu >= 0
-                            and (cur_cpu - wd_last_cpu) > WATCHDOG_CPU_MIN_INC
+                            cur_cpu >= 0 and wd_last_cpu >= 0 and (cur_cpu - wd_last_cpu) > WATCHDOG_CPU_MIN_INC
                         )
                         tail_advanced = cur_tail_size > wd_last_tail_size
                         if cpu_advanced or tail_advanced or wd_progressed_in_window:
@@ -1170,9 +1082,7 @@ async def run_claude(  # noqa: C901
                         wd_last_check = now
                         wd_progressed_in_window = False
                         stall_limit = (
-                            WATCHDOG_RESUME_FIRST_STALL
-                            if resume_first_response_pending
-                            else WATCHDOG_MAX_STALL
+                            WATCHDOG_RESUME_FIRST_STALL if resume_first_response_pending else WATCHDOG_MAX_STALL
                         )
                         if now - last_progress_time >= stall_limit:
                             raise RuntimeError(
@@ -1203,9 +1113,7 @@ async def run_claude(  # noqa: C901
                             if not raw:
                                 continue
                             try:
-                                events.append(
-                                    json.loads(raw.decode("utf-8", errors="replace"))
-                                )
+                                events.append(json.loads(raw.decode("utf-8", errors="replace")))
                             except json.JSONDecodeError:
                                 continue
 
@@ -1233,13 +1141,9 @@ async def run_claude(  # noqa: C901
                                 detail = err_text or f"{api_err} (HTTP {status_code})"
                                 # error="rate_limit" 专项措辞：用户能直接读懂是用量上限
                                 if str(api_err) == "rate_limit":
-                                    exc = RuntimeError(
-                                        f"Claude Max 用量已达上限：{detail}"
-                                    )
+                                    exc = RuntimeError(f"Claude Max 用量已达上限：{detail}")
                                 else:
-                                    exc = RuntimeError(
-                                        f"Claude API 错误（{api_err}, HTTP {status_code}）：{detail}"
-                                    )
+                                    exc = RuntimeError(f"Claude API 错误（{api_err}, HTTP {status_code}）：{detail}")
                                 # 非 fatal 的 API 错误（server_error / overloaded /
                                 # "Response stalled mid-stream" / "Connection closed
                                 # mid-response" 等）是服务端瞬时抖动，崩溃前的 session
@@ -1247,9 +1151,8 @@ async def run_claude(  # noqa: C901
                                 # 判定与 print 后端共用同一张 fatal 黑名单（用量墙 /
                                 # 认证 / 4xx 才不续跑），避免两个后端行为分叉。
                                 from claude_runner import is_fatal_error_text
-                                exc.cc_retryable_resume = not is_fatal_error_text(
-                                    f"{api_err}\n{err_text}", status_code
-                                )
+
+                                exc.cc_retryable_resume = not is_fatal_error_text(f"{api_err}\n{err_text}", status_code)
                                 # 崩在配额墙 / API 错误上的 session JSONL 是完整、干净、
                                 # 可 --resume 的（不像 watchdog hung 那样服务端 conversation
                                 # state 已脏）。把崩溃前已知的 session id 挂在异常上带出去，
@@ -1312,18 +1215,11 @@ async def run_claude(  # noqa: C901
                         # JSONL 静默 ≥ _PTY_WARNING_MIN_IDLE 时扫 tail buffer，
                         # 看 claude TUI 是不是在打 "rate_limit_error / Overloaded"
                         # 之类的 API 退避提示——这些事件不会写 JSONL，但 PTY 上能看到
-                        if (
-                            announce_assistant_started
-                            and idle_seconds >= _PTY_WARNING_MIN_IDLE
-                        ):
+                        if announce_assistant_started and idle_seconds >= _PTY_WARNING_MIN_IDLE:
                             warning = _scan_tail_for_warning(bytes(tail_buffer))
                             if warning != last_warning:
                                 last_warning = warning
-                                await _fire(
-                                    on_status,
-                                    "rate_limit" if warning else "clear",
-                                    warning or "",
-                                )
+                                await _fire(on_status, "rate_limit" if warning else "clear", warning or "")
                         # /compact 类内置 slash 命令：claude 内部消化、可能根本不写
                         # user/assistant 事件，也可能压缩好几分钟。所有 idle 维度
                         # 阈值都关掉，只靠 WALL_CLOCK_LIMIT 兜底
@@ -1345,8 +1241,7 @@ async def run_claude(  # noqa: C901
                             threshold = IDLE_TIMEOUT
                             if idle_seconds >= threshold:
                                 raise RuntimeError(
-                                    f"Claude 已接收输入但 {threshold}s 内没产出 assistant 响应，"
-                                    f"已终止进程"
+                                    f"Claude 已接收输入但 {threshold}s 内没产出 assistant 响应，已终止进程"
                                 )
                         else:
                             has_kids = _has_children(proc.pid)
@@ -1357,9 +1252,7 @@ async def run_claude(  # noqa: C901
                                         f"Claude 执行超时（{threshold}秒有子进程但 Claude 端无任何新输出），已终止进程。"
                                         f"常见原因：tail -f / watch / npm run dev 等永不退出的阻塞命令。"
                                     )
-                                raise RuntimeError(
-                                    f"Claude 执行超时（{threshold}秒无输出且无活跃子进程），已终止进程"
-                                )
+                                raise RuntimeError(f"Claude 执行超时（{threshold}秒无输出且无活跃子进程），已终止进程")
         finally:
             # 顺序：先 cancel drain（停止读 fd） → 再杀进程 → 最后关 master_fd
             if drain_task is not None and not drain_task.done():
@@ -1412,10 +1305,7 @@ async def run_claude(  # noqa: C901
         watchdog_hung_on_resume = False
     except RuntimeError as exc:
         if session_id and _WATCHDOG_HUNG_MARKER in str(exc):
-            print(
-                f"[run_claude_pty] resume hung by watchdog, fresh-fallback: {exc}",
-                flush=True,
-            )
+            print(f"[run_claude_pty] resume hung by watchdog, fresh-fallback: {exc}", flush=True)
             final_text = ""
             new_session_id = None
             rc = -1
@@ -1432,6 +1322,7 @@ async def run_claude(  # noqa: C901
     # 所以撞不上下面"failed without stderr"那条；不单独认出来的话，用户只会收到一坨
     # ANSI 乱码的 exited with code 1，而且该话题从此每条消息都挂。永久错误，只能开新会话。
     from claude_runner import is_session_missing_error_text
+
     session_gone = is_session_missing_error_text(stderr_text)
     if session_id and (
         watchdog_hung_on_resume
@@ -1468,6 +1359,7 @@ async def run_claude(  # noqa: C901
 
 
 # ────────────────── 收尾辅助 ──────────────────
+
 
 def _signal_group(pid: int, sig: int) -> bool:
     """给 pid 所在进程组发信号。spawn 时用了 start_new_session=True，

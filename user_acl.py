@@ -122,8 +122,7 @@ def chat_users_key(profile_name: str, chat_id: str) -> str:
     return f"{profile_name.upper()}_CHAT_USERS_{chat_id}"
 
 
-def set_chat_users(profile, chat_id: str, users: set[str] | None,
-                   env_path: str = "") -> tuple[bool, str]:
+def set_chat_users(profile, chat_id: str, users: set[str] | None, env_path: str = "") -> tuple[bool, str]:
     """内存实时生效 + 落 .env。users=None = 去掉本群名单（写 `*`）。"""
     if not group_allowlist.CHAT_ID_RE.match(chat_id or ""):
         return False, f"❌ chat_id 非法: {chat_id!r}"
@@ -140,14 +139,12 @@ def set_chat_users(profile, chat_id: str, users: set[str] | None,
     else:
         lists[chat_id] = set(users)
         value = ",".join(sorted(users))
-    return group_allowlist.set_env_line(
-        chat_users_key(profile.name, chat_id), value, env_path)
+    return group_allowlist.set_env_line(chat_users_key(profile.name, chat_id), value, env_path)
 
 
 def set_p2p(profile, enabled: bool, env_path: str = "") -> tuple[bool, str]:
     profile.allow_p2p = bool(enabled)
-    return group_allowlist.set_env_line(
-        f"{profile.name.upper()}_ALLOW_P2P", "1" if enabled else "0", env_path)
+    return group_allowlist.set_env_line(f"{profile.name.upper()}_ALLOW_P2P", "1" if enabled else "0", env_path)
 
 
 # ── /acl 命令 ────────────────────────────────────────────────────
@@ -222,11 +219,7 @@ async def _show(bot, raw_chat_id: str, is_group: bool, known: dict[str, str]) ->
 
 
 async def handle_acl_command(
-    bot,
-    user_id: str,
-    chat_id: str,
-    args: str,
-    mentions: Sequence[tuple[str, str]] = (),
+    bot, user_id: str, chat_id: str, args: str, mentions: Sequence[tuple[str, str]] = ()
 ) -> str:
     """`/acl …`。chat_id 是会话键（群 `oc_x[:omt_y]` / 私聊 = user_id）；
     mentions 是消息里 @ 到的人 [(open_id, 名字)]，已去掉 bot 自己。"""

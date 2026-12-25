@@ -33,20 +33,14 @@ IDLE_TIMEOUT = 3600
 #   - "Reading additional input from stdin..." —— exec 模式的固定横幅；
 #   - "codex_models_manager::" —— models 缓存过期告警，codex 会自动重拉自愈；
 #   - "Shell cwd was reset to ..." —— 沙箱 cwd 复位提示。
-_BENIGN_STDERR_PATTERNS = (
-    "Reading additional input from stdin",
-    "codex_models_manager::",
-    "Shell cwd was reset to",
-)
+_BENIGN_STDERR_PATTERNS = ("Reading additional input from stdin", "codex_models_manager::", "Shell cwd was reset to")
 
 
 def _clean_stderr(text: str) -> str:
     """剥掉已知无害的 stderr 噪音行，避免它冒充成真正的错误被抛给用户。"""
-    lines = [
-        ln for ln in (text or "").splitlines()
-        if ln.strip() and not any(p in ln for p in _BENIGN_STDERR_PATTERNS)
-    ]
+    lines = [ln for ln in (text or "").splitlines() if ln.strip() and not any(p in ln for p in _BENIGN_STDERR_PATTERNS)]
     return "\n".join(lines).strip()
+
 
 # ── 自动续跑（codex 后端"做到一半就停"的治本） ──────────────────────
 # codex `exec` 一次只跑一轮 agentic pass 就返回：它做完一段有界的活、吐一句
@@ -64,6 +58,7 @@ _CONTINUE_NUDGE = CONTINUE_NUDGE
 
 def _auto_continue_enabled(extra_env: dict | None) -> bool:
     """全局 CODEX_AUTO_CONTINUE（默认开）；<PROFILE>_CODEX_AUTO_CONTINUE 可 per-profile 覆盖。"""
+
     def _truthy(v: str) -> bool:
         return (v or "").strip().lower() not in ("0", "false", "no", "off")
 
@@ -79,10 +74,7 @@ def _auto_continue_enabled(extra_env: dict | None) -> bool:
 _VALID_EFFORTS = {"none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"}
 
 
-def _reasoning_effort(
-    extra_env: dict | None,
-    explicit: str | None = None,
-) -> str | None:
+def _reasoning_effort(extra_env: dict | None, explicit: str | None = None) -> str | None:
     """解析 codex reasoning effort：会话显式覆盖优先，其次 profile/global env。
 
     环境默认顺序为 <PROFILE>_CODEX_REASONING_EFFORT 优先，
@@ -97,8 +89,7 @@ def _reasoning_effort(
         if value:
             if value not in _VALID_EFFORTS:
                 raise ValueError(
-                    f"invalid Codex reasoning effort {explicit!r}; "
-                    f"expected one of {sorted(_VALID_EFFORTS)}"
+                    f"invalid Codex reasoning effort {explicit!r}; expected one of {sorted(_VALID_EFFORTS)}"
                 )
             return value
 
@@ -114,10 +105,7 @@ def _reasoning_effort(
     if not val:
         return None
     if val not in _VALID_EFFORTS:
-        print(
-            f"[codex_runner] 忽略非法 reasoning effort={raw!r}（可选 {sorted(_VALID_EFFORTS)}）",
-            file=sys.stderr,
-        )
+        print(f"[codex_runner] 忽略非法 reasoning effort={raw!r}（可选 {sorted(_VALID_EFFORTS)}）", file=sys.stderr)
         return None
     return val
 
@@ -180,6 +168,7 @@ def _codex_doc_fallbacks() -> list[str]:
     path = os.path.join(os.path.expanduser(os.getenv("CODEX_HOME") or "~/.codex"), "config.toml")
     try:
         import tomllib
+
         with open(path, "rb") as fh:
             names = tomllib.load(fh).get("project_doc_fallback_filenames") or []
     except (OSError, ValueError):
@@ -203,7 +192,7 @@ def codex_loaded_claude_mds(cwd: str | None) -> list[str]:
     while not os.path.exists(os.path.join(cur, ".git")):
         parent = os.path.dirname(cur)
         if parent == cur:
-            chain = [start]   # 不在 git 仓库里：只看 cwd
+            chain = [start]  # 不在 git 仓库里：只看 cwd
             break
         cur = parent
         chain.append(cur)
@@ -218,9 +207,7 @@ def codex_loaded_claude_mds(cwd: str | None) -> list[str]:
 
 
 def _sandbox_and_approval(
-    sandbox_mode: str | None,
-    approval_policy: str | None,
-    dangerous_bypass_level: int,
+    sandbox_mode: str | None, approval_policy: str | None, dangerous_bypass_level: int
 ) -> tuple[str, str]:
     """和 exec 参数等效的沙箱 / 审批：bypass=2 即 --dangerously-bypass-approvals-and-sandbox。"""
     if max(0, min(2, int(dangerous_bypass_level or 0))) >= 2:
@@ -249,13 +236,13 @@ def _cc_lark_mcp_config_flags(extra_env: dict | None) -> list[str]:
         return []
 
     cc_env = {
-        k: str(v) for k, v in (extra_env or {}).items()
-        if k.startswith("CC_LARK_")
-        and k != "CC_LARK_CONTROL_TOKEN"
-        and v is not None
+        k: str(v)
+        for k, v in (extra_env or {}).items()
+        if k.startswith("CC_LARK_") and k != "CC_LARK_CONTROL_TOKEN" and v is not None
     }
     # 能力闸门支持 per-profile 覆盖（<PROFILE>_<FLAG> 优先于全局 <FLAG>）。
     from bot_config import resolve_cc_lark_gates
+
     cc_env.update(resolve_cc_lark_gates((extra_env or {}).get("CC_LARK_PROFILE") or ""))
 
     config = [
@@ -306,9 +293,7 @@ def _compose_agent_text(messages: list[str], current_agent_text: str) -> str:
 
 
 def _consume_exec_event(
-    evt: dict[str, Any],
-    messages: list[str],
-    current_agent_text: str,
+    evt: dict[str, Any], messages: list[str], current_agent_text: str
 ) -> tuple[str | None, list[str], str, bool, tuple[str, dict] | None, dict | None, str | None]:
     thread_id: str | None = None
     changed = False
@@ -330,14 +315,15 @@ def _consume_exec_event(
     is_agent_item = item_type in ("agent_message", "assistant_message")
     if item_type in ("command_execution", "exec_command"):
         command = str(item.get("command") or "").strip()
-        tool = ("bash", {
-            "command": command,
-            "output": item.get("aggregated_output") or item.get("output") or "",
-            "exit_code": item.get("exit_code"),
-            "status": item.get("status") or (
-                "completed" if event_type == "item.completed" else "in_progress"
-            ),
-        })
+        tool = (
+            "bash",
+            {
+                "command": command,
+                "output": item.get("aggregated_output") or item.get("output") or "",
+                "exit_code": item.get("exit_code"),
+                "status": item.get("status") or ("completed" if event_type == "item.completed" else "in_progress"),
+            },
+        )
     elif item_type in ("tool_call", "function_call"):
         name = str(item.get("name") or item.get("tool_name") or item_type)
         tool = (name, item)
@@ -375,8 +361,7 @@ def _consume_exec_event(
 
     if event_type in ("turn.completed", "response.completed", "thread.completed"):
         fallback_text = (
-            _extract_text_fragment(evt.get("output_text"))
-            or _extract_text_fragment(evt.get("text"))
+            _extract_text_fragment(evt.get("output_text")) or _extract_text_fragment(evt.get("text"))
         ).strip()
         if fallback_text and (not messages or messages[-1] != fallback_text):
             messages.append(fallback_text)
@@ -416,10 +401,7 @@ def _normalize_usage(raw: dict[str, Any]) -> dict[str, int]:
     output_tokens = int(raw.get("output_tokens", 0) or 0)
     reasoning = int(raw.get("reasoning_output_tokens", 0) or 0)
 
-    usage = {
-        "input_tokens": input_tokens,
-        "output_tokens": output_tokens,
-    }
+    usage = {"input_tokens": input_tokens, "output_tokens": output_tokens}
     if cached:
         usage["_cached_input_tokens"] = cached
     if reasoning:
@@ -503,10 +485,7 @@ async def _run_codex_once(  # noqa: C901
     if append_system_prompt:
         prompt = f"{append_system_prompt}\n\n{message}"
 
-    global_flags = [
-        "-s", sandbox_mode or "danger-full-access",
-        "-a", approval_policy or "never",
-    ]
+    global_flags = ["-s", sandbox_mode or "danger-full-access", "-a", approval_policy or "never"]
     config_flags: list[str] = []
     dangerous_bypass_level = max(0, min(2, int(dangerous_bypass_level or 0)))
     if dangerous_bypass_level == 1:
@@ -560,10 +539,7 @@ async def _run_codex_once(  # noqa: C901
     try:
         while True:
             try:
-                raw = await asyncio.wait_for(
-                    proc.stdout.readline(),
-                    timeout=idle_timeout_sec or None,
-                )
+                raw = await asyncio.wait_for(proc.stdout.readline(), timeout=idle_timeout_sec or None)
             except TimeoutError:
                 try:
                     os.killpg(os.getpgid(proc.pid), signal.SIGTERM)
@@ -585,7 +561,7 @@ async def _run_codex_once(  # noqa: C901
             except json.JSONDecodeError:
                 continue
             evt_thread_id, messages, current_agent_text, changed, tool, usage, evt_error = _consume_exec_event(
-                evt, messages, current_agent_text,
+                evt, messages, current_agent_text
             )
             if evt_thread_id and not thread_id:
                 thread_id = evt_thread_id
@@ -603,7 +579,7 @@ async def _run_codex_once(  # noqa: C901
                     saw_sentinel = True
                     live_text = _strip_sentinel(live_text)
                 if live_text and live_text != last_emitted:
-                    delta = live_text[len(last_emitted):] if live_text.startswith(last_emitted) else live_text
+                    delta = live_text[len(last_emitted) :] if live_text.startswith(last_emitted) else live_text
                     await _fire_callback(on_text_chunk, delta)
                     last_emitted = live_text
     finally:
@@ -628,12 +604,8 @@ async def _run_codex_once(  # noqa: C901
         await _fire_callback(on_usage, persisted_usage)
     # 有真因（codex_error）或非零退出、且没有可展示文本时，抛出真因。codex 命中用量限制时
     # 常以 returncode=0 退出，所以不能只靠退出码判断——否则真因会被静默吞掉。
-    if not _compose_agent_text(messages, current_agent_text) and (
-        codex_error or proc.returncode not in (0, None)
-    ):
-        raise RuntimeError(
-            codex_error or stderr_text or final_text or f"codex exec exited with {proc.returncode}"
-        )
+    if not _compose_agent_text(messages, current_agent_text) and (codex_error or proc.returncode not in (0, None)):
+        raise RuntimeError(codex_error or stderr_text or final_text or f"codex exec exited with {proc.returncode}")
     return final_text, thread_id, saw_sentinel
 
 
@@ -695,12 +667,20 @@ async def run_codex(
             return False
 
     common = {
-        "model": model, "reasoning_effort": reasoning_effort,
-        "cwd": cwd, "permission_mode": permission_mode,
-        "on_text_chunk": on_text_chunk, "on_tool_use": on_tool_use,
-        "on_process_start": _track_start, "on_usage": on_usage, "on_status": on_status,
-        "codex_bin": codex_bin, "sandbox_mode": sandbox_mode, "approval_policy": approval_policy,
-        "dangerous_bypass_level": dangerous_bypass_level, "idle_timeout_sec": idle_timeout_sec,
+        "model": model,
+        "reasoning_effort": reasoning_effort,
+        "cwd": cwd,
+        "permission_mode": permission_mode,
+        "on_text_chunk": on_text_chunk,
+        "on_tool_use": on_tool_use,
+        "on_process_start": _track_start,
+        "on_usage": on_usage,
+        "on_status": on_status,
+        "codex_bin": codex_bin,
+        "sandbox_mode": sandbox_mode,
+        "approval_policy": approval_policy,
+        "dangerous_bypass_level": dangerous_bypass_level,
+        "idle_timeout_sec": idle_timeout_sec,
         "extra_env": extra_env,
     }
 
@@ -710,23 +690,37 @@ async def run_codex(
     if adopt or codex_transport(extra_env) == "app-server":
         # adopt：热重启接管托管中的 app-server（只有 app-server 传输会被托管）
         return await _run_codex_app_server(
-            message, session_id=session_id, model=model, cwd=cwd,
-            on_text_chunk=on_text_chunk, on_tool_use=on_tool_use,
-            on_process_start=on_process_start, on_usage=on_usage, on_status=on_status,
-            on_input_ready=on_input_ready, should_stop=should_stop,
-            append_system_prompt=append_system_prompt, codex_bin=codex_bin,
-            sandbox_mode=sandbox_mode, approval_policy=approval_policy,
+            message,
+            session_id=session_id,
+            model=model,
+            cwd=cwd,
+            on_text_chunk=on_text_chunk,
+            on_tool_use=on_tool_use,
+            on_process_start=on_process_start,
+            on_usage=on_usage,
+            on_status=on_status,
+            on_input_ready=on_input_ready,
+            should_stop=should_stop,
+            append_system_prompt=append_system_prompt,
+            codex_bin=codex_bin,
+            sandbox_mode=sandbox_mode,
+            approval_policy=approval_policy,
             dangerous_bypass_level=dangerous_bypass_level,
-            idle_timeout_sec=idle_timeout_sec, extra_env=extra_env,
-            reasoning_effort=reasoning_effort, adopt=adopt,
+            idle_timeout_sec=idle_timeout_sec,
+            extra_env=extra_env,
+            reasoning_effort=reasoning_effort,
+            adopt=adopt,
         )
 
     if not _auto_continue_enabled(extra_env):
         return await _run_codex_once(
-            message, session_id=session_id, append_system_prompt=append_system_prompt,
+            message,
+            session_id=session_id,
+            append_system_prompt=append_system_prompt,
             # 不注入续跑提示，但仍剥掉标记：老会话历史里有「输出完成标记」的指令，
             # 模型会惯性继续吐 ⟦CC_TASK_DONE⟧，不剥就漏到卡片上。
-            sentinel=_DONE_SENTINEL, **common,
+            sentinel=_DONE_SENTINEL,
+            **common,
         )
 
     sentinel = _DONE_SENTINEL
@@ -753,10 +747,7 @@ async def run_codex(
             # 自动续跑循环】把同一任务推进到第 N 轮（同一 session resume），而不是
             # 外层重复触发的新任务。pass_idx=0 是首轮，pass_idx≥1 即第 (pass_idx+1) 轮。
             # （区别于 dispatcher 的「🔄 上游响应中断」——那是流被打断的错误恢复。）
-            await _fire_callback(
-                on_text_chunk,
-                f"\n\n━━━━━━━ 🔁 自动续跑 · 第 {pass_idx + 1} 轮 ━━━━━━━\n\n",
-            )
+            await _fire_callback(on_text_chunk, f"\n\n━━━━━━━ 🔁 自动续跑 · 第 {pass_idx + 1} 轮 ━━━━━━━\n\n")
             # 上面的异步回调会让出事件循环；若 /stop 正好在此期间到达，
             # 不得继续 spawn 新进程。
             if _stop_requested():
@@ -765,7 +756,7 @@ async def run_codex(
         if _stop_requested():
             break
         final_text, tid, done = await _run_codex_once(
-            prompt, session_id=sess, append_system_prompt=sysp, sentinel=sentinel, **common,
+            prompt, session_id=sess, append_system_prompt=sysp, sentinel=sentinel, **common
         )
         if tid:
             thread_out = thread_out or tid
@@ -780,6 +771,7 @@ async def run_codex(
 def _on_rate_limits_pushed(snapshot: dict) -> None:
     try:
         from codex_quota_watcher import observe_rate_limits
+
         observe_rate_limits(snapshot)
     except Exception as e:
         print(f"[codex_runner] 额度推送处理失败: {e}", file=sys.stderr, flush=True)
@@ -791,8 +783,13 @@ async def _run_codex_app_server(
     session_id: str | None,
     model: str | None,
     cwd: str | None,
-    on_text_chunk, on_tool_use, on_process_start, on_usage, on_status,
-    on_input_ready, should_stop,
+    on_text_chunk,
+    on_tool_use,
+    on_process_start,
+    on_usage,
+    on_status,
+    on_input_ready,
+    should_stop,
     append_system_prompt: str | None,
     codex_bin: str | None,
     sandbox_mode: str | None,
@@ -869,8 +866,8 @@ async def _spawn_app_server(cmd: list[str], cwd: str | None, env: dict | None = 
     if run_host.enabled("codex"):
         try:
             return await run_host.spawn(
-                cmd, cwd=cwd or os.path.expanduser("~"), env=env or os.environ.copy(), kind="codex")
+                cmd, cwd=cwd or os.path.expanduser("~"), env=env or os.environ.copy(), kind="codex"
+            )
         except Exception as e:
-            print(f"[codex_runner] 托管壳没起来，直接起进程: {type(e).__name__}: {e}",
-                  file=sys.stderr, flush=True)
+            print(f"[codex_runner] 托管壳没起来，直接起进程: {type(e).__name__}: {e}", file=sys.stderr, flush=True)
     return await codex_app_server.spawn_app_server(cmd, cwd, env)

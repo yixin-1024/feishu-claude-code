@@ -44,17 +44,13 @@ def plain(text: str) -> dict:
     return {"tag": "plain_text", "content": text}
 
 
-def header(status: str, title: str = "", *, tags: Iterable[str] = (),
-           force: bool = False) -> dict | None:
+def header(status: str, title: str = "", *, tags: Iterable[str] = (), force: bool = False) -> dict | None:
     """状态色标题栏。LARK_CARD_HEADER=0 时返回 None（force=True 的提问卡除外）。"""
     if not force and not headers_enabled():
         return None
     color, default_title = STATUS_STYLES.get(status, ("default", ""))
     h: dict[str, Any] = {"title": plain(title or default_title), "template": color}
-    tag_list = [
-        {"tag": "text_tag", "text": plain(t[:20]), "color": "neutral"}
-        for t in tags if t
-    ][:3]
+    tag_list = [{"tag": "text_tag", "text": plain(t[:20]), "color": "neutral"} for t in tags if t][:3]
     if tag_list:
         h["text_tag_list"] = tag_list
     return h
@@ -94,7 +90,7 @@ def md_chunks(content: str, size: int = MD_CHUNK) -> list[str]:
             if cur:
                 chunks.append(cur)
                 cur = ""
-            chunks.extend(line[i:i + size] for i in range(0, len(line), size))
+            chunks.extend(line[i : i + size] for i in range(0, len(line), size))
             continue
         if len(cur) + len(line) + 1 > size:
             if cur:
@@ -120,15 +116,16 @@ def md(content: str, *, continued_label: bool = True, **attrs) -> list[dict]:
 
 def note(content: str) -> dict:
     """灰色小字一行（备注 / 计时 footer）。"""
-    return {"tag": "markdown", "text_size": "notation",
-            "content": normalize_lark_md(f"<font color='grey'>{content}</font>")}
+    return {
+        "tag": "markdown",
+        "text_size": "notation",
+        "content": normalize_lark_md(f"<font color='grey'>{content}</font>"),
+    }
 
 
-def plain_line(text: str, *, size: str = "notation", color: str = "grey",
-               lines: int = 0) -> dict:
+def plain_line(text: str, *, size: str = "notation", color: str = "grey", lines: int = 0) -> dict:
     """一行纯文本（不解析 markdown，所以不用转义）。lines>0 时超出的行用「…」截掉。"""
-    t: dict[str, Any] = {"tag": "plain_text", "content": text, "text_size": size,
-                         "text_color": color}
+    t: dict[str, Any] = {"tag": "plain_text", "content": text, "text_size": size, "text_color": color}
     if lines > 0:
         t["lines"] = lines
     return {"tag": "div", "text": t}
@@ -154,8 +151,7 @@ def panel(title_md: str, elements: list[dict], *, expanded: bool = False) -> dic
         "header": {
             "title": {"tag": "markdown", "content": normalize_lark_md(title_md)},
             "vertical_align": "center",
-            "icon": {"tag": "standard_icon", "token": "down-small-ccm_outlined",
-                     "size": "16px 16px"},
+            "icon": {"tag": "standard_icon", "token": "down-small-ccm_outlined", "size": "16px 16px"},
             "icon_position": "right",
             "icon_expanded_angle": -180,
         },
@@ -170,9 +166,16 @@ def text_panel(title_md: str, content: str, *, expanded: bool = False) -> dict:
     return panel(title_md, md(content), expanded=expanded)
 
 
-def button(text: str, value: dict | None = None, *, type: str = "default",
-           size: str = "small", name: str = "", confirm: tuple[str, str] | None = None,
-           url: str = "") -> dict:
+def button(
+    text: str,
+    value: dict | None = None,
+    *,
+    type: str = "default",
+    size: str = "small",
+    name: str = "",
+    confirm: tuple[str, str] | None = None,
+    url: str = "",
+) -> dict:
     """按钮。value 走回调（未签名，发出去前统一签）；url 走打开链接。"""
     b: dict[str, Any] = {"tag": "button", "text": plain(text), "type": type, "size": size}
     if name:
@@ -205,16 +208,27 @@ def footer_row(footer_md: str, right: dict | None = None) -> dict:
         "flex_mode": "none",
         "horizontal_spacing": "8px",
         "columns": [
-            {"tag": "column", "width": "weighted", "weight": 1, "vertical_align": "center",
-             "elements": [note(footer_md)]},
-            {"tag": "column", "width": "auto", "vertical_align": "center",
-             "elements": [right]},
+            {
+                "tag": "column",
+                "width": "weighted",
+                "weight": 1,
+                "vertical_align": "center",
+                "elements": [note(footer_md)],
+            },
+            {"tag": "column", "width": "auto", "vertical_align": "center", "elements": [right]},
         ],
     }
 
 
-def select(options: list[tuple[str, str]], value: dict, *, placeholder: str = "请选择",
-           initial: str = "", name: str = "", width: str = "fill") -> dict:
+def select(
+    options: list[tuple[str, str]],
+    value: dict,
+    *,
+    placeholder: str = "请选择",
+    initial: str = "",
+    name: str = "",
+    width: str = "fill",
+) -> dict:
     """下拉单选。options=[(显示文字, 选项值)]；选中后回调带 action.option=选项值。"""
     el: dict[str, Any] = {
         "tag": "select_static",
@@ -235,22 +249,38 @@ def kpi_row(items: list[tuple[str, str, str, str]]) -> dict:
     cols = []
     for title, value, sub, color in items:
         els = [
-            {"tag": "markdown", "text_size": "notation",
-             "content": f"<font color='grey'>{title}</font>"},
-            {"tag": "markdown", "text_size": "heading",
-             "content": f"**<font color='{color or 'default'}'>{value}</font>**"
-             if color else f"**{value}**"},
+            {"tag": "markdown", "text_size": "notation", "content": f"<font color='grey'>{title}</font>"},
+            {
+                "tag": "markdown",
+                "text_size": "heading",
+                "content": f"**<font color='{color or 'default'}'>{value}</font>**" if color else f"**{value}**",
+            },
         ]
         if sub:
-            els.append({"tag": "markdown", "text_size": "notation",
-                        "content": normalize_lark_md(f"<font color='grey'>{sub}</font>")})
-        cols.append({
-            "tag": "column", "width": "weighted", "weight": 1,
-            "background_style": "grey", "padding": "6px 8px 6px 8px",
-            "vertical_spacing": "2px", "elements": els,
-        })
-    return {"tag": "column_set", "flex_mode": "bisect" if len(cols) > 2 else "none",
-            "horizontal_spacing": "8px", "columns": cols}
+            els.append(
+                {
+                    "tag": "markdown",
+                    "text_size": "notation",
+                    "content": normalize_lark_md(f"<font color='grey'>{sub}</font>"),
+                }
+            )
+        cols.append(
+            {
+                "tag": "column",
+                "width": "weighted",
+                "weight": 1,
+                "background_style": "grey",
+                "padding": "6px 8px 6px 8px",
+                "vertical_spacing": "2px",
+                "elements": els,
+            }
+        )
+    return {
+        "tag": "column_set",
+        "flex_mode": "bisect" if len(cols) > 2 else "none",
+        "horizontal_spacing": "8px",
+        "columns": cols,
+    }
 
 
 def table(columns: list[dict], rows: list[dict], *, page_size: int = 10) -> dict:
@@ -259,16 +289,14 @@ def table(columns: list[dict], rows: list[dict], *, page_size: int = 10) -> dict
         "tag": "table",
         "page_size": max(1, min(page_size, 10)),
         "row_height": "low",
-        "header_style": {"background_style": "grey", "bold": True, "text_align": "left",
-                         "text_size": "normal"},
+        "header_style": {"background_style": "grey", "bold": True, "text_align": "left", "text_size": "normal"},
         "columns": columns,
         "rows": rows,
     }
 
 
 def col(name: str, display: str, data_type: str = "text", **extra) -> dict:
-    return {"name": name, "display_name": display, "data_type": data_type,
-            "horizontal_align": "left", **extra}
+    return {"name": name, "display_name": display, "data_type": data_type, "horizontal_align": "left", **extra}
 
 
 def tag_cell(text: str, color: str) -> list[dict]:
@@ -301,8 +329,13 @@ def limit_md_tables(content: str, budget: int) -> tuple[str, int]:
         line = lines[i]
         if _FENCE_RE.match(line):
             in_fence = not in_fence
-        elif (not in_fence and "|" in line and i + 1 < len(lines)
-              and "|" in lines[i + 1] and _TABLE_SEP_RE.match(lines[i + 1])):
+        elif (
+            not in_fence
+            and "|" in line
+            and i + 1 < len(lines)
+            and "|" in lines[i + 1]
+            and _TABLE_SEP_RE.match(lines[i + 1])
+        ):
             j = i + 2
             while j < len(lines) and lines[j].strip() and "|" in lines[j]:
                 j += 1
@@ -357,8 +390,7 @@ def chart(spec: dict, *, aspect_ratio: str = "16:9") -> dict:
     return {"tag": "chart", "aspect_ratio": aspect_ratio, "chart_spec": spec}
 
 
-def card(elements: list[dict], *, head: dict | None = None,
-         summary: str = "") -> dict:
+def card(elements: list[dict], *, head: dict | None = None, summary: str = "") -> dict:
     """拼一张完整的 2.0 卡片。"""
     c: dict[str, Any] = {"schema": "2.0"}
     config: dict[str, Any] = {"update_multi": True}

@@ -45,14 +45,16 @@ def test_run_agent_dispatches_to_pi(monkeypatch):
     profile = _profile()
     profile.pi_bin = "/usr/bin/pi"
     profile.pi_idle_timeout_sec = 900
-    out = asyncio.run(run_agent(
-        profile=profile,
-        runner="pi",
-        message="hi",
-        model="google/gemini-3.8-flash",
-        effort="low",
-        wake_context={"CC_LARK_THREAD_ID": "omt_1"},
-    ))
+    out = asyncio.run(
+        run_agent(
+            profile=profile,
+            runner="pi",
+            message="hi",
+            model="google/gemini-3.8-flash",
+            effort="low",
+            wake_context={"CC_LARK_THREAD_ID": "omt_1"},
+        )
+    )
     assert out == ("ok", "sid", False)
     assert captured["pi_bin"] == "/usr/bin/pi"
     assert captured["idle_timeout_sec"] == 900
@@ -77,16 +79,29 @@ def test_load_profile_accepts_pi_runner(monkeypatch):
     assert profile.pi_dangerous_skip == 0
 
 
-@pytest.mark.parametrize("model,ok", [
-    ("google/gemini-3.8-flash", True), ("google/gemini-4-neon", True), ("pi-hydrogen", True),
-    ("pi-carbon", True), ("google/gemini-4-argon", True),
-    ("gemini-4-carbon", True), ("agy-neon", True),  # 裸 id / agy 的别名也认，传给 pi 时补 google/
-    ("gemini-3.8-flash", True),  # opencode 的别名，解析成 google/gemini-3.8-flash
-    # 只接 Gemini 4 全家 + 3.8 Flash（用户 11-20 定）
-    ("openai-codex/gpt-5.5", False), ("google/gemini-3.1-pro-preview", False), ("gemini-3.7-flash", False),
-    ("google/gemini-4-neon:high", False), ("anthropic/claude-x", False),
-    ("opus", False), ("opus[1m]", False), ("claude-opus-5-5", False), ("auto", False),
-])
+@pytest.mark.parametrize(
+    "model,ok",
+    [
+        ("google/gemini-3.8-flash", True),
+        ("google/gemini-4-neon", True),
+        ("pi-hydrogen", True),
+        ("pi-carbon", True),
+        ("google/gemini-4-argon", True),
+        ("gemini-4-carbon", True),
+        ("agy-neon", True),  # 裸 id / agy 的别名也认，传给 pi 时补 google/
+        ("gemini-3.8-flash", True),  # opencode 的别名，解析成 google/gemini-3.8-flash
+        # 只接 Gemini 4 全家 + 3.8 Flash（用户 11-20 定）
+        ("openai-codex/gpt-5.5", False),
+        ("google/gemini-3.1-pro-preview", False),
+        ("gemini-3.7-flash", False),
+        ("google/gemini-4-neon:high", False),
+        ("anthropic/claude-x", False),
+        ("opus", False),
+        ("opus[1m]", False),
+        ("claude-opus-5-5", False),
+        ("auto", False),
+    ],
+)
 def test_model_compat_for_pi(model, ok):
     assert is_model_compatible_with_runner(model, "pi") is ok
 
@@ -178,8 +193,14 @@ async def test_usage_command_for_pi(tmp_path, monkeypatch):
 
 
 def test_footer_shows_turn_cost():
-    usage = {"input_tokens": 2000, "cache_read_input_tokens": 28000, "output_tokens": 60,
-             "_context_window": 1_000_000, "_turn_tokens": 90_000, "_turn_cost_usd": 0.0304}
+    usage = {
+        "input_tokens": 2000,
+        "cache_read_input_tokens": 28000,
+        "output_tokens": 60,
+        "_context_window": 1_000_000,
+        "_turn_tokens": 90_000,
+        "_turn_cost_usd": 0.0304,
+    }
     footer = _format_usage_footer(usage, "google/gemini-3.8-flash")
     assert "/ 1M" in footer
     assert "本轮 $0.03" in footer
@@ -238,9 +259,10 @@ async def test_handle_spawn_switches_thread_runner(tmp_path, monkeypatch):
 
     lock = asyncio.Lock()
     bot = SimpleNamespace(
-        profile=SimpleNamespace(name="main", runner="claude", default_model="opus[1m]",
-                                dispatch_model="opus[1m]"),
-        store=s, feishu=FakeFeishu(), _ensure_chat_lock=lambda chat_id: lock,
+        profile=SimpleNamespace(name="main", runner="claude", default_model="opus[1m]", dispatch_model="opus[1m]"),
+        store=s,
+        feishu=FakeFeishu(),
+        _ensure_chat_lock=lambda chat_id: lock,
     )
 
     async def fake_run_and_display(*args, **kwargs):
@@ -251,8 +273,14 @@ async def test_handle_spawn_switches_thread_runner(tmp_path, monkeypatch):
     monkeypatch.setattr(dispatcher, "_run_and_display", fake_run_and_display)
     monkeypatch.setattr(dispatcher, "build_lark_system_prompt", lambda *a, **k: "")
     res = await dispatcher.handle_spawn(
-        bot, user_id="u", chat_id_raw="oc_1", thread_id="omt_child", anchor_message_id="om_a",
-        prompt="do it", model="opus", runner="pi",
+        bot,
+        user_id="u",
+        chat_id_raw="oc_1",
+        thread_id="omt_child",
+        anchor_message_id="om_a",
+        prompt="do it",
+        model="opus",
+        runner="pi",
     )
     assert seen.get("runner") == "pi"
     # opus 不是 pi 的模型：不写覆盖，跑的时候 pi_runner 用自己的默认

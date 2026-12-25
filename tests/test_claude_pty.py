@@ -35,6 +35,7 @@ from claude_pty import (
 
 # ────────────────── 纯函数单测 ──────────────────
 
+
 def test_encode_cwd_replaces_slashes():
     assert _encode_cwd_to_project_dir("/foo/bar/baz").endswith("-foo-bar-baz")
 
@@ -73,10 +74,7 @@ def test_extract_tool_uses():
         {"type": "text", "text": "doing"},
         {"type": "tool_use", "name": "Read", "input": {"file_path": "/x"}},
     ]
-    assert _extract_tool_uses(content) == [
-        ("Bash", {"command": "ls"}),
-        ("Read", {"file_path": "/x"}),
-    ]
+    assert _extract_tool_uses(content) == [("Bash", {"command": "ls"}), ("Read", {"file_path": "/x"})]
 
 
 def test_extract_tool_uses_empty():
@@ -99,6 +97,7 @@ def test_snapshot_session_uuids_missing_dir():
 
 
 # ────────────────── 集成测试：真 PTY + 假 claude ──────────────────
+
 
 def _make_fake_claude(
     tmp_path: Path,
@@ -286,15 +285,19 @@ def test_pty_runner_resume_existing_session(tmp_path, monkeypatch):
     jsonl = project_dir / f"{sid}.jsonl"
     # 预先写入一些"历史"事件——runner 应该忽略它们
     jsonl.write_text(
-        json.dumps({"type": "user", "message": {"role": "user", "content": "old"}}) + "\n"
-        + json.dumps({
-            "type": "assistant",
-            "message": {
-                "content": [{"type": "text", "text": "OLD TEXT (must not surface)"}],
-                "stop_reason": "end_turn",
-                "usage": {"input_tokens": 1, "output_tokens": 1},
-            },
-        }) + "\n"
+        json.dumps({"type": "user", "message": {"role": "user", "content": "old"}})
+        + "\n"
+        + json.dumps(
+            {
+                "type": "assistant",
+                "message": {
+                    "content": [{"type": "text", "text": "OLD TEXT (must not surface)"}],
+                    "stop_reason": "end_turn",
+                    "usage": {"input_tokens": 1, "output_tokens": 1},
+                },
+            }
+        )
+        + "\n"
     )
 
     # 假 claude：接收输入后 append 新事件到同一 jsonl
@@ -340,11 +343,7 @@ def test_pty_runner_resume_existing_session(tmp_path, monkeypatch):
 
     text, returned_sid, used_fallback = asyncio.run(
         claude_pty.run_claude(
-            "continue",
-            session_id=sid,
-            cwd=str(cwd),
-            permission_mode="bypassPermissions",
-            on_text_chunk=on_text,
+            "continue", session_id=sid, cwd=str(cwd), permission_mode="bypassPermissions", on_text_chunk=on_text
         )
     )
 
@@ -355,6 +354,7 @@ def test_pty_runner_resume_existing_session(tmp_path, monkeypatch):
 
 
 # ────────────────── 用量耗尽快速退出 ──────────────────
+
 
 @pytest.mark.skipif(sys.platform == "win32", reason="PTY only on POSIX")
 def test_pty_runner_raises_on_api_error_message(tmp_path, monkeypatch):
@@ -435,13 +435,7 @@ def test_pty_runner_raises_on_api_error_message(tmp_path, monkeypatch):
 
     start = time.time()
     with pytest.raises(RuntimeError) as exc_info:
-        asyncio.run(
-            claude_pty.run_claude(
-                "hello",
-                cwd=str(cwd),
-                permission_mode="bypassPermissions",
-            )
-        )
+        asyncio.run(claude_pty.run_claude("hello", cwd=str(cwd), permission_mode="bypassPermissions"))
     elapsed = time.time() - start
     # 必须远快于 NO_ASSISTANT_TIMEOUT=600s / IDLE_TIMEOUT=300s
     assert elapsed < 30, f"应在几秒内退出，实际 {elapsed:.1f}s"
@@ -451,6 +445,7 @@ def test_pty_runner_raises_on_api_error_message(tmp_path, monkeypatch):
 
 
 # ────────────────── 大消息 bracketed-paste 完整性 ──────────────────
+
 
 @pytest.mark.skipif(sys.platform == "win32", reason="PTY only on POSIX")
 def test_send_user_input_large_paste_not_truncated(tmp_path, monkeypatch):
@@ -473,9 +468,7 @@ def test_send_user_input_large_paste_not_truncated(tmp_path, monkeypatch):
 
     # 构造一个 ~8KB 的多行 message——比 macOS MAX_INPUT (1024B) 大得多，且
     # 内嵌换行以触发 bracketed-paste 分支
-    payload_lines = [
-        f"line-{i:04d}: {'x' * 80}" for i in range(96)
-    ]
+    payload_lines = [f"line-{i:04d}: {'x' * 80}" for i in range(96)]
     big_message = "\n".join(payload_lines)
     assert len(big_message.encode()) > 8000
 
@@ -528,13 +521,7 @@ def test_send_user_input_large_paste_not_truncated(tmp_path, monkeypatch):
     monkeypatch.setattr(claude_pty, "CLAUDE_PROJECTS_DIR", str(project_root))
     monkeypatch.setattr(claude_pty, "_has_children", lambda _pid: False)
 
-    asyncio.run(
-        claude_pty.run_claude(
-            big_message,
-            cwd=str(cwd),
-            permission_mode="bypassPermissions",
-        )
-    )
+    asyncio.run(claude_pty.run_claude(big_message, cwd=str(cwd), permission_mode="bypassPermissions"))
 
     assert sidecar.exists(), "fake claude 没收到任何 stdin"
     captured = sidecar.read_bytes()
@@ -626,11 +613,7 @@ def test_fresh_session_resends_full_input_when_first_paste_is_swallowed(tmp_path
     monkeypatch.setattr(claude_pty, "_PTY_INIT_GRACE", 0.1)
 
     text, sid, used_fallback = asyncio.run(
-        claude_pty.run_claude(
-            "hello after swallowed paste",
-            cwd=str(cwd),
-            permission_mode="bypassPermissions",
-        )
+        claude_pty.run_claude("hello after swallowed paste", cwd=str(cwd), permission_mode="bypassPermissions")
     )
 
     assert text == "resend worked"
@@ -642,8 +625,10 @@ def test_fresh_session_resends_full_input_when_first_paste_is_swallowed(tmp_path
 
 # ────────────────── slash 转义单测 ──────────────────
 
+
 def test_escape_for_pty_passes_through_normal_text():
     from claude_pty import _escape_for_pty
+
     assert _escape_for_pty("hello") == "hello"
     assert _escape_for_pty("Bash a command") == "Bash a command"
     assert _escape_for_pty("") == ""
@@ -651,6 +636,7 @@ def test_escape_for_pty_passes_through_normal_text():
 
 def test_escape_for_pty_prefixes_slash_commands():
     from claude_pty import _escape_for_pty
+
     # 防止 PTY claude 把 /pwd /xxx 当成内置 slash 命令
     assert _escape_for_pty("/pwd") == " /pwd"
     assert _escape_for_pty("/run something") == " /run something"
@@ -658,6 +644,7 @@ def test_escape_for_pty_prefixes_slash_commands():
 
 def test_escape_for_pty_prefixes_bang_and_hash():
     from claude_pty import _escape_for_pty
+
     # ! 进 shell 模式、# 写 memory，都屏蔽
     assert _escape_for_pty("!ls") == " !ls"
     assert _escape_for_pty("#memory note") == " #memory note"
@@ -665,6 +652,7 @@ def test_escape_for_pty_prefixes_bang_and_hash():
 
 def test_escape_for_pty_passes_through_compact():
     from claude_pty import _escape_for_pty
+
     # /compact 在白名单里：透传给 claude 内置，触发真正的 compact
     assert _escape_for_pty("/compact") == "/compact"
     assert _escape_for_pty("/compact ") == "/compact "
@@ -674,6 +662,7 @@ def test_escape_for_pty_passes_through_compact():
 
 
 # ────────────────── jsonl 归属匹配 (verify 模板回归) ──────────────────
+
 
 def test_jsonl_owns_message_ignores_collapsed_blank_lines(tmp_path):
     """/verify 模板首行是 "# 任务...\\n\\n你是一个..."；Claude Code PTY 把 \\n\\n 压成
@@ -699,8 +688,7 @@ def test_jsonl_owns_message_ignores_collapsed_blank_lines(tmp_path):
     # 别的并发 spawn 写的不应被认领
     other = tmp_path / "other.jsonl"
     other.write_text(
-        '{"type":"user","message":{"role":"user","content":'
-        '[{"type":"text","text":"完全不相干的另一个用户输入"}]}}\n'
+        '{"type":"user","message":{"role":"user","content":[{"type":"text","text":"完全不相干的另一个用户输入"}]}}\n'
     )
     assert _jsonl_owns_message(str(other), prefix, only_candidate=False) is False
 
@@ -723,10 +711,7 @@ def test_jsonl_owns_message_waits_when_content_unwritten(tmp_path):
     # 文件存在但还没写任何 user 行（只有 permission-mode / file-history-snapshot 类
     # 系统事件，或者完全空文件）
     fresh = tmp_path / "racing.jsonl"
-    fresh.write_text(
-        '{"type":"permission-mode","mode":"acceptEdits"}\n'
-        '{"type":"file-history-snapshot"}\n'
-    )
+    fresh.write_text('{"type":"permission-mode","mode":"acceptEdits"}\n{"type":"file-history-snapshot"}\n')
 
     # 有 prefix + content 未写：必须等（None），不准因 only_candidate 而误认
     assert _jsonl_owns_message(str(fresh), "你是 **SPX E2E 巡逻主 agent**", only_candidate=True) is None
@@ -738,6 +723,7 @@ def test_jsonl_owns_message_waits_when_content_unwritten(tmp_path):
 
 
 # ────────────────── orphan-resume 修复回归 ──────────────────
+
 
 @pytest.mark.skipif(sys.platform == "win32", reason="PTY only on POSIX")
 def test_pty_runner_orphan_resume_falls_back_to_fresh_session(tmp_path, monkeypatch):
@@ -762,19 +748,26 @@ def test_pty_runner_orphan_resume_falls_back_to_fresh_session(tmp_path, monkeypa
     broken_sid = str(uuid.uuid4())
     broken_jsonl = project_dir / f"{broken_sid}.jsonl"
     broken_jsonl.write_text(
-        json.dumps({"type": "system", "sessionId": broken_sid}) + "\n"
-        + json.dumps({
-            "type": "assistant",
-            "message": {
-                "content": [{"type": "tool_use", "name": "Read", "input": {"file_path": "/tmp/x"}}],
-                "stop_reason": "tool_use",
-                "usage": {"input_tokens": 5, "output_tokens": 2},
-            },
-        }) + "\n"
-        + json.dumps({
-            "type": "user",
-            "message": {"role": "user", "content": [{"type": "tool_result", "content": "file contents"}]},
-        }) + "\n"
+        json.dumps({"type": "system", "sessionId": broken_sid})
+        + "\n"
+        + json.dumps(
+            {
+                "type": "assistant",
+                "message": {
+                    "content": [{"type": "tool_use", "name": "Read", "input": {"file_path": "/tmp/x"}}],
+                    "stop_reason": "tool_use",
+                    "usage": {"input_tokens": 5, "output_tokens": 2},
+                },
+            }
+        )
+        + "\n"
+        + json.dumps(
+            {
+                "type": "user",
+                "message": {"role": "user", "content": [{"type": "tool_result", "content": "file contents"}]},
+            }
+        )
+        + "\n"
     )
 
     # 假 claude：看到 --resume <broken_sid> → 行为像真 claude 那样注入 housekeeping 后退出；
@@ -884,9 +877,7 @@ def test_pty_runner_orphan_resume_falls_back_to_fresh_session(tmp_path, monkeypa
     #   1. 用户绝不应看到 "No response requested." —— 那是 Claude CLI 的内部 housekeeping
     #   2. orphan-resume + 空 full_text 应触发 fresh session 重试
     #   3. 最终拿到的是 fresh session 的真实回复
-    assert "No response requested" not in text, (
-        f"修复未生效：housekeeping dummy 漏过去了。text={text!r}"
-    )
+    assert "No response requested" not in text, f"修复未生效：housekeeping dummy 漏过去了。text={text!r}"
     assert "No response requested" not in "".join(chunks)
     assert text == "Fresh session real reply ✅"
     assert used_fallback is True
@@ -894,6 +885,7 @@ def test_pty_runner_orphan_resume_falls_back_to_fresh_session(tmp_path, monkeypa
 
 
 # ────────────────── watchdog-hung resume 死循环修复回归 ──────────────────
+
 
 @pytest.mark.skipif(sys.platform == "win32", reason="PTY only on POSIX")
 def test_pty_runner_resume_hung_by_watchdog_falls_back_to_fresh_session(tmp_path, monkeypatch):
@@ -916,9 +908,7 @@ def test_pty_runner_resume_hung_by_watchdog_falls_back_to_fresh_session(tmp_path
     # 上一轮被 watchdog 杀掉留下的 broken session jsonl
     broken_sid = str(uuid.uuid4())
     broken_jsonl = project_dir / f"{broken_sid}.jsonl"
-    broken_jsonl.write_text(
-        json.dumps({"type": "system", "sessionId": broken_sid}) + "\n"
-    )
+    broken_jsonl.write_text(json.dumps({"type": "system", "sessionId": broken_sid}) + "\n")
 
     # 假 claude：
     #   resume 模式 → 吐 ready 吃完 stdin 后 select 阻塞，CPU=0、JSONL 不增长、
@@ -986,17 +976,10 @@ def test_pty_runner_resume_hung_by_watchdog_falls_back_to_fresh_session(tmp_path
     monkeypatch.setattr(claude_pty, "WATCHDOG_RESUME_FIRST_STALL", 1.5)
 
     text, returned_sid, used_fallback = asyncio.run(
-        claude_pty.run_claude(
-            "继续执行",
-            session_id=broken_sid,
-            cwd=str(cwd),
-            permission_mode="bypassPermissions",
-        )
+        claude_pty.run_claude("继续执行", session_id=broken_sid, cwd=str(cwd), permission_mode="bypassPermissions")
     )
 
-    assert text == "Fresh after hung ✅", (
-        f"watchdog hung 之后没走 fresh fallback，text={text!r}"
-    )
+    assert text == "Fresh after hung ✅", f"watchdog hung 之后没走 fresh fallback，text={text!r}"
     assert used_fallback is True
     assert returned_sid is not None and returned_sid != broken_sid, (
         f"应该是 fresh 起的新 sid，实际 returned_sid={returned_sid}"
@@ -1027,9 +1010,7 @@ def test_pty_runner_slow_resume_first_response_not_killed(tmp_path, monkeypatch)
     # 上一轮留下的 resume session jsonl（首响应慢，但 session 本身是好的）
     resume_sid = str(uuid.uuid4())
     resume_jsonl = project_dir / f"{resume_sid}.jsonl"
-    resume_jsonl.write_text(
-        json.dumps({"type": "system", "sessionId": resume_sid}) + "\n"
-    )
+    resume_jsonl.write_text(json.dumps({"type": "system", "sessionId": resume_sid}) + "\n")
 
     # 假 claude：
     #   resume 模式 → 吃完 stdin 后静默 1.5s（模拟首 token 等待，0 CPU/0 JSONL/0 PTY），
@@ -1113,24 +1094,16 @@ def test_pty_runner_slow_resume_first_response_not_killed(tmp_path, monkeypatch)
     monkeypatch.setattr(claude_pty, "_DONE_QUIET_PERIOD", 0.2)
 
     text, returned_sid, used_fallback = asyncio.run(
-        claude_pty.run_claude(
-            "继续执行",
-            session_id=resume_sid,
-            cwd=str(cwd),
-            permission_mode="bypassPermissions",
-        )
+        claude_pty.run_claude("继续执行", session_id=resume_sid, cwd=str(cwd), permission_mode="bypassPermissions")
     )
 
-    assert text == "Slow resume survived ✅", (
-        f"慢 resume 首响应被误杀（或降级 fresh），text={text!r}"
-    )
+    assert text == "Slow resume survived ✅", f"慢 resume 首响应被误杀（或降级 fresh），text={text!r}"
     assert used_fallback is False, "合法慢 resume 不应触发 fresh 兜底"
-    assert returned_sid == resume_sid, (
-        f"应沿用原 resume sid，实际 returned_sid={returned_sid}"
-    )
+    assert returned_sid == resume_sid, f"应沿用原 resume sid，实际 returned_sid={returned_sid}"
 
 
 # ────────────────── forced --session-id 防串台 (本次根因修复) ──────────────────
+
 
 def test_jsonl_has_real_user_event(tmp_path):
     """forced-session 输入到位判定：真实 user 行（含纯图片）算数，
@@ -1145,27 +1118,35 @@ def test_jsonl_has_real_user_event(tmp_path):
     # 文本 user 行 → 到位
     text_user = tmp_path / "text.jsonl"
     text_user.write_text(
-        json.dumps({"type": "system", "sessionId": "x"}) + "\n"
-        + json.dumps({"type": "user", "message": {"role": "user",
-            "content": [{"type": "text", "text": "你好"}]}}) + "\n"
+        json.dumps({"type": "system", "sessionId": "x"})
+        + "\n"
+        + json.dumps({"type": "user", "message": {"role": "user", "content": [{"type": "text", "text": "你好"}]}})
+        + "\n"
     )
     assert _jsonl_has_real_user_event(str(text_user)) is True
 
     # 纯图片 user 行（无 text 块）也算到位——带截图无正文的消息不能被误判没到位
     img_user = tmp_path / "img.jsonl"
     img_user.write_text(
-        json.dumps({"type": "user", "message": {"role": "user",
-            "content": [{"type": "image", "source": {}}]}}) + "\n"
+        json.dumps({"type": "user", "message": {"role": "user", "content": [{"type": "image", "source": {}}]}}) + "\n"
     )
     assert _jsonl_has_real_user_event(str(img_user)) is True
 
     # isMeta 收尾 + 纯 tool_result 都不算
     meta_tool = tmp_path / "meta.jsonl"
     meta_tool.write_text(
-        json.dumps({"type": "user", "isMeta": True, "message": {"role": "user",
-            "content": [{"type": "text", "text": "Continue from where you left off."}]}}) + "\n"
-        + json.dumps({"type": "user", "message": {"role": "user",
-            "content": [{"type": "tool_result", "content": "ok"}]}}) + "\n"
+        json.dumps(
+            {
+                "type": "user",
+                "isMeta": True,
+                "message": {"role": "user", "content": [{"type": "text", "text": "Continue from where you left off."}]},
+            }
+        )
+        + "\n"
+        + json.dumps(
+            {"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "content": "ok"}]}}
+        )
+        + "\n"
     )
     assert _jsonl_has_real_user_event(str(meta_tool)) is False
 
@@ -1229,10 +1210,7 @@ def test_fresh_session_adopts_cli_generated_session_id(tmp_path, monkeypatch):
 
     text, sid, used_fallback = asyncio.run(
         claude_pty.run_claude(
-            "hello generated session",
-            cwd=str(cwd),
-            permission_mode="bypassPermissions",
-            effort="xhigh",
+            "hello generated session", cwd=str(cwd), permission_mode="bypassPermissions", effort="xhigh"
         )
     )
 
@@ -1371,9 +1349,7 @@ def test_fresh_session_adopts_actual_jsonl_when_forced_id_ignored(tmp_path, monk
     monkeypatch.setattr(claude_pty, "_has_children", lambda _pid: False)
 
     text, sid, used_fallback = asyncio.run(
-        claude_pty.run_claude(
-            "hello actual session", cwd=str(cwd), permission_mode="bypassPermissions"
-        )
+        claude_pty.run_claude("hello actual session", cwd=str(cwd), permission_mode="bypassPermissions")
     )
 
     argv = json.load(open(sidecar))
@@ -1398,7 +1374,7 @@ def test_concurrent_fresh_same_cwd_no_crosstalk(tmp_path, monkeypatch):
     marker、B 的只含 B 的。"""
     project_root = tmp_path / "projects"
     project_root.mkdir()
-    cwd = tmp_path / "shared_wd"           # 关键：两个 run 共用同一个 cwd
+    cwd = tmp_path / "shared_wd"  # 关键：两个 run 共用同一个 cwd
     cwd.mkdir()
     encoded = str(cwd).replace("/", "-")
     project_dir = project_root / encoded
@@ -1458,11 +1434,11 @@ def test_concurrent_fresh_same_cwd_no_crosstalk(tmp_path, monkeypatch):
     async def both():
         return await asyncio.gather(
             claude_pty.run_claude(
-                f"first run unique {MARK_A}", cwd=str(cwd),
-                permission_mode="bypassPermissions", on_text_chunk=on_a),
+                f"first run unique {MARK_A}", cwd=str(cwd), permission_mode="bypassPermissions", on_text_chunk=on_a
+            ),
             claude_pty.run_claude(
-                f"second run unique {MARK_B}", cwd=str(cwd),
-                permission_mode="bypassPermissions", on_text_chunk=on_b),
+                f"second run unique {MARK_B}", cwd=str(cwd), permission_mode="bypassPermissions", on_text_chunk=on_b
+            ),
         )
 
     (text_a, sid_a, fb_a), (text_b, sid_b, fb_b) = asyncio.run(both())
@@ -1477,6 +1453,7 @@ def test_concurrent_fresh_same_cwd_no_crosstalk(tmp_path, monkeypatch):
 
 
 # ────────────── resume 目标被 CLI 30 天清理删掉 的回归 ──────────────
+
 
 @pytest.mark.skipif(sys.platform == "win32", reason="PTY only on POSIX")
 def test_pty_runner_resume_missing_session_falls_back_to_fresh_session(tmp_path, monkeypatch):
@@ -1553,10 +1530,7 @@ def test_pty_runner_resume_missing_session_falls_back_to_fresh_session(tmp_path,
 
     text, returned_sid, used_fallback = asyncio.run(
         claude_pty.run_claude(
-            "这笔有计入台账吗？",
-            session_id=dead_sid,
-            cwd=str(cwd),
-            permission_mode="bypassPermissions",
+            "这笔有计入台账吗？", session_id=dead_sid, cwd=str(cwd), permission_mode="bypassPermissions"
         )
     )
 
@@ -1568,17 +1542,21 @@ def test_pty_runner_resume_missing_session_falls_back_to_fresh_session(tmp_path,
 # ───────── _get_proc_cpu_seconds：macOS / Linux 两种 ps 时间格式 ─────────
 
 
-@pytest.mark.parametrize("ps_out,expected", [
-    ("0:05.44\n", 5.44),                      # macOS  MM:SS.ss
-    ("1:31.53\n", 91.53),                     # macOS  MM:SS.ss（分钟位 > 0）
-    ("  00:00:05\n", 5.0),                    # Linux  HH:MM:SS（带前导空格）
-    ("02:03:04\n", 2 * 3600 + 3 * 60 + 4),    # Linux  HH:MM:SS
-    ("2-03:04:05\n", 2 * 86400 + 3 * 3600 + 4 * 60 + 5),  # Linux 跑过一天：D-HH:MM:SS
-    ("garbage\n", -1.0),                      # 读不出来 → -1.0（watchdog 视为未知）
-])
+@pytest.mark.parametrize(
+    "ps_out,expected",
+    [
+        ("0:05.44\n", 5.44),  # macOS  MM:SS.ss
+        ("1:31.53\n", 91.53),  # macOS  MM:SS.ss（分钟位 > 0）
+        ("  00:00:05\n", 5.0),  # Linux  HH:MM:SS（带前导空格）
+        ("02:03:04\n", 2 * 3600 + 3 * 60 + 4),  # Linux  HH:MM:SS
+        ("2-03:04:05\n", 2 * 86400 + 3 * 3600 + 4 * 60 + 5),  # Linux 跑过一天：D-HH:MM:SS
+        ("garbage\n", -1.0),  # 读不出来 → -1.0（watchdog 视为未知）
+    ],
+)
 def test_get_proc_cpu_seconds_parses_both_ps_formats(monkeypatch, ps_out, expected):
     """Linux 上 ps 对跑满一天的进程会输出 'D-HH:MM:SS'——漏解析就永远返回 -1.0，
     watchdog 的"CPU 有没有在涨"这条腿直接瘸掉。"""
+
     class _Proc:
         returncode = 0
         stdout = ps_out

@@ -19,6 +19,7 @@ from permissions import Role, State
 def _reset_trinity_singleton(tmp_path, monkeypatch):
     """每个测试用独立的 TicketStore 文件，避免互相污染。"""
     from ticket_store import TicketStore
+
     monkeypatch.setattr(td, "_ticket_store_singleton", TicketStore(path=str(tmp_path / "tickets.json")))
     yield
 
@@ -46,12 +47,8 @@ def _trinity_profile(role: str) -> Profile:
 @pytest.fixture
 def all_profiles(monkeypatch):
     """注册 5 个 trinity profile 到 PROFILES_BY_BOT_OPEN_ID。"""
-    profiles = {role: _trinity_profile(role) for role in
-                ["yushitai", "zhongshu", "menxia", "shangshu", "ganhuode"]}
-    monkeypatch.setattr(
-        bot_config, "PROFILES_BY_BOT_OPEN_ID",
-        {p.bot_open_id: p for p in profiles.values()},
-    )
+    profiles = {role: _trinity_profile(role) for role in ["yushitai", "zhongshu", "menxia", "shangshu", "ganhuode"]}
+    monkeypatch.setattr(bot_config, "PROFILES_BY_BOT_OPEN_ID", {p.bot_open_id: p for p in profiles.values()})
     return profiles
 
 
@@ -91,45 +88,30 @@ async def test_full_downward_chain(all_profiles):
 
     # Boss 起 ticket
     await td.maybe_handle_trinity(
-        profile=all_profiles["yushitai"],
-        sender_open_id="ou_boss",
-        message_id="om_1",
-        **tid_args,
+        profile=all_profiles["yushitai"], sender_open_id="ou_boss", message_id="om_1", **tid_args
     )
 
     # 御史台 → 中书
     d = await td.maybe_handle_trinity(
-        profile=all_profiles["zhongshu"],
-        sender_open_id="ou_yushitai_bot",
-        message_id="om_2",
-        **tid_args,
+        profile=all_profiles["zhongshu"], sender_open_id="ou_yushitai_bot", message_id="om_2", **tid_args
     )
     assert d.context.new_state == State.DRAFTING
 
     # 中书 → 门下
     d = await td.maybe_handle_trinity(
-        profile=all_profiles["menxia"],
-        sender_open_id="ou_zhongshu_bot",
-        message_id="om_3",
-        **tid_args,
+        profile=all_profiles["menxia"], sender_open_id="ou_zhongshu_bot", message_id="om_3", **tid_args
     )
     assert d.context.new_state == State.AUDITING
 
     # 门下 → 尚书
     d = await td.maybe_handle_trinity(
-        profile=all_profiles["shangshu"],
-        sender_open_id="ou_menxia_bot",
-        message_id="om_4",
-        **tid_args,
+        profile=all_profiles["shangshu"], sender_open_id="ou_menxia_bot", message_id="om_4", **tid_args
     )
     assert d.context.new_state == State.DISPATCHED
 
     # 尚书 → 干活的
     d = await td.maybe_handle_trinity(
-        profile=all_profiles["ganhuode"],
-        sender_open_id="ou_shangshu_bot",
-        message_id="om_5",
-        **tid_args,
+        profile=all_profiles["ganhuode"], sender_open_id="ou_shangshu_bot", message_id="om_5", **tid_args
     )
     assert d.context.new_state == State.DOING
 
@@ -139,24 +121,15 @@ async def test_cross_level_rejected(all_profiles):
     tid_args = dict(chat_id_raw="oc_court", thread_id="omt_cross")
 
     await td.maybe_handle_trinity(
-        profile=all_profiles["yushitai"],
-        sender_open_id="ou_boss",
-        message_id="om_1",
-        **tid_args,
+        profile=all_profiles["yushitai"], sender_open_id="ou_boss", message_id="om_1", **tid_args
     )
     await td.maybe_handle_trinity(
-        profile=all_profiles["zhongshu"],
-        sender_open_id="ou_yushitai_bot",
-        message_id="om_2",
-        **tid_args,
+        profile=all_profiles["zhongshu"], sender_open_id="ou_yushitai_bot", message_id="om_2", **tid_args
     )
 
     # 中书直接找尚书，应被拒绝
     d = await td.maybe_handle_trinity(
-        profile=all_profiles["shangshu"],
-        sender_open_id="ou_zhongshu_bot",
-        message_id="om_3",
-        **tid_args,
+        profile=all_profiles["shangshu"], sender_open_id="ou_zhongshu_bot", message_id="om_3", **tid_args
     )
     assert d.handled
     assert d.reject_reason
@@ -180,14 +153,9 @@ async def test_unknown_sender_silently_ignored(all_profiles):
 async def test_non_trinity_profile_skipped():
     """profile 没配 role → 不走 trinity 路径。"""
     plain = Profile(
-        name="plain", app_id="x", app_secret="x",
-        platform="lark", domain="open.larksuite.com", default_cwd="/tmp",
+        name="plain", app_id="x", app_secret="x", platform="lark", domain="open.larksuite.com", default_cwd="/tmp"
     )
     d = await td.maybe_handle_trinity(
-        profile=plain,
-        sender_open_id="ou_someone",
-        chat_id_raw="oc_x",
-        thread_id="",
-        message_id="om_x",
+        profile=plain, sender_open_id="ou_someone", chat_id_raw="oc_x", thread_id="", message_id="om_x"
     )
     assert not d.handled

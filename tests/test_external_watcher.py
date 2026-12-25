@@ -27,11 +27,7 @@ from external_watcher.thread_context import (
     select_unseen,
     sender_label,
 )
-from external_watcher.watcher import (
-    ExternalWebWatcher,
-    flatten_thread_messages,
-    mentions_owner,
-)
+from external_watcher.watcher import ExternalWebWatcher, flatten_thread_messages, mentions_owner
 from tests.fake_lark_user_api import FakeLarkUserApi
 
 OWNER = "ou_owner"
@@ -77,30 +73,45 @@ def mention(open_id=OWNER, name="Lu Yixin"):
 
 # ── 拍平 ────────────────────────────────────────────────────────
 
+
 def test_flatten_includes_thread_replies():
     """核心回归：话题内的回复必须被扫到（旧实现只看顶层，永远漏）。"""
-    root = msg("om_root", create_time="2026-09-04 10:00", position="1",
-               replies=[
-                   msg("om_r1", create_time="2026-09-04 10:05", position="2"),
-                   msg("om_r2", create_time="2026-09-04 10:06", position="3"),
-               ])
+    root = msg(
+        "om_root",
+        create_time="2026-09-04 10:00",
+        position="1",
+        replies=[
+            msg("om_r1", create_time="2026-09-04 10:05", position="2"),
+            msg("om_r2", create_time="2026-09-04 10:06", position="3"),
+        ],
+    )
     flat = flatten_thread_messages([root])
     assert [m["message_id"] for m in flat] == ["om_root", "om_r1", "om_r2"]
 
 
 def test_flatten_sorts_chronologically_across_threads():
     a = msg("om_a", thread_id="omt_a", create_time="2026-09-04 10:10", position="5")
-    b = msg("om_b", thread_id="omt_b", create_time="2026-09-04 10:01", position="2",
-            replies=[msg("om_b1", thread_id="omt_b", create_time="2026-09-04 10:20", position="9")])
+    b = msg(
+        "om_b",
+        thread_id="omt_b",
+        create_time="2026-09-04 10:01",
+        position="2",
+        replies=[msg("om_b1", thread_id="omt_b", create_time="2026-09-04 10:20", position="9")],
+    )
     flat = flatten_thread_messages([a, b])
     assert [m["message_id"] for m in flat] == ["om_b", "om_a", "om_b1"]
 
 
 def test_flatten_dedupes_and_backfills_thread_id():
     root = msg("om_root", thread_id="omt_x")
-    reply = {"message_id": "om_r", "msg_type": "text", "content": "y",
-             "create_time": "2026-09-04 10:05", "message_position": "2",
-             "sender": {"id": OTHER, "name": "Tyler"}}
+    reply = {
+        "message_id": "om_r",
+        "msg_type": "text",
+        "content": "y",
+        "create_time": "2026-09-04 10:05",
+        "message_position": "2",
+        "sender": {"id": OTHER, "name": "Tyler"},
+    }
     root["thread_replies"] = [reply, dict(reply)]  # 同一条出现两次
     flat = flatten_thread_messages([root])
     assert len(flat) == 2
@@ -115,14 +126,13 @@ def test_flatten_handles_empty_and_none():
 
 # ── @ 判定 ──────────────────────────────────────────────────────
 
+
 def test_mentions_owner_by_open_id():
     assert mentions_owner(msg("m", mentions=mention()), OWNER, "Lu Yixin")
 
 
 def test_mentions_owner_ignores_other_person():
-    assert not mentions_owner(
-        msg("m", mentions=mention(OTHER, "Tyler")), OWNER, "Lu Yixin"
-    )
+    assert not mentions_owner(msg("m", mentions=mention(OTHER, "Tyler")), OWNER, "Lu Yixin")
 
 
 def test_mentions_owner_never_matches_plain_text():
@@ -141,18 +151,24 @@ def test_mentions_owner_name_fallback_when_no_open_id():
 
 # ── 触发矩阵 ────────────────────────────────────────────────────
 
+
 @pytest.fixture
 def watcher(tmp_path, monkeypatch):
     cfg_path = tmp_path / "ext.yaml"
-    cfg_path.write_text(json.dumps({
-        "enabled": True,
-        "user_profile": "spx",
-        "owner_name": "Lu Yixin",
-        "owner_open_id": OWNER,
-        "session_dir": str(tmp_path),
-        "download_dir": str(tmp_path / "dl"),
-        "groups": [{"chat_id": "oc_g", "name": "外部群", "runner": "agy"}],
-    }), encoding="utf-8")
+    cfg_path.write_text(
+        json.dumps(
+            {
+                "enabled": True,
+                "user_profile": "spx",
+                "owner_name": "Lu Yixin",
+                "owner_open_id": OWNER,
+                "session_dir": str(tmp_path),
+                "download_dir": str(tmp_path / "dl"),
+                "groups": [{"chat_id": "oc_g", "name": "外部群", "runner": "agy"}],
+            }
+        ),
+        encoding="utf-8",
+    )
     w = ExternalWebWatcher(str(cfg_path))
     return w
 
@@ -221,6 +237,7 @@ def test_post_type_triggers(watcher):
 
 # ── _check_group：基线 + 增量 ───────────────────────────────────
 
+
 async def test_check_group_baseline_then_increment(watcher, monkeypatch):
     fired: list[str] = []
     monkeypatch.setattr(watcher, "_spawn", lambda g, m: fired.append(m["message_id"]))
@@ -235,9 +252,7 @@ async def test_check_group_baseline_then_increment(watcher, monkeypatch):
     assert watcher.state.is_initialized("oc_g")
 
     # 第二轮：新回复进来才触发，且只触发新的那条
-    root["thread_replies"].append(
-        msg("om_new", mentions=mention(), create_time="2026-09-04 10:30", position="9")
-    )
+    root["thread_replies"].append(msg("om_new", mentions=mention(), create_time="2026-09-04 10:30", position="9"))
     await watcher._check_group(group())
     assert fired == ["om_new"]
 
@@ -248,6 +263,7 @@ async def test_check_group_baseline_then_increment(watcher, monkeypatch):
 
 async def test_check_group_marks_seen_before_dispatch(watcher, monkeypatch):
     """分发抛异常也不能让同一条消息在下一轮重复触发。"""
+
     def boom(g, m):
         raise RuntimeError("dispatch exploded")
 
@@ -273,6 +289,7 @@ async def test_check_group_survives_api_error(watcher):
 
 
 # ── 状态持久化 ──────────────────────────────────────────────────
+
 
 def test_state_roundtrip(tmp_path):
     path = str(tmp_path / "s.json")
@@ -301,7 +318,7 @@ def test_state_seen_is_capped(tmp_path):
     s = WatcherState(str(tmp_path / "s.json"))
     s.mark_seen("oc_g", [f"m{i}" for i in range(SEEN_LIMIT + 50)])
     assert len(s.seen["oc_g"]) == SEEN_LIMIT
-    assert not s.has_seen("oc_g", "m0")           # 最旧的被挤掉
+    assert not s.has_seen("oc_g", "m0")  # 最旧的被挤掉
     assert s.has_seen("oc_g", f"m{SEEN_LIMIT + 49}")
     assert len(s._seen_index["oc_g"]) == SEEN_LIMIT  # 索引跟着收缩，不泄漏
 
@@ -317,10 +334,11 @@ def test_state_initialized_only_after_mark(tmp_path):
     s = WatcherState(str(tmp_path / "s.json"))
     assert not s.is_initialized("oc_g")
     s.mark_seen("oc_g", [])
-    assert s.is_initialized("oc_g")   # 空群也算建过基线
+    assert s.is_initialized("oc_g")  # 空群也算建过基线
 
 
 # ── 内容解析 ────────────────────────────────────────────────────
+
 
 def test_extract_image_keys_and_strip():
     content = "![Image](img_v3_abc-1)\n看一下这个 ![Image](img_v3_abc-1) 和 ![x](img_v3_def)"
@@ -374,6 +392,7 @@ def test_sender_label_marks_owner():
 
 # ── select_unseen ───────────────────────────────────────────────
 
+
 def test_select_unseen_after_last_seen():
     msgs = [msg(f"m{i}", position=str(i)) for i in range(5)]
     picked, truncated = select_unseen(msgs, last_seen="m1", current_message_id="m4")
@@ -403,16 +422,17 @@ def test_select_unseen_empty_when_nothing_new():
 
 # ── build_thread_context ────────────────────────────────────────
 
+
 async def test_build_thread_context_format(tmp_path):
-    api = FakeLarkUserApi(thread_messages=[
-        msg("m0", content="第一句", create_time="2026-09-04 10:00"),
-        msg("m1", sender_id=OWNER, sender_name="Lu Yixin", content="我的回复",
-            create_time="2026-09-04 10:05"),
-        msg("m2", content="现在这条", create_time="2026-09-04 10:10"),
-    ])
+    api = FakeLarkUserApi(
+        thread_messages=[
+            msg("m0", content="第一句", create_time="2026-09-04 10:00"),
+            msg("m1", sender_id=OWNER, sender_name="Lu Yixin", content="我的回复", create_time="2026-09-04 10:05"),
+            msg("m2", content="现在这条", create_time="2026-09-04 10:10"),
+        ]
+    )
     ctx, paths, err = await build_thread_context(
-        api, "oc_g", "omt_1", last_seen="", current_message_id="m2",
-        owner_open_id=OWNER, download_dir=str(tmp_path),
+        api, "oc_g", "omt_1", last_seen="", current_message_id="m2", owner_open_id=OWNER, download_dir=str(tmp_path)
     )
     assert err is None and paths == []
     assert ctx.startswith("【话题历史 · 2 条（按时间顺序）】")
@@ -422,25 +442,18 @@ async def test_build_thread_context_format(tmp_path):
 
 
 async def test_build_thread_context_increment_prefix(tmp_path):
-    api = FakeLarkUserApi(thread_messages=[
-        msg("m0"), msg("m1", content="新的"), msg("m2"),
-    ])
+    api = FakeLarkUserApi(thread_messages=[msg("m0"), msg("m1", content="新的"), msg("m2")])
     ctx, _p, err = await build_thread_context(
-        api, "oc_g", "omt_1", last_seen="m0", current_message_id="m2",
-        owner_open_id=OWNER, download_dir=str(tmp_path),
+        api, "oc_g", "omt_1", last_seen="m0", current_message_id="m2", owner_open_id=OWNER, download_dir=str(tmp_path)
     )
     assert err is None
     assert ctx.startswith("【话题新增 · 1 条（距上次处理后）】")
 
 
 async def test_build_thread_context_downloads_attachments(tmp_path):
-    api = FakeLarkUserApi(thread_messages=[
-        msg("m0", msg_type="post", content="![Image](img_v3_a) 看图"),
-        msg("m1"),
-    ])
+    api = FakeLarkUserApi(thread_messages=[msg("m0", msg_type="post", content="![Image](img_v3_a) 看图"), msg("m1")])
     ctx, paths, err = await build_thread_context(
-        api, "oc_g", "omt_1", last_seen="", current_message_id="m1",
-        owner_open_id=OWNER, download_dir=str(tmp_path),
+        api, "oc_g", "omt_1", last_seen="", current_message_id="m1", owner_open_id=OWNER, download_dir=str(tmp_path)
     )
     assert err is None
     assert len(paths) == 1 and paths[0].endswith(".jpg")
@@ -449,13 +462,10 @@ async def test_build_thread_context_downloads_attachments(tmp_path):
 
 
 async def test_build_thread_context_download_failure_is_inline(tmp_path):
-    api = FakeLarkUserApi(thread_messages=[
-        msg("m0", msg_type="post", content="![Image](img_v3_a)"), msg("m1"),
-    ])
+    api = FakeLarkUserApi(thread_messages=[msg("m0", msg_type="post", content="![Image](img_v3_a)"), msg("m1")])
     api.fail_download = RuntimeError("403")
     ctx, paths, err = await build_thread_context(
-        api, "oc_g", "omt_1", last_seen="", current_message_id="m1",
-        owner_open_id=OWNER, download_dir=str(tmp_path),
+        api, "oc_g", "omt_1", last_seen="", current_message_id="m1", owner_open_id=OWNER, download_dir=str(tmp_path)
     )
     assert err is None and paths == []
     assert "[image 下载失败" in ctx
@@ -465,8 +475,7 @@ async def test_build_thread_context_reports_error(tmp_path):
     api = FakeLarkUserApi()
     api.fail_thread_list = RuntimeError("no permission")
     ctx, paths, err = await build_thread_context(
-        api, "oc_g", "omt_1", last_seen="", current_message_id="m1",
-        owner_open_id=OWNER, download_dir=str(tmp_path),
+        api, "oc_g", "omt_1", last_seen="", current_message_id="m1", owner_open_id=OWNER, download_dir=str(tmp_path)
     )
     assert ctx == "" and paths == [] and "no permission" in err
 
@@ -474,13 +483,13 @@ async def test_build_thread_context_reports_error(tmp_path):
 async def test_build_thread_context_no_thread_id(tmp_path):
     api = FakeLarkUserApi(thread_messages=[msg("m0")])
     ctx, _paths, err = await build_thread_context(
-        api, "oc_g", "", last_seen="", current_message_id="m1",
-        owner_open_id=OWNER, download_dir=str(tmp_path),
+        api, "oc_g", "", last_seen="", current_message_id="m1", owner_open_id=OWNER, download_dir=str(tmp_path)
     )
     assert ctx == "" and err is None
 
 
 # ── 配置 ────────────────────────────────────────────────────────
+
 
 def test_config_defaults(tmp_path):
     p = tmp_path / "c.yaml"
@@ -503,6 +512,7 @@ def test_config_drops_groups_without_chat_id(tmp_path):
 
 # ── lark-cli 调用层 ─────────────────────────────────────────────
 
+
 class _FakeProc:
     def __init__(self, rc, out=b"", err=b""):
         self.returncode, self._out, self._err = rc, out, err
@@ -517,7 +527,9 @@ class _FakeProc:
 def _patch_exec(monkeypatch, proc):
     async def fake_exec(*a, **k):
         return proc
+
     import asyncio as _a
+
     monkeypatch.setattr(_a, "create_subprocess_exec", fake_exec)
 
 
@@ -529,11 +541,12 @@ async def test_run_surfaces_structured_error_from_stderr(monkeypatch):
     """
     from external_watcher.lark_user_api import LarkCliError, LarkUserApi
 
-    err = json.dumps({
-        "ok": False,
-        "error": {"code": 230027, "subtype": "user_unauthorized",
-                  "message": "access denied for this operation"},
-    }).encode()
+    err = json.dumps(
+        {
+            "ok": False,
+            "error": {"code": 230027, "subtype": "user_unauthorized", "message": "access denied for this operation"},
+        }
+    ).encode()
     _patch_exec(monkeypatch, _FakeProc(3, out=b"", err=err))
 
     with pytest.raises(LarkCliError) as ei:
@@ -546,8 +559,7 @@ async def test_run_surfaces_structured_error_from_stderr(monkeypatch):
 async def test_run_prefers_stdout_when_both_present(monkeypatch):
     from external_watcher.lark_user_api import LarkUserApi
 
-    _patch_exec(monkeypatch, _FakeProc(
-        0, out=b'{"ok": true, "data": {"from": "stdout"}}', err=b'{"ok": false}'))
+    _patch_exec(monkeypatch, _FakeProc(0, out=b'{"ok": true, "data": {"from": "stdout"}}', err=b'{"ok": false}'))
     data = await LarkUserApi("spx")._run(["im", "x"])
     assert data == {"from": "stdout"}
 
@@ -568,10 +580,9 @@ async def test_blocked_group_stops_spawning_but_keeps_watermark(watcher, monkeyp
     api = FakeLarkUserApi(chat_messages=[msg("om_a", mentions=mention())])
     watcher.api = api
 
-    await watcher._check_group(group())          # 基线
+    await watcher._check_group(group())  # 基线
     watcher._send_blocked.add("oc_g")
-    api.chat_messages.append(msg("om_b", mentions=mention(),
-                                 create_time="2026-09-04 10:30", position="9"))
+    api.chat_messages.append(msg("om_b", mentions=mention(), create_time="2026-09-04 10:30", position="9"))
     await watcher._check_group(group())
 
     assert fired == []

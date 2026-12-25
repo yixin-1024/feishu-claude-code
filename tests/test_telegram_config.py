@@ -20,15 +20,15 @@ def env(monkeypatch):
     def _set(**kw):
         for k, v in kw.items():
             monkeypatch.setenv(k, v)
+
     return _set
 
 
 def test_token_is_split_into_app_id_and_secret(env):
-    env(T_PLATFORM="telegram", T_BOT_TOKEN="8976773826:AAEsecret",
-        T_DEFAULT_CWD="/tmp/x")
+    env(T_PLATFORM="telegram", T_BOT_TOKEN="8976773826:AAEsecret", T_DEFAULT_CWD="/tmp/x")
     p = _load_profile("t")
     assert p.platform == "telegram" and p.is_telegram
-    assert p.app_id == "8976773826"          # = 数字 bot id
+    assert p.app_id == "8976773826"  # = 数字 bot id
     assert p.app_secret == "8976773826:AAEsecret"
     assert p.bot_token == "8976773826:AAEsecret"
     assert p.domain == "https://api.telegram.org"
@@ -72,8 +72,7 @@ def test_flags_default_on_and_can_be_turned_off(env):
     assert p.tg_commands_imply_mention == 1
     assert p.tg_reveal_unauthorized == 1
 
-    env(T8_PLATFORM="telegram", T8_BOT_TOKEN="1:x",
-        T8_COMMANDS_IMPLY_MENTION="0", T8_REVEAL_UNAUTHORIZED="off")
+    env(T8_PLATFORM="telegram", T8_BOT_TOKEN="1:x", T8_COMMANDS_IMPLY_MENTION="0", T8_REVEAL_UNAUTHORIZED="off")
     p = _load_profile("t8")
     assert p.tg_commands_imply_mention == 0
     assert p.tg_reveal_unauthorized == 0
@@ -81,19 +80,22 @@ def test_flags_default_on_and_can_be_turned_off(env):
 
 def test_per_group_workspace_map_accepts_negative_chat_ids(env):
     """Telegram 群 id 是负数，env key 里带 `-` 也要能被扫到。"""
-    env(T9_PLATFORM="telegram", T9_BOT_TOKEN="1:x",
-        **{"T9_CHAT_CWD_-1001234567890": "/tmp/proj-a"})
+    env(T9_PLATFORM="telegram", T9_BOT_TOKEN="1:x", **{"T9_CHAT_CWD_-1001234567890": "/tmp/proj-a"})
     p = _load_profile("t9")
     assert p.chat_default_cwd["-1001234567890"] == "/tmp/proj-a"
 
 
 def test_runner_and_model_config_is_shared_with_lark_profiles(env):
-    """"底层还是同一套 runner" —— 渠道不影响 runner/model/effort 那套配置。"""
-    env(TA_PLATFORM="telegram", TA_BOT_TOKEN="1:x", TA_RUNNER="codex",
-        TA_DEFAULT_MODEL="gpt-5.6-sol", TA_DISPATCH_MODEL="gpt-5.6-sol")
+    """ "底层还是同一套 runner" —— 渠道不影响 runner/model/effort 那套配置。"""
+    env(
+        TA_PLATFORM="telegram",
+        TA_BOT_TOKEN="1:x",
+        TA_RUNNER="codex",
+        TA_DEFAULT_MODEL="gpt-5.6-sol",
+        TA_DISPATCH_MODEL="gpt-5.6-sol",
+    )
     p = _load_profile("ta")
-    assert (p.runner, p.default_model, p.dispatch_model) == (
-        "codex", "gpt-5.6-sol", "gpt-5.6-sol")
+    assert (p.runner, p.default_model, p.dispatch_model) == ("codex", "gpt-5.6-sol", "gpt-5.6-sol")
 
 
 def test_find_primary_user_accepts_numeric_telegram_ids():
@@ -105,4 +107,4 @@ def test_find_primary_user_accepts_numeric_telegram_ids():
     assert store.find_primary_user() == "123456789"
 
     store._data = {"999": {"private": {}}, "ou_abc": {"private": {}}}
-    assert store.find_primary_user() == "ou_abc"   # Lark 优先，行为不变
+    assert store.find_primary_user() == "ou_abc"  # Lark 优先，行为不变

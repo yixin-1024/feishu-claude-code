@@ -26,8 +26,14 @@ import scheduler
 from tests.test_hot_restart import _bot_ns, _Execd, _hosted
 
 CHAT = "oc_1:omt_1"
-WAKE = dict(user_id="ou_a", chat_id_raw="oc_1", thread_id="omt_1", anchor_msg_id="om_a",
-            prompt="[⏰ 自动唤醒] 看看构建好了没", announce="⏰ 我接着干")
+WAKE = dict(
+    user_id="ou_a",
+    chat_id_raw="oc_1",
+    thread_id="omt_1",
+    anchor_msg_id="om_a",
+    prompt="[⏰ 自动唤醒] 看看构建好了没",
+    announce="⏰ 我接着干",
+)
 
 
 @pytest.fixture
@@ -62,7 +68,8 @@ def _bot(card="om_card"):
     bot.profile.runner = "claude"
     bot.profile.lark_cli_profile = "main"
     bot.store.get_current.return_value = SimpleNamespace(
-        runner="claude", session_id="sid", model="opus[1m]", effort=None)
+        runner="claude", session_id="sid", model="opus[1m]", effort=None
+    )
     bot.feishu.reply_card.return_value = card
     bot.feishu.reply_text.return_value = "om_announce"
     return bot
@@ -92,8 +99,7 @@ async def test_wake_at_the_restart_gate_runs_after_restart_on_the_same_card(env)
     dispatcher._save_pending_starts()
     await _die(task)
     recs = resume_store.load_all()
-    assert [(r["reason"], r["card_msg_id"], r["anchor"]) for r in recs] == [
-        ("pending", "om_card", "om_announce")]
+    assert [(r["reason"], r["card_msg_id"], r["anchor"]) for r in recs] == [("pending", "om_card", "om_announce")]
 
     env.mp.setattr(dispatcher, "_restart_in_progress", False)
     new = _bot(card="om_should_not_be_used")
@@ -129,7 +135,7 @@ async def test_cancelled_restart_lets_the_waiting_task_run_once(env):
     await _spin()
     keys = dispatcher._save_pending_starts()
     assert len(keys) == 1
-    dispatcher._forget_pending_starts(keys)          # execve 没成
+    dispatcher._forget_pending_starts(keys)  # execve 没成
     env.mp.setattr(dispatcher, "_restart_in_progress", False)
     assert await asyncio.wait_for(task, 2) is True
     assert [r.card for r in env.runs] == ["om_card"]
@@ -190,10 +196,19 @@ async def test_hot_restart_saves_it_without_touching_the_running_task_of_that_to
 
 def _user_msg(text, mid="om_user"):
     import json
+
     return SimpleNamespace(
-        message_id=mid, message_type="text", content=json.dumps({"text": text}), chat_id="oc_1",
-        chat_type="group", thread_id="omt_1", root_id="om_root", parent_id=None, create_time="1",
-        mentions=[SimpleNamespace(key="@_user_1", name="bot", id=SimpleNamespace(open_id="ou_bot"))])
+        message_id=mid,
+        message_type="text",
+        content=json.dumps({"text": text}),
+        chat_id="oc_1",
+        chat_type="group",
+        thread_id="omt_1",
+        root_id="om_root",
+        parent_id=None,
+        create_time="1",
+        mentions=[SimpleNamespace(key="@_user_1", name="bot", id=SimpleNamespace(open_id="ou_bot"))],
+    )
 
 
 async def test_user_message_waiting_for_the_topic_is_replayed_from_the_original(env):
@@ -202,8 +217,15 @@ async def test_user_message_waiting_for_the_topic_is_replayed_from_the_original(
     msg = _user_msg("@_user_1 帮我查一下报表")
 
     async def enter():
-        with pending_start.track(bot, user_id="ou_a", chat_id=CHAT, is_group=True, thread_id="omt_1",
-                                 anchor=msg.message_id, raw=pending_start.pack_message(msg)):
+        with pending_start.track(
+            bot,
+            user_id="ou_a",
+            chat_id=CHAT,
+            is_group=True,
+            thread_id="omt_1",
+            anchor=msg.message_id,
+            raw=pending_start.pack_message(msg),
+        ):
             await dispatcher._enter_chat(bot, "ou_a", CHAT, True, "omt_1", msg)
 
     task = asyncio.create_task(enter())
@@ -228,8 +250,15 @@ async def test_commands_are_not_replayed(env):
     msg = _user_msg("@_user_1 /new")
 
     async def enter():
-        with pending_start.track(bot, user_id="ou_a", chat_id=CHAT, is_group=True, thread_id="omt_1",
-                                 anchor="om_user", raw=pending_start.pack_message(msg)):
+        with pending_start.track(
+            bot,
+            user_id="ou_a",
+            chat_id=CHAT,
+            is_group=True,
+            thread_id="omt_1",
+            anchor="om_user",
+            raw=pending_start.pack_message(msg),
+        ):
             await dispatcher._process_message(bot, "ou_a", CHAT, True, "omt_1", msg)
 
     task = asyncio.create_task(enter())
@@ -257,8 +286,15 @@ async def test_message_injected_into_a_running_task_is_not_replayed(env, written
     msg = _user_msg("@_user_1 顺便把日期也改了")
 
     async def enter():
-        with pending_start.track(bot, user_id="ou_a", chat_id=CHAT, is_group=True, thread_id="omt_1",
-                                 anchor="om_user", raw=pending_start.pack_message(msg)):
+        with pending_start.track(
+            bot,
+            user_id="ou_a",
+            chat_id=CHAT,
+            is_group=True,
+            thread_id="omt_1",
+            anchor="om_user",
+            raw=pending_start.pack_message(msg),
+        ):
             await dispatcher._enter_chat(bot, "ou_a", CHAT, True, "omt_1", msg)
 
     task = asyncio.create_task(enter())
@@ -272,9 +308,18 @@ async def test_subtask_keeps_its_model_and_full_prompt(env):
     bot = _bot()
     env.mp.setattr(dispatcher, "_restart_in_progress", True)
     prompt = "长任务说明。" * 2000
-    task = asyncio.create_task(dispatcher.handle_spawn(
-        bot, user_id="ou_a", chat_id_raw="oc_1", thread_id="omt_9", anchor_message_id="om_t",
-        prompt=prompt, model="opus", effort="xhigh"))
+    task = asyncio.create_task(
+        dispatcher.handle_spawn(
+            bot,
+            user_id="ou_a",
+            chat_id_raw="oc_1",
+            thread_id="omt_9",
+            anchor_message_id="om_t",
+            prompt=prompt,
+            model="opus",
+            effort="xhigh",
+        )
+    )
     await _spin()
     dispatcher._save_pending_starts()
     await _die(task)
@@ -288,8 +333,16 @@ async def test_subtask_keeps_its_model_and_full_prompt(env):
 
 
 async def test_second_restart_during_replay_keeps_the_original_text(env):
-    rec = dict(profile="main", user_id="ou_a", chat_id=CHAT, is_group=True, thread_id="omt_1",
-               anchor="om_a", card_msg_id="om_card", prompt="原话")
+    rec = dict(
+        profile="main",
+        user_id="ou_a",
+        chat_id=CHAT,
+        is_group=True,
+        thread_id="omt_1",
+        anchor="om_a",
+        card_msg_id="om_card",
+        prompt="原话",
+    )
     resume_store.record_pending([rec])
     (saved,) = resume_store.load_all()
     bot = _bot()
@@ -306,28 +359,51 @@ async def test_interrupted_resume_is_not_saved_twice(env):
     """中断续跑的那条本来就有磁盘记录，准备阶段又赶上重启时别再落一条。"""
     bot = _bot()
     bot.ctx_gate = asyncio.Event()
-    task = asyncio.create_task(dispatcher.resume_run_internal(
-        bot, user_id="ou_a", chat_id=CHAT, is_group=True, thread_id="omt_1",
-        anchor_msg_id="om_a", prompt="[♻️ 重启续跑] 接着做"))
+    task = asyncio.create_task(
+        dispatcher.resume_run_internal(
+            bot,
+            user_id="ou_a",
+            chat_id=CHAT,
+            is_group=True,
+            thread_id="omt_1",
+            anchor_msg_id="om_a",
+            prompt="[♻️ 重启续跑] 接着做",
+        )
+    )
     await _spin()
     assert dispatcher._save_pending_starts() == []
     await _die(task)
 
 
 def test_scheduler_replays_pending_records_quickly(env, monkeypatch):
-    resume_store.record_pending([dict(
-        profile="main", user_id="ou_a", chat_id=CHAT, is_group=True, thread_id="omt_1", anchor="om_u",
-        raw={"message_id": "om_u", "message_type": "text", "content": "{}"})])
+    resume_store.record_pending(
+        [
+            dict(
+                profile="main",
+                user_id="ou_a",
+                chat_id=CHAT,
+                is_group=True,
+                thread_id="omt_1",
+                anchor="om_u",
+                raw={"message_id": "om_u", "message_type": "text", "content": "{}"},
+            )
+        ]
+    )
     jobs, replayed = [], []
     bot = _bot()
-    monkeypatch.setitem(scheduler._STATE, "scheduler", SimpleNamespace(
-        add_job=lambda fn, trigger, **k: jobs.append((fn, trigger.run_date))))
+    monkeypatch.setitem(
+        scheduler._STATE,
+        "scheduler",
+        SimpleNamespace(add_job=lambda fn, trigger, **k: jobs.append((fn, trigger.run_date))),
+    )
     monkeypatch.setitem(scheduler._STATE, "bots", {"main": bot})
     monkeypatch.setitem(scheduler._STATE, "bot_loop", object())
-    monkeypatch.setattr(dispatcher, "replay_pending_start",
-                        AsyncMock(side_effect=lambda b, r: replayed.append(r["anchor"])))
+    monkeypatch.setattr(
+        dispatcher, "replay_pending_start", AsyncMock(side_effect=lambda b, r: replayed.append(r["anchor"]))
+    )
     monkeypatch.setattr(asyncio, "run_coroutine_threadsafe", lambda coro, loop: asyncio.run(coro))
     from datetime import datetime
+
     assert scheduler.restore_pending_resumes() == (1, 0)
     assert (jobs[0][1] - datetime.now(jobs[0][1].tzinfo)).total_seconds() <= 3
     jobs[0][0]()

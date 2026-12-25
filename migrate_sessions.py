@@ -21,7 +21,7 @@ def migrate_sessions(sessions_path: str):
 
     # Load old data
     print(f"📖 Loading {sessions_path}...")
-    with open(sessions_path, encoding='utf-8') as f:
+    with open(sessions_path, encoding="utf-8") as f:
         old_data = json.load(f)
 
     print(f"✅ Loaded {len(old_data)} users")
@@ -29,10 +29,12 @@ def migrate_sessions(sessions_path: str):
     # Check if already migrated
     if old_data and isinstance(next(iter(old_data.values())), dict):
         first_user_data = next(iter(old_data.values()))
-        if "private" in first_user_data or any(k.startswith(("group_", "oc_")) for k in first_user_data if k not in ["summaries"]):
+        if "private" in first_user_data or any(
+            k.startswith(("group_", "oc_")) for k in first_user_data if k not in ["summaries"]
+        ):
             print("⚠️  Data appears to be already migrated (has 'private' or 'group_' keys)")
             response = input("Continue anyway? (y/N): ")
-            if response.lower() != 'y':
+            if response.lower() != "y":
                 return False
 
     # Backup original file
@@ -47,10 +49,7 @@ def migrate_sessions(sessions_path: str):
         if "current" in user_sessions or "history" in user_sessions:
             # Old format: move everything to "private" key
             new_data[user_id] = {
-                "private": {
-                    "current": user_sessions.get("current", {}),
-                    "history": user_sessions.get("history", []),
-                }
+                "private": {"current": user_sessions.get("current", {}), "history": user_sessions.get("history", [])}
             }
             # Preserve summaries at user level
             if "summaries" in user_sessions:
@@ -66,14 +65,18 @@ def migrate_sessions(sessions_path: str):
     for user_id in old_data:
         if "current" in old_data[user_id] or "history" in old_data[user_id]:
             assert "private" in new_data[user_id], f"Missing 'private' key for {user_id}"
-            assert new_data[user_id]["private"]["current"] == old_data[user_id].get("current", {}), f"Current data mismatch for {user_id}"
-            assert new_data[user_id]["private"]["history"] == old_data[user_id].get("history", []), f"History data mismatch for {user_id}"
+            assert new_data[user_id]["private"]["current"] == old_data[user_id].get("current", {}), (
+                f"Current data mismatch for {user_id}"
+            )
+            assert new_data[user_id]["private"]["history"] == old_data[user_id].get("history", []), (
+                f"History data mismatch for {user_id}"
+            )
 
     print("✅ Validation passed")
 
     # Write new data
     print(f"💾 Writing migrated data to {sessions_path}...")
-    with open(sessions_path, 'w', encoding='utf-8') as f:
+    with open(sessions_path, "w", encoding="utf-8") as f:
         json.dump(new_data, f, ensure_ascii=False, indent=2)
 
     print("✅ Migration complete!")

@@ -5,10 +5,7 @@ def test_format_codex_rate_line_uses_live_dynamic_window(monkeypatch):
     monkeypatch.setattr(
         commands,
         "_fetch_codex_rate_limits",
-        lambda: {
-            "primary": {"usedPercent": 17, "windowDurationMins": 10080},
-            "secondary": None,
-        },
+        lambda: {"primary": {"usedPercent": 17, "windowDurationMins": 10080}, "secondary": None},
     )
 
     assert commands._format_codex_rate_line("old-session") == "Codex 配额: `7天 17.0%`"
@@ -39,10 +36,7 @@ def test_format_codex_rate_line_uses_latest_global_report_as_fallback(monkeypatc
     monkeypatch.setattr(
         commands,
         "_read_latest_codex_rate_limits",
-        lambda: {
-            "_source": "reported",
-            "primary": {"usedPercent": 49, "windowDurationMins": 10080},
-        },
+        lambda: {"_source": "reported", "primary": {"usedPercent": 49, "windowDurationMins": 10080}},
     )
 
     assert commands._format_codex_rate_line() == "Codex 配额（最近任务上报）: `7天 49.0%`"

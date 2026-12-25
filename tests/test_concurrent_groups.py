@@ -103,6 +103,7 @@ def test_chat_lock_eviction_under_pressure():
     asyncio.get_event_loop().run_until_complete(held.acquire()) if False else None
     # 用同步方式 held：用一个新 lock 直接 acquire
     import asyncio as _asyncio
+
     loop = _asyncio.new_event_loop()
     try:
         loop.run_until_complete(held.acquire())
@@ -125,6 +126,7 @@ def test_chat_lock_eviction_under_pressure():
 async def test_session_store_concurrent_writes(tmp_path, monkeypatch):
     """SessionStore 并发写入仍能 round-trip。"""
     import session_store as _ss
+
     monkeypatch.setattr(_ss, "SESSIONS_DIR", str(tmp_path))
 
     store = SessionStore(profile="test")

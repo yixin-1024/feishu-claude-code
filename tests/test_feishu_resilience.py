@@ -23,10 +23,10 @@ def _make_client() -> FeishuClient:
 
 # ── #1 outbox ────────────────────────────────────────────────
 
+
 def test_outbox_writes_block(tmp_path, monkeypatch):
     monkeypatch.setattr(outbox, "_LOG_DIR", str(tmp_path))
-    path = outbox.record("spx", "最终结果内容", kind="result",
-                         error="99991403 quota", meta={"chat_id": "oc_x"})
+    path = outbox.record("spx", "最终结果内容", kind="result", error="99991403 quota", meta={"chat_id": "oc_x"})
     assert path and path.endswith("outbox-spx.md")
     body = (tmp_path / "outbox-spx.md").read_text(encoding="utf-8")
     assert "最终结果内容" in body
@@ -62,6 +62,7 @@ def test_save_outbox_uses_label(tmp_path, monkeypatch):
 
 
 # ── #2 额度码不可重试 ─────────────────────────────────────────
+
 
 def test_non_retryable_codes_default():
     importlib.reload(fc)
@@ -137,6 +138,7 @@ async def test_retry_log_names_the_bot_and_how_long_the_attempt_took(capsys):
 
 
 # ── #3 CardKit 流式路由 ───────────────────────────────────────
+
 
 def test_streaming_disabled_by_default(monkeypatch):
     monkeypatch.delenv("LARK_CARD_MODE", raising=False)
@@ -228,6 +230,7 @@ def test_streaming_max_eviction():
 
 # ── 收尾确认写：抗飞书 patch 乱序，防计时卡冻结 ─────────────────────
 
+
 async def test_update_card_final_double_writes_v2(monkeypatch):
     """v2 静态卡收尾必须写两次（首次 + 确认写），确认写稳定压过紧邻的流式 patch。"""
     client = _make_client()
@@ -311,6 +314,7 @@ async def test_update_card_final_confirm_write_failure_swallowed(monkeypatch):
 
 # ── 发送去重：重试带同一个 id，不会发出两条 ───────────────────────
 
+
 class _FakeMessageApi:
     """记下每个发送请求带的去重 id；前 fail_first 次请求「已经到了 Lark 但回包丢了」。"""
 
@@ -348,14 +352,17 @@ def _client_with_fake_api(monkeypatch, fail_first: int = 0):
     return client, api
 
 
-@pytest.mark.parametrize("send", [
-    lambda c: c.reply_text("om_q", "好的"),
-    lambda c: c.reply_card("om_q", content="结果", loading=False),
-    lambda c: c.reply_post("om_q", "标题", "正文"),
-    lambda c: c.send_card_to_user("ou_u", content="结果", loading=False),
-    lambda c: c.send_post_to_chat("oc_c", "标题", "正文"),
-    lambda c: c.send_text_to_user("ou_u", "你好"),
-])
+@pytest.mark.parametrize(
+    "send",
+    [
+        lambda c: c.reply_text("om_q", "好的"),
+        lambda c: c.reply_card("om_q", content="结果", loading=False),
+        lambda c: c.reply_post("om_q", "标题", "正文"),
+        lambda c: c.send_card_to_user("ou_u", content="结果", loading=False),
+        lambda c: c.send_post_to_chat("oc_c", "标题", "正文"),
+        lambda c: c.send_text_to_user("ou_u", "你好"),
+    ],
+)
 async def test_retried_send_reuses_one_dedup_id(monkeypatch, send):
     """回包丢了再重试：两次请求带同一个 id，Lark 只会留一条。"""
     client, api = _client_with_fake_api(monkeypatch, fail_first=1)
@@ -393,10 +400,12 @@ async def test_streaming_card_entity_retry_reuses_dedup_id(monkeypatch):
 
             def success(self):
                 return True
+
         return _Resp()
 
-    client.client.cardkit = type("K", (), {"v1": type("V1", (), {
-        "card": type("Card", (), {"acreate": staticmethod(_create_card)})()})()})()
+    client.client.cardkit = type(
+        "K", (), {"v1": type("V1", (), {"card": type("Card", (), {"acreate": staticmethod(_create_card)})()})()}
+    )()
 
     assert await client._create_streaming_card(reply_to="om_q") == "om_sent"
     assert len(api.uuids) == 2 and api.uuids[0] == api.uuids[1]

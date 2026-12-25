@@ -57,11 +57,9 @@ def _isolate_inbox(monkeypatch, tmp_path):
 
 # ── case_key 抽取 ───────────────────────────────────────────
 
+
 def _msg(text: str) -> Message:
-    return Message(
-        message_id="m", sender_open_id="ou_x", sender_name="X",
-        text=text, create_time=time.time(),
-    )
+    return Message(message_id="m", sender_open_id="ou_x", sender_name="X", text=text, create_time=time.time())
 
 
 def test_case_key_emails_stable_hash():
@@ -106,6 +104,7 @@ def test_case_key_no_match():
 
 # ── case_key 归一化 ────────────────────────────────────────
 
+
 def test_normalize_case_key_basic():
     assert _normalize_case_key("Julia Five Users") == "julia_five_users"
     assert _normalize_case_key("  KYC00123  ") == "kyc00123"
@@ -117,6 +116,7 @@ def test_normalize_case_key_strips_zenkaku():
 
 
 # ── case_thread upsert / get / TTL / LRU ──────────────────
+
 
 def test_case_thread_upsert_and_get():
     _case_thread_upsert("emails:abc", "om_anchor", "title", "body")
@@ -160,6 +160,7 @@ def test_case_history_text_format():
 
 # ── auto_exec quota ────────────────────────────────────────
 
+
 def test_quota_ok_initially():
     ok, why = _auto_exec_quota_ok()
     assert ok and why == ""
@@ -194,6 +195,7 @@ def test_quota_old_entries_garbage_collected():
 
 # ── _extract_text_and_attachments ─────────────────────────
 
+
 class _StubFeishu:
     """模拟 bot.feishu，记录下载调用。"""
 
@@ -222,9 +224,7 @@ def _bot_with(feishu: _StubFeishu):
 
 def _msg_obj(message_type: str, content: dict, message_id: str = "om_x"):
     return types.SimpleNamespace(
-        message_type=message_type,
-        content=json.dumps(content, ensure_ascii=False),
-        message_id=message_id,
+        message_type=message_type, content=json.dumps(content, ensure_ascii=False), message_id=message_id
     )
 
 
@@ -238,9 +238,7 @@ async def test_extract_text(monkeypatch):
 async def test_extract_image_downloads(monkeypatch):
     f = _StubFeishu()
     monkeypatch.setattr(iw, "_bot", _bot_with(f))
-    text, atts = await iw._extract_text_and_attachments(
-        _msg_obj("image", {"image_key": "img_key_123"})
-    )
+    text, atts = await iw._extract_text_and_attachments(_msg_obj("image", {"image_key": "img_key_123"}))
     assert "/tmp/img-" in text
     assert len(atts) == 1 and atts[0].kind == "image" and atts[0].path.startswith("/tmp/")
     assert f.calls == [("image", "img_key_123")]
@@ -248,9 +246,7 @@ async def test_extract_image_downloads(monkeypatch):
 
 async def test_extract_image_download_failed_returns_placeholder(monkeypatch):
     monkeypatch.setattr(iw, "_bot", _bot_with(_StubFeishu(fail_image=True)))
-    text, atts = await iw._extract_text_and_attachments(
-        _msg_obj("image", {"image_key": "k"})
-    )
+    text, atts = await iw._extract_text_and_attachments(_msg_obj("image", {"image_key": "k"}))
     assert "download failed" in text
     assert len(atts) == 1 and atts[0].path == "" and atts[0].error
 
@@ -258,9 +254,7 @@ async def test_extract_image_download_failed_returns_placeholder(monkeypatch):
 async def test_extract_file(monkeypatch):
     f = _StubFeishu()
     monkeypatch.setattr(iw, "_bot", _bot_with(f))
-    text, atts = await iw._extract_text_and_attachments(
-        _msg_obj("file", {"file_key": "fk", "file_name": "report.pdf"})
-    )
+    text, atts = await iw._extract_text_and_attachments(_msg_obj("file", {"file_key": "fk", "file_name": "report.pdf"}))
     assert "report.pdf" in text and "/tmp/report.pdf" in text
     assert atts[0].kind == "file" and atts[0].name == "report.pdf"
 
@@ -271,12 +265,14 @@ async def test_extract_post_with_inline_images(monkeypatch):
     post_content = {
         "zh_cn": {
             "title": "标题",
-            "content": [[
-                {"tag": "text", "text": "看图: "},
-                {"tag": "img", "image_key": "img_a"},
-                {"tag": "text", "text": " 还有 "},
-                {"tag": "img", "image_key": "img_b"},
-            ]]
+            "content": [
+                [
+                    {"tag": "text", "text": "看图: "},
+                    {"tag": "img", "image_key": "img_a"},
+                    {"tag": "text", "text": " 还有 "},
+                    {"tag": "img", "image_key": "img_b"},
+                ]
+            ],
         }
     }
     text, atts = await iw._extract_text_and_attachments(_msg_obj("post", post_content))
@@ -287,6 +283,7 @@ async def test_extract_post_with_inline_images(monkeypatch):
 
 
 # ── judge JSON 解析（含新字段）────────────────────────────
+
 
 def test_extract_json_with_new_fields():
     text = """前情提要blah blah
@@ -318,12 +315,11 @@ def test_extract_json_garbage():
 
 # ── P1: feedback 闭环 ──────────────────────────────────────
 
+
 def _make_thread_msg(message_id, sender_id, sender_type, content_text=""):
     body = types.SimpleNamespace(content=json.dumps({"text": content_text}))
     sender = types.SimpleNamespace(id=sender_id, sender_type=sender_type)
-    return types.SimpleNamespace(
-        message_id=message_id, body=body, sender=sender,
-    )
+    return types.SimpleNamespace(message_id=message_id, body=body, sender=sender)
 
 
 class _FeedbackStubFeishu:
@@ -346,8 +342,7 @@ async def test_feedback_classify_missed(monkeypatch, tmp_path):
     iw._config.memory_dir = str(tmp_path / "inbox")
     anchor = "om_anchor"
     feishu = _FeedbackStubFeishu(
-        thread_id_for={anchor: "omt_t"},
-        thread_msgs={"omt_t": [_make_thread_msg(anchor, "ou_owner", "user", "顶楼")]},
+        thread_id_for={anchor: "omt_t"}, thread_msgs={"omt_t": [_make_thread_msg(anchor, "ou_owner", "user", "顶楼")]}
     )
     monkeypatch.setattr(iw, "_bot", _bot_with(feishu))
     entry = {
@@ -365,10 +360,12 @@ async def test_feedback_classify_engaged_owner_replied(monkeypatch, tmp_path):
     anchor = "om_anchor"
     feishu = _FeedbackStubFeishu(
         thread_id_for={anchor: "omt_t"},
-        thread_msgs={"omt_t": [
-            _make_thread_msg(anchor, "ou_owner", "user", "顶楼"),
-            _make_thread_msg("om_2", "ou_owner", "user", "我去处理"),
-        ]},
+        thread_msgs={
+            "omt_t": [
+                _make_thread_msg(anchor, "ou_owner", "user", "顶楼"),
+                _make_thread_msg("om_2", "ou_owner", "user", "我去处理"),
+            ]
+        },
     )
     monkeypatch.setattr(iw, "_bot", _bot_with(feishu))
     entry = {
@@ -385,21 +382,19 @@ async def test_feedback_classify_auto_executed(monkeypatch, tmp_path):
     anchor = "om_anchor"
     feishu = _FeedbackStubFeishu(
         thread_id_for={anchor: "omt_t"},
-        thread_msgs={"omt_t": [
-            _make_thread_msg(anchor, "ou_owner", "user", "顶楼"),
-            _make_thread_msg("om_trig", "ou_owner", "user", "查这5个邮箱状态: a@x.com"),
-            _make_thread_msg("om_bot", "ou_bot", "app", "结果表格..."),
-        ]},
+        thread_msgs={
+            "omt_t": [
+                _make_thread_msg(anchor, "ou_owner", "user", "顶楼"),
+                _make_thread_msg("om_trig", "ou_owner", "user", "查这5个邮箱状态: a@x.com"),
+                _make_thread_msg("om_bot", "ou_bot", "app", "结果表格..."),
+            ]
+        },
     )
     monkeypatch.setattr(iw, "_bot", _bot_with(feishu))
     entry = {
         "ts": time.time() - 5 * 3600,
         "dispatched_msg_id": anchor,
-        "decision": {
-            "_auto_exec_kicked": True,
-            "action_prompt": "查这5个邮箱状态: a@x.com",
-            "title": "T",
-        },
+        "decision": {"_auto_exec_kicked": True, "action_prompt": "查这5个邮箱状态: a@x.com", "title": "T"},
     }
     label = await iw._classify_feedback(entry)
     assert label == "auto_executed"
@@ -411,20 +406,18 @@ async def test_feedback_classify_auto_then_ignored(monkeypatch, tmp_path):
     anchor = "om_anchor"
     feishu = _FeedbackStubFeishu(
         thread_id_for={anchor: "omt_t"},
-        thread_msgs={"omt_t": [
-            _make_thread_msg(anchor, "ou_owner", "user", "顶楼"),
-            _make_thread_msg("om_trig", "ou_owner", "user", "查这5个邮箱"),
-        ]},
+        thread_msgs={
+            "omt_t": [
+                _make_thread_msg(anchor, "ou_owner", "user", "顶楼"),
+                _make_thread_msg("om_trig", "ou_owner", "user", "查这5个邮箱"),
+            ]
+        },
     )
     monkeypatch.setattr(iw, "_bot", _bot_with(feishu))
     entry = {
         "ts": time.time() - 5 * 3600,
         "dispatched_msg_id": anchor,
-        "decision": {
-            "_auto_exec_kicked": True,
-            "action_prompt": "查这5个邮箱",
-            "title": "T",
-        },
+        "decision": {"_auto_exec_kicked": True, "action_prompt": "查这5个邮箱", "title": "T"},
     }
     label = await iw._classify_feedback(entry)
     assert label == "auto_then_ignored"
@@ -465,6 +458,7 @@ async def test_feedback_scan_skips_too_young_and_too_old(monkeypatch, tmp_path):
 
 # ── P2: 源群就地处理 — 路由决策 ────────────────────────────
 
+
 def test_source_inline_disabled_routes_to_central(monkeypatch):
     """source_inline.enabled=false 时永远不走 inline。"""
     iw._config.source_inline_enabled = False
@@ -475,8 +469,11 @@ def test_source_inline_disabled_routes_to_central(monkeypatch):
     kind = "readonly"
     conf = 0.9
     should_inline = (
-        iw._config.source_inline_enabled and prefer_inline and chat_in_whitelist
-        and kind == "readonly" and conf >= iw._config.source_inline_min_confidence
+        iw._config.source_inline_enabled
+        and prefer_inline
+        and chat_in_whitelist
+        and kind == "readonly"
+        and conf >= iw._config.source_inline_min_confidence
     )
     assert should_inline is False
 
@@ -486,19 +483,17 @@ def test_source_inline_enabled_routes_correctly(monkeypatch):
     iw._config.source_inline_whitelist = ["oc_source"]
     iw._config.source_inline_min_confidence = 0.85
     # 全部满足 → inline
-    should = (True and True and "readonly" == "readonly" and 0.9 >= 0.85
-              and "oc_source" in iw._config.source_inline_whitelist)
+    should = (
+        True and True and "readonly" == "readonly" and 0.9 >= 0.85 and "oc_source" in iw._config.source_inline_whitelist
+    )
     assert should
     # confidence 不够 → 不 inline
-    should = (True and True and "readonly" == "readonly" and 0.8 >= 0.85)
+    should = True and True and "readonly" == "readonly" and 0.8 >= 0.85
     assert not should
 
 
 def test_case_thread_upsert_records_inline_route():
-    _case_thread_upsert(
-        "k1", "om_a", "T", "B", "ap",
-        target_chat_id="oc_source", inline=True,
-    )
+    _case_thread_upsert("k1", "om_a", "T", "B", "ap", target_chat_id="oc_source", inline=True)
     ct = _case_thread_get("k1")
     assert ct is not None
     assert ct.target_chat_id == "oc_source"

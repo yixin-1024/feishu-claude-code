@@ -8,12 +8,7 @@ from dispatcher import _format_dispatch_body, _format_usage_footer
 
 def test_usage_footer_uses_codex_context_window():
     footer = _format_usage_footer(
-        {
-            "input_tokens": 53_277,
-            "_cached_input_tokens": 52_608,
-            "output_tokens": 61,
-            "_context_window": 258_400,
-        },
+        {"input_tokens": 53_277, "_cached_input_tokens": 52_608, "output_tokens": 61, "_context_window": 258_400},
         "gpt-5.5",
     )
 

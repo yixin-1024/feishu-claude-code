@@ -42,6 +42,7 @@ def _usage_reply(chat_id="oc_chat"):
 
 # ── 倒计时 ──────────────────────────────────────────────────
 
+
 def test_fmt_reset_in_days_hours_minutes():
     now = time.time()
     assert commands._fmt_reset_in(now + 3 * 86400 + 4 * 3600 + 120) == "3天4小时后"
@@ -62,11 +63,20 @@ def test_quota_line_countdown_only_when_asked():
 
 # ── 精简版 token 池用量 ──────────────────────────────────────
 
+
 def _acc(name, u7d, r7d, usable=True):
     return SimpleNamespace(
-        name=name, probe_error=None, u7d=u7d, u5h=None, r5h=None, r7d=r7d,
-        s5h=None, s7d="allowed", scoped7d=[{"name": "Fable", "u": 0.0, "r": r7d, "sev": None}],
-        usable=usable, score=1.0,
+        name=name,
+        probe_error=None,
+        u7d=u7d,
+        u5h=None,
+        r5h=None,
+        r7d=r7d,
+        s5h=None,
+        s7d="allowed",
+        scoped7d=[{"name": "Fable", "u": 0.0, "r": r7d, "sev": None}],
+        usable=usable,
+        score=1.0,
     )
 
 
@@ -77,17 +87,27 @@ def test_other_token_line_puts_each_reset_next_to_its_own_quota():
     r7d, r5h = now + 5 * 3600 + 43 * 60 + 30, now + 53 * 60 + 30
     when = commands._fmt_reset_when
     acc = SimpleNamespace(
-        name="M2", probe_error=None, u7d=0.53, u5h=1.0, r5h=r5h, r7d=r7d,
-        s5h="rejected", s7d="allowed", scoped7d=[], usable=False, score=0.0,
+        name="M2",
+        probe_error=None,
+        u7d=0.53,
+        u5h=1.0,
+        r5h=r5h,
+        r7d=r7d,
+        s5h="rejected",
+        s7d="allowed",
+        scoped7d=[],
+        usable=False,
+        score=0.0,
     )
     assert commands._usage_other_line(acc, countdown=True) == (
-        f"`M2` ❌ 剩 47% · {when(r7d)} 重置 (5小时43分后)"
-        f" · 5 小时剩 0% · ⛔ 已撞墙 · {when(r5h)} 重置 (53分钟后)")
+        f"`M2` ❌ 剩 47% · {when(r7d)} 重置 (5小时43分后) · 5 小时剩 0% · ⛔ 已撞墙 · {when(r5h)} 重置 (53分钟后)"
+    )
 
     # 撞的是周额度：⛔ 跟在周额度后面，不挂到 5 小时那段
     acc.u7d, acc.s7d, acc.u5h, acc.s5h = 1.0, "rejected", 0.2, "allowed"
     assert commands._usage_other_line(acc) == (
-        f"`M2` ❌ 剩 0% · ⛔ 已撞墙 · {when(r7d)} 重置 · 5 小时剩 80% · {when(r5h)} 重置")
+        f"`M2` ❌ 剩 0% · ⛔ 已撞墙 · {when(r7d)} 重置 · 5 小时剩 80% · {when(r5h)} 重置"
+    )
 
 
 def test_env_token_usage_compact_matches_template(monkeypatch):
@@ -100,11 +120,15 @@ def test_env_token_usage_compact_matches_template(monkeypatch):
     monkeypatch.setattr(account_switcher, "probe_env_tokens", lambda: accounts)
     monkeypatch.setattr(account_switcher, "evaluate", lambda a, active, **k: None)
     monkeypatch.setattr(account_switcher, "switch_on_limit_enabled", lambda: True)
-    monkeypatch.setattr(commands, "_account_switch_buttons", lambda chat_id, for_usage=False: [
-        {"text": "● token1", "value": {"action": "switch_usage", "name": "token1", "cid": chat_id}},
-        {"text": "token2", "value": {"action": "switch_usage", "name": "token2", "cid": chat_id}},
-        {"text": "🔄 刷新", "value": {"action": "run_cmd", "cmd": "/usage", "cid": chat_id}},
-    ])
+    monkeypatch.setattr(
+        commands,
+        "_account_switch_buttons",
+        lambda chat_id, for_usage=False: [
+            {"text": "● token1", "value": {"action": "switch_usage", "name": "token1", "cid": chat_id}},
+            {"text": "token2", "value": {"action": "switch_usage", "name": "token2", "cid": chat_id}},
+            {"text": "🔄 刷新", "value": {"action": "run_cmd", "cmd": "/usage", "cid": chat_id}},
+        ],
+    )
 
     out = commands._get_env_token_usage("oc_chat", compact=True)
     lines = out["text"].split("\n")
@@ -124,12 +148,18 @@ def test_env_token_usage_compact_matches_template(monkeypatch):
 
 # ── 精简版服务器状态 ──────────────────────────────────────────
 
+
 def _snap():
-    gb = 1024 ** 3
+    gb = 1024**3
     return {
-        "host": "spxpay-staging", "os": "Ubuntu", "cores": 8, "uptime": 3600 * 30,
+        "host": "spxpay-staging",
+        "os": "Ubuntu",
+        "cores": 8,
+        "uptime": 3600 * 30,
         "now": datetime(2026, 11, 4, 11, 0, 0, tzinfo=server_stats._TZ),
-        "cpu": 87.0, "load": (18.81, 9.45, 5.69), "psi_io": {"some": 0.7},
+        "cpu": 87.0,
+        "load": (18.81, 9.45, 5.69),
+        "psi_io": {"some": 0.7},
         "mem": {"MemTotal": 32 * gb, "MemAvailable": 23 * gb, "SwapTotal": 8 * gb, "SwapFree": 7 * gb},
         "psi_mem": {"some": 0.0, "full": 0.0},
         "cgroup": {"unit": "cc-lark.service", "current": 17 * gb, "max": 26 * gb, "peak": 18 * gb, "oom_kill": 0},
@@ -163,8 +193,18 @@ def test_server_compact_only_keeps_template_lines():
     ]
 
     full = server_stats.render(_snap())
-    for kept in ("spxpay-staging", "IO 等待", "Swap", "内存压力", "cc-lark.service", "/boot",
-                 "已用", "内存前 5", "CPU 前 5", "满载≈8"):
+    for kept in (
+        "spxpay-staging",
+        "IO 等待",
+        "Swap",
+        "内存压力",
+        "cc-lark.service",
+        "/boot",
+        "已用",
+        "内存前 5",
+        "CPU 前 5",
+        "满载≈8",
+    ):
         assert kept in full, kept
 
 
@@ -183,10 +223,12 @@ def test_get_report_compact_switch(monkeypatch):
 
 # ── /all 命令 ────────────────────────────────────────────────
 
+
 def test_all_combines_usage_and_server(monkeypatch):
     calls = []
-    monkeypatch.setattr(commands, "_get_usage", lambda chat_id, compact=False: (
-        calls.append(compact) or _usage_reply(chat_id)))
+    monkeypatch.setattr(
+        commands, "_get_usage", lambda chat_id, compact=False: calls.append(compact) or _usage_reply(chat_id)
+    )
     monkeypatch.setattr(server_stats, "get_report", lambda compact=False: f"🖥️ server compact={compact}")
 
     out = asyncio.run(commands.handle_command("all", "", "ou_user", "oc_chat", _Store()))
@@ -204,8 +246,11 @@ def test_all_combines_usage_and_server(monkeypatch):
 
 def test_all_switch_then_rerender(monkeypatch):
     switched = []
-    monkeypatch.setattr(commands, "_switch_claude_account", lambda name: (
-        switched.append(name) or f"✅ 已切换到 token `{name}`。\n新启动的任务会使用它"))
+    monkeypatch.setattr(
+        commands,
+        "_switch_claude_account",
+        lambda name: switched.append(name) or f"✅ 已切换到 token `{name}`。\n新启动的任务会使用它",
+    )
     monkeypatch.setattr(commands, "_get_usage", lambda chat_id, compact=False: _usage_reply(chat_id))
     monkeypatch.setattr(server_stats, "get_report", lambda compact=False: "server")
 
@@ -233,9 +278,10 @@ def test_all_switch_routes_agy(monkeypatch):
 
     async def fake_usage(cmd, args, user_id, chat_id, store, bot=None):
         assert cmd == "usage"
-        return {"text": "📈 **Antigravity CLI 用量**", "buttons": [
-            {"text": "acct", "value": {"action": "switch_usage", "name": "acct", "cid": chat_id}},
-        ]}
+        return {
+            "text": "📈 **Antigravity CLI 用量**",
+            "buttons": [{"text": "acct", "value": {"action": "switch_usage", "name": "acct", "cid": chat_id}}],
+        }
 
     real = commands.handle_command
 
@@ -272,6 +318,7 @@ def test_all_registration_and_toast():
 
 # ── 飞书卡片排版 ──────────────────────────────────────────────
 
+
 def _client_capturing_patches(monkeypatch):
     sent = []
 
@@ -290,9 +337,16 @@ def _client_capturing_patches(monkeypatch):
 def test_card_layout_corner_title_buttons_then_after(monkeypatch):
     client, sent = _client_capturing_patches(monkeypatch)
     buttons = [{"text": "🔄 刷新", "value": {"action": "run_cmd", "cmd": "/all", "_cc_uid": "ou_user"}}]
-    asyncio.run(client.update_card_with_buttons(
-        "om_card", "📊 **Claude 用量**\n\n剩余 **43%**", buttons, flow=True,
-        corner="11-04 11:00:00 刷新", after="🖥️ **服务器状态**"))
+    asyncio.run(
+        client.update_card_with_buttons(
+            "om_card",
+            "📊 **Claude 用量**\n\n剩余 **43%**",
+            buttons,
+            flow=True,
+            corner="11-04 11:00:00 刷新",
+            after="🖥️ **服务器状态**",
+        )
+    )
 
     els = sent[-1]["body"]["elements"]
     head = els[0]
@@ -318,6 +372,7 @@ def test_card_layout_unchanged_without_extras(monkeypatch):
 
 # ── 全局默认模型（2026-11-15 用户要的；私聊里改的是全局）──────────────
 
+
 class _ModelStore(_Store):
     def __init__(self, model, runner="claude"):
         super().__init__(runner)
@@ -332,9 +387,14 @@ class _ModelStore(_Store):
 
 
 def _bot(name, runner="claude", model="opus[1m]", admins=("ou_admin",)):
-    profile = SimpleNamespace(name=name, runner=runner, default_model=model,
-                              admin_open_ids=set(admins),
-                              chat_default_model={}, chat_default_effort={})
+    profile = SimpleNamespace(
+        name=name,
+        runner=runner,
+        default_model=model,
+        admin_open_ids=set(admins),
+        chat_default_model={},
+        chat_default_effort={},
+    )
     return SimpleNamespace(profile=profile, store=_ModelStore(model, runner))
 
 
@@ -392,6 +452,7 @@ def test_all_model_switches_every_claude_bot_and_persists(monkeypatch, tmp_path)
     assert "GROK_DEFAULT_MODEL=gemini-4-argon" in lines
     assert "GROK_DEFAULT_MODEL=fable[1m]" not in lines
     import os
+
     assert os.environ["MAIN_DEFAULT_MODEL"] == "fable[1m]"
     # 成功不写，● 跟着换
     assert out["text"].split("\n")[2].startswith("剩余")
@@ -436,6 +497,7 @@ def test_all_model_toast():
 
 def test_session_store_set_default_model_applies_to_sessions_without_override(tmp_path, monkeypatch):
     import session_store
+
     monkeypatch.setattr(session_store, "SESSIONS_DIR", str(tmp_path))
     monkeypatch.setattr(session_store, "_sessions_file_for", lambda p: str(tmp_path / f"s-{p}.json"))
     store = session_store.SessionStore(profile="t", default_model="opus[1m]", default_runner="claude")
@@ -452,12 +514,27 @@ def test_card_groups_buttons_under_label(monkeypatch):
     buttons = [
         {"text": "● token1", "value": {"action": "run_cmd", "cmd": "/all switch token1", "_cc_uid": "ou_user"}},
         {"text": "🔄 刷新", "value": {"action": "run_cmd", "cmd": "/all", "_cc_uid": "ou_user"}},
-        {"text": "Fable", "group": "**全局默认模型**", "value": {"action": "run_cmd", "cmd": "/all model fable", "_cc_uid": "ou_user"}},
-        {"text": "● Opus", "group": "**全局默认模型**", "value": {"action": "run_cmd", "cmd": "/all model opus", "_cc_uid": "ou_user"}},
+        {
+            "text": "Fable",
+            "group": "**全局默认模型**",
+            "value": {"action": "run_cmd", "cmd": "/all model fable", "_cc_uid": "ou_user"},
+        },
+        {
+            "text": "● Opus",
+            "group": "**全局默认模型**",
+            "value": {"action": "run_cmd", "cmd": "/all model opus", "_cc_uid": "ou_user"},
+        },
     ]
-    asyncio.run(client.update_card_with_buttons(
-        "om_card", "📊 **Claude 用量**\n\n剩余", buttons, flow=True,
-        corner="11-15 22:30:00 刷新", after="🖥️ **服务器状态**"))
+    asyncio.run(
+        client.update_card_with_buttons(
+            "om_card",
+            "📊 **Claude 用量**\n\n剩余",
+            buttons,
+            flow=True,
+            corner="11-15 22:30:00 刷新",
+            after="🖥️ **服务器状态**",
+        )
+    )
     els = sent[-1]["body"]["elements"]
     tags = [e["tag"] for e in els]
     assert tags == ["column_set", "markdown", "column_set", "markdown", "column_set", "markdown"]
@@ -469,6 +546,7 @@ def test_card_groups_buttons_under_label(monkeypatch):
 
 
 # ── 全局默认推理强度（2026-11-15 用户要的）──────────────────────────
+
 
 def _effort_buttons(out):
     return [b for b in out["buttons"] if b["value"]["cmd"].startswith(commands.ALL_EFFORT_PREFIX)]
@@ -505,6 +583,7 @@ def test_all_effort_hidden_for_non_admin(monkeypatch, tmp_path):
 
 def test_all_effort_sets_env_and_persists(monkeypatch, tmp_path):
     import os
+
     main = _bot("main")
     env = _model_env(monkeypatch, tmp_path, [main])
     env.write_text(env.read_text() + "CLAUDE_EFFORT=xhigh\n")
@@ -524,6 +603,7 @@ def test_all_effort_sets_env_and_persists(monkeypatch, tmp_path):
 
 def test_all_effort_refused_and_unknown(monkeypatch, tmp_path):
     import os
+
     main = _bot("main")
     env = _model_env(monkeypatch, tmp_path, [main])
     monkeypatch.setenv("CLAUDE_EFFORT", "xhigh")
@@ -553,21 +633,32 @@ def test_all_effort_toast():
 
 # ── codex runner 的 /all：只剩账号 + 切换（用户 2026-12-17「简单点」）──────────
 
+
 def _codex_rows():
     now = int(time.time())
     return [
-        {"name": "cactrinh383", "active": False, "email": "c@x.com",
-         "usage": {"ok": True, "used": 60.0, "reset_at": now + 3 * 86400 + 3600}},
-        {"name": "gulibowa", "active": True, "email": "g@x.com",
-         "usage": {"ok": True, "used": 5.0, "reset_at": now + 6 * 86400 + 13 * 3600 + 60}},
+        {
+            "name": "cactrinh383",
+            "active": False,
+            "email": "c@x.com",
+            "usage": {"ok": True, "used": 60.0, "reset_at": now + 3 * 86400 + 3600},
+        },
+        {
+            "name": "gulibowa",
+            "active": True,
+            "email": "g@x.com",
+            "usage": {"ok": True, "used": 5.0, "reset_at": now + 6 * 86400 + 13 * 3600 + 60},
+        },
     ]
 
 
 def test_all_codex_only_lists_accounts_and_switch_buttons(monkeypatch):
     import codex_account_switcher as cas
+
     monkeypatch.setattr(cas, "list_accounts_summary", lambda with_usage=False: _codex_rows())
-    monkeypatch.setattr(server_stats, "get_report",
-                        lambda compact=False: (_ for _ in ()).throw(AssertionError("不该查服务器")))
+    monkeypatch.setattr(
+        server_stats, "get_report", lambda compact=False: (_ for _ in ()).throw(AssertionError("不该查服务器"))
+    )
 
     out = asyncio.run(commands.handle_command("all", "", "ou_user", "oc_chat", _Store("codex")))
 
@@ -579,28 +670,35 @@ def test_all_codex_only_lists_accounts_and_switch_buttons(monkeypatch):
     assert "after" not in out
     assert out["corner"].endswith(" 刷新")
     assert [b["text"] for b in out["buttons"]] == ["cactrinh383", "● gulibowa", "🔄 刷新"]
-    assert [b["value"]["cmd"] for b in out["buttons"]] == [
-        "/all switch cactrinh383", "/all switch gulibowa", "/all"]
+    assert [b["value"]["cmd"] for b in out["buttons"]] == ["/all switch cactrinh383", "/all switch gulibowa", "/all"]
 
 
 def test_all_codex_switch_then_rerender(monkeypatch):
     import codex_account_switcher as cas
+
     switched = []
     monkeypatch.setattr(commands, "_switch_codex_account", lambda name: switched.append(name) or "✅ ok")
     monkeypatch.setattr(cas, "list_accounts_summary", lambda with_usage=False: _codex_rows())
 
-    out = asyncio.run(commands.handle_command("all", "switch cactrinh383", "ou_user", "oc_chat",
-                                              _Store("codex")))
+    out = asyncio.run(commands.handle_command("all", "switch cactrinh383", "ou_user", "oc_chat", _Store("codex")))
     assert switched == ["cactrinh383"]
     assert out["text"].startswith("📊 **Codex 账号**\n\n`cactrinh383`")  # 成功不加行
 
 
 def test_codex_left_line_tighter_window_and_errors():
     now = int(time.time())
-    row = {"name": "a", "active": False, "usage": {
-        "ok": True, "used": 10.0, "reset_at": now + 3600,
-        "secondary_used": 80.0, "secondary_reset_at": now + 2 * 86400 + 60,
-        "limit_reached": False}}
+    row = {
+        "name": "a",
+        "active": False,
+        "usage": {
+            "ok": True,
+            "used": 10.0,
+            "reset_at": now + 3600,
+            "secondary_used": 80.0,
+            "secondary_reset_at": now + 2 * 86400 + 60,
+            "limit_reached": False,
+        },
+    }
     line = commands._codex_left_line(row)
     assert "剩 **20%**" in line and line.endswith("(2天0小时后)")
     walled = {"name": "b", "active": True, "usage": {"ok": True, "used": 100.0, "limit_reached": True}}

@@ -8,8 +8,7 @@ import task_results
 
 
 def test_owner_and_terminal_idempotency():
-    task_results.begin(thread_id="omt_1", profile="spx", user_id="ou_owner",
-                       title="sample", chat_id="oc_child")
+    task_results.begin(thread_id="omt_1", profile="spx", user_id="ou_owner", title="sample", chat_id="oc_child")
     with pytest.raises(PermissionError):
         task_results.get("omt_1", profile="regtank", user_id="ou_owner")
     with pytest.raises(PermissionError):
@@ -27,29 +26,45 @@ def test_missing_record_does_not_claim_completion():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("outcome,status,text", [
-    ((True, "done"), "completed", "done"),
-    ((False, "failed reason"), "failed", "failed reason"),
-    (RuntimeError("crash"), "failed", "RuntimeError: crash"),
-    ("cancel", "cancelled", "子任务已取消"),
-])
+@pytest.mark.parametrize(
+    "outcome,status,text",
+    [
+        ((True, "done"), "completed", "done"),
+        ((False, "failed reason"), "failed", "failed reason"),
+        (RuntimeError("crash"), "failed", "RuntimeError: crash"),
+        ("cancel", "cancelled", "子任务已取消"),
+    ],
+)
 async def test_dispatch_callback_without_parent_notifications(monkeypatch, outcome, status, text):
     import dispatcher
-    bot = NS(profile=NS(name="spx", runner="claude", dispatch_model="",
-                         default_cwd="/tmp", default_model="",),
-             feishu=NS(send_post_to_chat=AsyncMock(return_value="om_test"),
-                       get_message_thread_id=AsyncMock(return_value="omt_result")))
+
+    bot = NS(
+        profile=NS(name="spx", runner="claude", dispatch_model="", default_cwd="/tmp", default_model=""),
+        feishu=NS(
+            send_post_to_chat=AsyncMock(return_value="om_test"),
+            get_message_thread_id=AsyncMock(return_value="omt_result"),
+        ),
+    )
+
     async def spawn(*args, **kwargs):
         if outcome == "cancel":
             raise asyncio.CancelledError()
         if isinstance(outcome, Exception):
             raise outcome
         return outcome
+
     monkeypatch.setattr(dispatcher, "handle_spawn", spawn)
     monkeypatch.setattr(dispatcher, "_dispatch_safe_reply", AsyncMock())
     monkeypatch.setattr(dispatcher, "_DISPATCH_CHILDREN", {})
-    r = await dispatcher.dispatch_task(bot, user_id="ou_owner", group_chat_id="oc_child",
-                                      title="sample", prompt="sample", parent_thread="", parent_anchor="")
+    r = await dispatcher.dispatch_task(
+        bot,
+        user_id="ou_owner",
+        group_chat_id="oc_child",
+        title="sample",
+        prompt="sample",
+        parent_thread="",
+        parent_anchor="",
+    )
     assert r["ok"]
     # The completion is written by the actual dispatcher future callback.
     for _ in range(4):
@@ -61,6 +76,7 @@ async def test_dispatch_callback_without_parent_notifications(monkeypatch, outco
 
 def test_mcp_result_is_structured_and_owner_checked(monkeypatch):
     import cc_mcp_server
+
     task_results.begin(thread_id="omt_private", profile="spx", user_id="ou_a", title="x", chat_id="oc_x")
     monkeypatch.setenv("CC_LARK_PROFILE", "spx")
     monkeypatch.setenv("CC_LARK_USER_ID", "ou_a")
@@ -72,6 +88,7 @@ def test_mcp_result_is_structured_and_owner_checked(monkeypatch):
 
 def test_finish_keeps_long_results_and_flags_truncation(tmp_path, monkeypatch):
     import task_results as tr
+
     monkeypatch.setattr(tr, "_path", lambda tid: tmp_path / f"{tid}.json")
     tr.begin(thread_id="t1", profile="p", user_id="u", title="x", chat_id="c")
     tr.finish("t1", ok=True, text="a" * 9000 + "结论：还没上线")
@@ -87,6 +104,7 @@ def test_finish_keeps_long_results_and_flags_truncation(tmp_path, monkeypatch):
 
 def test_wave_inline_keeps_tail_conclusion():
     import dispatcher
+
     text = "过程" * 6000 + "检查通过，但还没上线"
     body, cut = dispatcher._clip_head_tail(text, dispatcher._wave_inline_budget(3), "omt_x")
     assert cut == len(text)

@@ -30,9 +30,10 @@ def _b64(d: dict) -> str:
 
 
 def make_blob(email: str, account_id: str, plan: str = "pro", tag: str = "1") -> dict:
-    id_claims = {"email": email,
-                 "https://api.openai.com/auth": {"chatgpt_plan_type": plan,
-                                                 "chatgpt_account_id": account_id}}
+    id_claims = {
+        "email": email,
+        "https://api.openai.com/auth": {"chatgpt_plan_type": plan, "chatgpt_account_id": account_id},
+    }
     access_claims = {"exp": int(time.time()) + 86400}
     return {
         "auth_mode": "chatgpt",
@@ -170,12 +171,24 @@ def test_nothing_leaks_tokens(home, monkeypatch):
     cas.save_current_account("alice")
     write_auth(home, make_blob("bob@example.com", "acc-b"))
     cas.save_current_account("bob")
-    monkeypatch.setattr(cas, "fetch_usage", lambda blob, timeout=8.0: {
-        "ok": True, "plan": "pro", "used": 42.0, "reset_at": int(time.time()) + 3600,
-        "window_secs": 604800, "limit_reached": False})
-    outputs = [cas.render_accounts_text(), cas.use_account("alice")[1],
-               commands._get_codex_switch_picker("oc_x")["text"],
-               json.dumps(commands._get_codex_accounts("oc_x"), ensure_ascii=False)]
+    monkeypatch.setattr(
+        cas,
+        "fetch_usage",
+        lambda blob, timeout=8.0: {
+            "ok": True,
+            "plan": "pro",
+            "used": 42.0,
+            "reset_at": int(time.time()) + 3600,
+            "window_secs": 604800,
+            "limit_reached": False,
+        },
+    )
+    outputs = [
+        cas.render_accounts_text(),
+        cas.use_account("alice")[1],
+        commands._get_codex_switch_picker("oc_x")["text"],
+        json.dumps(commands._get_codex_accounts("oc_x"), ensure_ascii=False),
+    ]
     for out in outputs:
         assert "SECRET" not in out, out
         assert "alice@example.com" not in out and "bob@example.com" not in out
@@ -211,12 +224,18 @@ def test_fetch_usage_parses_and_sends_headers(monkeypatch):
 
     def fake_urlopen(req, timeout=0):
         seen["headers"] = {k.lower(): v for k, v in req.header_items()}
-        return _Resp({"plan_type": "pro", "rate_limit": {
-            "allowed": True, "limit_reached": False,
-            "primary_window": {"used_percent": 56, "limit_window_seconds": 604800,
-                               "reset_at": 1797895454},
-            "secondary_window": None},
-            "rate_limit_reset_credits": {"available_count": 1}})
+        return _Resp(
+            {
+                "plan_type": "pro",
+                "rate_limit": {
+                    "allowed": True,
+                    "limit_reached": False,
+                    "primary_window": {"used_percent": 56, "limit_window_seconds": 604800, "reset_at": 1797895454},
+                    "secondary_window": None,
+                },
+                "rate_limit_reset_credits": {"available_count": 1},
+            }
+        )
 
     monkeypatch.setattr(cas.urllib.request, "urlopen", fake_urlopen)
     blob = make_blob("a@x.com", "acc-a")
@@ -256,8 +275,15 @@ def _usage_by_account(usage: dict):
         u = usage[name]
         if u is None:
             return {"ok": False, "error": "token 已过期", "expired": True}
-        return {"ok": True, "plan": "pro", "used": float(u), "reset_at": int(time.time()) + 86400,
-                "window_secs": 604800, "limit_reached": u >= 100}
+        return {
+            "ok": True,
+            "plan": "pro",
+            "used": float(u),
+            "reset_at": int(time.time()) + 86400,
+            "window_secs": 604800,
+            "limit_reached": u >= 100,
+        }
+
     return fake
 
 
@@ -325,7 +351,8 @@ def _fake_codex(tmp_path, blob: dict) -> str:
     blob_file = tmp_path / "newblob.json"
     blob_file.write_text(json.dumps(blob))
     script = tmp_path / "fake-codex"
-    script.write_text(textwrap.dedent(f"""\
+    script.write_text(
+        textwrap.dedent(f"""\
         #!/bin/sh
         [ "$1 $2" = "login --device-auth" ] || exit 9
         printf 'Follow these steps\\n1. Open this link\\n   \\033[94mhttps://auth.openai.com/codex/device\\033[0m\\n'
@@ -333,7 +360,8 @@ def _fake_codex(tmp_path, blob: dict) -> str:
         while [ ! -f "{tmp_path}/go" ]; do sleep 0.05; done
         cp "{blob_file}" "$CODEX_HOME/auth.json"
         exit 0
-        """))
+        """)
+    )
     os.chmod(script, 0o755)
     return str(script)
 
@@ -351,7 +379,9 @@ def test_device_login_saves_new_snapshot_without_touching_auth(home, tmp_path, m
     write_auth(home, make_blob("alice@example.com", "acc-a"))
     assert cas.save_current_account("alice")[0]
     before = (home / "auth.json").read_bytes()
-    monkeypatch.setattr(cas, "_codex_bin", lambda: _fake_codex(tmp_path, make_blob("dave@example.com", "acc-d", plan="plus")))
+    monkeypatch.setattr(
+        cas, "_codex_bin", lambda: _fake_codex(tmp_path, make_blob("dave@example.com", "acc-d", plan="plus"))
+    )
     done = []
 
     ok, info = cas.start_device_login("", "ou_u", done.append)
@@ -407,6 +437,7 @@ def _bot(admins=("ou_admin",)):
 @pytest.fixture()
 def no_acl_reload(monkeypatch):
     import user_acl
+
     monkeypatch.setattr(user_acl, "refresh", lambda _p: None)
 
 
@@ -459,19 +490,23 @@ async def test_usage_card_has_codex_switch_buttons(home, monkeypatch):
     monkeypatch.setattr(commands, "_format_context_line", lambda *a, **k: "上下文：1k")
     reply = await commands.handle_command("usage", "", "ou", "oc_chat", _Store())
     actions = [(b["value"]["action"], b["value"].get("name") or b["value"].get("cmd")) for b in reply["buttons"]]
-    assert actions == [("switch_usage", "alice"), ("switch_usage", "bob"),
-                       ("run_cmd", "/accounts"), ("run_cmd", "/usage")]
+    assert actions == [
+        ("switch_usage", "alice"),
+        ("switch_usage", "bob"),
+        ("run_cmd", "/accounts"),
+        ("run_cmd", "/usage"),
+    ]
     assert "bob@example.com" not in reply["text"] and "`bob`" in reply["text"]
 
 
 @pytest.mark.asyncio
 async def test_switch_usage_button_under_codex_runner(home, monkeypatch, no_acl_reload):
     import dispatcher
+
     monkeypatch.setattr(commands, "_switch_claude_account", lambda _n: pytest.fail("codex 不该动 Claude"))
     monkeypatch.setattr(commands, "_get_usage", lambda *_a, **_k: pytest.fail("codex 不该渲染 Claude /usage"))
     switched = []
-    monkeypatch.setattr(commands, "_switch_codex_account",
-                        lambda n: switched.append(n) or f"✅ codex 账号已切换：{n}")
+    monkeypatch.setattr(commands, "_switch_codex_account", lambda n: switched.append(n) or f"✅ codex 账号已切换：{n}")
 
     async def fake_usage(*_a, **_k):
         return {"text": "📊 **Codex 用量**", "buttons": []}
@@ -508,12 +543,12 @@ async def test_add_command_returns_link_card(home, tmp_path, monkeypatch, no_acl
 
 def test_quota_watcher_rebaselines_on_account_switch(home, monkeypatch):
     import codex_quota_watcher as cqw
+
     holder = {"state": {}}
     monkeypatch.setattr(cqw, "_load_state", lambda: dict(holder["state"]))
     monkeypatch.setattr(cqw, "_save_state", lambda s: holder.__setitem__("state", s))
     sent = []
-    snap = lambda used: {"primary": {"usedPercent": used, "windowDurationMins": 10080,
-                                     "resetsAt": 1797895454}}
+    snap = lambda used: {"primary": {"usedPercent": used, "windowDurationMins": 10080, "resetsAt": 1797895454}}
     write_auth(home, make_blob("alice@example.com", "acc-a"))
     cqw._process_snapshot(snap(100), sent.append)
     write_auth(home, make_blob("bob@example.com", "acc-b"))
@@ -528,6 +563,7 @@ def test_quota_watcher_rebaselines_on_account_switch(home, monkeypatch):
 @pytest.mark.asyncio
 async def test_agent_runner_tags_codex_errors_with_run_account(home, monkeypatch):
     import agent_runner
+
     write_auth(home, make_blob("alice@example.com", "acc-a"))
     cas.save_current_account("alice")
 
@@ -539,8 +575,13 @@ async def test_agent_runner_tags_codex_errors_with_run_account(home, monkeypatch
     monkeypatch.setattr(agent_runner, "run_codex", boom)
     monkeypatch.setattr(agent_runner, "_with_claude_context", lambda *a, **k: "")
     profile = SimpleNamespace(
-        name="larkgpt", runner="codex", codex_bin=None, codex_sandbox_mode=None,
-        codex_approval_policy=None, codex_dangerous_bypass=0, codex_idle_timeout_sec=600,
+        name="larkgpt",
+        runner="codex",
+        codex_bin=None,
+        codex_sandbox_mode=None,
+        codex_approval_policy=None,
+        codex_dangerous_bypass=0,
+        codex_idle_timeout_sec=600,
     )
     with pytest.raises(RuntimeError) as ei:
         await agent_runner.run_agent(profile=profile, runner="codex", message="hi")

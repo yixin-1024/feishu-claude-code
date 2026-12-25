@@ -77,7 +77,7 @@ def guard_command(root: str = "", cli_profile: str = "", chat_id: str = "") -> s
 def isolation_brief(root: str, backend: str = "") -> str:
     """贴进系统提示的隔离说明 + 工作区规范全文。claude 自己会加载 cwd 的 CLAUDE.md，只给说明。"""
     spec = ""
-    for name in (() if backend == "claude" else ("CLAUDE.md", "AGENTS.md")):
+    for name in () if backend == "claude" else ("CLAUDE.md", "AGENTS.md"):
         path = os.path.join(root, name)
         try:
             with open(path, encoding="utf-8", errors="replace") as fh:
@@ -116,12 +116,7 @@ def claude_settings(root: str = "") -> dict:
         # bot 自己设了 <PROFILE>_COMPACT_AT 的以那个为准
         "autoCompactWindow": 693_000,
         "hooks": {
-            "PreToolUse": [
-                {
-                    "matcher": ".*",
-                    "hooks": [{"type": "command", "command": guard_command(), "timeout": 15}],
-                }
-            ]
+            "PreToolUse": [{"matcher": ".*", "hooks": [{"type": "command", "command": guard_command(), "timeout": 15}]}]
         },
     }
 
@@ -180,12 +175,14 @@ def codex_system_hooks() -> dict:
             "PreToolUse": [
                 {
                     "matcher": "*",
-                    "hooks": [{
-                        "type": "command",
-                        "command": guard_command(),
-                        "timeout": 15,
-                        "statusMessage": "cc-lark 独立空间隔离检查",
-                    }],
+                    "hooks": [
+                        {
+                            "type": "command",
+                            "command": guard_command(),
+                            "timeout": 15,
+                            "statusMessage": "cc-lark 独立空间隔离检查",
+                        }
+                    ],
                 }
             ]
         }
@@ -210,8 +207,7 @@ def codex_hook_flags(extra_env: dict | None) -> tuple[list[str], list[str]]:
     root = (env.get("CC_LARK_ISOLATED_ROOT") or "").strip()
     if not root or codex_system_hook_installed():
         return [], []
-    print(f"[isolation] ⚠️ {CODEX_SYSTEM_HOOKS_PATH} 没装隔离钩子，退回会话级钩子（只有 exec 传输生效）",
-          flush=True)
+    print(f"[isolation] ⚠️ {CODEX_SYSTEM_HOOKS_PATH} 没装隔离钩子，退回会话级钩子（只有 exec 传输生效）", flush=True)
     cmd = guard_command(root, env.get("CC_LARK_CLI_PROFILE") or "", env.get("CC_LARK_CHAT_ID") or "")
     hooks = f'[{{matcher="*",hooks=[{{type="command",command={_toml_str(cmd)},timeout=15}}]}}]'
     return ["--dangerously-bypass-hook-trust"], ["-c", f"hooks.PreToolUse={hooks}"]
@@ -237,9 +233,7 @@ def agy_hooks_spec() -> dict:
     所以挂在这个 bot 的共用 HOME 里不影响它在别的群干活。"""
     return {
         "cc-lark-isolation": {
-            "PreToolUse": [
-                {"matcher": "*", "hooks": [{"type": "command", "command": guard_command(), "timeout": 15}]}
-            ]
+            "PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": guard_command(), "timeout": 15}]}]
         }
     }
 

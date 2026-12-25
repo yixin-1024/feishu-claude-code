@@ -40,8 +40,8 @@ _TICK_SEC = 15
 RefreshFn = Callable[[object, str, str], Awaitable[None]]
 
 _lock = threading.Lock()
-_last: dict[str, float] = {}   # message_id → 上次发出 / 尝试刷新的时间
-_fails: dict[str, int] = {}    # message_id → 连续失败轮数
+_last: dict[str, float] = {}  # message_id → 上次发出 / 尝试刷新的时间
+_fails: dict[str, int] = {}  # message_id → 连续失败轮数
 
 
 def interval_sec() -> int:
@@ -88,8 +88,7 @@ def _load() -> dict[str, dict]:
         return {}
     if not isinstance(data, dict):
         return {}
-    return {k: v for k, v in data.items()
-            if ":" in k and isinstance(v, dict) and v.get("message_id")}
+    return {k: v for k, v in data.items() if ":" in k and isinstance(v, dict) and v.get("message_id")}
 
 
 def _save(data: dict[str, dict]) -> None:
@@ -169,8 +168,12 @@ async def refresh_due(bots: dict, refresh: RefreshFn, *, now: float | None = Non
             if n >= MAX_FAILS:
                 _drop(key, message_id, f"连续 {n} 轮刷新失败（{type(e).__name__}: {e}）")
             elif n == 1:
-                log(profile_name, "autorefresh", "warn",
-                    f"/all 卡 {message_id} 自动刷新失败，下一轮再试: {type(e).__name__}: {e}")
+                log(
+                    profile_name,
+                    "autorefresh",
+                    "warn",
+                    f"/all 卡 {message_id} 自动刷新失败，下一轮再试: {type(e).__name__}: {e}",
+                )
             continue
         _fails.pop(message_id, None)
         done += 1

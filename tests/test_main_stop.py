@@ -19,8 +19,7 @@ def _bot() -> BotInstance:
     """构造一个不真正连 Lark 的 BotInstance（绕开 __init__）。"""
     bot = BotInstance.__new__(BotInstance)
     bot.profile = Profile(
-        name="test", app_id="cli_x", app_secret="s",
-        platform="lark", domain="open.larksuite.com", default_cwd="/tmp",
+        name="test", app_id="cli_x", app_secret="s", platform="lark", domain="open.larksuite.com", default_cwd="/tmp"
     )
     bot.feishu = mock.AsyncMock()
     bot.active_runs = mock.MagicMock()
@@ -116,13 +115,13 @@ async def test_heartbeat_does_not_overwrite_error_card_on_watchdog_kill():
         # 关键：err patch 的 await 期间，心跳能从 sleep 醒过来再 push 一次。
         card_history.append(content)
         if "❌" in content:
-            await asyncio.sleep(2.5)   # error patch 故意慢，让心跳有窗口插队
+            await asyncio.sleep(2.5)  # error patch 故意慢，让心跳有窗口插队
         else:
             await asyncio.sleep(0.05)  # 心跳 push 快返回
 
     bot = _bot()
-    bot.feishu.update_card = fake_update_card          # 心跳「进行中」push 走这里
-    bot.feishu.update_card_final = fake_update_card     # 终态 ❌ 收尾写走这里
+    bot.feishu.update_card = fake_update_card  # 心跳「进行中」push 走这里
+    bot.feishu.update_card_final = fake_update_card  # 终态 ❌ 收尾写走这里
     bot.feishu.update_card_with_buttons = mock.AsyncMock()
     bot.feishu.reply_text = mock.AsyncMock()
     bot.feishu.reply_card = mock.AsyncMock(return_value="card_id_1")
@@ -131,8 +130,9 @@ async def test_heartbeat_does_not_overwrite_error_card_on_watchdog_kill():
     active_run.card_update_lock = asyncio.Lock()
     bot.active_runs.start_run.return_value = active_run
 
-    session = mock.Mock(session_id=None, model="claude-opus-4-7[1m]", cwd="/tmp",
-                       permission_mode="bypassPermissions", runner="claude")
+    session = mock.Mock(
+        session_id=None, model="claude-opus-4-7[1m]", cwd="/tmp", permission_mode="bypassPermissions", runner="claude"
+    )
 
     async def fake_run_agent(**kwargs):
         # 让心跳跑几轮再抛 watchdog 异常
@@ -142,8 +142,12 @@ async def test_heartbeat_does_not_overwrite_error_card_on_watchdog_kill():
     with mock.patch.object(dispatcher, "run_agent", fake_run_agent):
         await dispatcher._run_and_display(
             bot,
-            user_id="u1", chat_id="c1", is_group=True,
-            text="hi", card_msg_id="card_id_1", session=session,
+            user_id="u1",
+            chat_id="c1",
+            is_group=True,
+            text="hi",
+            card_msg_id="card_id_1",
+            session=session,
             notify_msg_id="msg_orig",
         )
 

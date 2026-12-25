@@ -29,8 +29,10 @@ def _simulate(events):
     for name, inp in events:
         line = _format_tool(name, inp)
         ident = _tool_identity(name, inp)
-        if tool_idents and tool_idents[-1][0] == name.lower() and (
-            not tool_idents[-1][1] or tool_idents[-1][1] == ident
+        if (
+            tool_idents
+            and tool_idents[-1][0] == name.lower()
+            and (not tool_idents[-1][1] or tool_idents[-1][1] == ident)
         ):
             tool_history[-1] = line
             tool_idents[-1] = (name.lower(), ident)
@@ -45,15 +47,9 @@ def test_agy_tools_show_real_arguments():
     assert _format_tool("run_command", {"CommandLine": "npm test -- --watch=false"}) == (
         "🔧 **执行命令：** `npm test -- --watch=false`"
     )
-    assert _format_tool("view_file", {"AbsolutePath": "/tmp/x/app.tsx"}) == (
-        "📄 **读取：** `/tmp/x/app.tsx`"
-    )
-    assert _format_tool("write_to_file", {"TargetFile": "/tmp/x/out.txt"}) == (
-        "✏️ **写入：** `/tmp/x/out.txt`"
-    )
-    assert _format_tool("replace_file_content", {"TargetFile": "/tmp/x/a.py"}) == (
-        "✂️ **编辑：** `/tmp/x/a.py`"
-    )
+    assert _format_tool("view_file", {"AbsolutePath": "/tmp/x/app.tsx"}) == ("📄 **读取：** `/tmp/x/app.tsx`")
+    assert _format_tool("write_to_file", {"TargetFile": "/tmp/x/out.txt"}) == ("✏️ **写入：** `/tmp/x/out.txt`")
+    assert _format_tool("replace_file_content", {"TargetFile": "/tmp/x/a.py"}) == ("✂️ **编辑：** `/tmp/x/a.py`")
     assert _format_tool("list_dir", {"DirectoryPath": "/tmp/x"}) == "📁 **列目录：** `/tmp/x`"
     grep = _format_tool("grep_search", {"Query": "TODO", "SearchPath": "/tmp/x"})
     assert "`TODO`" in grep and "/tmp/x" in grep
@@ -69,9 +65,7 @@ def test_completion_state_marks_line():
 
 def test_unknown_tool_still_shows_primary_arg():
     """没映射的工具也别只剩名字——兜底把主参数带出来。"""
-    assert _format_tool("some_new_tool", {"Query": "找点东西"}) == (
-        "⚙️ **some_new_tool** `找点东西`"
-    )
+    assert _format_tool("some_new_tool", {"Query": "找点东西"}) == ("⚙️ **some_new_tool** `找点东西`")
     assert _format_tool("no_arg_tool", {}) == "⚙️ **no_arg_tool**"
 
 
@@ -83,10 +77,9 @@ def test_claude_two_phase_report_overwrites_placeholder():
 
 def test_bash_start_then_completed_collapses():
     """同一条命令的开始→完成也合成一行（不重复占两行）。"""
-    lines = _simulate([
-        ("Bash", {"command": "pytest -q"}),
-        ("Bash", {"command": "pytest -q", "status": "completed", "exit_code": 0}),
-    ])
+    lines = _simulate(
+        [("Bash", {"command": "pytest -q"}), ("Bash", {"command": "pytest -q", "status": "completed", "exit_code": 0})]
+    )
     assert lines == ["✅ **执行命令：** `pytest -q`"]
 
 
@@ -95,14 +88,16 @@ def test_single_shot_backend_keeps_every_tool():
 
     老逻辑下这里只会剩最后 1 行 —— 这就是用户看到「总是看不到 agent 在做什么」的根因。
     """
-    lines = _simulate([
-        ("run_command", {"CommandLine": "ls -la"}),
-        ("run_command", {"CommandLine": "ls -la", "_agy_state": "DONE"}),
-        ("view_file", {"AbsolutePath": "/tmp/a.py"}),
-        ("view_file", {"AbsolutePath": "/tmp/a.py", "_agy_state": "DONE"}),
-        ("grep_search", {"Query": "TODO", "SearchPath": "/tmp"}),
-        ("run_command", {"CommandLine": "npm run build"}),
-    ])
+    lines = _simulate(
+        [
+            ("run_command", {"CommandLine": "ls -la"}),
+            ("run_command", {"CommandLine": "ls -la", "_agy_state": "DONE"}),
+            ("view_file", {"AbsolutePath": "/tmp/a.py"}),
+            ("view_file", {"AbsolutePath": "/tmp/a.py", "_agy_state": "DONE"}),
+            ("grep_search", {"Query": "TODO", "SearchPath": "/tmp"}),
+            ("run_command", {"CommandLine": "npm run build"}),
+        ]
+    )
     assert len(lines) == 4
     assert lines[0].startswith("✅") and "ls -la" in lines[0]
     assert lines[1].startswith("✅") and "/tmp/a.py" in lines[1]
@@ -143,13 +138,11 @@ def test_other_backends_arg_fields_are_covered():
     oc = _format_tool("read", {"command": "src/app.tsx", "status": "completed"})
     assert oc == "✅ **读取：** `src/app.tsx`"
     # kiro：read 工具在 operations 列表里嵌套（Image 模式与 Line 模式）
-    kiro_img = _format_tool("read", {
-        "operations": [{"mode": "Image", "image_paths": ["/tmp/feishu-image-123.jpg"]}],
-    })
+    kiro_img = _format_tool("read", {"operations": [{"mode": "Image", "image_paths": ["/tmp/feishu-image-123.jpg"]}]})
     assert kiro_img == "📄 **读取：** `/tmp/feishu-image-123.jpg`"
-    kiro_file = _format_tool("read", {
-        "operations": [{"mode": "Line", "path": os.path.expanduser("~/app.py"), "limit": 100}],
-    })
+    kiro_file = _format_tool(
+        "read", {"operations": [{"mode": "Line", "path": os.path.expanduser("~/app.py"), "limit": 100}]}
+    )
     assert kiro_file == "📄 **读取：** `~/app.py`"
     # codex：bash + status/exit_code（保留 exit 码细节）
     bad = _format_tool("bash", {"command": "pytest", "status": "completed", "exit_code": 1})
@@ -174,14 +167,15 @@ def test_empty_targets_never_render_empty_backticks():
 def test_usage_footer_separates_turn_spend_from_context():
     """上下文百分比只反映上下文；一轮里重复发请求的累计消耗单独显示。"""
     usage = {
-        "input_tokens": 5526, "output_tokens": 1,
-        "cache_read_input_tokens": 16263, "_context_window": 1_000_000,
+        "input_tokens": 5526,
+        "output_tokens": 1,
+        "cache_read_input_tokens": 16263,
+        "_context_window": 1_000_000,
         "_turn_tokens": 168656,
     }
     line = _format_usage_footer(usage, "gemini-3.8-flash")
     assert "上下文 21.8k / 1M (2.2%)" in line
     assert "本轮消耗 168.7k" in line
     # 没有累计消耗（或不超过上下文）时不画这一段，别给 claude/codex 添噪音
-    plain = _format_usage_footer(
-        {"input_tokens": 5000, "output_tokens": 100, "_context_window": 200_000}, "sonnet")
+    plain = _format_usage_footer({"input_tokens": 5000, "output_tokens": 100, "_context_window": 200_000}, "sonnet")
     assert "本轮消耗" not in plain

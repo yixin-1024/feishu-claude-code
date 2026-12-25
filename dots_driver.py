@@ -66,25 +66,29 @@ _URL_MATCH = _env("DOTS_URL_MATCH", "chatgpt.com/dots")
 _ROOM_ID = _env("DOTS_ROOM_ID")
 _DOT_NAME = _env("DOTS_NAME")
 _AFTER = _env("DOTS_AFTER")
-_FAST = max(1.0, _env_float("DOTS_POLL_SEC", 2.5))          # 豆包在忙 / 刚有动静时的轮询间隔
-_SLOW = max(_FAST, _env_float("DOTS_IDLE_POLL_SEC", 15))    # 长时间没动静时放慢，别一直刷接口
+_FAST = max(1.0, _env_float("DOTS_POLL_SEC", 2.5))  # 豆包在忙 / 刚有动静时的轮询间隔
+_SLOW = max(_FAST, _env_float("DOTS_IDLE_POLL_SEC", 15))  # 长时间没动静时放慢，别一直刷接口
 _ACTIVE_WINDOW = max(30.0, _env_float("DOTS_ACTIVE_WINDOW_SEC", 300))
-_WAKE_FILE = _env("DOTS_WAKE_FILE")                          # runner 往这里 touch 一下 = 马上进快轮询
+_WAKE_FILE = _env("DOTS_WAKE_FILE")  # runner 往这里 touch 一下 = 马上进快轮询
 _DL_DIR = _env("DOTS_DL_DIR", "/tmp/cc-dots-files")
 _DL_MAX = _env_float("DOTS_DL_MAX_BYTES", 30 * 1024 * 1024)  # Lark 文件上限 30MB
 _SEND_CONFIRM = max(5.0, _env_float("DOTS_SEND_CONFIRM_SEC", 30))
 _HOME_URL = _env("DOTS_HOME_URL", "https://chatgpt.com/dots")
-_CHROME_PROFILE = _env("DOTS_CHROME_PROFILE")                # 如 "Profile 38"；不配就用自己记下的
+_CHROME_PROFILE = _env("DOTS_CHROME_PROFILE")  # 如 "Profile 38"；不配就用自己记下的
 _OPEN_WAIT = max(10.0, _env_float("DOTS_OPEN_WAIT_SEC", 30))  # 新开的标签最多等这么久加载完
-_SETTLE = max(3.0, _env_float("DOTS_SETTLE_SEC", 20))        # 发送前最多等页面跳完这么久
+_SETTLE = max(3.0, _env_float("DOTS_SETTLE_SEC", 20))  # 发送前最多等页面跳完这么久
 
 _SID = None
 
 
 def _ev(expr, timeout=60):
     r = cdp(
-        "Runtime.evaluate", session_id=_SID, expression=expr,
-        returnByValue=True, awaitPromise=True, _response_timeout=timeout,
+        "Runtime.evaluate",
+        session_id=_SID,
+        expression=expr,
+        returnByValue=True,
+        awaitPromise=True,
+        _response_timeout=timeout,
     )
     if "exceptionDetails" in r:
         ed = r["exceptionDetails"] or {}
@@ -267,9 +271,15 @@ def _settle(timeout, need_composer=False, need_room=False):
 
 def _front_app():
     import subprocess as _sp
+
     try:
-        out = _sp.run(["/bin/sh", "-c", 'lsappinfo info -only bundleid "$(lsappinfo front)"'],
-                      capture_output=True, text=True, timeout=5, check=False).stdout
+        out = _sp.run(
+            ["/bin/sh", "-c", 'lsappinfo info -only bundleid "$(lsappinfo front)"'],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        ).stdout
     except Exception:
         return ""
     m = _re.search(r'bundleID="([^"]+)"', out or "")
@@ -314,10 +324,15 @@ def _open_with_profile(profile_dir):
     """让 Chrome 自己在指定资料里打开 Dots。open 会把 Chrome 拉到前台（-g 也拦不住，10-07
     实测），所以开完把用户原来在用的 app 切回去。"""
     import subprocess as _sp
+
     front = _front_app()
     try:
-        _sp.run(["/usr/bin/open", "-g", "-na", "Google Chrome", "--args",
-                 "--profile-directory=" + profile_dir, _HOME_URL], capture_output=True, timeout=15, check=False)
+        _sp.run(
+            ["/usr/bin/open", "-g", "-na", "Google Chrome", "--args", "--profile-directory=" + profile_dir, _HOME_URL],
+            capture_output=True,
+            timeout=15,
+            check=False,
+        )
         deadline = _time.time() + 20
         while _time.time() < deadline:
             pages = _dots_pages()
@@ -339,6 +354,7 @@ def _open_with_profile(profile_dir):
 
 def _open_tab():
     import fcntl as _fcntl
+
     memo = _memo()
     prof = _CHROME_PROFILE or memo.get("profile_dir") or ""
     _os.makedirs(_os.path.dirname(_memo_path()), exist_ok=True)
@@ -381,8 +397,13 @@ def _learn_profile_dir():
     try:
         sid = cdp("Target.attachToTarget", targetId=tid, flatten=True)["sessionId"]
         for _ in range(20):
-            r = cdp("Runtime.evaluate", session_id=sid, returnByValue=True, _response_timeout=10,
-                    expression="(document.getElementById('profile_path')||{}).innerText||''")
+            r = cdp(
+                "Runtime.evaluate",
+                session_id=sid,
+                returnByValue=True,
+                _response_timeout=10,
+                expression="(document.getElementById('profile_path')||{}).innerText||''",
+            )
             path = ((r.get("result") or {}).get("value") or "").strip().rstrip("/")
             if path:
                 _remember(profile_dir=_os.path.basename(path))
@@ -412,8 +433,14 @@ def _resolve_room():
             continue
         if _DOT_NAME and r.get("name") != _DOT_NAME and not any(m.get("name") == _DOT_NAME for m in dots):
             continue
-        cands.append((r.get("updated_at") or "", r["id"], dots[0].get("name") or r.get("name") or "Dot",
-                      {m["account_user_id"] for m in dots}))
+        cands.append(
+            (
+                r.get("updated_at") or "",
+                r["id"],
+                dots[0].get("name") or r.get("name") or "Dot",
+                {m["account_user_id"] for m in dots},
+            )
+        )
     if not cands:
         want = _ROOM_ID or _DOT_NAME or "任意 Dot"
         raise _DotsError("no_room", "当前账号下没找到 Dot 房间（%s）。" % want)
@@ -476,6 +503,7 @@ def _download(att):
     if not isinstance(r, dict) or r.get("status") != 200:
         return {"name": name, "error": "HTTP %s" % (r or {}).get("status")}
     import base64 as _b64
+
     _os.makedirs(_DL_DIR, exist_ok=True)
     fid = (f.get("id") or att.get("attachment_id") or str(int(_time.time() * 1000)))[-16:]
     path = _os.path.join(_DL_DIR, "%s_%s" % (_safe_name(fid), _safe_name(name)))
@@ -534,14 +562,16 @@ _SCREEN_HINT_RE = None
 def _wants_screen(m):
     global _SCREEN_HINT_RE
     import re as _re
+
     if _SCREEN_HINT_RE is None:
         # 只认「要扫码」的说法；光提到云端浏览器（比如汇报「浏览器里仍登录着」）不截图——
         # 「点这里打开云端浏览器」那种真要看画面的，消息上带 cloud_browser_handoff，下面单独认
         _SCREEN_HINT_RE = _re.compile(r"二维码|扫码|扫一扫|QR ?code", _re.I)
     c = m.get("content") or {}
     meta = m.get("message_metadata") or {}
-    return bool(c.get("elicitation") or meta.get("cloud_browser_handoff")
-                or _SCREEN_HINT_RE.search(c.get("text") or ""))
+    return bool(
+        c.get("elicitation") or meta.get("cloud_browser_handoff") or _SCREEN_HINT_RE.search(c.get("text") or "")
+    )
 
 
 # 10-08 网页改版后右侧的电脑面板默认不显示了，入口在 Dot 的个人资料弹窗里：
@@ -565,7 +595,9 @@ _PANEL_COMPUTER_JS = r"""(()=>{
   if(!b) return 'missing';
   if(/正在加载|Loading/i.test(b.innerText||'')) return 'loading';
   b.click(); return 'ok';})()"""
-_ESCAPE_JS = r"""document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',code:'Escape',keyCode:27,bubbles:true}))"""
+_ESCAPE_JS = (
+    r"""document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',code:'Escape',keyCode:27,bubbles:true}))"""
+)
 
 
 def _ensure_panel():
@@ -595,6 +627,7 @@ def _ensure_panel():
 def _screen_files(delay=1.5):
     """截一张云电脑画面（能认出二维码就再裁一张），返回 files 列表项。"""
     import base64 as _b64
+
     _time.sleep(delay)  # 豆包通常是先开页面再说话，给页面一点渲染时间
     try:
         why = _ensure_panel()
@@ -629,7 +662,10 @@ def _emit_msg(m):
         except Exception as e:
             files.append({"name": (att.get("file") or {}).get("name") or "附件", "error": str(e)[:200]})
     if c.get("elicitation"):
-        text = "🔐 豆包发来登录授权请求：%s\n（网页上是一张要点的授权卡片，Lark 里点不了，下面附上它云电脑的当前画面）" % text
+        text = (
+            "🔐 豆包发来登录授权请求：%s\n（网页上是一张要点的授权卡片，Lark 里点不了，下面附上它云电脑的当前画面）"
+            % text
+        )
     elif meta.get("cloud_browser_handoff"):
         text += "\n\n📺 （网页上这里能点开它的云端浏览器；下面附上它云电脑的当前画面）"
     if _wants_screen(m):
@@ -656,8 +692,15 @@ def _key(key, code, vk, modifiers=0, commands=None):
     if commands:
         down["commands"] = commands
     cdp("Input.dispatchKeyEvent", session_id=_SID, **down)
-    cdp("Input.dispatchKeyEvent", session_id=_SID, type="keyUp", key=key, code=code,
-        windowsVirtualKeyCode=vk, modifiers=modifiers)
+    cdp(
+        "Input.dispatchKeyEvent",
+        session_id=_SID,
+        type="keyUp",
+        key=key,
+        code=code,
+        windowsVirtualKeyCode=vk,
+        modifiers=modifiers,
+    )
 
 
 def _clear_composer():

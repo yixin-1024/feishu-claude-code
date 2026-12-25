@@ -85,8 +85,7 @@ async def test_left_alone_when_nothing_to_shorten(seen, monkeypatch, timeout):
 
 def test_bot_client_keeps_a_plain_number_for_the_sync_token_path(monkeypatch):
     monkeypatch.delenv("CC_LARK_API_TIMEOUT", raising=False)
-    client = (lark.Client.builder().app_id("x").app_secret("y")
-              .timeout(bot_instance._api_timeout()).build())
+    client = lark.Client.builder().app_id("x").app_secret("y").timeout(bot_instance._api_timeout()).build()
     assert client._config.timeout == 15.0
 
 

@@ -32,9 +32,9 @@ class Transport:
         self.arrived: list[tuple[str, str]] = []
         self.next_message_id = 100
         self.errors: dict[str, list[BaseException]] = {}
-        self.send_fail_at: int = -1      # 第 N 次 sendMessage 抛错（0-based）
+        self.send_fail_at: int = -1  # 第 N 次 sendMessage 抛错（0-based）
         self.sends = 0
-        self.slow_edit_once = 0.0        # 第一次 editMessageText 阻塞多久
+        self.slow_edit_once = 0.0  # 第一次 editMessageText 阻塞多久
 
     def __call__(self, method, payload, timeout, fresh=False):
         self.calls.append((method, payload))
@@ -44,22 +44,19 @@ class Transport:
         if method == "sendMessage":
             if self.sends == self.send_fail_at:
                 self.sends += 1
-                raise TelegramApiError(
-                    "sendMessage", 400, "Bad Request: message is too long")
+                raise TelegramApiError("sendMessage", 400, "Bad Request: message is too long")
             self.sends += 1
             self.next_message_id += 1
             self.arrived.append(("send", payload["text"]))
-            return {"message_id": self.next_message_id,
-                    "chat": {"id": int(payload["chat_id"])}}
+            return {"message_id": self.next_message_id, "chat": {"id": int(payload["chat_id"])}}
         if method == "editMessageText":
             if self.slow_edit_once:
                 delay, self.slow_edit_once = self.slow_edit_once, 0.0
-                time.sleep(delay)        # 真阻塞：wait_for 的 cancel 打不断它
+                time.sleep(delay)  # 真阻塞：wait_for 的 cancel 打不断它
             self.arrived.append(("edit", payload["text"]))
             return True
         if method == "getMe":
-            return {"id": 42, "username": "spx_bot", "first_name": "spx",
-                    "can_read_all_group_messages": True}
+            return {"id": 42, "username": "spx_bot", "first_name": "spx", "can_read_all_group_messages": True}
         return True
 
     def of(self, method: str) -> list[dict]:
@@ -93,6 +90,7 @@ def long_md(n_lines: int, tag: str = "seg") -> str:
 # 超过 3800 字符就只剩尾巴 + "…（前文略）"，且不像 update_card_final 那样补续段。
 # ══════════════════════════════════════════════════════════════════
 
+
 @pytest.mark.asyncio
 async def test_update_card_as_terminal_write_keeps_only_the_tail(client):
     """复现：8000+ 字符的命令输出经 update_card 落地后，开头全没了。"""
@@ -106,10 +104,10 @@ async def test_update_card_as_terminal_write_keeps_only_the_tail(client):
     edits = tr(client).of("editMessageText")
     assert len(edits) == 1
     sent = edits[0]["text"]
-    assert "seg149" in sent                      # 尾巴留着
-    assert "前文略" in sent                       # 明确告诉用户被截了
-    assert "seg0 " not in sent                   # ← 开头没了
-    assert tr(client).of("sendMessage") == []    # ← 也没有续段
+    assert "seg149" in sent  # 尾巴留着
+    assert "前文略" in sent  # 明确告诉用户被截了
+    assert "seg0 " not in sent  # ← 开头没了
+    assert tr(client).of("sendMessage") == []  # ← 也没有续段
 
 
 @pytest.mark.asyncio
@@ -130,18 +128,15 @@ async def test_update_card_is_tail_oriented_by_contract(client):
 
     edits = tr(client).of("editMessageText")
     assert len(edits) == 1
-    assert tr(client).of("sendMessage") == []          # 不发续段
+    assert tr(client).of("sendMessage") == []  # 不发续段
     assert edits[0]["text"].startswith("…（前文略）")
-    assert "seg149" in edits[0]["text"]                # 尾巴在
-    assert "seg0 " not in edits[0]["text"]             # 头被省略（契约）
+    assert "seg149" in edits[0]["text"]  # 尾巴在
+    assert "seg0 " not in edits[0]["text"]  # 头被省略（契约）
 
     # 同一份内容走 update_card_final 就必须全量落地
     tr(client).calls.clear()
     await client.update_card_final(key, body)
-    delivered = "".join(
-        p["text"] for m, p in tr(client).calls
-        if m in ("editMessageText", "sendMessage")
-    )
+    delivered = "".join(p["text"] for m, p in tr(client).calls if m in ("editMessageText", "sendMessage"))
     assert "seg0 " in delivered and "seg149" in delivered
 
 
@@ -154,25 +149,24 @@ async def test_update_card_is_tail_oriented_by_contract(client):
 # 这两条测试钉住"补帧必须真的发出去"，别再退回去。
 # ══════════════════════════════════════════════════════════════════
 
+
 @pytest.mark.asyncio
 async def test_throttled_terminal_write_is_eventually_flushed(client, monkeypatch):
     """菜单卡渲染后立刻点按钮：这一帧被节流，但延迟补帧必须把它写出去。"""
     monkeypatch.setattr(tc, "_EDIT_MIN_INTERVAL", 0.2)
     key = await client.reply_card("-100:7", content="⚡ 快捷命令", loading=False)
     await client.update_card_with_buttons(
-        key, "⚡ 快捷命令",
-        [{"text": "/status", "value": {"action": "run_cmd", "cmd": "/status"}}],
+        key, "⚡ 快捷命令", [{"text": "/status", "value": {"action": "run_cmd", "cmd": "/status"}}]
     )
     tr(client).calls.clear()
 
     # handle_menu_command 的唯一终态写（dispatcher.py:2778），此刻被节流
     await client.update_card(key, "📊 当前会话状态：model=opus, ws=/tmp")
     assert tr(client).of("editMessageText") == []
-    assert client._pending[key][1].startswith("📊")   # (seq, text)
+    assert client._pending[key][1].startswith("📊")  # (seq, text)
 
     await asyncio.sleep(0.5)
-    assert any("当前会话状态" in p["text"]
-               for p in tr(client).of("editMessageText")), "补帧任务没把攒着的帧写出去"
+    assert any("当前会话状态" in p["text"] for p in tr(client).of("editMessageText")), "补帧任务没把攒着的帧写出去"
 
 
 @pytest.mark.asyncio
@@ -197,6 +191,7 @@ async def test_rapid_clicks_all_land_with_the_latest_content_winning(client, mon
 # 让流式快照后到、把终态卡覆盖掉。
 # ══════════════════════════════════════════════════════════════════
 
+
 @pytest.mark.asyncio
 async def test_inflight_flush_post_cannot_overwrite_the_final(client, monkeypatch):
     """在飞的补帧 POST 不能把终态卡打回流式快照。
@@ -208,10 +203,10 @@ async def test_inflight_flush_post_cannot_overwrite_the_final(client, monkeypatc
     monkeypatch.setattr(tc, "_EDIT_MIN_INTERVAL", 0.3)
     key = await client.reply_card("-100:7", loading=True)
     await client.update_card(key, "帧 1")
-    await client.update_card(key, "⏳ 流式快照 ⏱ 2m42s")     # 排上延迟补帧
+    await client.update_card(key, "⏳ 流式快照 ⏱ 2m42s")  # 排上延迟补帧
     tr(client).arrived.clear()
-    tr(client).slow_edit_once = 0.5                          # 补帧的 POST 慢
-    await asyncio.sleep(0.4)                                 # 让补帧任务进到 POST 里
+    tr(client).slow_edit_once = 0.5  # 补帧的 POST 慢
+    await asyncio.sleep(0.4)  # 让补帧任务进到 POST 里
 
     await client.update_card_final(key, "✅ 最终结论")
     await asyncio.sleep(0.9)
@@ -246,6 +241,7 @@ async def test_final_write_should_win_over_an_inflight_flush(client, monkeypatch
 # _FINAL_CONFIRM_DELAY 补写兜底（feishu_client.py:534），Telegram 这边什么都没有。
 # ══════════════════════════════════════════════════════════════════
 
+
 @pytest.mark.asyncio
 async def test_cancelled_stream_frame_cannot_land_after_the_final_write(client):
     """dispatcher.push 超时被取消的那一帧，不能在终态之后落地。
@@ -258,11 +254,10 @@ async def test_cancelled_stream_frame_cannot_land_after_the_final_write(client):
     tr(client).arrived.clear()
 
     with pytest.raises(asyncio.TimeoutError):
-        await asyncio.wait_for(
-            client.update_card(key, "⏳ 流式快照 …⏱ 2m42s"), timeout=0.05)
+        await asyncio.wait_for(client.update_card(key, "⏳ 流式快照 …⏱ 2m42s"), timeout=0.05)
 
     await client.update_card_final(key, "✅ 最终结论：搞定了")
-    await asyncio.sleep(0.6)   # 等孤儿线程把 POST 发完
+    await asyncio.sleep(0.6)  # 等孤儿线程把 POST 发完
 
     assert [t for _, t in tr(client).arrived][-1] == "✅ 最终结论：搞定了"
 
@@ -274,8 +269,7 @@ async def test_final_write_should_win_over_a_late_stream_frame(client):
     tr(client).arrived.clear()
 
     with pytest.raises(asyncio.TimeoutError):
-        await asyncio.wait_for(
-            client.update_card(key, "⏳ 流式快照 …⏱ 2m42s"), timeout=0.05)
+        await asyncio.wait_for(client.update_card(key, "⏳ 流式快照 …⏱ 2m42s"), timeout=0.05)
     await client.update_card_final(key, "✅ 最终结论：搞定了")
     await asyncio.sleep(0.6)
 
@@ -286,12 +280,14 @@ async def test_final_write_should_win_over_a_late_stream_frame(client):
 async def test_http_timeout_exceeds_dispatcher_push_timeout(client):
     """审计 #3 的成因证据：只要 _HTTP_TIMEOUT >= push 的 wait_for，就存在孤儿窗口。"""
     import dispatcher
+
     assert tc._HTTP_TIMEOUT >= dispatcher._PUSH_TIMEOUT
 
 
 # ══════════════════════════════════════════════════════════════════
 # 审计 #4：续段幂等是"内容盲"的 —— 第二次终态写会新头配旧尾
 # ══════════════════════════════════════════════════════════════════
+
 
 @pytest.mark.asyncio
 async def test_second_final_write_keeps_stale_continuations(client):
@@ -337,16 +333,14 @@ async def test_final_write_should_refresh_continuations_when_content_changes(cli
 
     await client.update_card_final(key, long_md(150, "B"))
 
-    delivered = "".join(
-        p["text"] for m, p in tr(client).calls
-        if m in ("editMessageText", "sendMessage")
-    )
+    delivered = "".join(p["text"] for m, p in tr(client).calls if m in ("editMessageText", "sendMessage"))
     assert "B149" in delivered
 
 
 # ══════════════════════════════════════════════════════════════════
 # 审计 #5：_send 多段中途失败 → 已发出的段成孤儿 + 上抛异常让上层整条重发
 # ══════════════════════════════════════════════════════════════════
+
 
 @pytest.mark.asyncio
 async def test_partial_multi_chunk_send_keeps_what_was_already_sent(client):
@@ -355,14 +349,14 @@ async def test_partial_multi_chunk_send_keeps_what_was_already_sent(client):
     抛上去的话上层会走"发送失败"兜底、拿同样的内容整条重发 → 用户看到重复。
     正确姿势是留住 first_key + 已发出的续段，剩下的只 log。
     """
-    tr(client).send_fail_at = 2          # 第 3 段失败
+    tr(client).send_fail_at = 2  # 第 3 段失败
     body = long_md(200)
     assert len(split_md(body)) > 3
 
     key = await client.reply_card("-100:7", content=body, loading=False)
 
     assert key and key in client._rendered
-    assert tr(client).sends == 3                  # 前两段 + 失败的那次尝试
+    assert tr(client).sends == 3  # 前两段 + 失败的那次尝试
     assert len(client._continuations.get(key, [])) == 1
 
 
@@ -381,22 +375,22 @@ async def test_partial_multi_chunk_send_should_return_the_first_key(client):
 # 回落到群主线 c<chat>，于是在 dispatch 子话题里回复"✅ 完成"会掉进主会话。
 # ══════════════════════════════════════════════════════════════════
 
+
 @pytest.mark.asyncio
-async def test_out_of_band_notice_keeps_its_thread_binding_without_polluting_context(
-        client):
+async def test_out_of_band_notice_keeps_its_thread_binding_without_polluting_context(client):
     """带外提示（✅ / 📬）：**正文不进上下文，但 thread 归属要留**。
 
     正文不记是有意的（不然下一轮 prompt 里全是 ✅）；thread 归属必须记，
     否则用户回复这条 "✅ 完成" 时会掉回群主线，跟子会话断开。
     """
-    anchor = await client.send_post_to_chat("-100", "子任务", "干活")   # t<chat>#<mid>
+    anchor = await client.send_post_to_chat("-100", "子任务", "干活")  # t<chat>#<mid>
     sub_thread = await client.get_message_thread_id(anchor)
     assert sub_thread.startswith("t")
 
     notice = await client.reply_text(anchor, "✅ 完成")
 
-    assert not client.buffer.has(notice)                      # 正文没进上下文
-    assert client.buffer.thread_of(notice) == sub_thread      # 但归属认得出
+    assert not client.buffer.has(notice)  # 正文没进上下文
+    assert client.buffer.thread_of(notice) == sub_thread  # 但归属认得出
     assert await client.get_message_thread_id(notice) == sub_thread
     # 上下文里只有顶楼那条，没有 ✅
     texts = [m.body.content for m in client.buffer.thread_messages(sub_thread)]
@@ -415,6 +409,7 @@ async def test_replying_to_a_notice_should_stay_in_the_sub_thread(client):
 # 审计 #7：_prune_card_state 只按 _rendered 裁 → edit 永久失败的 key 不回收
 # ══════════════════════════════════════════════════════════════════
 
+
 @pytest.mark.asyncio
 async def test_dead_card_state_tables_stay_bounded(client):
     """卡片被用户删掉后每次 edit 都 400，_rendered 永远进不去。
@@ -424,8 +419,9 @@ async def test_dead_card_state_tables_stay_bounded(client):
     """
     t = tr(client)
     for i in range(client._CARD_STATE_MAX * 2):
-        t.errors["editMessageText"] = [TelegramApiError(
-            "editMessageText", 400, "Bad Request: message to edit not found")]
+        t.errors["editMessageText"] = [
+            TelegramApiError("editMessageText", 400, "Bad Request: message to edit not found")
+        ]
         with pytest.raises(TelegramApiError):
             await client.update_card(f"-100:{i}", f"frame {i}")
 
@@ -444,8 +440,8 @@ async def test_finished_flush_tasks_are_reclaimed(client, monkeypatch):
     monkeypatch.setattr(tc, "_EDIT_MIN_INTERVAL", 0.05)
     for i in range(300):
         key = f"-100:{i}"
-        await client.update_card(key, "a")     # 首帧直接落
-        await client.update_card(key, "b")     # 被节流 → 排补帧
+        await client.update_card(key, "a")  # 首帧直接落
+        await client.update_card(key, "b")  # 被节流 → 排补帧
     await asyncio.sleep(0.5)
 
     assert len(client._flush_tasks) == 0
@@ -455,8 +451,9 @@ async def test_finished_flush_tasks_are_reclaimed(client, monkeypatch):
 async def test_all_card_state_tables_are_bounded(client):
     t = tr(client)
     for i in range(client._CARD_STATE_MAX * 2):
-        t.errors["editMessageText"] = [TelegramApiError(
-            "editMessageText", 400, "Bad Request: message to edit not found")]
+        t.errors["editMessageText"] = [
+            TelegramApiError("editMessageText", 400, "Bad Request: message to edit not found")
+        ]
         with pytest.raises(TelegramApiError):
             await client.update_card(f"-100:{i}", f"frame {i}")
     assert len(client._last_edit) <= client._CARD_STATE_MAX
@@ -468,6 +465,7 @@ async def test_all_card_state_tables_are_bounded(client):
 # "message is too long"，它既不在 429 重试里、也不在 parse-error 纯文本兜底里，
 # 整条消息发不出去。
 # ══════════════════════════════════════════════════════════════════
+
 
 def _visible_len(html: str) -> int:
     """entity 不计入 Telegram 的 4096（文档：after entities parsing）。"""
@@ -481,16 +479,14 @@ def test_split_md_is_lossless_and_fence_balanced():
         i = 0
         while sum(len(b) for b in blocks) < n:
             blocks.append(
-                f"## 段 {i}\n正文 {i} " + "文" * 20
-                + f"\n\n```python\ndef f{i}():\n" + "    x = 1\n" * 20 + "```\n"
+                f"## 段 {i}\n正文 {i} " + "文" * 20 + f"\n\n```python\ndef f{i}():\n" + "    x = 1\n" * 20 + "```\n"
             )
             i += 1
         src = "\n".join(blocks)
         chunks = split_md(src)
         assert max(len(c) for c in chunks) <= SPLIT_LIMIT + 8
         assert all(c.count("```") % 2 == 0 for c in chunks)
-        keep = lambda t: [l for l in t.split("\n")
-                          if l.strip() and not l.strip().startswith("```")]
+        keep = lambda t: [l for l in t.split("\n") if l.strip() and not l.strip().startswith("```")]
         got = [l for c in chunks for l in keep(c)]
         assert got == keep(src)
 
@@ -521,6 +517,7 @@ def test_too_long_is_neither_retried_nor_downgraded():
 # 契约与失败路径的"好消息"部分：这些行为经核验是对的，钉住防回退
 # ══════════════════════════════════════════════════════════════════
 
+
 def test_public_surface_matches_feishu_client():
     """逐个比对 FeishuClient 的公开方法签名（含默认值）。"""
     import inspect
@@ -528,13 +525,29 @@ def test_public_surface_matches_feishu_client():
     import feishu_client
 
     names = [
-        "reply_card", "send_card_to_user", "update_card", "update_card_final",
-        "finalize_streaming_card", "update_card_with_buttons",
-        "update_card_elements", "reply_text", "send_text_to_user",
-        "send_post_to_chat", "reply_post", "download_image", "download_file",
-        "speech_to_text", "get_bot_open_id", "get_message_thread_id",
-        "list_thread_messages", "batch_resolve_names", "get_card_text",
-        "save_outbox", "patch_card", "reply_rich_card", "send_rich_card_to_user",
+        "reply_card",
+        "send_card_to_user",
+        "update_card",
+        "update_card_final",
+        "finalize_streaming_card",
+        "update_card_with_buttons",
+        "update_card_elements",
+        "reply_text",
+        "send_text_to_user",
+        "send_post_to_chat",
+        "reply_post",
+        "download_image",
+        "download_file",
+        "speech_to_text",
+        "get_bot_open_id",
+        "get_message_thread_id",
+        "list_thread_messages",
+        "batch_resolve_names",
+        "get_card_text",
+        "save_outbox",
+        "patch_card",
+        "reply_rich_card",
+        "send_rich_card_to_user",
     ]
     # 已知的形参**命名**分歧（审计 #9）：现有调用点都是位置传参，所以今天不炸；
     # 见下面 test_get_card_text_parameter_name_diverges。
@@ -557,9 +570,8 @@ def test_get_card_text_parameter_name_diverges():
 
     import feishu_client
 
-    assert (
-        list(inspect.signature(feishu_client.FeishuClient.get_card_text).parameters)
-        == list(inspect.signature(TelegramClient.get_card_text).parameters)
+    assert list(inspect.signature(feishu_client.FeishuClient.get_card_text).parameters) == list(
+        inspect.signature(TelegramClient.get_card_text).parameters
     )
 
 
@@ -574,20 +586,19 @@ def test_every_prod_call_site_attribute_exists():
         #                        测试里的注释文本也会被当成调用点误报；
         #   --exclude=*_pb2.py   生成的 protobuf 描述符里有 feishu 包名的字符串
         #                        （external_watcher/feishu_im_pb2.py 就是）。
-        ["grep", "-rhno", r"\.feishu\.[a-zA-Z_]*", "--include=*.py",
-         "--exclude=*_pb2.py", "--exclude-dir=tests", "."],
-        cwd=root, capture_output=True, text=True, check=False,
+        ["grep", "-rhno", r"\.feishu\.[a-zA-Z_]*", "--include=*.py", "--exclude=*_pb2.py", "--exclude-dir=tests", "."],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        check=False,
     ).stdout
-    attrs = {
-        line.split(".feishu.")[1]
-        for line in out.splitlines() if ".feishu." in line
-    }
+    attrs = {line.split(".feishu.")[1] for line in out.splitlines() if ".feishu." in line}
     # "open.feishu.cn" 这种域名误命中
     ignore = {"cn", ""}
     missing = sorted(
-        a for a in attrs - ignore
-        if not hasattr(TelegramClient, a)
-        and not hasattr(TelegramClient("1:x", label="probe"), a)
+        a
+        for a in attrs - ignore
+        if not hasattr(TelegramClient, a) and not hasattr(TelegramClient("1:x", label="probe"), a)
     )
     assert missing == [], f"Telegram 侧缺这些属性: {missing}"
 
@@ -605,22 +616,21 @@ async def test_finalize_on_unknown_key_is_a_silent_noop(client):
 async def test_finalize_never_raises_even_when_the_api_dies(client):
     key = await client.reply_card("-100:7", loading=True)
     await client.update_card(key, "帧 1")
-    await client.update_card(key, "帧 2")               # 被节流 → 进 _pending
-    tr(client).errors["editMessageText"] = [
-        TelegramApiError("editMessageText", 403, "Forbidden: bot was kicked")]
+    await client.update_card(key, "帧 2")  # 被节流 → 进 _pending
+    tr(client).errors["editMessageText"] = [TelegramApiError("editMessageText", 403, "Forbidden: bot was kicked")]
 
-    await client.finalize_streaming_card(key)           # 不能抛
+    await client.finalize_streaming_card(key)  # 不能抛
 
     assert key not in client._pending
 
 
 @pytest.mark.asyncio
 async def test_finalize_flushes_the_throttled_last_frame(client):
-    """"最后一帧不能丢"的正路：节流丢的帧由 finalize 补上。"""
+    """ "最后一帧不能丢"的正路：节流丢的帧由 finalize 补上。"""
     key = await client.reply_card("-100:7", loading=True)
     await client.update_card(key, "帧 1")
     await client.update_card(key, "帧 2 最后的内容")
-    assert client._pending[key][1].endswith("最后的内容")   # (seq, text)
+    assert client._pending[key][1].endswith("最后的内容")  # (seq, text)
     tr(client).calls.clear()
 
     await client.finalize_streaming_card(key)
@@ -629,17 +639,19 @@ async def test_finalize_flushes_the_throttled_last_frame(client):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("code,desc,retried", [
-    (400, "Bad Request: message to edit not found", False),
-    (400, "Bad Request: MESSAGE_ID_INVALID", False),
-    (403, "Forbidden: bot was blocked by the user", False),
-    (403, "Forbidden: bot was kicked from the supergroup chat", False),
-    (400, "Bad Request: chat not found", False),
-])
+@pytest.mark.parametrize(
+    "code,desc,retried",
+    [
+        (400, "Bad Request: message to edit not found", False),
+        (400, "Bad Request: MESSAGE_ID_INVALID", False),
+        (403, "Forbidden: bot was blocked by the user", False),
+        (403, "Forbidden: bot was kicked from the supergroup chat", False),
+        (400, "Bad Request: chat not found", False),
+    ],
+)
 async def test_fatal_errors_are_never_retried(client, code, desc, retried):
     """致命错误必须立刻放弃——重试只会刷 Telegram 的限流。"""
-    tr(client).errors["editMessageText"] = [
-        TelegramApiError("editMessageText", code, desc) for _ in range(5)]
+    tr(client).errors["editMessageText"] = [TelegramApiError("editMessageText", code, desc) for _ in range(5)]
     key = await client.reply_card("-100:7", loading=True)
     with pytest.raises(TelegramApiError):
         await client.update_card_final(key, "x")
@@ -655,13 +667,12 @@ async def test_rate_limit_waits_retry_after_then_gives_up(client, monkeypatch):
 
     monkeypatch.setattr(asyncio, "sleep", fake_sleep)
     tr(client).errors["sendMessage"] = [
-        TelegramApiError("sendMessage", 429, "Too Many Requests", retry_after=7)
-        for _ in range(5)
+        TelegramApiError("sendMessage", 429, "Too Many Requests", retry_after=7) for _ in range(5)
     ]
     with pytest.raises(TelegramApiError):
         await client.reply_card("-100:7", loading=True)
-    assert slept[:2] == [7.5, 7.5]        # 按 retry_after 等，不是盲目退避
-    assert len(tr(client).of("sendMessage")) == 3     # retries=2 → 共 3 次
+    assert slept[:2] == [7.5, 7.5]  # 按 retry_after 等，不是盲目退避
+    assert len(tr(client).of("sendMessage")) == 3  # retries=2 → 共 3 次
 
 
 @pytest.mark.asyncio
@@ -681,19 +692,18 @@ async def test_5xx_is_retried_and_network_error_is_wrapped(client):
 
 
 @pytest.mark.asyncio
-async def test_parse_error_falls_back_to_plain_text_on_both_send_and_edit(
-        client, monkeypatch):
-    monkeypatch.setattr(tc, "_FINAL_CONFIRM_DELAY", 0)   # 别让确认写盖掉待断言的那一次
-    tr(client).errors["sendMessage"] = [TelegramApiError(
-        "sendMessage", 400,
-        'Bad Request: can\'t parse entities: Unmatched end tag at byte offset 5')]
+async def test_parse_error_falls_back_to_plain_text_on_both_send_and_edit(client, monkeypatch):
+    monkeypatch.setattr(tc, "_FINAL_CONFIRM_DELAY", 0)  # 别让确认写盖掉待断言的那一次
+    tr(client).errors["sendMessage"] = [
+        TelegramApiError("sendMessage", 400, "Bad Request: can't parse entities: Unmatched end tag at byte offset 5")
+    ]
     key = await client.reply_card("-100:7", content="**x", loading=False)
     sends = tr(client).of("sendMessage")
     assert "parse_mode" not in sends[-1]
 
-    tr(client).errors["editMessageText"] = [TelegramApiError(
-        "editMessageText", 400,
-        'Bad Request: can\'t parse entities: Unsupported start tag "h1"')]
+    tr(client).errors["editMessageText"] = [
+        TelegramApiError("editMessageText", 400, 'Bad Request: can\'t parse entities: Unsupported start tag "h1"')
+    ]
     await client.update_card_final(key, "# x")
     edits = tr(client).of("editMessageText")
     assert "parse_mode" not in edits[-1]
@@ -704,6 +714,7 @@ async def test_parse_error_falls_back_to_plain_text_on_both_send_and_edit(
 # 兜底完全不生效，整条回复发不出去。已证实的触发器：正文里出现 tg_md 的哨兵
 # 字节 `\x00<数字>\x01`（占位符），render_html 直接 IndexError。
 # ══════════════════════════════════════════════════════════════════
+
 
 def test_render_html_survives_its_own_placeholder_sentinel():
     """正文里的 `\\x00<数字>\\x01` 曾撞上内部占位符 → IndexError（消息彻底发不出去）。
@@ -741,10 +752,18 @@ def test_render_html_never_produces_illegal_tags_for_fuzzed_markdown():
 
     random.seed(7)
     alphabet = list("ab*_~`#>-|[]()<>&\"'\n \t\\!") + [
-        "**", "***", "```", "~~", "---", "| a |", "![x](y)", "</b>", "<i>"]
+        "**",
+        "***",
+        "```",
+        "~~",
+        "---",
+        "| a |",
+        "![x](y)",
+        "</b>",
+        "<i>",
+    ]
     for _ in range(20000):
-        md = "".join(random.choice(alphabet)
-                     for _ in range(random.randint(1, 60)))
+        md = "".join(random.choice(alphabet) for _ in range(random.randint(1, 60)))
         assert _tags_balanced(render_html(md)), repr(md)
 
 
@@ -752,10 +771,9 @@ def test_render_html_never_produces_illegal_tags_for_fuzzed_markdown():
 async def test_not_modified_is_swallowed_on_both_html_and_plain_attempt(client):
     key = await client.reply_card("-100:7", loading=True)
     tr(client).errors["editMessageText"] = [
-        TelegramApiError("editMessageText", 400,
-                         "Bad Request: message is not modified"),
+        TelegramApiError("editMessageText", 400, "Bad Request: message is not modified")
     ]
-    await client.update_card_final(key, "同样的内容")   # 不该抛
+    await client.update_card_final(key, "同样的内容")  # 不该抛
 
 
 @pytest.mark.asyncio
@@ -786,7 +804,7 @@ async def test_http_session_is_per_thread_and_bounded(client):
         seen.add(id(client._session))
 
     await asyncio.gather(*[asyncio.to_thread(grab) for _ in range(50)])
-    assert len(seen) <= 64          # 默认线程池上限 min(32, cpu+4)
+    assert len(seen) <= 64  # 默认线程池上限 min(32, cpu+4)
 
 
 @pytest.mark.asyncio
@@ -806,8 +824,7 @@ async def test_continuation_chain_preserves_order_for_huge_content(client):
     first_mid = int(key.split(":")[1])
     anchors = [first_mid + i for i in range(len(sends))]
     assert [int(p["reply_parameters"]["message_id"]) for p in sends] == anchors
-    delivered = tr(client).of("editMessageText")[0]["text"] + "".join(
-        p["text"] for p in sends)
+    delivered = tr(client).of("editMessageText")[0]["text"] + "".join(p["text"] for p in sends)
     assert "seg0 " in delivered and "seg599" in delivered
 
 

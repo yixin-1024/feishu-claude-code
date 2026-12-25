@@ -13,6 +13,7 @@ the OS notification center received.
 Config (secret) lives outside git at ~/.claude/lark_notif_forwarder/config.json.
 State (watermark) at ~/.claude/lark_notif_forwarder/state.json.
 """
+
 import json
 import os
 import plistlib
@@ -26,14 +27,12 @@ HOME = os.path.expanduser("~")
 STATE_DIR = os.path.join(HOME, ".claude", "lark_notif_forwarder")
 CONFIG_PATH = os.path.join(STATE_DIR, "config.json")
 STATE_PATH = os.path.join(STATE_DIR, "state.json")
-NOTIF_DB = os.path.join(
-    HOME, "Library/Group Containers/group.com.apple.usernoted/db2/db"
-)
+NOTIF_DB = os.path.join(HOME, "Library/Group Containers/group.com.apple.usernoted/db2/db")
 
-MAX_SEND_RETRIES = 5         # per-notification before giving up & skipping
-SEND_SPACING = 0.3          # seconds between sends (gentle rate limit)
-HEARTBEAT_EVERY = 600       # log a heartbeat every N seconds
-BODY_MAX = 800              # truncate very long bodies
+MAX_SEND_RETRIES = 5  # per-notification before giving up & skipping
+SEND_SPACING = 0.3  # seconds between sends (gentle rate limit)
+HEARTBEAT_EVERY = 600  # log a heartbeat every N seconds
+BODY_MAX = 800  # truncate very long bodies
 
 
 def log(msg):
@@ -69,9 +68,7 @@ def get_token(cfg):
     now = time.time()
     if _token["value"] and now < _token["exp"] - 60:
         return _token["value"]
-    body = json.dumps(
-        {"app_id": cfg["app_id"], "app_secret": cfg["app_secret"]}
-    ).encode()
+    body = json.dumps({"app_id": cfg["app_id"], "app_secret": cfg["app_secret"]}).encode()
     req = urllib.request.Request(
         cfg["feishu_base"] + "/open-apis/auth/v3/tenant_access_token/internal",
         data=body,
@@ -89,21 +86,12 @@ def get_token(cfg):
 def send_dm(cfg, text):
     token = get_token(cfg)
     body = json.dumps(
-        {
-            "receive_id": cfg["receive_id"],
-            "msg_type": "text",
-            "content": json.dumps({"text": text}, ensure_ascii=False),
-        }
+        {"receive_id": cfg["receive_id"], "msg_type": "text", "content": json.dumps({"text": text}, ensure_ascii=False)}
     ).encode()
     rid_type = cfg.get("receive_id_type", "open_id")
     url = cfg["feishu_base"] + f"/open-apis/im/v1/messages?receive_id_type={rid_type}"
     req = urllib.request.Request(
-        url,
-        data=body,
-        headers={
-            "Authorization": f"Bearer {token}",
-            "Content-Type": "application/json",
-        },
+        url, data=body, headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
     )
     with urllib.request.urlopen(req, timeout=10) as resp:
         d = json.loads(resp.read())

@@ -47,8 +47,7 @@ def _resolve_profile(name: str) -> Profile:
     if PROFILES:
         return PROFILES[0]
     return Profile(
-        name=name, app_id="", app_secret="", platform="lark",
-        domain="open.larksuite.com", default_cwd=os.getcwd(),
+        name=name, app_id="", app_secret="", platform="lark", domain="open.larksuite.com", default_cwd=os.getcwd()
     )
 
 
@@ -77,9 +76,7 @@ def strip_mentions(content: str, mentions: list | None) -> str:
     return re.sub(r"[ \t]{2,}", " ", text).strip()
 
 
-async def build_message_body(
-    api: LarkUserApi, msg: dict, download_dir: str,
-) -> tuple[str, list[str]]:
+async def build_message_body(api: LarkUserApi, msg: dict, download_dir: str) -> tuple[str, list[str]]:
     """把一条群消息压成给 agent 的正文。图片下载到本地并按主 bot 的措辞交代路径。"""
     content = str(msg.get("content") or "")
     mentions = msg.get("mentions") or []
@@ -91,9 +88,7 @@ async def build_message_body(
     img_paths: list[str] = []
     for n, key in enumerate(image_keys):
         try:
-            path = await api.download_resource(
-                mid, key, "image", os.path.join(download_dir, f"{mid}_cur_{n}")
-            )
+            path = await api.download_resource(mid, key, "image", os.path.join(download_dir, f"{mid}_cur_{n}"))
             img_paths.append(path)
         except Exception as e:
             log(TAG, "post", "warn", f"下载图片失败 key={key[:12]}…: {e}")
@@ -118,13 +113,9 @@ async def _notify_owner(api: LarkUserApi, owner_open_id: str, text: str) -> None
     if not owner_open_id:
         return
     try:
-        await api._run([
-            "im", "+messages-send",
-            "--user-id", owner_open_id,
-            "--as", "bot",
-            "--text", text,
-            "--format", "json",
-        ])
+        await api._run(
+            ["im", "+messages-send", "--user-id", owner_open_id, "--as", "bot", "--text", text, "--format", "json"]
+        )
     except Exception as e:
         log(TAG, "notify", "warn", f"给机主发失败通报也失败了: {e}")
 
@@ -160,7 +151,9 @@ async def handle_external_message(
     ctx_err: str | None = None
     if thread_id:
         context_block, _ctx_paths, ctx_err = await build_thread_context(
-            api, chat_id, thread_id,
+            api,
+            chat_id,
+            thread_id,
             last_seen=thread_state.last_seen,
             current_message_id=message_id,
             owner_open_id=owner_open_id,
@@ -170,8 +163,7 @@ async def handle_external_message(
             log(TAG, "thread", "warn", f"拉话题历史失败，仅用当前消息继续: {ctx_err}")
 
     if context_block:
-        log(TAG, "thread", "info",
-            f"注入上下文 last_seen={thread_state.last_seen[:12] or '-'}…")
+        log(TAG, "thread", "info", f"注入上下文 last_seen={thread_state.last_seen[:12] or '-'}…")
         if body.strip():
             prompt = f"{context_block}\n\n【{sender_name} 刚刚 @ 了你，说】\n{body}"
         else:
@@ -218,14 +210,22 @@ async def handle_external_message(
     # 注意条件是 `!=` 而不是 `and 有旧指纹`：升级前存下来的会话没有指纹，
     # 而它们恰恰是最需要作废的那批（就是它们还揣着老规则）。
     if resume_id and thread_state.prompt_sig != prompt_sig:
-        log(TAG, "bridge", "info",
+        log(
+            TAG,
+            "bridge",
+            "info",
             f"system prompt 已变更（{thread_state.prompt_sig or '无指纹/升级前'}"
-            f"→{prompt_sig}），丢弃旧会话 {resume_id[:12]}… 开新会话")
+            f"→{prompt_sig}），丢弃旧会话 {resume_id[:12]}… 开新会话",
+        )
         resume_id = None
 
-    log(TAG, "bridge", "info",
+    log(
+        TAG,
+        "bridge",
+        "info",
         f"起跑 runner={runner} session={(resume_id or '')[:12] or '新'}… "
-        f"thread={thread_id[:14] or '-'} from={sender_name} len={len(prompt)}")
+        f"thread={thread_id[:14] or '-'} from={sender_name} len={len(prompt)}",
+    )
 
     try:
         result_text, new_session_id, _fresh = await run_agent(
@@ -242,7 +242,8 @@ async def handle_external_message(
         log(TAG, "bridge", "error", f"agent 执行异常: {e}")
         if getattr(cfg, "notify_owner_on_error", True):
             await _notify_owner(
-                api, owner_open_id,
+                api,
+                owner_open_id,
                 f"⚠️ 外部群「{group.name or chat_id}」自动回复失败\n"
                 f"提问者: {sender_name}\n消息: {message_id}\n错误: {e}",
             )
@@ -251,9 +252,7 @@ async def handle_external_message(
     # session / last_seen 只在**跑成功**后推进：失败时保留旧水位线，
     # 下一条消息还能把这段 backlog 补进上下文。
     if new_session_id:
-        state.update_thread(
-            chat_id, thread_id, session_id=new_session_id, prompt_sig=prompt_sig,
-        )
+        state.update_thread(chat_id, thread_id, session_id=new_session_id, prompt_sig=prompt_sig)
     if not ctx_err:
         state.update_thread(chat_id, thread_id, last_seen=message_id)
     state.save()
@@ -281,10 +280,7 @@ async def handle_external_message(
                     f"这次生成的回答（{len(reply)} 字符）：\n{reply[:1500]}"
                 )
             else:
-                note = (
-                    f"⚠️ 外部群「{group.name or chat_id}」回复发送失败：{e}\n"
-                    f"（回答已生成，长度 {len(reply)}）"
-                )
+                note = f"⚠️ 外部群「{group.name or chat_id}」回复发送失败：{e}\n（回答已生成，长度 {len(reply)}）"
             await _notify_owner(api, owner_open_id, note)
         if blocked:
             raise ExternalSendBlocked(str(e)) from e

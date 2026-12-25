@@ -27,6 +27,7 @@ from claude_runner import COMPACTING_LABEL, run_claude
 
 # ── runner：把 CLI 的事件翻成 on_status ─────────────────────────────
 
+
 class _Stdin:
     def write(self, data: bytes):
         pass
@@ -69,17 +70,27 @@ class _Proc:
 _INIT = {"type": "system", "subtype": "init", "session_id": "sid_1"}
 _REQUESTING = {"type": "system", "subtype": "status", "status": "requesting", "session_id": "sid_1"}
 _COMPACTING = {"type": "system", "subtype": "status", "status": "compacting", "session_id": "sid_1"}
-_BOUNDARY = {"type": "system", "subtype": "compact_boundary", "session_id": "sid_1",
-             "compact_metadata": {"trigger": "auto", "pre_tokens": 367305, "post_tokens": 61000,
-                                  "duration_ms": 89000}}
-_COMPACT_OK = {"type": "system", "subtype": "status", "status": None,
-               "compact_result": "success", "session_id": "sid_1"}
+_BOUNDARY = {
+    "type": "system",
+    "subtype": "compact_boundary",
+    "session_id": "sid_1",
+    "compact_metadata": {"trigger": "auto", "pre_tokens": 367305, "post_tokens": 61000, "duration_ms": 89000},
+}
+_COMPACT_OK = {
+    "type": "system",
+    "subtype": "status",
+    "status": None,
+    "compact_result": "success",
+    "session_id": "sid_1",
+}
 _RESULT = {"type": "result", "session_id": "sid_1", "result": "好了"}
 
 
 def _text(chunk):
-    return {"type": "stream_event", "event": {
-        "type": "content_block_delta", "delta": {"type": "text_delta", "text": chunk}}}
+    return {
+        "type": "stream_event",
+        "event": {"type": "content_block_delta", "delta": {"type": "text_delta", "text": chunk}},
+    }
 
 
 def _run_events(monkeypatch, events):
@@ -102,8 +113,7 @@ def _run_events(monkeypatch, events):
     async def on_tool(name, inp):
         seen.append(("tool", name))
 
-    text, _sid, _ = asyncio.run(run_claude(
-        "hi", on_status=on_status, on_text_chunk=on_text, on_tool_use=on_tool))
+    text, _sid, _ = asyncio.run(run_claude("hi", on_status=on_status, on_text_chunk=on_text, on_tool_use=on_tool))
     return seen, text
 
 
@@ -112,36 +122,37 @@ def _statuses(seen):
 
 
 def test_compaction_is_reported_from_start_to_boundary(monkeypatch):
-    seen, text = _run_events(monkeypatch, [
-        _INIT, _COMPACTING, _BOUNDARY, _COMPACT_OK, _REQUESTING, _text("好了"), _RESULT])
-    assert seen == [
-        ("status", "compact", COMPACTING_LABEL),
-        ("status", "clear", ""),
-        ("text", "好了"),
-    ]
+    seen, text = _run_events(
+        monkeypatch, [_INIT, _COMPACTING, _BOUNDARY, _COMPACT_OK, _REQUESTING, _text("好了"), _RESULT]
+    )
+    assert seen == [("status", "compact", COMPACTING_LABEL), ("status", "clear", ""), ("text", "好了")]
     assert text == "好了"
 
 
 def test_repeated_compacting_status_reports_once(monkeypatch):
-    seen, _ = _run_events(monkeypatch, [
-        _INIT, _COMPACTING, _COMPACTING, _COMPACTING, _BOUNDARY, _text("好了"), _RESULT])
+    seen, _ = _run_events(
+        monkeypatch, [_INIT, _COMPACTING, _COMPACTING, _COMPACTING, _BOUNDARY, _text("好了"), _RESULT]
+    )
     assert _statuses(seen) == [("compact", COMPACTING_LABEL), ("clear", "")]
 
 
 def test_requesting_during_compaction_does_not_end_it(monkeypatch):
     """压缩本身也要发请求：中途来一条 requesting 不能把提示收掉。"""
-    seen, _ = _run_events(monkeypatch, [
-        _INIT, _COMPACTING, _REQUESTING, _REQUESTING, _BOUNDARY, _text("好了"), _RESULT])
-    assert seen == [
-        ("status", "compact", COMPACTING_LABEL),
-        ("status", "clear", ""),
-        ("text", "好了"),
-    ]
+    seen, _ = _run_events(
+        monkeypatch, [_INIT, _COMPACTING, _REQUESTING, _REQUESTING, _BOUNDARY, _text("好了"), _RESULT]
+    )
+    assert seen == [("status", "compact", COMPACTING_LABEL), ("status", "clear", ""), ("text", "好了")]
 
 
 def test_status_with_compact_result_ends_it_without_a_boundary(monkeypatch):
-    failed = {"type": "system", "subtype": "status", "status": "requesting",
-              "compact_result": "failed", "compact_error": "boom", "session_id": "sid_1"}
+    failed = {
+        "type": "system",
+        "subtype": "status",
+        "status": "requesting",
+        "compact_result": "failed",
+        "compact_error": "boom",
+        "session_id": "sid_1",
+    }
     seen, _ = _run_events(monkeypatch, [_INIT, _COMPACTING, failed, _text("好了"), _RESULT])
     assert _statuses(seen) == [("compact", COMPACTING_LABEL), ("clear", "")]
     assert seen.index(("status", "clear", "")) < seen.index(("text", "好了"))
@@ -149,22 +160,16 @@ def test_status_with_compact_result_ends_it_without_a_boundary(monkeypatch):
 
 def test_first_output_ends_it_when_closing_events_never_come(monkeypatch):
     seen, _ = _run_events(monkeypatch, [_INIT, _COMPACTING, _REQUESTING, _text("好了"), _RESULT])
-    assert seen == [
-        ("status", "compact", COMPACTING_LABEL),
-        ("status", "clear", ""),
-        ("text", "好了"),
-    ]
+    assert seen == [("status", "compact", COMPACTING_LABEL), ("status", "clear", ""), ("text", "好了")]
 
 
 def test_tool_call_ends_it_when_closing_events_never_come(monkeypatch):
-    tool_start = {"type": "stream_event", "event": {
-        "type": "content_block_start", "content_block": {"type": "tool_use", "name": "Bash"}}}
+    tool_start = {
+        "type": "stream_event",
+        "event": {"type": "content_block_start", "content_block": {"type": "tool_use", "name": "Bash"}},
+    }
     seen, _ = _run_events(monkeypatch, [_INIT, _COMPACTING, tool_start, _RESULT])
-    assert seen[:3] == [
-        ("status", "compact", COMPACTING_LABEL),
-        ("status", "clear", ""),
-        ("tool", "Bash"),
-    ]
+    assert seen[:3] == [("status", "compact", COMPACTING_LABEL), ("status", "clear", ""), ("tool", "Bash")]
 
 
 def test_result_ends_it_when_nothing_else_does(monkeypatch):
@@ -174,8 +179,7 @@ def test_result_ends_it_when_nothing_else_does(monkeypatch):
 
 
 def test_ordinary_turn_reports_no_status(monkeypatch):
-    seen, _ = _run_events(monkeypatch, [
-        _INIT, _REQUESTING, _text("你"), _REQUESTING, _text("好"), _RESULT])
+    seen, _ = _run_events(monkeypatch, [_INIT, _REQUESTING, _text("你"), _REQUESTING, _text("好"), _RESULT])
     assert _statuses(seen) == []
 
 
@@ -197,8 +201,13 @@ def test_runner_without_status_callback_still_runs(monkeypatch):
 # 跑了一两个小时的长任务，正是压缩最勤的那批。
 
 # 真实流里压缩期间每 30 秒再来一条 compacting，带已经写出的摘要字数
-_COMPACTING_30S = {"type": "system", "subtype": "status", "status": "compacting",
-                   "compact_output_chars": 4161, "session_id": "sid_1"}
+_COMPACTING_30S = {
+    "type": "system",
+    "subtype": "status",
+    "status": "compacting",
+    "compact_output_chars": 4161,
+    "session_id": "sid_1",
+}
 
 
 class _SpoolStdout:
@@ -222,7 +231,7 @@ def _adopt_events(monkeypatch, before, after):
 
     monkeypatch.setenv("CLAUDE_RUNNER", "print")
     lines = [(json.dumps(e) + "\n").encode() for e in list(before) + list(after)]
-    offset = sum(len(x) for x in lines[:len(before)])
+    offset = sum(len(x) for x in lines[: len(before)])
     proc = _Proc([])
     proc.stdout = _SpoolStdout(lines)
 
@@ -238,9 +247,15 @@ def _adopt_events(monkeypatch, before, after):
     async def on_text(chunk):
         seen.append(("text", chunk))
 
-    adopt = {"kind": "claude", "host_dir": "/nonexistent/claude-x", "offset": offset,
-             "session_id": "sid_1", "stream_input": False, "elapsed": 3600.0,
-             "deadline_in": 600.0}
+    adopt = {
+        "kind": "claude",
+        "host_dir": "/nonexistent/claude-x",
+        "offset": offset,
+        "session_id": "sid_1",
+        "stream_input": False,
+        "elapsed": 3600.0,
+        "deadline_in": 600.0,
+    }
     asyncio.run(run_claude("hi", on_status=on_status, on_text_chunk=on_text, adopt=adopt))
     return seen
 
@@ -249,12 +264,9 @@ def test_adopted_run_reports_a_compaction_that_starts_after_the_restart(monkeypa
     seen = _adopt_events(
         monkeypatch,
         before=[_INIT, _text("旧进程已经显示过的")],
-        after=[_COMPACTING, _COMPACTING_30S, _COMPACT_OK, _BOUNDARY, _text("好了"), _RESULT])
-    assert seen == [
-        ("status", "compact", COMPACTING_LABEL),
-        ("status", "clear", ""),
-        ("text", "好了"),
-    ]
+        after=[_COMPACTING, _COMPACTING_30S, _COMPACT_OK, _BOUNDARY, _text("好了"), _RESULT],
+    )
+    assert seen == [("status", "compact", COMPACTING_LABEL), ("status", "clear", ""), ("text", "好了")]
 
 
 def test_restart_in_the_middle_of_a_compaction_keeps_the_notice(monkeypatch):
@@ -262,29 +274,27 @@ def test_restart_in_the_middle_of_a_compaction_keeps_the_notice(monkeypatch):
     seen = _adopt_events(
         monkeypatch,
         before=[_INIT, _text("旧进程已经显示过的"), _COMPACTING],
-        after=[_COMPACTING_30S, _COMPACT_OK, _BOUNDARY, _text("好了"), _RESULT])
-    assert seen == [
-        ("status", "compact", COMPACTING_LABEL),
-        ("status", "clear", ""),
-        ("text", "好了"),
-    ]
+        after=[_COMPACTING_30S, _COMPACT_OK, _BOUNDARY, _text("好了"), _RESULT],
+    )
+    assert seen == [("status", "compact", COMPACTING_LABEL), ("status", "clear", ""), ("text", "好了")]
 
 
 def test_compaction_finished_before_the_restart_is_not_reported_again(monkeypatch):
     seen = _adopt_events(
         monkeypatch,
         before=[_INIT, _COMPACTING, _COMPACTING_30S, _COMPACT_OK, _BOUNDARY, _text("旧的")],
-        after=[_text("好了"), _RESULT])
+        after=[_text("好了"), _RESULT],
+    )
     assert seen == [("text", "好了")]
 
 
 # ── dispatcher：卡片 footer + runs.jsonl ────────────────────────────
 
+
 def _bot() -> BotInstance:
     bot = BotInstance.__new__(BotInstance)
     bot.profile = Profile(
-        name="test", app_id="cli_x", app_secret="s",
-        platform="lark", domain="open.larksuite.com", default_cwd="/tmp",
+        name="test", app_id="cli_x", app_secret="s", platform="lark", domain="open.larksuite.com", default_cwd="/tmp"
     )
     bot.feishu = mock.AsyncMock()
     bot.feishu.reply_card = mock.AsyncMock(return_value="card_id_1")
@@ -300,16 +310,26 @@ def _bot() -> BotInstance:
 
 def _session():
     return mock.Mock(
-        session_id=None, model="claude-opus-5[1m]", effort=None, cwd="/tmp",
-        permission_mode="bypassPermissions", runner="claude",
+        session_id=None,
+        model="claude-opus-5[1m]",
+        effort=None,
+        cwd="/tmp",
+        permission_mode="bypassPermissions",
+        runner="claude",
     )
 
 
 async def _run(bot, fake_run_agent):
     with mock.patch.object(dispatcher, "run_agent", fake_run_agent):
         await dispatcher._run_and_display(
-            bot, user_id="u1", chat_id="c1", is_group=True,
-            text="接着干", card_msg_id="card_id_1", session=_session(), notify_msg_id="msg_orig",
+            bot,
+            user_id="u1",
+            chat_id="c1",
+            is_group=True,
+            text="接着干",
+            card_msg_id="card_id_1",
+            session=_session(),
+            notify_msg_id="msg_orig",
         )
 
 
@@ -368,7 +388,7 @@ async def test_idle_warning_is_hidden_while_compacting(monkeypatch):
 
     async def fake_run_agent(**kwargs):
         skew[0] += 40
-        await kwargs["on_status"]("warn", "API 过载")   # 对照：别的状态照旧报无输出
+        await kwargs["on_status"]("warn", "API 过载")  # 对照：别的状态照旧报无输出
         marks["warn"] = len(_frames(bot))
         await kwargs["on_status"]("clear", "")
         await kwargs["on_status"]("compact", COMPACTING_LABEL)
@@ -425,6 +445,7 @@ async def test_unfinished_compaction_still_counts_when_run_fails(monkeypatch):
 # 2026-12-23 夜 research（压缩线 100k）一轮 30 分钟压了 7 次、22 分钟在压缩：压完上下文
 # 已有 7~9 万，离线只剩一两次工具调用。压缩期间卡片有提示，跑完的卡片上却一点痕迹没有。
 
+
 def _final_text(bot) -> str:
     return bot.feishu.update_card_final.await_args.args[1]
 
@@ -447,9 +468,15 @@ async def test_finished_card_says_how_much_of_the_turn_went_to_compacting(monkey
             await kwargs["on_status"]("compact", COMPACTING_LABEL)  # 30 秒一条的重复上报不算新的一次
             await kwargs["on_status"]("clear", "")
             skew[0] += 40
-        kwargs["on_usage"]({"input_tokens": 2, "cache_read_input_tokens": 80_000,
-                            "cache_creation_input_tokens": 2_000, "output_tokens": 944,
-                            "_context_window": 100_000})
+        kwargs["on_usage"](
+            {
+                "input_tokens": 2,
+                "cache_read_input_tokens": 80_000,
+                "cache_creation_input_tokens": 2_000,
+                "output_tokens": 944,
+                "_context_window": 100_000,
+            }
+        )
         await kwargs["on_text_chunk"]("好了")
         return "好了", "sid_1", False
 
@@ -519,25 +546,35 @@ async def test_ordinary_turn_has_no_compaction_note_and_zero_count():
 def test_compaction_note_rule():
     note = dispatcher._compact_footer_note
     assert note(0, 0.0, 600) == ""
-    assert note(1, 75, 3600) == ""                      # 长任务里顺带压一次
-    assert note(1, 75, 300) == "🗜 压缩 1 次 1m15s"      # 占了四分之一
-    assert note(2, 100, 36000) == "🗜 压缩 2 次 1m40s"   # 两次起步就写
+    assert note(1, 75, 3600) == ""  # 长任务里顺带压一次
+    assert note(1, 75, 300) == "🗜 压缩 1 次 1m15s"  # 占了四分之一
+    assert note(2, 100, 36000) == "🗜 压缩 2 次 1m40s"  # 两次起步就写
     assert note(7, 1306.5, 1815.2) == "🗜 压缩 7 次 21m46s"  # 12-23 夜 research 那一轮
-    assert note(1, 0.4, 1) == ""                        # 刚亮就灭的不算
+    assert note(1, 0.4, 1) == ""  # 刚亮就灭的不算
 
 
 def test_context_tokens_match_the_card_footer():
     """runs.jsonl 的 context_tokens 和卡片上的「上下文 X」是同一个数。"""
     ctx = dispatcher._usage_context_tokens
     assert ctx(None) == 0 and ctx({}) == 0
-    assert ctx({"input_tokens": 2, "cache_read_input_tokens": 495_180,
-                "cache_creation_input_tokens": 760, "output_tokens": 168}) == 496_110
+    assert (
+        ctx(
+            {
+                "input_tokens": 2,
+                "cache_read_input_tokens": 495_180,
+                "cache_creation_input_tokens": 760,
+                "output_tokens": 168,
+            }
+        )
+        == 496_110
+    )
     assert ctx({"_context_tokens": 138_800, "_context_ratio": 0.694}) == 138_800  # qoder 只有估算值
     usage = {"input_tokens": 1000, "output_tokens": 500}
     assert dispatcher._format_usage_footer(usage, "opus").startswith("— 📊 上下文 1.5k / ")
 
 
 # ── 热重启：重启前压过的不能清零 ────────────────────────────────────
+
 
 async def test_hot_restart_snapshot_carries_compactions_so_far(monkeypatch):
     bot = _bot()
@@ -552,7 +589,7 @@ async def test_hot_restart_snapshot_carries_compactions_so_far(monkeypatch):
         snaps["between"] = run.hot_display()
         await kwargs["on_status"]("compact", COMPACTING_LABEL)
         skew[0] += 30
-        snaps["mid"] = run.hot_display()   # 重启正好落在第二次压缩中途
+        snaps["mid"] = run.hot_display()  # 重启正好落在第二次压缩中途
         await kwargs["on_status"]("clear", "")
         return "好了", "sid_1", False
 
@@ -570,9 +607,17 @@ async def test_adopted_run_continues_the_compaction_count(monkeypatch):
     bot = _bot()
     skew = _skewed_clock(monkeypatch)
     monkeypatch.setattr(dispatcher, "_record_resume", lambda *a, **k: None)
-    rec = {"runner": {"kind": "claude", "host_dir": "/x", "offset": 1}, "resume_key": "rk_hot",
-           "display": {"accumulated": "旧进程写的", "run_t0": time.time() - 300,
-                       "start_ts": time.time() - 300, "compact_s": 110.0, "compact_n": 1}}
+    rec = {
+        "runner": {"kind": "claude", "host_dir": "/x", "offset": 1},
+        "resume_key": "rk_hot",
+        "display": {
+            "accumulated": "旧进程写的",
+            "run_t0": time.time() - 300,
+            "start_ts": time.time() - 300,
+            "compact_s": 110.0,
+            "compact_n": 1,
+        },
+    }
 
     async def fake_run_agent(**kwargs):
         await kwargs["on_status"]("compact", COMPACTING_LABEL)  # 接管完补报的那一下
@@ -584,9 +629,16 @@ async def test_adopted_run_continues_the_compaction_count(monkeypatch):
 
     with mock.patch.object(dispatcher, "run_agent", fake_run_agent):
         await dispatcher._run_and_display(
-            bot, user_id="u1", chat_id="c1", is_group=True, text="接着干",
-            card_msg_id="card_id_1", session=_session(), notify_msg_id="msg_orig",
-            adopt=rec, active_run=bot.active_runs.start_run.return_value,
+            bot,
+            user_id="u1",
+            chat_id="c1",
+            is_group=True,
+            text="接着干",
+            card_msg_id="card_id_1",
+            session=_session(),
+            notify_msg_id="msg_orig",
+            adopt=rec,
+            active_run=bot.active_runs.start_run.return_value,
         )
 
     row = _runs_rows()[-1]

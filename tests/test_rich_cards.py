@@ -24,6 +24,7 @@ from card_security import verify_action_value
 
 # ── card_ui ──────────────────────────────────────────────────────────
 
+
 def test_summary_text_strips_markdown_and_takes_first_line():
     md = "\n\n**结论**：`opus` 比 [sonnet](http://x) 快\n- 第二行"
     assert card_ui.summary_text(md) == "结论：opus 比 sonnet 快"
@@ -57,16 +58,19 @@ def test_select_initial_only_when_present():
 
 # ── feishu_client：下拉框转换 / 签名 / v1 降级 ─────────────────────────
 
+
 def _btn(text, cmd, **extra):
-    return {"text": text, "value": {"action": "run_cmd", "cmd": cmd, "cid": "oc_1",
-                                    "profile": "p", "_cc_uid": "ou_1", **extra}}
+    return {
+        "text": text,
+        "value": {"action": "run_cmd", "cmd": cmd, "cid": "oc_1", "profile": "p", "_cc_uid": "ou_1", **extra},
+    }
 
 
 def test_select_from_buttons_folds_prefix_buttons_and_keeps_others():
-    buttons = [_btn("Opus", "/model opus"), _btn("Sonnet", "/model sonnet"),
-               _btn("↩️ 跟随默认", "/model default")]
+    buttons = [_btn("Opus", "/model opus"), _btn("Sonnet", "/model sonnet"), _btn("↩️ 跟随默认", "/model default")]
     dropdown, rest = feishu_client._select_from_buttons(
-        buttons, {"prefix": "/model ", "keep": ["/model default"], "initial": "/model opus"})
+        buttons, {"prefix": "/model ", "keep": ["/model default"], "initial": "/model opus"}
+    )
     assert [b["text"] for b in rest] == ["↩️ 跟随默认"]
     assert dropdown["tag"] == "select_static" and dropdown["initial_option"] == "/model opus"
     val = dropdown["behaviors"][0]["value"]
@@ -88,13 +92,20 @@ def _client():
 def test_protect_signs_dropdowns_and_form_submits():
     c = _client()
     els = [
-        card_ui.select([("A", "a"), ("B", "b")], {"action": "run_cmd_select", "opts": ["a", "b"],
-                                                  "_cc_uid": "ou_1"}),
-        {"tag": "form", "name": "f", "elements": [{
-            "tag": "button", "name": "s", "text": card_ui.plain("提交"),
-            "form_action_type": "submit",
-            "behaviors": [{"type": "callback", "value": {"action": "ask_answer", "_cc_uid": "ou_1"}}],
-        }]},
+        card_ui.select([("A", "a"), ("B", "b")], {"action": "run_cmd_select", "opts": ["a", "b"], "_cc_uid": "ou_1"}),
+        {
+            "tag": "form",
+            "name": "f",
+            "elements": [
+                {
+                    "tag": "button",
+                    "name": "s",
+                    "text": card_ui.plain("提交"),
+                    "form_action_type": "submit",
+                    "behaviors": [{"type": "callback", "value": {"action": "ask_answer", "_cc_uid": "ou_1"}}],
+                }
+            ],
+        },
     ]
     out = c._protect_card_elements(els, "om_card")
     sel_val = out[0]["behaviors"][0]["value"]
@@ -109,13 +120,19 @@ def test_protect_signs_dropdowns_and_form_submits():
 def test_v1_downgrade_handles_rich_parts(monkeypatch):
     monkeypatch.setenv("LARK_CARD_MODE", "v1")
     card = card_ui.card(
-        [card_ui.panel("🔍 过程", card_ui.md("step 1")),
-         card_ui.select([("A", "a"), ("B", "b")], {"action": "x"}),
-         card_ui.table([card_ui.col("k", "项目"), card_ui.col("s", "状态", "options")],
-                       [{"k": "任务一", "s": card_ui.tag_cell("完成", "green")}]),
-         card_ui.chart({"type": "bar"}),
-         card_ui.button("停", {"action": "stop_run"}, type="danger")],
-        head=card_ui.header("done", "✅ 已完成 · 3s"), summary="✅ ok")
+        [
+            card_ui.panel("🔍 过程", card_ui.md("step 1")),
+            card_ui.select([("A", "a"), ("B", "b")], {"action": "x"}),
+            card_ui.table(
+                [card_ui.col("k", "项目"), card_ui.col("s", "状态", "options")],
+                [{"k": "任务一", "s": card_ui.tag_cell("完成", "green")}],
+            ),
+            card_ui.chart({"type": "bar"}),
+            card_ui.button("停", {"action": "stop_run"}, type="danger"),
+        ],
+        head=card_ui.header("done", "✅ 已完成 · 3s"),
+        summary="✅ ok",
+    )
     v1 = json.loads(feishu_client._serialize_card(card))
     assert v1["header"]["template"] == "green" and "summary" not in v1.get("config", {})
     text = json.dumps(v1, ensure_ascii=False)
@@ -129,11 +146,11 @@ def test_v1_downgrade_handles_rich_parts(monkeypatch):
 
 async def test_update_card_with_card_kwarg_patches_rich_card():
     c = _client()
-    c.client.im.v1.message.apatch = mock.AsyncMock(
-        return_value=mock.Mock(success=lambda: True))
-    card = card_ui.card(card_ui.md("hi") + [card_ui.button("停", {"action": "stop_run",
-                                                                  "_cc_uid": "ou_1"})],
-                        head=card_ui.header("running"))
+    c.client.im.v1.message.apatch = mock.AsyncMock(return_value=mock.Mock(success=lambda: True))
+    card = card_ui.card(
+        card_ui.md("hi") + [card_ui.button("停", {"action": "stop_run", "_cc_uid": "ou_1"})],
+        head=card_ui.header("running"),
+    )
     await c.update_card("om_1", "hi text", card=card)
     req = c.client.im.v1.message.apatch.await_args.args[0]
     sent = json.loads(req.request_body.content)
@@ -145,20 +162,31 @@ async def test_update_card_with_card_kwarg_patches_rich_card():
 
 # ── ask_user ─────────────────────────────────────────────────────────
 
-_ASK_INPUT = {"questions": [
-    {"question": "用哪个方案？", "header": "方案", "multiSelect": False,
-     "options": [{"label": "A", "description": "快"}, {"label": "B", "description": "稳"}]},
-]}
-_ASK_MULTI = {"questions": [
-    {"question": "要哪些？", "header": "", "multiSelect": True,
-     "options": [{"label": "x"}, {"label": "y"}, {"label": "z"}]},
-    {"question": "什么时候？", "options": ["今天", "明天"]},
-]}
+_ASK_INPUT = {
+    "questions": [
+        {
+            "question": "用哪个方案？",
+            "header": "方案",
+            "multiSelect": False,
+            "options": [{"label": "A", "description": "快"}, {"label": "B", "description": "稳"}],
+        }
+    ]
+}
+_ASK_MULTI = {
+    "questions": [
+        {
+            "question": "要哪些？",
+            "header": "",
+            "multiSelect": True,
+            "options": [{"label": "x"}, {"label": "y"}, {"label": "z"}],
+        },
+        {"question": "什么时候？", "options": ["今天", "明天"]},
+    ]
+}
 
 
 async def test_ask_quick_buttons_for_single_question():
-    ask = ask_user.create(ask_user.normalize_questions(_ASK_INPUT),
-                          user_id="ou_1", chat_id="oc_1:omt_1", profile="p")
+    ask = ask_user.create(ask_user.normalize_questions(_ASK_INPUT), user_id="ou_1", chat_id="oc_1:omt_1", profile="p")
     try:
         card = ask_user.question_card(ask)
         tags = [e["tag"] for e in card["body"]["elements"]]
@@ -175,8 +203,7 @@ async def test_ask_quick_buttons_for_single_question():
 
 
 async def test_ask_form_for_multi_select_and_multiple_questions():
-    ask = ask_user.create(ask_user.normalize_questions(_ASK_MULTI),
-                          user_id="ou_1", chat_id="oc_1", profile="p")
+    ask = ask_user.create(ask_user.normalize_questions(_ASK_MULTI), user_id="ou_1", chat_id="oc_1", profile="p")
     try:
         card = ask_user.question_card(ask)
         form = next(e for e in card["body"]["elements"] if e["tag"] == "form")
@@ -191,11 +218,9 @@ async def test_ask_form_for_multi_select_and_multiple_questions():
 
 
 async def test_ask_resolve_once_and_from_other_thread():
-    ask = ask_user.create(ask_user.normalize_questions(_ASK_INPUT),
-                          user_id="ou_1", chat_id="oc_1", profile="p")
+    ask = ask_user.create(ask_user.normalize_questions(_ASK_INPUT), user_id="ou_1", chat_id="oc_1", profile="p")
     loop = asyncio.get_running_loop()
-    ok = await loop.run_in_executor(
-        None, lambda: ask_user.resolve(ask, {"用哪个方案？": "A"}, via="card"))
+    ok = await loop.run_in_executor(None, lambda: ask_user.resolve(ask, {"用哪个方案？": "A"}, via="card"))
     assert ok
     assert await asyncio.wait_for(ask.future, 1) == {"用哪个方案？": "A"}
     assert not ask_user.resolve(ask, {"用哪个方案？": "B"}, via="text")  # 只认第一次
@@ -204,6 +229,7 @@ async def test_ask_resolve_once_and_from_other_thread():
 
 
 # ── claude_runner：control_request 应答 ─────────────────────────────
+
 
 class _FakeInput:
     def __init__(self):
@@ -225,10 +251,15 @@ async def test_control_request_ask_user_allow_with_answers():
         seen["inp"] = inp
         return {"用哪个方案？": "B"}
 
-    await claude_runner._answer_control_request(fake, {
-        "type": "control_request", "request_id": "r1",
-        "request": {"subtype": "can_use_tool", "tool_name": "AskUserQuestion", "input": _ASK_INPUT},
-    }, on_ask)
+    await claude_runner._answer_control_request(
+        fake,
+        {
+            "type": "control_request",
+            "request_id": "r1",
+            "request": {"subtype": "can_use_tool", "tool_name": "AskUserQuestion", "input": _ASK_INPUT},
+        },
+        on_ask,
+    )
     resp = fake.written[0]["response"]
     assert resp["request_id"] == "r1" and resp["subtype"] == "success"
     assert resp["response"]["behavior"] == "allow"
@@ -243,16 +274,20 @@ async def test_control_request_denies_when_unanswered_or_other_tool():
     async def no_answer(_inp):
         return None
 
-    await claude_runner._answer_control_request(fake, {
-        "request_id": "r1",
-        "request": {"subtype": "can_use_tool", "tool_name": "AskUserQuestion", "input": _ASK_INPUT},
-    }, no_answer)
-    await claude_runner._answer_control_request(fake, {
-        "request_id": "r2", "request": {"subtype": "can_use_tool", "tool_name": "Bash", "input": {}},
-    }, no_answer)
-    await claude_runner._answer_control_request(fake, {
-        "request_id": "r3", "request": {"subtype": "something_new"},
-    }, no_answer)
+    await claude_runner._answer_control_request(
+        fake,
+        {
+            "request_id": "r1",
+            "request": {"subtype": "can_use_tool", "tool_name": "AskUserQuestion", "input": _ASK_INPUT},
+        },
+        no_answer,
+    )
+    await claude_runner._answer_control_request(
+        fake, {"request_id": "r2", "request": {"subtype": "can_use_tool", "tool_name": "Bash", "input": {}}}, no_answer
+    )
+    await claude_runner._answer_control_request(
+        fake, {"request_id": "r3", "request": {"subtype": "something_new"}}, no_answer
+    )
     r1, r2, r3 = (w["response"] for w in fake.written)
     assert r1["response"]["behavior"] == "deny" and "AskUserQuestion" in r1["response"]["message"]
     assert r2["response"]["behavior"] == "deny"
@@ -275,11 +310,17 @@ def test_ask_user_supported_needs_print_stream_and_bypass(monkeypatch):
 
 # ── dispatcher：卡片排版 / 回调动作 ────────────────────────────────
 
+
 def test_live_run_card_folds_steps_and_shows_stop_button():
     tools = [f"🔧 **执行命令：** `cmd{i} *.py`" for i in range(7)]
     card = dispatcher._live_run_card(
-        tools_short=tools, tools_full=tools, body="正在想", footer="⏱ 5s",
-        model="claude-opus-5-5[1m]", stop_value={"action": "stop_run"})
+        tools_short=tools,
+        tools_full=tools,
+        body="正在想",
+        footer="⏱ 5s",
+        model="claude-opus-5-5[1m]",
+        stop_value={"action": "stop_run"},
+    )
     els = card["body"]["elements"]
     # 运行中步骤也收进默认不展开的「过程」面板（12-04），跟收尾卡同款
     panel = els[0]
@@ -297,24 +338,28 @@ def test_live_run_card_folds_steps_and_shows_stop_button():
 def test_header_shows_effort_next_to_model():
     # 12-07 yixin：标题栏模型旁边带上当前推理强度
     card = dispatcher._live_run_card(
-        tools_short=[], tools_full=[], body="", footer="⏱ 1s",
-        model="opus[1m]", effort="medium")
+        tools_short=[], tools_full=[], body="", footer="⏱ 1s", model="opus[1m]", effort="medium"
+    )
     assert [t["text"]["content"] for t in card["header"]["text_tag_list"]] == ["opus[1m]", "medium"]
     simple = dispatcher._simple_live_card("🔄 重试中", model="opus[1m]", effort="xhigh")
     assert [t["text"]["content"] for t in simple["header"]["text_tag_list"]] == ["opus[1m]", "xhigh"]
-    parts = dispatcher._final_run_parts(status="done", elapsed=3, model="opus[1m]", effort="max",
-                                        tools_full=[], process_text="", body_md="ok")
+    parts = dispatcher._final_run_parts(
+        status="done", elapsed=3, model="opus[1m]", effort="max", tools_full=[], process_text="", body_md="ok"
+    )
     assert [t["text"]["content"] for t in parts["head"]["text_tag_list"]] == ["opus[1m]", "max"]
     # 档位不知道（CLI 默认）就只显示模型
-    parts = dispatcher._final_run_parts(status="done", elapsed=3, model="opus[1m]",
-                                        tools_full=[], process_text="", body_md="ok")
+    parts = dispatcher._final_run_parts(
+        status="done", elapsed=3, model="opus[1m]", tools_full=[], process_text="", body_md="ok"
+    )
     assert [t["text"]["content"] for t in parts["head"]["text_tag_list"]] == ["opus[1m]"]
 
 
 def test_card_effort_prefers_thread_override_then_profile_default(monkeypatch):
     from types import SimpleNamespace
-    bot = SimpleNamespace(store=SimpleNamespace(profile="main"),
-                          profile=SimpleNamespace(name="main", claude_env_file=""))
+
+    bot = SimpleNamespace(
+        store=SimpleNamespace(profile="main"), profile=SimpleNamespace(name="main", claude_env_file="")
+    )
     # /medium 快捷或 /effort 落到 session.effort（群级默认也已并进来）
     sess = SimpleNamespace(effort="medium", runner="claude")
     assert dispatcher._card_effort(bot, sess) == "medium"
@@ -331,8 +376,14 @@ def test_card_effort_prefers_thread_override_then_profile_default(monkeypatch):
 
 def test_final_parts_fold_process_and_keep_conclusion():
     parts = dispatcher._final_run_parts(
-        status="done", elapsed=125, model="opus", tools_full=["🔧 a", "🔧 b"],
-        process_text="先看了日志", body_md="**结论**：没问题", footer_md="— 📊 上下文 1k")
+        status="done",
+        elapsed=125,
+        model="opus",
+        tools_full=["🔧 a", "🔧 b"],
+        process_text="先看了日志",
+        body_md="**结论**：没问题",
+        footer_md="— 📊 上下文 1k",
+    )
     assert parts["head"]["title"]["content"] == "✅ 已完成 · 2m05s"
     assert parts["summary"] == "✅ 结论：没问题"
     panel = parts["lead"][0]
@@ -343,8 +394,12 @@ def test_final_parts_fold_process_and_keep_conclusion():
     assert "🔧 b" in inner[0]["content"] and "先看了日志" in inner[2]["content"]
     assert parts["body"][-1]["text_size"] == "notation"
     # 没工具也没过程：不出面板
-    assert dispatcher._final_run_parts(status="done", elapsed=1, model="", tools_full=[],
-                                       process_text="", body_md="ok")["lead"] == []
+    assert (
+        dispatcher._final_run_parts(status="done", elapsed=1, model="", tools_full=[], process_text="", body_md="ok")[
+            "lead"
+        ]
+        == []
+    )
 
 
 def test_tools_panel_text_keeps_recent_when_too_long():
@@ -365,8 +420,9 @@ def test_format_tool_full_keeps_long_command():
 
 def _bot():
     bot = BotInstance.__new__(BotInstance)
-    bot.profile = Profile(name="test", app_id="cli_x", app_secret="s", platform="lark",
-                          domain="open.larksuite.com", default_cwd="/tmp")
+    bot.profile = Profile(
+        name="test", app_id="cli_x", app_secret="s", platform="lark", domain="open.larksuite.com", default_cwd="/tmp"
+    )
     bot.feishu = mock.AsyncMock()
     bot.store = mock.AsyncMock()
     bot.active_runs = mock.MagicMock()
@@ -379,54 +435,80 @@ def test_stop_button_only_stops_its_own_run(monkeypatch):
     run = mock.Mock(card_msg_id="om_new", stop_requested=False)
     bot.active_runs.get_run.return_value = run
     submitted = []
-    monkeypatch.setattr(dispatcher.asyncio, "run_coroutine_threadsafe",
-                        lambda coro, loop: (submitted.append(coro), coro.close()))
+    monkeypatch.setattr(
+        dispatcher.asyncio, "run_coroutine_threadsafe", lambda coro, loop: (submitted.append(coro), coro.close())
+    )
     # 旧卡上的停止按钮：不能停掉后来的新任务
-    assert dispatcher.card_action_ext(bot, "stop_run", {}, user_id="ou_1", chat_id="oc_1",
-                                      clicked_msg_id="om_old") == ("info", "这个任务已经结束了")
+    assert dispatcher.card_action_ext(bot, "stop_run", {}, user_id="ou_1", chat_id="oc_1", clicked_msg_id="om_old") == (
+        "info",
+        "这个任务已经结束了",
+    )
     assert not submitted
-    assert dispatcher.card_action_ext(bot, "stop_run", {}, user_id="ou_1", chat_id="oc_1",
-                                      clicked_msg_id="om_new") == ("info", "正在停止…")
+    assert dispatcher.card_action_ext(bot, "stop_run", {}, user_id="ou_1", chat_id="oc_1", clicked_msg_id="om_new") == (
+        "info",
+        "正在停止…",
+    )
     assert len(submitted) == 1
 
 
 def test_dropdown_option_must_be_in_signed_opts(monkeypatch):
     bot = _bot()
     submitted = []
-    monkeypatch.setattr(dispatcher.asyncio, "run_coroutine_threadsafe",
-                        lambda coro, loop: (submitted.append(coro), coro.close()))
+    monkeypatch.setattr(
+        dispatcher.asyncio, "run_coroutine_threadsafe", lambda coro, loop: (submitted.append(coro), coro.close())
+    )
     val = {"opts": ["/model opus", "/model sonnet"]}
-    assert dispatcher.card_action_ext(bot, "run_cmd_select", val, user_id="u", chat_id="c",
-                                      clicked_msg_id="m", option="/exec rm -rf /")[0] == "warning"
+    assert (
+        dispatcher.card_action_ext(
+            bot, "run_cmd_select", val, user_id="u", chat_id="c", clicked_msg_id="m", option="/exec rm -rf /"
+        )[0]
+        == "warning"
+    )
     assert not submitted
-    kind, _ = dispatcher.card_action_ext(bot, "run_cmd_select", val, user_id="u", chat_id="c",
-                                         clicked_msg_id="m", option="/model sonnet")
+    kind, _ = dispatcher.card_action_ext(
+        bot, "run_cmd_select", val, user_id="u", chat_id="c", clicked_msg_id="m", option="/model sonnet"
+    )
     assert kind == "info" and len(submitted) == 1
 
 
 async def test_ask_answer_callback_resolves_pending_question():
     bot = _bot()
-    ask = ask_user.create(ask_user.normalize_questions(_ASK_INPUT),
-                          user_id="ou_1", chat_id="oc_1", profile="test")
+    ask = ask_user.create(ask_user.normalize_questions(_ASK_INPUT), user_id="ou_1", chat_id="oc_1", profile="test")
     loop = asyncio.get_running_loop()
     try:
-        r = await loop.run_in_executor(None, lambda: dispatcher.card_action_ext(
-            bot, "ask_answer", {"ask_id": ask.ask_id, "form": 1}, user_id="ou_1",
-            chat_id="oc_1", clicked_msg_id="m", form_value={}))
+        r = await loop.run_in_executor(
+            None,
+            lambda: dispatcher.card_action_ext(
+                bot,
+                "ask_answer",
+                {"ask_id": ask.ask_id, "form": 1},
+                user_id="ou_1",
+                chat_id="oc_1",
+                clicked_msg_id="m",
+                form_value={},
+            ),
+        )
         assert r[0] == "warning"  # 空表单
-        r = await loop.run_in_executor(None, lambda: dispatcher.card_action_ext(
-            bot, "ask_answer", {"ask_id": ask.ask_id, "opt": 0}, user_id="ou_1",
-            chat_id="oc_1", clicked_msg_id="m"))
+        r = await loop.run_in_executor(
+            None,
+            lambda: dispatcher.card_action_ext(
+                bot, "ask_answer", {"ask_id": ask.ask_id, "opt": 0}, user_id="ou_1", chat_id="oc_1", clicked_msg_id="m"
+            ),
+        )
         assert r == ("success", "已提交，AI 接着干")
         assert await asyncio.wait_for(ask.future, 1) == {"用哪个方案？": "A"}
-        r = await loop.run_in_executor(None, lambda: dispatcher.card_action_ext(
-            bot, "ask_answer", {"ask_id": ask.ask_id, "opt": 1}, user_id="ou_1",
-            chat_id="oc_1", clicked_msg_id="m"))
+        r = await loop.run_in_executor(
+            None,
+            lambda: dispatcher.card_action_ext(
+                bot, "ask_answer", {"ask_id": ask.ask_id, "opt": 1}, user_id="ou_1", chat_id="oc_1", clicked_msg_id="m"
+            ),
+        )
         assert r == ("info", "已经回答过了")
     finally:
         ask_user.discard(ask.ask_id)
-    assert dispatcher.card_action_ext(bot, "ask_answer", {"ask_id": "gone"}, user_id="ou_1",
-                                      chat_id="oc_1", clicked_msg_id="m") == ("info", "这个问题已经失效了")
+    assert dispatcher.card_action_ext(
+        bot, "ask_answer", {"ask_id": "gone"}, user_id="ou_1", chat_id="oc_1", clicked_msg_id="m"
+    ) == ("info", "这个问题已经失效了")
 
 
 async def test_run_routes_ask_user_question_through_card(monkeypatch):
@@ -439,8 +521,9 @@ async def test_run_routes_ask_user_question_through_card(monkeypatch):
     active_run = dispatcher.ActiveRun(user_id="u1", chat_id="oc_1:omt_1", card_msg_id="card_1")
     bot.active_runs.start_run.return_value = active_run
     bot.active_runs.get_run.return_value = active_run
-    session = mock.Mock(session_id=None, model="opus[1m]", effort=None, cwd="/tmp",
-                        permission_mode="bypassPermissions", runner="claude")
+    session = mock.Mock(
+        session_id=None, model="opus[1m]", effort=None, cwd="/tmp", permission_mode="bypassPermissions", runner="claude"
+    )
     got = {}
 
     async def fake_run_agent(**kw):
@@ -458,8 +541,14 @@ async def test_run_routes_ask_user_question_through_card(monkeypatch):
 
     with mock.patch.object(dispatcher, "run_agent", fake_run_agent):
         await dispatcher._run_and_display(
-            bot, user_id="u1", chat_id="oc_1:omt_1", is_group=True, text="hi",
-            card_msg_id="card_1", session=session, notify_msg_id="msg_1",
+            bot,
+            user_id="u1",
+            chat_id="oc_1:omt_1",
+            is_group=True,
+            text="hi",
+            card_msg_id="card_1",
+            session=session,
+            notify_msg_id="msg_1",
         )
     assert got["answers"] == {"用哪个方案？": "B"}
     assert active_run.pending_ask == ""
@@ -475,8 +564,17 @@ async def test_run_routes_ask_user_question_through_card(monkeypatch):
 
 def test_bind_card_values_adds_profile_and_requester():
     bot = _bot()
-    els = [{"tag": "column_set", "columns": [{"tag": "column", "elements": [
-        card_ui.button("暂停", {"action": "cron_op", "op": "pause", "name": "n"})]}]}]
+    els = [
+        {
+            "tag": "column_set",
+            "columns": [
+                {
+                    "tag": "column",
+                    "elements": [card_ui.button("暂停", {"action": "cron_op", "op": "pause", "name": "n"})],
+                }
+            ],
+        }
+    ]
     dispatcher._bind_card_values(els, bot, "ou_9")
     val = els[0]["columns"][0]["elements"][0]["behaviors"][0]["value"]
     assert val["profile"] == "test" and val["_cc_uid"] == "ou_9"
@@ -484,9 +582,8 @@ def test_bind_card_values_adds_profile_and_requester():
 
 def test_dispatch_summary_card_lists_each_task():
     card, text = dispatcher._dispatch_summary_card(
-        [("查日志", "omt_a", "**没问题**，一切正常", True),
-         ("跑测试", "omt_b", "（未完成）超时", False)],
-        {"omt_a": 65})
+        [("查日志", "omt_a", "**没问题**，一切正常", True), ("跑测试", "omt_b", "（未完成）超时", False)], {"omt_a": 65}
+    )
     assert card["header"]["template"] == "orange"
     assert "1/2 完成" in card["header"]["title"]["content"]
     els = card["body"]["elements"]
@@ -499,9 +596,9 @@ def test_dispatch_summary_card_lists_each_task():
 
 # ── commands ─────────────────────────────────────────────────────────
 
+
 def test_current_option_cmd_matches_alias_or_exact():
-    buttons = [{"text": "Opus", "value": {"cmd": "/model opus"}},
-               {"text": "默认", "value": {"cmd": "/model default"}}]
+    buttons = [{"text": "Opus", "value": {"cmd": "/model opus"}}, {"text": "默认", "value": {"cmd": "/model default"}}]
     assert commands._current_option_cmd(buttons, "/model ", "opus") == "/model opus"
     assert commands._current_option_cmd(buttons, "/model ", "nothing-like-it") == ""
 
@@ -512,10 +609,15 @@ def test_cron_overview_requires_group():
 
 def test_cron_overview_lists_tasks_with_buttons(monkeypatch):
     import cron_store
-    monkeypatch.setattr(cron_store, "list_active", lambda chat: [
-        {"name": "agent_cron_1", "cron": "0 9 * * mon-fri", "title": "早报", "model": "haiku"}])
-    monkeypatch.setattr(cron_store, "list_paused", lambda chat: [
-        {"name": "agent_cron_2", "cron": "0 18 * * *", "title": "晚报"}])
+
+    monkeypatch.setattr(
+        cron_store,
+        "list_active",
+        lambda chat: [{"name": "agent_cron_1", "cron": "0 9 * * mon-fri", "title": "早报", "model": "haiku"}],
+    )
+    monkeypatch.setattr(
+        cron_store, "list_paused", lambda chat: [{"name": "agent_cron_2", "cron": "0 18 * * *", "title": "晚报"}]
+    )
     reply = commands.cron_overview("oc_1:omt_1")
     assert "1 个在跑，1 个暂停" in reply["text"]
     # 文字版（给 AI / 快照）保留原始 cron 和任务名
@@ -537,44 +639,59 @@ def test_cron_overview_shows_one_off_task_as_single_run(monkeypatch):
     """只跑一次的任务：写「只跑一次 · 哪一刻」，不照 cron 念成每年 / 每月。"""
     import cron_store
     import scheduler
-    monkeypatch.setattr(cron_store, "list_active", lambda chat: [
-        {"name": "agent_cron_9", "cron": "0 10 27 12 *", "title": "清盘前复查", "model": "",
-         "once": True}])
+
+    monkeypatch.setattr(
+        cron_store,
+        "list_active",
+        lambda chat: [
+            {"name": "agent_cron_9", "cron": "0 10 27 12 *", "title": "清盘前复查", "model": "", "once": True}
+        ],
+    )
     monkeypatch.setattr(cron_store, "list_paused", lambda chat: [])
-    monkeypatch.setattr(scheduler, "list_crons", lambda chat: {"ok": True, "jobs": [
-        {"name": "agent_cron_9", "next_run": "2026-12-27 10:00:00+08:00"}]})
+    monkeypatch.setattr(
+        scheduler,
+        "list_crons",
+        lambda chat: {"ok": True, "jobs": [{"name": "agent_cron_9", "next_run": "2026-12-27 10:00:00+08:00"}]},
+    )
     reply = commands.cron_overview("oc_1:omt_1")
     metas = [e["text"]["content"] for e in reply["body"] if e["tag"] == "div"]
     assert metas[0] == "只跑一次 · 12-27 10:00"
 
 
-@pytest.mark.parametrize("expr,human", [
-    ("0 9 * * *", "每天 09:00"),
-    ("30 8 * * mon-fri", "工作日 08:30"),
-    ("0 10 * * sat,sun", "周末 10:00"),
-    ("0 9 * * mon,wed", "每周一、三 09:00"),
-    ("0 9,18 * * *", "每天 09:00、18:00"),
-    ("*/30 * * * *", "每 30 分钟"),
-    ("0 * * * *", "每小时整点"),
-    ("15 */2 * * *", "每 2 小时（第 15 分）"),
-    ("0 9 1 * *", "每月 1 号 09:00"),
-    ("0 9 * * 0", "0 9 * * 0"),        # 数字星期（本机 0=周一）不翻，免得翻错
-    ("0 9-18 * * *", "0 9-18 * * *"),
-    ("0 9 * 6 *", "0 9 * 6 *"),
-    ("bad", "bad"),
-])
+@pytest.mark.parametrize(
+    "expr,human",
+    [
+        ("0 9 * * *", "每天 09:00"),
+        ("30 8 * * mon-fri", "工作日 08:30"),
+        ("0 10 * * sat,sun", "周末 10:00"),
+        ("0 9 * * mon,wed", "每周一、三 09:00"),
+        ("0 9,18 * * *", "每天 09:00、18:00"),
+        ("*/30 * * * *", "每 30 分钟"),
+        ("0 * * * *", "每小时整点"),
+        ("15 */2 * * *", "每 2 小时（第 15 分）"),
+        ("0 9 1 * *", "每月 1 号 09:00"),
+        ("0 9 * * 0", "0 9 * * 0"),  # 数字星期（本机 0=周一）不翻，免得翻错
+        ("0 9-18 * * *", "0 9-18 * * *"),
+        ("0 9 * 6 *", "0 9 * 6 *"),
+        ("bad", "bad"),
+    ],
+)
 def test_cron_human(expr, human):
     assert commands.cron_human(expr) == human
 
 
 def test_status_card_elements_kpis_and_details():
-    lines = ["📊 **当前 Session 状态**", "Session ID: `abc`", "Runner: `claude`",
-             "模型: `claude-opus-5-5[1m]`", "推理强度: `high`（跟随默认）",
-             "工作目录: `/home/yixin/feishu-claude-code`",
-             "上下文: `70k / 1M (7.0%)`",
-             "Claude 配额: `5h 12.0% · 7d 75.5%` （5h 重置 1h2m 后）"]
-    els = commands._status_card_elements(lines, model="claude-opus-5-5[1m]",
-                                         context_line="上下文: `70k / 1M (7.0%)`")
+    lines = [
+        "📊 **当前 Session 状态**",
+        "Session ID: `abc`",
+        "Runner: `claude`",
+        "模型: `claude-opus-5-5[1m]`",
+        "推理强度: `high`（跟随默认）",
+        "工作目录: `/home/yixin/feishu-claude-code`",
+        "上下文: `70k / 1M (7.0%)`",
+        "Claude 配额: `5h 12.0% · 7d 75.5%` （5h 重置 1h2m 后）",
+    ]
+    els = commands._status_card_elements(lines, model="claude-opus-5-5[1m]", context_line="上下文: `70k / 1M (7.0%)`")
     kpi = els[1]
     titles = [c["elements"][0]["content"] for c in kpi["columns"]]
     vals = [c["elements"][1]["content"] for c in kpi["columns"]]
@@ -588,17 +705,37 @@ def test_status_card_elements_kpis_and_details():
 
 
 def test_status_card_falls_back_to_runner_tile():
-    lines = ["📊 **当前 Session 状态**", "Session ID: `abc`", "Runner: `opencode`",
-             "模型: `x`", "上下文: `1k / 200k (0.5%)`"]
+    lines = [
+        "📊 **当前 Session 状态**",
+        "Session ID: `abc`",
+        "Runner: `opencode`",
+        "模型: `x`",
+        "上下文: `1k / 200k (0.5%)`",
+    ]
     els = commands._status_card_elements(lines, model="x", context_line="上下文: `1k / 200k (0.5%)`")
     titles = [c["elements"][0]["content"] for c in els[1]["columns"]]
     assert any("Runner" in t for t in titles)
 
+
 async def test_ask_quick_card_keeps_free_text_compact():
-    ask = ask_user.create(ask_user.normalize_questions({"questions": [
-        {"question": "部署到哪？", "options": [{"label": "staging", "description": "先验"},
-                                              {"label": "都不要", "description": ""}]}]}),
-        user_id="ou_1", chat_id="oc_1", profile="p")
+    ask = ask_user.create(
+        ask_user.normalize_questions(
+            {
+                "questions": [
+                    {
+                        "question": "部署到哪？",
+                        "options": [
+                            {"label": "staging", "description": "先验"},
+                            {"label": "都不要", "description": ""},
+                        ],
+                    }
+                ]
+            }
+        ),
+        user_id="ou_1",
+        chat_id="oc_1",
+        profile="p",
+    )
     try:
         card = ask_user.question_card(ask)
         els = card["body"]["elements"]
@@ -617,10 +754,10 @@ async def test_ask_quick_card_keeps_free_text_compact():
 
 def test_v1_downgrade_keeps_plain_line_content(monkeypatch):
     monkeypatch.setenv("LARK_CARD_MODE", "v1")
-    v1 = json.loads(feishu_client._serialize_card(card_ui.card(
-        [card_ui.plain_line("🔧 执行命令： ls", lines=2), card_ui.hr()])))
-    assert v1["elements"][0] == {"tag": "div", "text": {"tag": "plain_text",
-                                                        "content": "🔧 执行命令： ls", "lines": 2}}
+    v1 = json.loads(
+        feishu_client._serialize_card(card_ui.card([card_ui.plain_line("🔧 执行命令： ls", lines=2), card_ui.hr()]))
+    )
+    assert v1["elements"][0] == {"tag": "div", "text": {"tag": "plain_text", "content": "🔧 执行命令： ls", "lines": 2}}
     assert v1["elements"][1] == {"tag": "hr"}
 
 
@@ -652,7 +789,8 @@ def test_cap_tables_demotes_the_process_panel_first():
     body_md = "\n\n".join([_TBL] * 4)
     card = card_ui.card(
         [card_ui.panel("🔍 过程", card_ui.md("\n\n".join([_TBL] * 4)))] + card_ui.md(body_md),
-        head=card_ui.header("done"))
+        head=card_ui.header("done"),
+    )
     capped = card_ui.cap_tables(card)
     panel, body = capped["body"]["elements"]
     assert body["content"] == body_md  # 结论里的 4 个全留
@@ -662,8 +800,7 @@ def test_cap_tables_demotes_the_process_panel_first():
 
 
 def test_cap_tables_counts_table_components():
-    card = card_ui.card([card_ui.table([card_ui.col("k", "项目")], [{"k": "x"}])]
-                        + card_ui.md("\n\n".join([_TBL] * 5)))
+    card = card_ui.card([card_ui.table([card_ui.col("k", "项目")], [{"k": "x"}])] + card_ui.md("\n\n".join([_TBL] * 5)))
     md_el = card_ui.cap_tables(card)["body"]["elements"][1]
     assert _n_tables(md_el["content"]) == card_ui.TABLE_LIMIT - 1
 
@@ -673,13 +810,20 @@ def _table_limit_then_ok():
 
     async def apatch(req):
         calls.append(json.loads(req.request_body.content))
-        n = sum(_n_tables(e["content"]) for e in card_ui.iter_elements(calls[-1]["body"]["elements"])
-                if e.get("tag") == "markdown")
+        n = sum(
+            _n_tables(e["content"])
+            for e in card_ui.iter_elements(calls[-1]["body"]["elements"])
+            if e.get("tag") == "markdown"
+        )
         if n > card_ui.TABLE_LIMIT:
-            return mock.Mock(success=lambda: False, code=230099,
-                             msg="Failed to create card content, ext=ErrCode: 11310; "
-                                 "ErrMsg: card table number over limit; ErrorValue: table; ")
+            return mock.Mock(
+                success=lambda: False,
+                code=230099,
+                msg="Failed to create card content, ext=ErrCode: 11310; "
+                "ErrMsg: card table number over limit; ErrorValue: table; ",
+            )
         return mock.Mock(success=lambda: True)
+
     return calls, apatch
 
 
@@ -690,7 +834,8 @@ async def test_patch_card_retries_once_with_fewer_tables(capsys):
         [card_ui.panel("🔍 过程", card_ui.md("\n\n".join([_TBL] * 4)))]
         + card_ui.md("\n\n".join([_TBL] * 4))
         + [card_ui.button("停", {"action": "stop_run", "_cc_uid": "ou_1"})],
-        head=card_ui.header("done"))
+        head=card_ui.header("done"),
+    )
     c._FINAL_CONFIRM_DELAY = 0.01
     await c.update_card_final("om_1", "text", card=card)
     # 被拒那次不原样重试；减完表格一次就过。收尾确认写直接发减过的，不再先撞一回
@@ -711,9 +856,12 @@ async def test_buttons_card_also_falls_back_on_table_limit():
     c._FINAL_CONFIRM_DELAY = 0
     calls, c.client.im.v1.message.apatch = _table_limit_then_ok()
     await c.update_card_with_buttons(
-        "om_1", "text", [{"text": "好", "value": {"reply": "好", "_cc_uid": "ou_1"}}],
+        "om_1",
+        "text",
+        [{"text": "好", "value": {"reply": "好", "_cc_uid": "ou_1"}}],
         lead=[card_ui.panel("🔍 过程", card_ui.md("\n\n".join([_TBL] * 3)))],
-        body=card_ui.md("\n\n".join([_TBL] * 3)))
+        body=card_ui.md("\n\n".join([_TBL] * 3)),
+    )
     assert len(calls) == 2
     panel, body = calls[1]["body"]["elements"][:2]
     assert _n_tables(body["content"]) == 3 and _n_tables(panel["elements"][0]["content"]) == 1
@@ -721,8 +869,9 @@ async def test_buttons_card_also_falls_back_on_table_limit():
 
 async def test_other_card_errors_still_propagate():
     c = _client()
-    c.client.im.v1.message.apatch = mock.AsyncMock(return_value=mock.Mock(
-        success=lambda: False, code=99991403, msg="quota"))
+    c.client.im.v1.message.apatch = mock.AsyncMock(
+        return_value=mock.Mock(success=lambda: False, code=99991403, msg="quota")
+    )
     with pytest.raises(feishu_client.FeishuApiError):
         await c.patch_card("om_1", card_ui.card(card_ui.md("hi")), "hi")
     assert c.client.im.v1.message.apatch.await_count == 1

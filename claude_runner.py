@@ -94,9 +94,7 @@ _RATE_LIMIT_PATTERNS = (
 # 模型侧 safeguards 拦截（"Fable 5's safeguards flagged this message ...
 # change your model"）：同一模型重试 / 续跑必然再被拦，不属于瞬时抖动。
 # dispatcher 对它有专项处理：不重试，自动降级模型后 resume 续跑。
-_SAFEGUARDS_ERR_PATTERNS = (
-    "safeguards flagged",
-)
+_SAFEGUARDS_ERR_PATTERNS = ("safeguards flagged",)
 
 
 def is_safeguards_error_text(blob: str) -> bool:
@@ -110,9 +108,7 @@ def is_safeguards_error_text(blob: str) -> bool:
 # 就拿几十天前的 sid 去 resume。CLI 返回 subtype=error_during_execution +
 # duration_ms=0 + errors=["No conversation found with session ID: …"]（退出码 0，
 # result 为空），光看 subtype 完全看不出真因。重试同一个 sid 必然再挂，只能换新 session。
-_SESSION_MISSING_ERR_PATTERNS = (
-    "no conversation found with session id",
-)
+_SESSION_MISSING_ERR_PATTERNS = ("no conversation found with session id",)
 
 
 def is_session_missing_error_text(blob: str) -> bool:
@@ -126,9 +122,7 @@ def is_session_missing_error_text(blob: str) -> bool:
 # 因为崩溃前的 session JSONL 是干净可 --resume 的，续跑基本能恢复。
 # ⚠️ 这里是「黑名单」而不是「白名单」：上游错误文案变来变去（"Response stalled
 # mid-stream" / "Connection closed mid-response" / …），白名单漏一个就等于中断不续跑。
-_FATAL_ERR_PATTERNS = (
-    _RATE_LIMIT_PATTERNS + _SAFEGUARDS_ERR_PATTERNS + _SESSION_MISSING_ERR_PATTERNS
-) + (
+_FATAL_ERR_PATTERNS = (_RATE_LIMIT_PATTERNS + _SAFEGUARDS_ERR_PATTERNS + _SESSION_MISSING_ERR_PATTERNS) + (
     "invalid api key",
     "invalid_api_key",
     "authentication_error",
@@ -207,19 +201,14 @@ def _classify_result_error(data: dict, text: str):
 
 def _runner_backend_from_env(extra_env: dict | None) -> str:
     return (
-        (extra_env or {}).get("CLAUDE_RUNNER")
-        or os.getenv("CLAUDE_RUNNER", _RUNNER_BACKEND)
-        or "pty"
-    ).strip().lower()
+        ((extra_env or {}).get("CLAUDE_RUNNER") or os.getenv("CLAUDE_RUNNER", _RUNNER_BACKEND) or "pty").strip().lower()
+    )
 
 
 def _cc_lark_cli_args(extra_env: dict | None) -> list[str]:
     """Build cc-lark specific Claude CLI flags shared by print and PTY modes."""
     args: list[str] = []
-    default_deny = (
-        "Task,Workflow,SendMessage,RemoteTrigger,"
-        "ScheduleWakeup,Monitor,CronCreate,CronDelete,CronList"
-    )
+    default_deny = "Task,Workflow,SendMessage,RemoteTrigger,ScheduleWakeup,Monitor,CronCreate,CronDelete,CronList"
     deny = os.getenv("CC_LARK_DISALLOWED_TOOLS", default_deny).strip()
     if deny:
         args += ["--disallowedTools", deny]
@@ -242,34 +231,21 @@ def cc_lark_mcp_config(extra_env: dict | None, log_tag: str = "cc-mcp") -> dict 
     if os.getenv("CC_LARK_WAKE_MCP", "1") == "0":
         return None
     try:
-        cc_server = os.path.join(
-            os.path.dirname(os.path.abspath(__file__)), "cc_mcp_server.py"
-        )
+        cc_server = os.path.join(os.path.dirname(os.path.abspath(__file__)), "cc_mcp_server.py")
         if not os.path.isfile(cc_server):
             return None
         cc_env = {
-            k: str(v) for k, v in (extra_env or {}).items()
-            if k.startswith("CC_LARK_")
-            and k != "CC_LARK_CONTROL_TOKEN"
-            and v is not None
+            k: str(v)
+            for k, v in (extra_env or {}).items()
+            if k.startswith("CC_LARK_") and k != "CC_LARK_CONTROL_TOKEN" and v is not None
         }
         # 能力闸门支持 per-profile 覆盖（<PROFILE>_<FLAG> 优先于全局 <FLAG>）。
         from bot_config import resolve_cc_lark_gates
+
         cc_env.update(resolve_cc_lark_gates((extra_env or {}).get("CC_LARK_PROFILE") or ""))
-        return {
-            "mcpServers": {
-                "cc-lark": {
-                    "command": sys.executable,
-                    "args": [cc_server],
-                    "env": cc_env,
-                }
-            }
-        }
+        return {"mcpServers": {"cc-lark": {"command": sys.executable, "args": [cc_server], "env": cc_env}}}
     except Exception as exc:
-        print(
-            f"[{log_tag}] cc-mcp 注入跳过: {type(exc).__name__}: {exc}",
-            flush=True,
-        )
+        print(f"[{log_tag}] cc-mcp 注入跳过: {type(exc).__name__}: {exc}", flush=True)
         return None
 
 
@@ -293,6 +269,7 @@ async def _fire_callback(cb, *args):
 # 关 stdin 时已经写进去、还在排队的消息照样会跑完再退出，所以「关」永远不丢消息；
 # 唯一要处理的竞态是「关了之后还想写」——send 返回 None，调用方退回排队。
 
+
 def stream_input_enabled(extra_env: dict | None = None) -> bool:
     raw = (extra_env or {}).get("CLAUDE_PRINT_STREAM_INPUT")
     if raw is None:
@@ -300,8 +277,7 @@ def stream_input_enabled(extra_env: dict | None = None) -> bool:
     return str(raw).strip().lower() in ("1", "true", "yes", "on")
 
 
-def ask_user_supported(permission_mode: str | None = None,
-                       extra_env: dict | None = None) -> bool:
+def ask_user_supported(permission_mode: str | None = None, extra_env: dict | None = None) -> bool:
     """AskUserQuestion 能不能接成 Lark 提问卡（见 ask_user.py）。
 
     要 print 后端 + stream-json 输入（得往 stdin 回 control_response），且只在全自动
@@ -331,9 +307,16 @@ async def _answer_control_request(run_input: "RunInput", data: dict, on_ask_user
     rid = data.get("request_id")
     req = data.get("request") or {}
     if req.get("subtype") != "can_use_tool":
-        run_input._write({"type": "control_response", "response": {
-            "subtype": "error", "request_id": rid,
-            "error": f"cc-lark 不支持控制请求 {req.get('subtype')!r}"}})
+        run_input._write(
+            {
+                "type": "control_response",
+                "response": {
+                    "subtype": "error",
+                    "request_id": rid,
+                    "error": f"cc-lark 不支持控制请求 {req.get('subtype')!r}",
+                },
+            }
+        )
         await run_input._drain()
         return
     tool = str(req.get("tool_name") or "")
@@ -351,10 +334,10 @@ async def _answer_control_request(run_input: "RunInput", data: dict, on_ask_user
         else:
             resp = {"behavior": "deny", "message": _ASK_DENY_MSG}
     else:
-        resp = {"behavior": "deny",
-                "message": f"cc-lark 是非交互环境，没法向用户申请 {tool or '这个工具'} 的权限。"}
-    run_input._write({"type": "control_response", "response": {
-        "subtype": "success", "request_id": rid, "response": resp}})
+        resp = {"behavior": "deny", "message": f"cc-lark 是非交互环境，没法向用户申请 {tool or '这个工具'} 的权限。"}
+    run_input._write(
+        {"type": "control_response", "response": {"subtype": "success", "request_id": rid, "response": resp}}
+    )
     await run_input._drain()
 
 
@@ -374,8 +357,8 @@ class RunInput:
         self._first_uid = ""
         self._outstanding: dict[str, str] = {}  # 已写入、还没处理完的消息 uuid → 正文
         self._started: set[str] = set()
-        self._idle = False          # 收到 result 之后、下一轮 started 之前
-        self._queued = 0            # 最近一个 result 报的排队数
+        self._idle = False  # 收到 result 之后、下一轮 started 之前
+        self._queued = 0  # 最近一个 result 报的排队数
         # 我们发过 now / interrupt：随后那个 aborted_* 的 result 是自己打断的，不算错误
         self.preempting = False
         # /stop 走的软停：进程会以退出码 1 退出，runner 不能把它当「resume 失败」再拉新进程
@@ -500,11 +483,13 @@ class RunInput:
         两行必须在同一个同步段里写完再 drain——中间一让出事件循环，解析循环可能
         先收到被打断那一轮的 result、看到没有待处理消息就把 stdin 关了，新指令就丢了。
         """
-        if not self._write({
-            "type": "control_request",
-            "request_id": f"cc-lark-{uuid.uuid4().hex[:12]}",
-            "request": {"subtype": "interrupt"},
-        }):
+        if not self._write(
+            {
+                "type": "control_request",
+                "request_id": f"cc-lark-{uuid.uuid4().hex[:12]}",
+                "request": {"subtype": "interrupt"},
+            }
+        ):
             return None
         self.preempting = True
         uid = self._register(text, "now")
@@ -513,11 +498,13 @@ class RunInput:
 
     async def interrupt(self) -> bool:
         """软中断：结束正在跑的这一轮（含正在跑的工具），进程不退出。"""
-        ok = self._write({
-            "type": "control_request",
-            "request_id": f"cc-lark-{uuid.uuid4().hex[:12]}",
-            "request": {"subtype": "interrupt"},
-        })
+        ok = self._write(
+            {
+                "type": "control_request",
+                "request_id": f"cc-lark-{uuid.uuid4().hex[:12]}",
+                "request": {"subtype": "interrupt"},
+            }
+        )
         if ok:
             self.preempting = True
             await self._drain()
@@ -600,10 +587,7 @@ class RunInput:
 
     def undelivered(self) -> list[str]:
         """写进去了但模型还没开始处理的插话（进程意外退出时由调用方补发）。"""
-        return [
-            t for u, t in self._outstanding.items()
-            if u not in self._started and u != self._first_uid
-        ]
+        return [t for u, t in self._outstanding.items() if u not in self._started and u != self._first_uid]
 
     def _maybe_close(self) -> None:
         if self._idle and self._queued <= 0 and not self._outstanding and not self._ctrl_waiters:
@@ -730,21 +714,24 @@ async def run_claude(
     if session_id and cwd:
         try:
             import cwd_moves
+
             if cwd_moves.old_cwds_for(cwd):
                 claude_home = (extra_env or {}).get("CLAUDE_CONFIG_DIR") or os.getenv("CLAUDE_CONFIG_DIR")
                 moved_from = await asyncio.get_event_loop().run_in_executor(
-                    None, cwd_moves.sync_claude_session, session_id, cwd, claude_home)
+                    None, cwd_moves.sync_claude_session, session_id, cwd, claude_home
+                )
                 if moved_from:
-                    print(f"[run_claude] 会话记录随工作目录搬家 sid={session_id[:13]} "
-                          f"{moved_from} -> {cwd}", flush=True)
+                    print(
+                        f"[run_claude] 会话记录随工作目录搬家 sid={session_id[:13]} {moved_from} -> {cwd}", flush=True
+                    )
         except Exception as exc:
-            print(f"[run_claude] 会话记录搬家失败 sid={session_id[:13]}: "
-                  f"{type(exc).__name__}: {exc}", flush=True)
+            print(f"[run_claude] 会话记录搬家失败 sid={session_id[:13]}: {type(exc).__name__}: {exc}", flush=True)
     # spawn 前按需切账户：当前账户烧穿时在这一拍就切到好账户，不必等 quota_watcher
     # 10min 轮询。内部带探测节流（默认 45s 一次）+ 冷却防抖，健康路径几乎零开销；
     # probe 走网络，丢到 executor 跑别堵事件循环。失败/未启用时静默 no-op。
     try:
         from account_switcher import maybe_switch_before_spawn
+
         await asyncio.get_event_loop().run_in_executor(None, maybe_switch_before_spawn)
     except Exception:
         pass
@@ -757,8 +744,10 @@ async def run_claude(
     spawn_tier = ""
     try:
         from account_switcher import route_spawn_credential
+
         spawn_account, extra_env, spawn_tier = await asyncio.get_event_loop().run_in_executor(
-            None, route_spawn_credential, model, extra_env)
+            None, route_spawn_credential, model, extra_env
+        )
     except Exception:
         pass
 
@@ -784,6 +773,7 @@ async def run_claude(
             )
         # 默认 PTY 后端：延迟 import 避免 print-only 部署没装 termios 的奇怪环境出错
         from claude_pty import run_claude as _run_claude_pty
+
         return await _run_claude_pty(
             message=message,
             session_id=session_id,
@@ -817,8 +807,8 @@ async def run_claude(
         # refresh_token 刷新 invalid_grant 400。best-effort，丢 executor 别堵事件循环。
         try:
             from account_switcher import resync_current_from_keychain
-            await asyncio.get_event_loop().run_in_executor(
-                None, resync_current_from_keychain)
+
+            await asyncio.get_event_loop().run_in_executor(None, resync_current_from_keychain)
         except Exception:
             pass
 
@@ -855,15 +845,17 @@ async def _run_claude_print(  # noqa: C901
     effective_model = (extra_env or {}).get("ANTHROPIC_MODEL") or model
 
     async def _run_once(  # noqa: C901
-        active_session_id: str | None, adopt_st: dict | None = None,
+        active_session_id: str | None, adopt_st: dict | None = None
     ) -> tuple[str, str | None, int, str]:
         cmd = [
             CLAUDE_CLI,
             "--print",
-            "--output-format", "stream-json",
+            "--output-format",
+            "stream-json",
             "--verbose",
             "--include-partial-messages",
-            "--permission-mode", permission_mode or PERMISSION_MODE,
+            "--permission-mode",
+            permission_mode or PERMISSION_MODE,
         ]
         if stream_input:
             cmd += ["--input-format", "stream-json"]
@@ -871,24 +863,14 @@ async def _run_claude_print(  # noqa: C901
             cmd += ["--permission-prompt-tool", "stdio"]
         # /rewind、/fork 记下的「下次启动要带的参数」（见 session_branch），等第一个 system
         # 事件证明 CLI 接受了才删
-        branch_opt = (
-            session_branch.get_option(active_session_id)
-            if active_session_id and not adopt_st else None
-        )
+        branch_opt = session_branch.get_option(active_session_id) if active_session_id and not adopt_st else None
         cmd += session_branch.cli_args(active_session_id or "", branch_opt)
         if effective_model:
             cmd += ["--model", effective_model]
-        _cc_effort = (
-            effort
-            or (extra_env or {}).get("CLAUDE_EFFORT")
-            or os.getenv("CLAUDE_EFFORT")
-        )
+        _cc_effort = effort or (extra_env or {}).get("CLAUDE_EFFORT") or os.getenv("CLAUDE_EFFORT")
         _cc_effort = str(_cc_effort).strip().lower() if _cc_effort else ""
         if _cc_effort and _cc_effort not in CLAUDE_EFFORT_LEVELS:
-            raise ValueError(
-                f"invalid Claude effort {_cc_effort!r}; "
-                f"expected one of {list(CLAUDE_EFFORT_LEVELS)}"
-            )
+            raise ValueError(f"invalid Claude effort {_cc_effort!r}; expected one of {list(CLAUDE_EFFORT_LEVELS)}")
         if _cc_effort:
             cmd += ["--effort", _cc_effort]
         if append_system_prompt:
@@ -966,14 +948,14 @@ async def _run_claude_print(  # noqa: C901
         def _spawn_ask(data: dict) -> None:
             rid = str(data.get("request_id") or "")
             pending_ctrl[rid] = data
-            t = asyncio.create_task(
-                _answer_control_request(run_input, data, on_ask_user if ask_enabled else None))
+            t = asyncio.create_task(_answer_control_request(run_input, data, on_ask_user if ask_enabled else None))
             ask_tasks.add(t)
 
             def _done(task, rid=rid):
                 ask_tasks.discard(task)
                 if not task.cancelled():
                     pending_ctrl.pop(rid, None)
+
             t.add_done_callback(_done)
 
         async def _emit(cb, *args):
@@ -1040,9 +1022,7 @@ async def _run_claude_print(  # noqa: C901
                 try:
                     at_rest[0] = True
                     try:
-                        raw_line = await asyncio.wait_for(
-                            proc.stdout.readline(), timeout=_CHECK_INTERVAL
-                        )
+                        raw_line = await asyncio.wait_for(proc.stdout.readline(), timeout=_CHECK_INTERVAL)
                     finally:
                         at_rest[0] = False
                     idle_seconds = 0  # 收到输出，重置计时
@@ -1052,10 +1032,7 @@ async def _run_claude_print(  # noqa: C901
                         wall_deadline += _CHECK_INTERVAL
                         continue
                     idle_seconds += _CHECK_INTERVAL
-                    if (
-                        run_input is not None and run_input.open and run_input._idle
-                        and not run_input._ctrl_waiters
-                    ):
+                    if run_input is not None and run_input.open and run_input._idle and not run_input._ctrl_waiters:
                         # 上一轮已结束、却没等到「全部处理完」的信号（CLI 版本变了、事件
                         # 缺字段）：静默 30s 就关 stdin。关不会丢已写进去的消息。
                         run_input.close()
@@ -1102,8 +1079,7 @@ async def _run_claude_print(  # noqa: C901
                             and str(data.get("command_uuid") or "") != run_input._first_uid
                         ):
                             wall_deadline = min(
-                                start_time + 2 * wall_clock_limit,
-                                max(wall_deadline, loop.time() + wall_clock_limit),
+                                start_time + 2 * wall_clock_limit, max(wall_deadline, loop.time() + wall_clock_limit)
                             )
                         await run_input._on_lifecycle(data)
 
@@ -1135,10 +1111,10 @@ async def _run_claude_print(  # noqa: C901
                         if not compacting:
                             compacting = True
                             await _emit(on_status, "compact", COMPACTING_LABEL)
-                    elif sub == "compact_boundary" or (sub == "status" and (
-                        data.get("status") is None
-                        or "compact_result" in data or "compact_error" in data
-                    )):
+                    elif sub == "compact_boundary" or (
+                        sub == "status"
+                        and (data.get("status") is None or "compact_result" in data or "compact_error" in data)
+                    ):
                         await _compact_end()
 
                 elif event_type == "stream_event":
@@ -1188,11 +1164,7 @@ async def _run_claude_print(  # noqa: C901
                         if final_text and not data.get("is_error") and not _is_preempted_result(data):
                             full_text = final_text
                         continue
-                    if (
-                        run_input is not None
-                        and run_input.preempting
-                        and _is_preempted_result(data)
-                    ):
+                    if run_input is not None and run_input.preempting and _is_preempted_result(data):
                         # 我们自己用 now / interrupt 打断的那一轮：不是错误，也不是最终
                         # 结果（interrupt 的 result 还是 error_during_execution）。
                         run_input.preempting = False
@@ -1211,9 +1183,7 @@ async def _run_claude_print(  # noqa: C901
                         exc.cc_retryable_resume = transient
                         # resume 的 session 已被清理：外层据此换新 session 重跑一次，
                         # 别把这个 sid 当"崩溃前可 resume 的会话"再传下去。
-                        if is_session_missing_error_text(
-                            f"{final_text or full_text}\n{_extract_errors_text(data)}"
-                        ):
+                        if is_session_missing_error_text(f"{final_text or full_text}\n{_extract_errors_text(data)}"):
                             exc.cc_session_missing = True
                             exc.cc_session_id = None
                         raise exc
@@ -1239,7 +1209,8 @@ async def _run_claude_print(  # noqa: C901
                         first_model, first = next(iter(model_usage.items()))
                         if isinstance(first, dict) and first.get("contextWindow"):
                             usage["_context_window"] = compact_window.effective_window(
-                                first["contextWindow"], first_model, extra_env)
+                                first["contextWindow"], first_model, extra_env
+                            )
                     if usage:
                         await _fire_callback(on_usage, usage)
                     if run_input is not None:
@@ -1280,8 +1251,7 @@ async def _run_claude_print(  # noqa: C901
 
     try:
         final_text, new_session_id, returncode, stderr_text = await _run_once(
-            (adopt or {}).get("session_id") or session_id if adopt else session_id,
-            adopt_st=adopt,
+            (adopt or {}).get("session_id") or session_id if adopt else session_id, adopt_st=adopt
         )
         if stopped_by_user:
             # 软停后 CLI 以退出码 1 退出、可能没有输出——正好撞上下面「resume 哑失败
@@ -1295,8 +1265,7 @@ async def _run_claude_print(  # noqa: C901
         if not (session_id and getattr(exc, "cc_session_missing", False)):
             raise
         print(
-            f"[run_claude] resume target gone ({exc}); retrying with fresh session; "
-            f"sid={session_id} cwd={cwd}",
+            f"[run_claude] resume target gone ({exc}); retrying with fresh session; sid={session_id} cwd={cwd}",
             flush=True,
         )
         final_text, new_session_id, returncode, stderr_text = await _run_once(None)
@@ -1314,8 +1283,7 @@ async def _run_claude_print(  # noqa: C901
         and is_session_missing_error_text(stderr_text)
     ):
         print(
-            f"[run_claude] resume target gone (stderr); retrying with fresh session; "
-            f"sid={session_id} cwd={cwd}",
+            f"[run_claude] resume target gone (stderr); retrying with fresh session; sid={session_id} cwd={cwd}",
             flush=True,
         )
         final_text, new_session_id, returncode, stderr_text = await _run_once(None)
