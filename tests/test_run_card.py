@@ -11,7 +11,7 @@ import dispatcher
 import pending_start
 import thread_context
 from feishu_client import _card_json
-from tests.test_hot_restart import _bot_ns
+from tests.test_hot_restart import _bot_ns, _until
 
 
 @pytest.fixture
@@ -144,16 +144,35 @@ async def test_failed_card_is_reported_and_nothing_runs(env):
     assert env.runs == [] and "发送消息失败" in sent[-1]
 
 
-async def test_restart_waits_for_the_early_card_and_records_it(env):
+async def test_restart_waits_for_the_early_card_and_records_it(env, monkeypatch):
     """重启赶在拉历史的时候：卡片 id 已经登记，起来后接着用这张。"""
+    # 卡片和历史各由一个事件放行，先后不靠睡多少毫秒（机器忙时睡 70ms 能睡过 100ms 的历史）
+    card_back, history_back = asyncio.Event(), asyncio.Event()
+
+    async def held_card(_mid, content="", loading=True):
+        env.log.append("发占位卡")
+        await card_back.wait()
+        return "om_card"
+
+    async def held_history(*_a, **_kw):
+        env.log.append("开始拉历史")
+        await history_back.wait()
+        env.log.append("历史到了")
+        return env.history
+
+    env.bot.feishu.reply_card.side_effect = held_card
+    monkeypatch.setattr(dispatcher, "build_thread_context", held_history)
     with pending_start.track(env.bot, chat_id="oc_1:omt_1", user_id="ou_a", raw={"x": 1}) as rec:
         task = asyncio.create_task(env.send())
-        await asyncio.sleep(0.02)
+        await _until(lambda: {"发占位卡", "开始拉历史"} <= set(env.log))
         assert pending_start.is_busy()
-        await asyncio.sleep(0.05)
-        assert not pending_start.is_busy() and rec["card_msg_id"] == "om_card"
+        card_back.set()
+        await _until(lambda: not pending_start.is_busy())
+        assert rec["card_msg_id"] == "om_card"
         assert "历史到了" not in env.log
+        history_back.set()
         await task
+    assert env.log[-1] == "开跑 om_card"
 
 
 # ── 自己刚发的占位卡不算话题里的新消息 ───────────────────
