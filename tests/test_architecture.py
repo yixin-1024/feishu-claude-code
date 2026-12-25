@@ -3,7 +3,8 @@
 - 每个模块属于一层，只许 import 本层和下层；
 - 整个仓库没有 import 环。函数体里的 import 一样算数：把 import 藏进函数只是让环在启动时
   不报错，依赖还在。真要用上层的东西，让上层注入（见 scheduler.ThreadDelivery）；
-- 现存的例外写在下面的名单里，只许减少：名单里有、代码里已经没有的，测试也会红，提醒删掉。
+- 现存的例外写在下面的名单里，只许减少：名单里有、代码里已经没有的，测试也会红，提醒删掉；
+- 准备删的功能单独列（PENDING_REMOVAL），不占层，也不许再有新的引用。
 """
 
 import ast
@@ -14,7 +15,7 @@ from collections import defaultdict
 from pathlib import Path
 
 REPO = Path(__file__).parent.parent
-PACKAGES = ("command_handlers", "external_watcher")
+PACKAGES = ("command_handlers", "external_watcher")  # external_watcher 待删，见 PENDING_REMOVAL
 
 # 从下到上。新模块要登记到其中一层
 LAYERS: dict[str, set[str]] = {
@@ -22,8 +23,8 @@ LAYERS: dict[str, set[str]] = {
         *("agent_alias", "ask_user", "auto_continue", "bg_tasks", "card_reader", "card_ui", "claude_config_file"),
         *("claude_context", "codex_cli", "cron_store", "cwd_moves", "display_pages", "feishu_post", "handover_store"),
         *("hot_restart", "isolation_guard", "lark_keepalive", "lark_md", "log_util", "model_aliases", "outbox"),
-        *("passthrough", "pending_start", "permissions", "quota_format", "resume_store", "run_host", "runner_errors"),
-        *("server_stats", "session_branch", "task_results", "task_routes", "tg_context", "tg_md", "ticket_store"),
+        *("passthrough", "pending_start", "quota_format", "resume_store", "run_host", "runner_errors"),
+        *("server_stats", "session_branch", "task_results", "task_routes", "tg_context", "tg_md"),
         *("workspace_isolation", "workspaces"),
     },
     "配置": {"bot_config", "compact_window", "group_allowlist", "tg_allowlist", "user_acl"},
@@ -32,7 +33,7 @@ LAYERS: dict[str, set[str]] = {
         *("card_pusher", "card_security", "feishu_client", "telegram_client"),
         # 各后端
         *("agent_runner", "agy_runner", "claude_pty", "claude_runner", "codex_app_server", "codex_runner"),
-        *("dots_driver", "dots_runner", "grok_runner", "kiro_runner", "maka_runner", "mimo_runner"),
+        *("grok_runner", "kiro_runner", "maka_runner", "mimo_runner"),
         *("opencode_runner", "pi_rpc", "pi_runner", "qoder_runner"),
         # 后端账号和额度
         *("account_switcher", "agy_account_switcher", "claude_quota", "codex_account_switcher", "codex_quota"),
@@ -40,10 +41,7 @@ LAYERS: dict[str, set[str]] = {
     "会话与调度": {
         *("all_autorefresh", "bot_instance", "codex_quota_watcher", "external_api", "inbox_watcher", "lark_prompts"),
         *("peer_transcripts", "quota_watcher", "run_control", "runtime", "scheduler", "session_store"),
-        *("thread_context", "trinity_dispatch"),
-        *("external_watcher.config", "external_watcher.dispatcher_bridge"),
-        *("external_watcher.feishu_im_pb2", "external_watcher.lark_user_api", "external_watcher.session_manager"),
-        *("external_watcher.state", "external_watcher.thread_context", "external_watcher.watcher"),
+        "thread_context",
     },
     "命令": {"commands", "command_handlers"},  # 包里的模块都算
     "分发": {"dispatcher"},
@@ -51,12 +49,32 @@ LAYERS: dict[str, set[str]] = {
         *("http_server", "main", "telegram_gateway"),
         # 单独运行的小程序
         *("cc_mcp_server", "cc_web_gateway", "claude_session_mirror", "handover", "lark_notif_forwarder"),
-        *("migrate_sessions", "run_external_watcher"),
+        "migrate_sessions",
     },
 }
 
 # (下层模块, 上层模块)。现在一条都没有，别往里加
 ALLOWED_UPWARD: set[tuple[str, str]] = set()
+
+# 没在用、等着删的功能：不算进任何一层，只查还有谁在引用它们。引用只许减少，
+# 删掉一块就把它从这里去掉
+PENDING_REMOVAL: dict[str, set[str]] = {
+    "trinity": {"trinity_dispatch", "permissions", "ticket_store"},
+    "dots": {"dots_runner", "dots_driver"},
+    "external_watcher": {
+        *("run_external_watcher", "external_watcher.config", "external_watcher.dispatcher_bridge"),
+        *("external_watcher.feishu_im_pb2", "external_watcher.lark_user_api", "external_watcher.session_manager"),
+        *("external_watcher.state", "external_watcher.thread_context", "external_watcher.watcher"),
+    },
+}
+PENDING_REFERENCES = {
+    ("dispatcher", "trinity_dispatch"),
+    ("agent_runner", "dots_runner"),
+    ("command_handlers.usage_pages", "dots_runner"),
+    ("dispatcher", "dots_runner"),
+    ("main", "dots_runner"),
+    ("main", "external_watcher.watcher"),
+}
 
 # 后端之间不互相依赖；共用的东西放到下层模块。claude / codex / pi 各由两个文件组成，不算
 RUNNER_PARTS = {("claude_runner", "claude_pty"), ("codex_runner", "codex_app_server"), ("pi_runner", "pi_rpc")}
@@ -119,6 +137,7 @@ def _graph() -> dict[str, set[str]]:
 
 
 GRAPH = _graph()
+PENDING = {module for members in PENDING_REMOVAL.values() for module in members}
 RANK = {module: i for i, members in enumerate(LAYERS.values()) for module in members}
 
 
@@ -153,19 +172,28 @@ def _find_cycle(graph: dict[str, set[str]]) -> list[str]:
 def test_every_module_belongs_to_exactly_one_layer():
     listed = [m for members in LAYERS.values() for m in members]
     assert len(listed) == len(set(listed)), "有模块登记了两层"
-    actual = {m for m in MODULES if not m.startswith("command_handlers.")}
+    assert not PENDING & set(listed), "待删的模块不该再占一层"
+    actual = {m for m in MODULES if not m.startswith("command_handlers.")} - PENDING
     assert actual - set(listed) == set(), "新模块还没登记到 LAYERS"
     assert set(listed) - actual == set(), "LAYERS 里有已经不存在的模块"
 
 
 def test_no_module_imports_a_higher_layer():
     layer_names = list(LAYERS)
-    upward = {(m, dep) for m, deps in GRAPH.items() for dep in deps if _rank(dep) > _rank(m)}
+    kept = {m: deps - PENDING for m, deps in GRAPH.items() if m not in PENDING}
+    upward = {(m, dep) for m, deps in kept.items() for dep in deps if _rank(dep) > _rank(m)}
     new = [
         f"{m}（{layer_names[_rank(m)]}）→ {d}（{layer_names[_rank(d)]}）" for m, d in sorted(upward - ALLOWED_UPWARD)
     ]
     assert not new, "下层 import 了上层：把共用的定义往下挪，或者由上层注入回调\n" + "\n".join(new)
     assert not ALLOWED_UPWARD - upward, "这些例外已经不存在了，从 ALLOWED_UPWARD 里删掉"
+
+
+def test_features_pending_removal_gain_no_new_users():
+    assert set(MODULES) >= PENDING, "已经删掉的模块，从 PENDING_REMOVAL 里去掉"
+    references = {(m, dep) for m, deps in GRAPH.items() if m not in PENDING for dep in deps & PENDING}
+    assert not references - PENDING_REFERENCES, "这个功能准备删了，别再引用它"
+    assert not PENDING_REFERENCES - references, "这些引用已经没了，从 PENDING_REFERENCES 里删掉"
 
 
 def test_no_import_cycles():
@@ -185,9 +213,8 @@ def test_the_checks_notice_hidden_imports():
     tree = ast.parse("def f():\n    from command_handlers import sessions\n    import bot_config as c\n")
     found = set().union(*(_imported(n, "log_util") for n in _runtime_nodes(tree)))
     assert found == {"command_handlers.sessions", "bot_config"}
-    assert _imported(ast.parse("from .config import x").body[0], "external_watcher.watcher") == {
-        "external_watcher.config"
-    }
+    relative = ast.parse("from .registry import x").body[0]
+    assert _imported(relative, "command_handlers.overview") == {"command_handlers.registry"}
     assert _find_cycle({"a": {"b"}, "b": {"c"}, "c": {"b"}}) == ["b", "c", "b"]
 
 
