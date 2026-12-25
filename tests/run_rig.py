@@ -15,6 +15,7 @@ import collections
 import json
 import os
 import time
+from datetime import datetime
 from types import SimpleNamespace as NS
 
 import account_switcher
@@ -47,6 +48,16 @@ LIVE_SETTINGS = (
 
 # 只为了别挂死，给得很宽；平时几毫秒就到
 TIMEOUT = float(os.environ.get("RIG_TIMEOUT", "30"))
+
+
+SAID_AT = 1_759_999_000
+
+
+def said(mid, text, who="ou_other"):
+    """话题里别人说过的一句。"""
+    sender = NS(id=who, sender_type="user")
+    body = NS(content=json.dumps({"text": text}))
+    return NS(message_id=mid, msg_type="text", body=body, sender=sender, create_time=str(SAID_AT * 1000), mentions=None)
 
 
 async def until(pred, what="条件"):
@@ -111,7 +122,7 @@ class FakeFeishu:
         self.fail = collections.defaultdict(list)
         self.hook = {}  # 方法名 → 协程函数，调用落地前先跑它
         self.cards = {}  # 卡片 id → 现在显示的文字
-        self.outbox = []
+        self.history = []  # 话题 / 群里已有的消息
         self._ids = collections.Counter()
 
     async def _call(self, name, *what):
@@ -188,10 +199,10 @@ class FakeFeishu:
             await self.hook["list_thread_messages"]()
         if self.fail["list_thread_messages"]:
             raise self.fail["list_thread_messages"].pop(0)
-        return []
+        return self.history
 
     async def list_chat_messages(self, *_a, **_kw):
-        return []
+        return self.history
 
     async def batch_resolve_names(self, _ids):
         return {}
@@ -327,7 +338,8 @@ class Rig:
         self.scripts: list = []
         self.frames = self.beats = 0
         self.clock = 1_760_000_000.0
-        self.names = {str(tmp_path): "<tmp>"}  # 每次不同的字样 → 快照里的写法
+        # 每次 / 每台机器不同的字样 → 快照里的写法
+        self.names = {str(tmp_path): "<tmp>", f"{datetime.fromtimestamp(SAID_AT):%m-%d %H:%M}": "<说话时间>"}
         self.on_sleep = None  # 长等待开始时跑一次的协程函数（在冷却期间发 /stop 之类）
         self.tasks: list[asyncio.Task] = []
         self.broken: list[AssertionError] = []

@@ -27,7 +27,7 @@ from claude_runner import ClaudeConfigError
 from feishu_client import FeishuClient
 from tests.fake_lark_cards import FakeLark
 from tests.fake_lark_cards import client as fake_client
-from tests.run_rig import CHAT, OWNER, USER, Rig, lines, until
+from tests.run_rig import CHAT, OWNER, USER, Rig, lines, said, until
 
 SNAPSHOT_FILE = Path(__file__).parent / "snapshots" / "runs.json"
 UPDATE = os.environ.get("UPDATE_SNAPSHOTS") == "1"
@@ -566,6 +566,28 @@ async def agy_error_keeps_the_whole_process(rig):
     await rig.play(failing(error("quota exceeded")))
 
 
+# ── 点按钮回复 ────────────────────────────────────────────────────────────
+
+
+@case
+async def button_reply_runs_like_a_message(rig):
+    """点了答案里的选项：在那张卡下面接着跑；前面有任务在跑就排队。"""
+    first = rig.dispatcher.handle_button_reply(rig.bot, USER, CHAT, "先修 bug", "om_clicked")
+    rig.scripts += [answer, answer, answer]
+    await first
+    await rig.dispatcher.handle_button_reply(rig.bot, USER, USER, "先重构", "om_clicked")
+    async with rig.bot._ensure_chat_lock(CHAT):
+        waiting = asyncio.ensure_future(rig.dispatcher.handle_button_reply(rig.bot, USER, CHAT, "再来", "om_clicked"))
+        await until(lambda: any("排队中" in str(x) for x in rig.trace), "排队提示")
+    await waiting
+
+
+@case
+async def button_reply_card_cannot_be_sent(rig):
+    rig.lark.fail["reply_card"] = [RuntimeError("额度用完")]
+    await rig.dispatcher.handle_button_reply(rig.bot, USER, CHAT, "先修 bug", "om_clicked")
+
+
 # ── 停止 ──────────────────────────────────────────────────────────────────
 
 
@@ -747,6 +769,43 @@ async def history_unreadable_but_still_runs(rig):
     await rig.play(answer)
 
 
+@case
+async def history_is_put_in_front_of_the_message(rig):
+    """话题里没读过的消息拼在前面；只 @ 没正文时，就靠它们判断要做什么。"""
+    rig.lark.history = [said("om_h1", "昨天的构建又红了")]
+    await rig.play(answer)
+    rig.lark.history = [*rig.lark.history, said("om_user1", "帮我看看"), said("om_h2", "日志在群文件里")]
+    await rig.play(answer, text="")
+
+
+@case
+async def history_of_a_plain_group(rig):
+    rig.lark.history = [said("om_h1", "谁来看下这个报错")]
+    await rig.play(answer, text="", topic="")
+
+
+# ── 一条消息又切换又执行 ──────────────────────────────────────────────────
+
+
+@case
+async def shortcut_switches_then_runs(rig):
+    await rig.play(answer, text="/sonnet 帮我看看")
+    await rig.play(answer, text="/high 再仔细看看")
+
+
+@case
+async def shortcut_not_available_here(rig):
+    """切不了就明说，不按错的模型跑。"""
+    await rig.play(text="/flash 帮我看看")
+    await rig.play(text="/flash 帮我看看", private=True)
+
+    async def broken(*_a, **_kw):
+        raise RuntimeError("会话文件写不进")
+
+    rig.mp.setattr(rig.bot.store, "set_effort", broken)
+    await rig.play(text="/high 帮我看看")
+
+
 # ── 终态卡写不上 ──────────────────────────────────────────────────────────
 
 
@@ -785,6 +844,21 @@ async def restart_cold_interrupts_the_run(rig):
     rig.mp.setattr(sup, "restart_strategy", lambda: "systemd")
     rig.mp.setattr(sup, "trigger_restart", lambda: rig.note("触发重启", _resume_records()))
     await _running(rig, _until_stopped())
+    await rig.send("/restart cold", user=OWNER)
+    await rig.settle()
+
+
+@case
+async def restart_cold_with_one_still_queued(rig):
+    """在跑的和排队的一起被重启打断：都留下续跑记录，排队的那条标明从头执行。"""
+    import command_handlers.supervisor as sup
+
+    rig.mp.setattr(sup, "restart_strategy", lambda: "systemd")
+    rig.mp.setattr(sup, "trigger_restart", lambda: rig.note("触发重启", _resume_records()))
+    rig.gate.limit = 1
+    await _running(rig, _until_stopped())
+    rig.send("排队的任务", topic="omt_2")
+    await until(lambda: rig.gate.waiting, "排队")
     await rig.send("/restart cold", user=OWNER)
     await rig.settle()
 

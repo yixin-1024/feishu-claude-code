@@ -9220,6 +9220,341 @@
    ]
   ]
  },
+ "button_reply_runs_like_a_message": {
+  "left": {
+   "active_run": false,
+   "asks": 0,
+   "gate": [
+    0,
+    0
+   ],
+   "lock": false,
+   "pending_start": 0,
+   "resume": []
+  },
+  "runs.jsonl": [
+   {
+    "adopted": false,
+    "cache_read_tokens": null,
+    "cache_write_tokens": null,
+    "chat": "oc_group",
+    "compact_n": 0,
+    "compact_s": 0.0,
+    "context_limit": null,
+    "context_tokens": null,
+    "cost_usd": null,
+    "cron": "",
+    "effort": "",
+    "elapsed_s": 0.0,
+    "error": "",
+    "first_output_s": 0.0,
+    "input_tokens": null,
+    "limit_hits": 0,
+    "model": "opus[1m]",
+    "ok": true,
+    "output_tokens": null,
+    "profile": "main",
+    "retries": 0,
+    "runner": "claude",
+    "session": "sid-new",
+    "stopped": false,
+    "thread": "omt_topic",
+    "wake": false
+   },
+   {
+    "adopted": false,
+    "cache_read_tokens": null,
+    "cache_write_tokens": null,
+    "chat": "ou_user",
+    "compact_n": 0,
+    "compact_s": 0.0,
+    "context_limit": null,
+    "context_tokens": null,
+    "cost_usd": null,
+    "cron": "",
+    "effort": "",
+    "elapsed_s": 0.0,
+    "error": "",
+    "first_output_s": 0.0,
+    "input_tokens": null,
+    "limit_hits": 0,
+    "model": "opus[1m]",
+    "ok": true,
+    "output_tokens": null,
+    "profile": "main",
+    "retries": 0,
+    "runner": "claude",
+    "session": "sid-new",
+    "stopped": false,
+    "thread": "",
+    "wake": false
+   },
+   {
+    "adopted": false,
+    "cache_read_tokens": null,
+    "cache_write_tokens": null,
+    "chat": "oc_group",
+    "compact_n": 0,
+    "compact_s": 0.0,
+    "context_limit": null,
+    "context_tokens": null,
+    "cost_usd": null,
+    "cron": "",
+    "effort": "",
+    "elapsed_s": 0.0,
+    "error": "",
+    "first_output_s": 0.0,
+    "input_tokens": null,
+    "limit_hits": 0,
+    "model": "opus[1m]",
+    "ok": true,
+    "output_tokens": null,
+    "profile": "main",
+    "retries": 0,
+    "runner": "claude",
+    "session": "sid-new",
+    "stopped": false,
+    "thread": "omt_topic",
+    "wake": false
+   }
+  ],
+  "session": {
+   "last_seen_message_id": "",
+   "last_usage": {},
+   "model_override": null,
+   "permission_mode": "bypassPermissions",
+   "session_id": "sid-new"
+  },
+  "trace": [
+   [
+    "reply_card",
+    "om_clicked",
+    "（占位卡）"
+   ],
+   [
+    "起 claude",
+    [
+     "【本轮 · 消息 id: om_clicked · 提问者 open_id: ou_user】",
+     "",
+     "先修 bug"
+    ],
+    {
+     "ask_user": false,
+     "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_clicked",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_clicked",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
+     "model": "opus[1m]",
+     "permission_mode": "bypassPermissions",
+     "session_id": null,
+     "system_prompt": true
+    }
+   ],
+   [
+    "帧",
+    "om_card1",
+    [
+     "好了。",
+     "",
+     "`⏱ 0s`"
+    ],
+    [
+     "== ⏳ 运行中 (blue) #opus[1m]",
+     "摘要| ⏳ 运行中…",
+     "md| 好了。",
+     "md| <font color='grey'>⏱ 0s</font>",
+     "[⏹ 停止] {\"_cc_uid\": \"ou_user\", \"action\": \"stop_run\", \"cid\": \"oc_group:omt_topic\", \"profile\": \"main\"}"
+    ]
+   ],
+   [
+    "update_card_final",
+    "om_card1",
+    "好了。",
+    [
+     "== ✅ 已完成 · 0s (green) #opus[1m]",
+     "摘要| ✅ 好了。",
+     "md| 好了。"
+    ]
+   ],
+   [
+    "reply_text",
+    "om_clicked",
+    "✅"
+   ],
+   [
+    "send_card_to_user",
+    "ou_user",
+    "（占位卡）"
+   ],
+   [
+    "起 claude",
+    [
+     "【本轮 · 消息 id: om_clicked · 提问者 open_id: ou_user】",
+     "",
+     "先重构"
+    ],
+    {
+     "ask_user": false,
+     "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_clicked",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_IS_GROUP": "0",
+      "CC_LARK_MESSAGE_ID": "om_clicked",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_USER_ID": "ou_user"
+     },
+     "model": "opus[1m]",
+     "permission_mode": "bypassPermissions",
+     "session_id": null,
+     "system_prompt": true
+    }
+   ],
+   [
+    "帧",
+    "om_card2",
+    [
+     "好了。",
+     "",
+     "`⏱ 0s`"
+    ],
+    [
+     "== ⏳ 运行中 (blue) #opus[1m]",
+     "摘要| ⏳ 运行中…",
+     "md| 好了。",
+     "md| <font color='grey'>⏱ 0s</font>",
+     "[⏹ 停止] {\"_cc_uid\": \"ou_user\", \"action\": \"stop_run\", \"cid\": \"ou_user\", \"profile\": \"main\"}"
+    ]
+   ],
+   [
+    "update_card_final",
+    "om_card2",
+    "好了。",
+    [
+     "== ✅ 已完成 · 0s (green) #opus[1m]",
+     "摘要| ✅ 好了。",
+     "md| 好了。"
+    ]
+   ],
+   [
+    "send_text_to_user",
+    "ou_user",
+    "✅"
+   ],
+   [
+    "reply_text",
+    "om_clicked",
+    "📬 前面还有任务在跑，排队中（/stop 可打断）"
+   ],
+   [
+    "reply_card",
+    "om_clicked",
+    "（占位卡）"
+   ],
+   [
+    "起 claude",
+    [
+     "【本轮 · 消息 id: om_clicked · 提问者 open_id: ou_user】",
+     "",
+     "再来"
+    ],
+    {
+     "ask_user": false,
+     "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_clicked",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_clicked",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
+     "model": "opus[1m]",
+     "permission_mode": "bypassPermissions",
+     "session_id": "sid-new",
+     "system_prompt": true
+    }
+   ],
+   [
+    "帧",
+    "om_card3",
+    [
+     "好了。",
+     "",
+     "`⏱ 0s`"
+    ],
+    [
+     "== ⏳ 运行中 (blue) #opus[1m]",
+     "摘要| ⏳ 运行中…",
+     "md| 好了。",
+     "md| <font color='grey'>⏱ 0s</font>",
+     "[⏹ 停止] {\"_cc_uid\": \"ou_user\", \"action\": \"stop_run\", \"cid\": \"oc_group:omt_topic\", \"profile\": \"main\"}"
+    ]
+   ],
+   [
+    "update_card_final",
+    "om_card3",
+    "好了。",
+    [
+     "== ✅ 已完成 · 0s (green) #opus[1m]",
+     "摘要| ✅ 好了。",
+     "md| 好了。"
+    ]
+   ],
+   [
+    "reply_text",
+    "om_clicked",
+    "✅"
+   ]
+  ]
+ },
+ "button_reply_card_cannot_be_sent": {
+  "left": {
+   "active_run": false,
+   "asks": 0,
+   "gate": [
+    0,
+    0
+   ],
+   "lock": false,
+   "pending_start": 0,
+   "resume": []
+  },
+  "runs.jsonl": [],
+  "session": {
+   "last_seen_message_id": "",
+   "last_usage": {},
+   "model_override": null,
+   "permission_mode": "bypassPermissions",
+   "session_id": null
+  },
+  "trace": [
+   [
+    "reply_card ✗ 额度用完",
+    "om_clicked",
+    "（占位卡）"
+   ]
+  ]
+ },
  "stop_by_command": {
   "left": {
    "active_run": false,
@@ -11303,6 +11638,633 @@
    ]
   ]
  },
+ "history_is_put_in_front_of_the_message": {
+  "left": {
+   "active_run": false,
+   "asks": 0,
+   "gate": [
+    0,
+    0
+   ],
+   "lock": false,
+   "pending_start": 0,
+   "resume": []
+  },
+  "runs.jsonl": [
+   {
+    "adopted": false,
+    "cache_read_tokens": null,
+    "cache_write_tokens": null,
+    "chat": "oc_group",
+    "compact_n": 0,
+    "compact_s": 0.0,
+    "context_limit": null,
+    "context_tokens": null,
+    "cost_usd": null,
+    "cron": "",
+    "effort": "",
+    "elapsed_s": 0.0,
+    "error": "",
+    "first_output_s": 0.0,
+    "input_tokens": null,
+    "limit_hits": 0,
+    "model": "opus[1m]",
+    "ok": true,
+    "output_tokens": null,
+    "profile": "main",
+    "retries": 0,
+    "runner": "claude",
+    "session": "sid-new",
+    "stopped": false,
+    "thread": "omt_topic",
+    "wake": false
+   },
+   {
+    "adopted": false,
+    "cache_read_tokens": null,
+    "cache_write_tokens": null,
+    "chat": "oc_group",
+    "compact_n": 0,
+    "compact_s": 0.0,
+    "context_limit": null,
+    "context_tokens": null,
+    "cost_usd": null,
+    "cron": "",
+    "effort": "",
+    "elapsed_s": 0.0,
+    "error": "",
+    "first_output_s": 0.0,
+    "input_tokens": null,
+    "limit_hits": 0,
+    "model": "opus[1m]",
+    "ok": true,
+    "output_tokens": null,
+    "profile": "main",
+    "retries": 0,
+    "runner": "claude",
+    "session": "sid-new",
+    "stopped": false,
+    "thread": "omt_topic",
+    "wake": false
+   }
+  ],
+  "session": {
+   "last_seen_message_id": "om_user2",
+   "last_usage": {},
+   "model_override": null,
+   "permission_mode": "bypassPermissions",
+   "session_id": "sid-new"
+  },
+  "trace": [
+   [
+    "👤",
+    "帮我看看"
+   ],
+   [
+    "reply_card",
+    "om_user1",
+    "（占位卡）"
+   ],
+   [
+    "起 claude",
+    [
+     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user】",
+     "",
+     "【话题历史 · 1 条（按时间顺序）】",
+     "[1] user__other (<说话时间>): 昨天的构建又红了",
+     "",
+     "【用户刚刚 @ 你并说】",
+     "帮我看看"
+    ],
+    {
+     "ask_user": false,
+     "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user1",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user1",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
+     "model": "opus[1m]",
+     "permission_mode": "bypassPermissions",
+     "session_id": null,
+     "system_prompt": true
+    }
+   ],
+   [
+    "帧",
+    "om_card1",
+    [
+     "好了。",
+     "",
+     "`⏱ 0s`"
+    ],
+    [
+     "== ⏳ 运行中 (blue) #opus[1m]",
+     "摘要| ⏳ 运行中…",
+     "md| 好了。",
+     "md| <font color='grey'>⏱ 0s</font>",
+     "[⏹ 停止] {\"_cc_uid\": \"ou_user\", \"action\": \"stop_run\", \"cid\": \"oc_group:omt_topic\", \"profile\": \"main\"}"
+    ]
+   ],
+   [
+    "update_card_final",
+    "om_card1",
+    "好了。",
+    [
+     "== ✅ 已完成 · 0s (green) #opus[1m]",
+     "摘要| ✅ 好了。",
+     "md| 好了。"
+    ]
+   ],
+   [
+    "reply_text",
+    "om_user1",
+    "✅"
+   ],
+   [
+    "👤",
+    ""
+   ],
+   [
+    "reply_card",
+    "om_user2",
+    "（占位卡）"
+   ],
+   [
+    "起 claude",
+    [
+     "【本轮 · 消息 id: om_user2 · 提问者 open_id: ou_user】",
+     "",
+     "【话题新增 · 1 条（距上次处理后）】",
+     "[1] user__other (<说话时间>): 日志在群文件里",
+     "",
+     "【用户刚刚 @ 你，没有新正文，请基于上方内容回复】"
+    ],
+    {
+     "ask_user": false,
+     "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user2",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user2",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
+     "model": "opus[1m]",
+     "permission_mode": "bypassPermissions",
+     "session_id": "sid-new",
+     "system_prompt": true
+    }
+   ],
+   [
+    "帧",
+    "om_card2",
+    [
+     "好了。",
+     "",
+     "`⏱ 0s`"
+    ],
+    [
+     "== ⏳ 运行中 (blue) #opus[1m]",
+     "摘要| ⏳ 运行中…",
+     "md| 好了。",
+     "md| <font color='grey'>⏱ 0s</font>",
+     "[⏹ 停止] {\"_cc_uid\": \"ou_user\", \"action\": \"stop_run\", \"cid\": \"oc_group:omt_topic\", \"profile\": \"main\"}"
+    ]
+   ],
+   [
+    "update_card_final",
+    "om_card2",
+    "好了。",
+    [
+     "== ✅ 已完成 · 0s (green) #opus[1m]",
+     "摘要| ✅ 好了。",
+     "md| 好了。"
+    ]
+   ],
+   [
+    "reply_text",
+    "om_user2",
+    "✅"
+   ]
+  ]
+ },
+ "history_of_a_plain_group": {
+  "left": {
+   "active_run": false,
+   "asks": 0,
+   "gate": [
+    0,
+    0
+   ],
+   "lock": false,
+   "pending_start": 0,
+   "resume": []
+  },
+  "runs.jsonl": [
+   {
+    "adopted": false,
+    "cache_read_tokens": null,
+    "cache_write_tokens": null,
+    "chat": "oc_group",
+    "compact_n": 0,
+    "compact_s": 0.0,
+    "context_limit": null,
+    "context_tokens": null,
+    "cost_usd": null,
+    "cron": "",
+    "effort": "",
+    "elapsed_s": 0.0,
+    "error": "",
+    "first_output_s": 0.0,
+    "input_tokens": null,
+    "limit_hits": 0,
+    "model": "opus[1m]",
+    "ok": true,
+    "output_tokens": null,
+    "profile": "main",
+    "retries": 0,
+    "runner": "claude",
+    "session": "sid-new",
+    "stopped": false,
+    "thread": "",
+    "wake": false
+   }
+  ],
+  "session": {
+   "last_seen_message_id": "",
+   "last_usage": {},
+   "model_override": null,
+   "permission_mode": "bypassPermissions",
+   "session_id": null
+  },
+  "trace": [
+   [
+    "👤",
+    ""
+   ],
+   [
+    "reply_card",
+    "om_user1",
+    "（占位卡）"
+   ],
+   [
+    "起 claude",
+    [
+     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user】",
+     "",
+     "【群里最近的消息 · 1 条（按时间顺序）】",
+     "[1] user__other (<说话时间>): 谁来看下这个报错",
+     "",
+     "【用户刚刚 @ 你，没有写正文。请结合上方的消息判断要你做什么（通常是最近一条还没人回答的问题，或被引用的那条），直接回复】"
+    ],
+    {
+     "ask_user": false,
+     "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user1",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user1",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "",
+      "CC_LARK_USER_ID": "ou_user"
+     },
+     "model": "opus[1m]",
+     "permission_mode": "bypassPermissions",
+     "session_id": null,
+     "system_prompt": true
+    }
+   ],
+   [
+    "帧",
+    "om_card1",
+    [
+     "好了。",
+     "",
+     "`⏱ 0s`"
+    ],
+    [
+     "== ⏳ 运行中 (blue) #opus[1m]",
+     "摘要| ⏳ 运行中…",
+     "md| 好了。",
+     "md| <font color='grey'>⏱ 0s</font>",
+     "[⏹ 停止] {\"_cc_uid\": \"ou_user\", \"action\": \"stop_run\", \"cid\": \"oc_group\", \"profile\": \"main\"}"
+    ]
+   ],
+   [
+    "update_card_final",
+    "om_card1",
+    "好了。",
+    [
+     "== ✅ 已完成 · 0s (green) #opus[1m]",
+     "摘要| ✅ 好了。",
+     "md| 好了。"
+    ]
+   ],
+   [
+    "reply_text",
+    "om_user1",
+    "✅"
+   ]
+  ]
+ },
+ "shortcut_switches_then_runs": {
+  "left": {
+   "active_run": false,
+   "asks": 0,
+   "gate": [
+    0,
+    0
+   ],
+   "lock": false,
+   "pending_start": 0,
+   "resume": []
+  },
+  "runs.jsonl": [
+   {
+    "adopted": false,
+    "cache_read_tokens": null,
+    "cache_write_tokens": null,
+    "chat": "oc_group",
+    "compact_n": 0,
+    "compact_s": 0.0,
+    "context_limit": null,
+    "context_tokens": null,
+    "cost_usd": null,
+    "cron": "",
+    "effort": "",
+    "elapsed_s": 0.0,
+    "error": "",
+    "first_output_s": 0.0,
+    "input_tokens": null,
+    "limit_hits": 0,
+    "model": "sonnet[1m]",
+    "ok": true,
+    "output_tokens": null,
+    "profile": "main",
+    "retries": 0,
+    "runner": "claude",
+    "session": "sid-new",
+    "stopped": false,
+    "thread": "omt_topic",
+    "wake": false
+   },
+   {
+    "adopted": false,
+    "cache_read_tokens": null,
+    "cache_write_tokens": null,
+    "chat": "oc_group",
+    "compact_n": 0,
+    "compact_s": 0.0,
+    "context_limit": null,
+    "context_tokens": null,
+    "cost_usd": null,
+    "cron": "",
+    "effort": "high",
+    "elapsed_s": 0.0,
+    "error": "",
+    "first_output_s": 0.0,
+    "input_tokens": null,
+    "limit_hits": 0,
+    "model": "sonnet[1m]",
+    "ok": true,
+    "output_tokens": null,
+    "profile": "main",
+    "retries": 0,
+    "runner": "claude",
+    "session": "sid-new",
+    "stopped": false,
+    "thread": "omt_topic",
+    "wake": false
+   }
+  ],
+  "session": {
+   "last_seen_message_id": "om_user2",
+   "last_usage": {},
+   "model_override": "sonnet[1m]",
+   "permission_mode": "bypassPermissions",
+   "session_id": "sid-new"
+  },
+  "trace": [
+   [
+    "👤",
+    "/sonnet 帮我看看"
+   ],
+   [
+    "reply_card",
+    "om_user1",
+    "（占位卡）"
+   ],
+   [
+    "起 claude",
+    [
+     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user】",
+     "",
+     "帮我看看"
+    ],
+    {
+     "ask_user": false,
+     "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user1",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user1",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
+     "model": "sonnet[1m]",
+     "permission_mode": "bypassPermissions",
+     "session_id": null,
+     "system_prompt": true
+    }
+   ],
+   [
+    "帧",
+    "om_card1",
+    [
+     "好了。",
+     "",
+     "`⏱ 0s`"
+    ],
+    [
+     "== ⏳ 运行中 (blue) #sonnet[1m]",
+     "摘要| ⏳ 运行中…",
+     "md| 好了。",
+     "md| <font color='grey'>⏱ 0s</font>",
+     "[⏹ 停止] {\"_cc_uid\": \"ou_user\", \"action\": \"stop_run\", \"cid\": \"oc_group:omt_topic\", \"profile\": \"main\"}"
+    ]
+   ],
+   [
+    "update_card_final",
+    "om_card1",
+    "好了。",
+    [
+     "== ✅ 已完成 · 0s (green) #sonnet[1m]",
+     "摘要| ✅ 好了。",
+     "md| 好了。"
+    ]
+   ],
+   [
+    "reply_text",
+    "om_user1",
+    "✅"
+   ],
+   [
+    "👤",
+    "/high 再仔细看看"
+   ],
+   [
+    "reply_card",
+    "om_user2",
+    "（占位卡）"
+   ],
+   [
+    "起 claude",
+    [
+     "【本轮 · 消息 id: om_user2 · 提问者 open_id: ou_user】",
+     "",
+     "再仔细看看"
+    ],
+    {
+     "ask_user": false,
+     "effort": "high",
+     "env": {
+      "CC_LARK_ANCHOR": "om_user2",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user2",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
+     "model": "sonnet[1m]",
+     "permission_mode": "bypassPermissions",
+     "session_id": "sid-new",
+     "system_prompt": true
+    }
+   ],
+   [
+    "帧",
+    "om_card2",
+    [
+     "好了。",
+     "",
+     "`⏱ 0s`"
+    ],
+    [
+     "== ⏳ 运行中 (blue) #sonnet[1m] #high",
+     "摘要| ⏳ 运行中…",
+     "md| 好了。",
+     "md| <font color='grey'>⏱ 0s</font>",
+     "[⏹ 停止] {\"_cc_uid\": \"ou_user\", \"action\": \"stop_run\", \"cid\": \"oc_group:omt_topic\", \"profile\": \"main\"}"
+    ]
+   ],
+   [
+    "update_card_final",
+    "om_card2",
+    "好了。",
+    [
+     "== ✅ 已完成 · 0s (green) #sonnet[1m] #high",
+     "摘要| ✅ 好了。",
+     "md| 好了。"
+    ]
+   ],
+   [
+    "reply_text",
+    "om_user2",
+    "✅"
+   ]
+  ]
+ },
+ "shortcut_not_available_here": {
+  "left": {
+   "active_run": false,
+   "asks": 0,
+   "gate": [
+    0,
+    0
+   ],
+   "lock": false,
+   "pending_start": 0,
+   "resume": []
+  },
+  "runs.jsonl": [],
+  "session": {
+   "last_seen_message_id": "",
+   "last_usage": {},
+   "model_override": null,
+   "permission_mode": "bypassPermissions",
+   "session_id": null
+  },
+  "trace": [
+   [
+    "👤",
+    "/flash 帮我看看"
+   ],
+   [
+    "reply_card",
+    "om_user1",
+    "❌ `/flash` 这个快捷指令只在 agy runner 下可用（当前 runner：`claude`）。这条消息**没有执行**；去掉 `/flash` 前缀重发，或换用 `/model` 选本 runner 支持的模型。"
+   ],
+   [
+    "👤",
+    "/flash 帮我看看"
+   ],
+   [
+    "send_card_to_user",
+    "ou_user",
+    "❌ `/flash` 这个快捷指令只在 agy runner 下可用（当前 runner：`claude`）。这条消息**没有执行**；去掉 `/flash` 前缀重发，或换用 `/model` 选本 runner 支持的模型。"
+   ],
+   [
+    "👤",
+    "/high 帮我看看"
+   ],
+   [
+    "reply_card",
+    "om_user3",
+    "❌ 切换推理强度失败：会话文件写不进（这条指令没有执行）"
+   ]
+  ]
+ },
  "final_card_fails_then_plain_text": {
   "left": {
    "active_run": false,
@@ -11879,6 +12841,242 @@
       "reason": "restart",
       "started_at": 1760000000.0,
       "thread_id": "omt_topic",
+      "user_id": "ou_user"
+     }
+    ]
+   ]
+  ]
+ },
+ "restart_cold_with_one_still_queued": {
+  "left": {
+   "active_run": false,
+   "asks": 0,
+   "gate": [
+    0,
+    0
+   ],
+   "lock": false,
+   "pending_start": 0,
+   "resume": [
+    {
+     "progress": "🔧 **执行命令：** `sleep 999`\n\n做到一半",
+     "prompt": "跑个长任务",
+     "reason": "restart"
+    },
+    {
+     "progress": "",
+     "prompt": "排队的任务",
+     "reason": "queued"
+    }
+   ]
+  },
+  "runs.jsonl": [
+   {
+    "adopted": false,
+    "cache_read_tokens": null,
+    "cache_write_tokens": null,
+    "chat": "oc_group",
+    "compact_n": 0,
+    "compact_s": 0.0,
+    "context_limit": null,
+    "context_tokens": null,
+    "cost_usd": null,
+    "cron": "",
+    "effort": "",
+    "elapsed_s": 0.0,
+    "error": "",
+    "first_output_s": 0.0,
+    "input_tokens": null,
+    "limit_hits": 0,
+    "model": "opus[1m]",
+    "ok": false,
+    "output_tokens": null,
+    "profile": "main",
+    "retries": 0,
+    "runner": "claude",
+    "session": "",
+    "stopped": true,
+    "thread": "omt_topic",
+    "wake": false
+   }
+  ],
+  "session": {
+   "last_seen_message_id": "om_user1",
+   "last_usage": {},
+   "model_override": null,
+   "permission_mode": "bypassPermissions",
+   "session_id": null
+  },
+  "trace": [
+   [
+    "👤",
+    "跑个长任务"
+   ],
+   [
+    "reply_card",
+    "om_user1",
+    "（占位卡）"
+   ],
+   [
+    "起 claude",
+    [
+     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user】",
+     "",
+     "跑个长任务"
+    ],
+    {
+     "ask_user": false,
+     "effort": null,
+     "env": {
+      "CC_LARK_ANCHOR": "om_user1",
+      "CC_LARK_CALLBACK_PORT": "9981",
+      "CC_LARK_CHAT_ID": "oc_group",
+      "CC_LARK_CLI_PROFILE": "main",
+      "CC_LARK_CONTROL_PORT": "9982",
+      "CC_LARK_CONTROL_TOKEN": "token",
+      "CC_LARK_HTTP_PORT": "9982",
+      "CC_LARK_IS_GROUP": "1",
+      "CC_LARK_MESSAGE_ID": "om_user1",
+      "CC_LARK_PROFILE": "main",
+      "CC_LARK_PROFILE_NAME": "main",
+      "CC_LARK_THREAD_ID": "omt_topic",
+      "CC_LARK_USER_ID": "ou_user"
+     },
+     "model": "opus[1m]",
+     "permission_mode": "bypassPermissions",
+     "session_id": null,
+     "system_prompt": true
+    }
+   ],
+   [
+    "帧",
+    "om_card1",
+    [
+     "🔧 **执行命令：** `sleep 999`",
+     "",
+     "`⏱ 0s · 🔧 Bash sleep 999 0s`"
+    ],
+    [
+     "== ⏳ 运行中 (blue) #opus[1m]",
+     "摘要| ⏳ 运行中…",
+     "<折叠> 🔍 过程 · 1 步（点开看）",
+     "  md| 🔧 **执行命令：** `sleep⁠ 999`",
+     "md| <font color='grey'>⏱ 0s · 🔧 Bash sleep 999 0s</font>",
+     "[⏹ 停止] {\"_cc_uid\": \"ou_user\", \"action\": \"stop_run\", \"cid\": \"oc_group:omt_topic\", \"profile\": \"main\"}"
+    ]
+   ],
+   [
+    "帧",
+    "om_card1",
+    [
+     "🔧 **执行命令：** `sleep 999`",
+     "",
+     "做到一半",
+     "",
+     "`⏱ 0s`"
+    ],
+    [
+     "== ⏳ 运行中 (blue) #opus[1m]",
+     "摘要| ⏳ 运行中…",
+     "<折叠> 🔍 过程 · 1 步（点开看）",
+     "  md| 🔧 **执行命令：** `sleep⁠ 999`",
+     "md| 做到一半",
+     "md| <font color='grey'>⏱ 0s</font>",
+     "[⏹ 停止] {\"_cc_uid\": \"ou_user\", \"action\": \"stop_run\", \"cid\": \"oc_group:omt_topic\", \"profile\": \"main\"}"
+    ]
+   ],
+   [
+    "👤",
+    "排队的任务"
+   ],
+   [
+    "reply_card",
+    "om_user2",
+    "（占位卡）"
+   ],
+   [
+    "update_card",
+    "om_card2",
+    [
+     "📬 **排队中** — 已到全局并发上限（同时最多 1 个任务在跑，当前 1/1 在跑）。",
+     "",
+     "前面腾出额度就自动开始，不用重发；`/stop` 可直接取消排队。"
+    ],
+    []
+   ],
+   [
+    "👤",
+    "/restart cold"
+   ],
+   [
+    "reply_text",
+    "om_user3",
+    "♻️ 收到，正在立即重启：正在中断 2 个未完成任务（服务起来后会自动接着跑，不用重发）；约 3-10 秒恢复。"
+   ],
+   "进程收到 SIGTERM",
+   [
+    "update_card_final",
+    "om_card1",
+    [
+     "🔧 **执行命令：** `sleep 999`",
+     "",
+     "做到一半",
+     "",
+     "---",
+     "",
+     "♻️ **cc-lark 服务正在重启，本次任务被中断**（以上为中断前的进度）",
+     "",
+     "♻️ 服务起来后我会自动接着跑（约 20-30s），不用再发一遍。"
+    ],
+    []
+   ],
+   [
+    "update_card_final",
+    "om_card2",
+    "♻️ cc-lark 服务正在重启 — 本次任务被中断，服务起来后我会自动接着跑，不用再发一遍。",
+    []
+   ],
+   [
+    "停止后卡片内容没再变",
+    [
+     "🔧 **执行命令：** `sleep 999`",
+     "",
+     "做到一半"
+    ]
+   ],
+   [
+    "触发重启",
+    [
+     {
+      "anchor": "om_user1",
+      "attempt": 0,
+      "card_msg_id": "om_card1",
+      "chat_id": "oc_group:omt_topic",
+      "interrupted_at": 1760000000.0,
+      "is_group": true,
+      "preview": "",
+      "profile": "main",
+      "progress": "🔧 **执行命令：** `sleep 999`\n\n做到一半",
+      "prompt": "跑个长任务",
+      "reason": "restart",
+      "started_at": 1760000000.0,
+      "thread_id": "omt_topic",
+      "user_id": "ou_user"
+     },
+     {
+      "anchor": "om_user2",
+      "attempt": 0,
+      "card_msg_id": "om_card2",
+      "chat_id": "oc_group:omt_2",
+      "interrupted_at": 1760000000.0,
+      "is_group": true,
+      "preview": "",
+      "profile": "main",
+      "progress": "",
+      "prompt": "排队的任务",
+      "reason": "queued",
+      "started_at": 1760000000.0,
+      "thread_id": "omt_2",
       "user_id": "ou_user"
      }
     ]
