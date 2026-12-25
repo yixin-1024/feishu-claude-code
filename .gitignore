@@ -24,6 +24,7 @@ store/
 scheduled_tasks.yaml
 inbox_config.yaml
 external_triggers.yaml
+# 功能已删，但旧部署里可能还留着这份（同样含 chat_id），继续忽略免得误提交
 external_groups.yaml
 # 工作域路由表（群 ↔ 项目目录），含真实 chat_id / 本机路径，按 .example 模板自行创建
 workspaces.json

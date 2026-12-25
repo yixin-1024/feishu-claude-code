@@ -582,10 +582,8 @@ def test_every_prod_call_site_attribute_exists():
     out = subprocess.run(
         # 按 docstring 的本意只扫**生产代码**：
         #   --exclude-dir=tests  测试替身有自己的字段（posts/replies/done），
-        #                        测试里的注释文本也会被当成调用点误报；
-        #   --exclude=*_pb2.py   生成的 protobuf 描述符里有 feishu 包名的字符串
-        #                        （external_watcher/feishu_im_pb2.py 就是）。
-        ["grep", "-rhno", r"\.feishu\.[a-zA-Z_]*", "--include=*.py", "--exclude=*_pb2.py", "--exclude-dir=tests", "."],
+        #                        测试里的注释文本也会被当成调用点误报。
+        ["grep", "-rhno", r"\.feishu\.[a-zA-Z_]*", "--include=*.py", "--exclude-dir=tests", "."],
         cwd=root,
         capture_output=True,
         text=True,

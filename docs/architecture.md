@@ -2,7 +2,6 @@
 
 一个常驻进程，把聊天平台（飞书 / Lark、Telegram）上的消息交给本机的命令行 agent 跑，再把过程和结果写回卡片。
 下面说的分层由 `tests/test_architecture.py` 检查，改了代码这里对不上时以测试为准。
-准备删掉的旧功能不在这份说明里，名单在同一个测试的 `PENDING_REMOVAL`。
 
 ## 分层
 

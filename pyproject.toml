@@ -60,7 +60,6 @@ ignore = [
 # 要先改 sys.path / 环境变量才能 import 其余模块的入口脚本
 "main.py" = ["E402"]
 "cc_mcp_server.py" = ["E402"]
-"run_external_watcher.py" = ["E402"]
 
 [tool.ruff.lint.mccabe]
 # 新函数超过这个就该拆。以前的大函数各自带 noqa: C901，拆小后 RUF100 会要求删掉那个 noqa

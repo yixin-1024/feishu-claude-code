@@ -327,15 +327,7 @@ def main():  # noqa: C901
     inbox_cfg_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "inbox_config.yaml")
     inbox_watcher.start(inbox_cfg_path, _bots, bot_loop)
 
-    # 8.2) external_web_watcher：外部群个人号协议监听器
-    ext_cfg_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "external_groups.yaml")
-    if os.path.exists(ext_cfg_path):
-        from external_watcher.watcher import ExternalWebWatcher
-
-        ext_watcher = ExternalWebWatcher(ext_cfg_path)
-        asyncio.run_coroutine_threadsafe(ext_watcher.start(), bot_loop)
-
-    # 8.3) /all 卡自动刷新：只跟 .env 里点了名的人私聊里最后一条 /all（见 all_autorefresh）
+    # 8.2) /all 卡自动刷新：只跟 .env 里点了名的人私聊里最后一条 /all（见 all_autorefresh）
     auto_all = all_autorefresh.configured_profiles(_bots)
     if auto_all:
         asyncio.run_coroutine_threadsafe(all_autorefresh.run_loop(_bots, dispatcher.refresh_all_card), bot_loop)

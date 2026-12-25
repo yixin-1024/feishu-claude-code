@@ -16,7 +16,7 @@ CC_LARK_CHAT_ID）。可**一个群就是一摊活**——群本身在 .env 里�
 为什么是 JSON 不是 yaml：本模块被 cc_mcp_server 依赖，而那个进程刻意保持
 stdlib-only（见它的模块 docstring），不能 import PyYAML。
 
-为什么配置文件不进 git：和 scheduled_tasks.yaml / external_groups.yaml 同一口径
+为什么配置文件不进 git：和 scheduled_tasks.yaml 同一口径
 ——含真实 chat_id 与个人路径。仓库里只留 workspaces.json.example 模板。
 
 谁读它：

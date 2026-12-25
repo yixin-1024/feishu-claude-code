@@ -3,8 +3,7 @@
 - 每个模块属于一层，只许 import 本层和下层；
 - 整个仓库没有 import 环。函数体里的 import 一样算数：把 import 藏进函数只是让环在启动时
   不报错，依赖还在。真要用上层的东西，让上层注入（见 scheduler.ThreadDelivery）；
-- 现存的例外写在下面的名单里，只许减少：名单里有、代码里已经没有的，测试也会红，提醒删掉；
-- 准备删的功能单独列（PENDING_REMOVAL），不占层，也不许再有新的引用。
+- 现存的例外写在下面的名单里，只许减少：名单里有、代码里已经没有的，测试也会红，提醒删掉。
 """
 
 import ast
@@ -15,7 +14,7 @@ from collections import defaultdict
 from pathlib import Path
 
 REPO = Path(__file__).parent.parent
-PACKAGES = ("command_handlers", "external_watcher")  # external_watcher 待删，见 PENDING_REMOVAL
+PACKAGES = ("command_handlers",)
 
 # 从下到上。新模块要登记到其中一层
 LAYERS: dict[str, set[str]] = {
@@ -57,17 +56,6 @@ LAYERS: dict[str, set[str]] = {
 
 # (下层模块, 上层模块)。现在一条都没有，别往里加
 ALLOWED_UPWARD: set[tuple[str, str]] = set()
-
-# 没在用、等着删的功能：不算进任何一层，只查还有谁在引用它们。引用只许减少，
-# 删掉一块就把它从这里去掉
-PENDING_REMOVAL: dict[str, set[str]] = {
-    "external_watcher": {
-        *("run_external_watcher", "external_watcher.config", "external_watcher.dispatcher_bridge"),
-        *("external_watcher.feishu_im_pb2", "external_watcher.lark_user_api", "external_watcher.session_manager"),
-        *("external_watcher.state", "external_watcher.thread_context", "external_watcher.watcher"),
-    }
-}
-PENDING_REFERENCES = {("main", "external_watcher.watcher")}
 
 # 后端之间不互相依赖；共用的东西放到下层模块。claude / codex / pi 各由两个文件组成，不算
 RUNNER_PARTS = {("claude_runner", "claude_pty"), ("codex_runner", "codex_app_server"), ("pi_runner", "pi_rpc")}
@@ -130,7 +118,6 @@ def _graph() -> dict[str, set[str]]:
 
 
 GRAPH = _graph()
-PENDING = {module for members in PENDING_REMOVAL.values() for module in members}
 RANK = {module: i for i, members in enumerate(LAYERS.values()) for module in members}
 
 
@@ -165,28 +152,19 @@ def _find_cycle(graph: dict[str, set[str]]) -> list[str]:
 def test_every_module_belongs_to_exactly_one_layer():
     listed = [m for members in LAYERS.values() for m in members]
     assert len(listed) == len(set(listed)), "有模块登记了两层"
-    assert not PENDING & set(listed), "待删的模块不该再占一层"
-    actual = {m for m in MODULES if not m.startswith("command_handlers.")} - PENDING
+    actual = {m for m in MODULES if not m.startswith("command_handlers.")}
     assert actual - set(listed) == set(), "新模块还没登记到 LAYERS"
     assert set(listed) - actual == set(), "LAYERS 里有已经不存在的模块"
 
 
 def test_no_module_imports_a_higher_layer():
     layer_names = list(LAYERS)
-    kept = {m: deps - PENDING for m, deps in GRAPH.items() if m not in PENDING}
-    upward = {(m, dep) for m, deps in kept.items() for dep in deps if _rank(dep) > _rank(m)}
+    upward = {(m, dep) for m, deps in GRAPH.items() for dep in deps if _rank(dep) > _rank(m)}
     new = [
         f"{m}（{layer_names[_rank(m)]}）→ {d}（{layer_names[_rank(d)]}）" for m, d in sorted(upward - ALLOWED_UPWARD)
     ]
     assert not new, "下层 import 了上层：把共用的定义往下挪，或者由上层注入回调\n" + "\n".join(new)
     assert not ALLOWED_UPWARD - upward, "这些例外已经不存在了，从 ALLOWED_UPWARD 里删掉"
-
-
-def test_features_pending_removal_gain_no_new_users():
-    assert set(MODULES) >= PENDING, "已经删掉的模块，从 PENDING_REMOVAL 里去掉"
-    references = {(m, dep) for m, deps in GRAPH.items() if m not in PENDING for dep in deps & PENDING}
-    assert not references - PENDING_REFERENCES, "这个功能准备删了，别再引用它"
-    assert not PENDING_REFERENCES - references, "这些引用已经没了，从 PENDING_REFERENCES 里删掉"
 
 
 def test_no_import_cycles():
