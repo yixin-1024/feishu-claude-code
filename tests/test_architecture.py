@@ -22,15 +22,16 @@ LAYERS: dict[str, set[str]] = {
     "基础": {
         *("agent_alias", "ask_user", "auto_continue", "bg_tasks", "card_reader", "card_ui", "claude_config_file"),
         *("claude_context", "codex_cli", "cron_store", "cwd_moves", "display_pages", "feishu_post", "handover_store"),
-        *("hot_restart", "isolation_guard", "lark_keepalive", "lark_md", "log_util", "model_aliases", "outbox"),
-        *("passthrough", "pending_start", "quota_format", "resume_store", "run_host", "runner_errors"),
-        *("server_stats", "session_branch", "task_results", "task_routes", "tg_context", "tg_md"),
+        *("hot_restart", "isolation_guard", "lark_keepalive", "lark_md", "lark_slim", "log_util", "model_aliases"),
+        *("outbox", "passthrough", "pending_start", "proc_children", "process_exit", "quota_format", "resume_store"),
+        *("run_host", "runner_errors", "server_stats", "session_branch", "session_journal", "task_results"),
+        *("task_routes", "tg_context", "tg_md"),
         *("workspace_isolation", "workspaces"),
     },
     "配置": {"bot_config", "compact_window", "group_allowlist", "tg_allowlist", "user_acl"},
     "平台客户端 / runner": {
         # 平台客户端
-        *("card_pusher", "card_security", "feishu_client", "telegram_client"),
+        *("card_confirm", "card_kit", "card_pusher", "card_security", "feishu_client", "run_card", "telegram_client"),
         # 各后端
         *("agent_runner", "agy_runner", "claude_pty", "claude_runner", "codex_app_server", "codex_runner"),
         *("grok_runner", "kiro_runner", "maka_runner", "mimo_runner"),

@@ -181,7 +181,7 @@ async def test_hot_restart_saves_it_without_touching_the_running_task_of_that_to
     task = asyncio.create_task(dispatcher.wake_thread_announced(bot, **WAKE))
     await _spin()
 
-    def fake_exec(path):
+    def fake_exec(path, _flush_state):
         raise _Execd()
 
     env.mp.setattr(hot_restart, "exec_self", fake_exec)

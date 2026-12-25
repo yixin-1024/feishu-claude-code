@@ -267,7 +267,7 @@ async def test_hot_restart_flushes_before_exec(monkeypatch):
         hot_restart.os, "execv", lambda *a: at_exec.append((_main(store), os.path.exists(store._journal.path)))
     )
     monkeypatch.setenv(hot_restart.ENV_HANDOFF, "")
-    hot_restart.exec_self("x")
+    hot_restart.exec_self("x", session_store.flush_all)
     [(main, journal_left)] = at_exec
     assert main[SHARED_THREAD_UID][CHAT]["current"]["last_seen_message_id"] == "om_1"
     assert not journal_left

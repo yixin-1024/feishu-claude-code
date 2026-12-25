@@ -26,6 +26,7 @@ import hot_restart
 import process_exit
 import resume_store
 import run_host
+import session_store
 
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="POSIX only")
 
@@ -166,7 +167,7 @@ def test_preflight_blocks_broken_code(monkeypatch):
 
 def test_exec_self_refuses_under_pytest():
     with pytest.raises(RuntimeError):
-        hot_restart.exec_self("/nonexistent")
+        hot_restart.exec_self("/nonexistent", lambda: None)
     assert hot_restart.ENV_HANDOFF not in os.environ
 
 
@@ -724,7 +725,8 @@ async def test_hot_restart_packs_hot_runs_and_interrupts_the_rest(tmp_path, monk
         interrupted.extend(r for _, r in runs)
         return len(runs)
 
-    def fake_exec(path):
+    def fake_exec(path, flush_state):
+        assert flush_state is session_store.flush_all  # 会话欠着的写盘要在换进程前补上
         execd.append(path)
         raise _Execd()
 

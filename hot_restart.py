@@ -24,8 +24,7 @@ import subprocess
 import sys
 import threading
 import time
-
-import session_store
+from collections.abc import Callable
 
 ENV_HANDOFF = "CC_LARK_HOT_HANDOFF"
 
@@ -145,12 +144,14 @@ def take_handoff(path: str) -> list[dict]:
 # ── 原地换代码 ─────────────────────────────────────────────────────────
 
 
-def exec_self(path: str) -> None:
-    """execve 成新代码。PID 不变，fd 除 0/1/2 外都随 exec 关掉（Python 默认 CLOEXEC）。"""
+def exec_self(path: str, flush_state: Callable[[], None]) -> None:
+    """execve 成新代码。PID 不变，fd 除 0/1/2 外都随 exec 关掉（Python 默认 CLOEXEC）。
+
+    `flush_state`：换掉进程前最后一步要落盘的东西（会话文件），由调用方给，本模块不认识会话层。"""
     if os.getenv("PYTEST_CURRENT_TEST"):
         # 测试里绝不能真 execve：会把 pytest 自己换掉、从头再跑一遍（死循环）
         raise RuntimeError("exec_self called under pytest")
-    session_store.flush_all()
+    flush_state()
     os.environ[ENV_HANDOFF] = path
     for stream in (sys.stdout, sys.stderr):
         try:

@@ -71,6 +71,7 @@ from log_util import log
 from passthrough import is_builtin_passthrough
 from run_control import RUN_GATE, ActiveRun, stop_run
 from session_store import _find_session_file
+from session_store import flush_all as flush_session_stores
 from thread_context import build_chat_context, build_quoted_context, build_thread_context
 from trinity_dispatch import TrinityContext, maybe_handle_trinity
 
@@ -530,7 +531,7 @@ async def _try_hot_restart(bot: BotInstance, user_id: str, is_group: bool, messa
         f"热重启：交接 {len(records)} 个任务 → execve（{', '.join(r['runner'].get('kind', '?') for r in records) or '无'}）",
     )
     try:
-        hot_restart.exec_self(path)
+        hot_restart.exec_self(path, flush_session_stores)
     except Exception as exc:
         _restart_committed = False
         _forget_pending_starts(pending_keys)
