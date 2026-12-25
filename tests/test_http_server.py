@@ -1,3 +1,4 @@
+import asyncio
 import json
 import os
 import stat
@@ -16,6 +17,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import http_server
 from card_security import sign_action_value
+from relay import card_actions
 
 
 class _Store:
@@ -232,16 +234,13 @@ def test_public_callback_dispatches_switch_usage(monkeypatch):
     bot = _Bot()
     calls = []
 
-    async def handle_switch_usage(bot_, user_id, chat_id, name, msg_id):
-        calls.append((name, chat_id))
-
-    def capture_submit(coro):
-        calls.append("submitted")
+    def capture_submit(coro, _loop):
+        calls.append(coro.cr_code.co_name)
         coro.close()
 
     monkeypatch.setattr(http_server, "_bots", {"hermes": bot})
-    monkeypatch.setattr(http_server, "_handlers", SimpleNamespace(handle_switch_usage=handle_switch_usage))
-    monkeypatch.setattr(http_server, "_submit", capture_submit)
+    monkeypatch.setattr(http_server, "_handlers", SimpleNamespace(card_action_ext=card_actions.card_action_ext))
+    monkeypatch.setattr(asyncio, "run_coroutine_threadsafe", capture_submit)
     monkeypatch.setattr("card_security._seen_events", {})
     value = sign_action_value(
         {"action": "switch_usage", "name": "mar", "cid": "oc_allowed", "profile": "hermes"},
@@ -256,7 +255,7 @@ def test_public_callback_dispatches_switch_usage(monkeypatch):
     assert status == 200
     assert result["toast"]["type"] == "info"
     assert "mar" in result["toast"]["content"]  # 不是 "已发送:"
-    assert "submitted" in calls  # 确实提交了协程
+    assert calls == ["handle_switch_usage"]  # 确实提交了协程
 
 
 def test_public_callback_checks_profile_verification_token(monkeypatch):

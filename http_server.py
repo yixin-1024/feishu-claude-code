@@ -55,7 +55,6 @@ class HttpHandlers:
     handle_handover: Callable[..., Awaitable[dict]]
     handle_set_mode: Callable[..., Awaitable[None]]
     handle_menu_command: Callable[..., Awaitable[None]]
-    handle_switch_usage: Callable[..., Awaitable[None]]
     handle_resume_session: Callable[..., Awaitable[None]]
     handle_button_reply: Callable[..., Awaitable[None]]
     fire_task: Callable[[str], Awaitable[None]]
@@ -76,7 +75,7 @@ class HttpHandlers:
     cancel_wake: Callable[..., dict] | None = None
     # async：agent 自己给本话题换模型 / 推理强度并续跑（cc_mcp_server 的 set_model_effort 后端）
     set_model_effort: Callable[..., Awaitable[dict]] | None = None
-    # 同步：停止按钮 / 下拉框 / 提问卡 / 定时任务按钮（card_actions.card_action_ext）。
+    # 同步：停止按钮 / 下拉框 / 提问卡 / 定时任务按钮 / 切号按钮（card_actions.card_action_ext）。
     # 返回 (toast 类型, 文案)，不认识的动作返回 None。
     card_action_ext: Callable[..., tuple | None] | None = None
 
@@ -1178,18 +1177,6 @@ class _CardCallbackHandler(BaseHTTPRequestHandler):
 
             toast_content = run_cmd_toast(cmd_text)
             self._respond(200, {"toast": {"type": "info", "content": toast_content}})
-        elif action_type == "switch_usage":
-            from command_handlers.account_admin import button_denied
-
-            if denied := button_denied(bot, user_id, action_type):
-                self._respond(200, {"toast": {"type": "warning", "content": denied}})
-                return
-            name = value.get("name", "")
-            if name:
-                _submit(_handlers.handle_switch_usage(bot, user_id, chat_id, name, clicked_msg_id))
-            from command_handlers.claude_accounts import switch_target_label
-
-            self._respond(200, {"toast": {"type": "info", "content": f"正在切换到 {switch_target_label(name)}…"}})
         elif action_type == "resume_session":
             sid = value.get("sid", "")
             if sid:

@@ -39,6 +39,7 @@ from collections.abc import Callable
 
 import user_acl
 from bot_instance import BotInstance
+from command_handlers import overview
 from log_util import log
 from relay import card_actions
 from telegram_client import TelegramApiError, make_key, new_thread_id
@@ -481,8 +482,7 @@ def acl_reject(profile, user_id: str, chat_id: str, is_group: bool) -> str:
 
 
 def handle_callback(bot: BotInstance, cq: dict, submit: Callable) -> None:
-    """callback_query → 走 dispatcher 里那几个跟 Lark 卡片共用的 handler。"""
-
+    """callback_query → 走 card_actions 里那几个跟 Lark 卡片共用的 handler。"""
     tag = bot.profile.name
     cq_id = str(cq.get("id") or "")
     sender = cq.get("from") or {}
@@ -528,22 +528,11 @@ def handle_callback(bot: BotInstance, cq: dict, submit: Callable) -> None:
         cmd_text = value.get("cmd", "")
         if cmd_text:
             submit(card_actions.handle_menu_command(bot, user_id, chat_id, cmd_text, card_key))
-        from command_handlers.overview import run_cmd_toast
-
-        ack(run_cmd_toast(cmd_text))
+        ack(overview.run_cmd_toast(cmd_text))
         return
     if action == "switch_usage":
-        from command_handlers.account_admin import button_denied
-
-        if denied := button_denied(bot, user_id, action):
-            ack(denied, alert=True)
-            return
-        name = value.get("name", "")
-        if name:
-            submit(card_actions.handle_switch_usage(bot, user_id, chat_id, name, card_key))
-        from command_handlers.claude_accounts import switch_target_label
-
-        ack(f"正在切换到 {switch_target_label(name)}…")
+        kind, text = card_actions.press_switch_usage(bot, user_id, chat_id, value.get("name", ""), card_key, submit)
+        ack(text, alert=kind == "warning")
         return
     if action == "resume_session":
         sid = value.get("sid", "")

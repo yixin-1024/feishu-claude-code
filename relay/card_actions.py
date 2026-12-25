@@ -6,6 +6,7 @@ import asyncio
 import sys
 import traceback
 import weakref
+from collections.abc import Callable
 
 from lark_oapi.event.callback.model.p2_card_action_trigger import (
     CallBackToast,
@@ -20,6 +21,7 @@ import pending_start
 import run_card
 from bot_instance import BotInstance
 from card_security import card_context_matches, claim_event, verify_action_value
+from command_handlers import account_admin, claude_accounts, overview
 from commands import parse_command
 from log_util import log
 from relay import command_cards, restarting, run_entry, shared, stopping
@@ -73,9 +75,10 @@ def card_action_ext(
         if not option or option not in opts:
             return "warning", "选项无效，请重新打开菜单"
         submit(handle_menu_command(bot, user_id, chat_id, option, clicked_msg_id))
-        from command_handlers.overview import run_cmd_toast
+        return "info", overview.run_cmd_toast(option)
 
-        return "info", run_cmd_toast(option)
+    if action_type == "switch_usage":
+        return press_switch_usage(bot, user_id, chat_id, str(value.get("name") or ""), clicked_msg_id, submit)
 
     if action_type == "ask_answer":
         ask = ask_user.get(str(value.get("ask_id") or ""))
@@ -102,6 +105,18 @@ def card_action_ext(
         return "info", {"pause": "正在暂停…", "resume": "正在恢复…", "cancel": "正在删除…"}[op]
 
     return None
+
+
+def press_switch_usage(
+    bot: BotInstance, user_id: str, chat_id: str, name: str, card_msg_id: str, submit: Callable
+) -> tuple[str, str]:
+    """点了 /usage 卡片上的账号按钮。长连接、HTTP、Telegram 三个入口都从这里过，只有管理员能切。
+    返回 (toast 类型, 文案)。"""
+    if not account_admin.is_account_admin(bot, user_id):
+        return "warning", account_admin.BUTTON_ADMIN_ONLY
+    if name:
+        submit(handle_switch_usage(bot, user_id, chat_id, name, card_msg_id))
+    return "info", f"正在切换到 {claude_accounts.switch_target_label(name)}…"
 
 
 def on_card_action(bot: BotInstance, data: P2CardActionTrigger) -> P2CardActionTriggerResponse:
@@ -197,24 +212,7 @@ def on_card_action(bot: BotInstance, data: P2CardActionTrigger) -> P2CardActionT
         resp = P2CardActionTriggerResponse()
         toast = CallBackToast()
         toast.type = "info"
-        from command_handlers.overview import run_cmd_toast
-
-        toast.content = run_cmd_toast(cmd_text)
-        resp.toast = toast
-        return resp
-
-    if action_type == "switch_usage":
-        name = value.get("name", "")
-        if name:
-            asyncio.run_coroutine_threadsafe(
-                handle_switch_usage(bot, user_id, chat_id, name, clicked_msg_id), shared.bot_loop
-            )
-        resp = P2CardActionTriggerResponse()
-        toast = CallBackToast()
-        toast.type = "info"
-        from command_handlers.claude_accounts import switch_target_label
-
-        toast.content = f"正在切换到 {switch_target_label(name)}…"
+        toast.content = overview.run_cmd_toast(cmd_text)
         resp.toast = toast
         return resp
 

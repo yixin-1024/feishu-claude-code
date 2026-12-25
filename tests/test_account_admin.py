@@ -71,28 +71,29 @@ def _ws_event(user, action="switch_usage"):
 @pytest.mark.parametrize(("admins", "user", "blocked"), CASES)
 def test_ws_switch_button(monkeypatch, switched, admins, user, blocked):
     monkeypatch.setattr(asyncio, "run_coroutine_threadsafe", _run)
-    toast = main._on_card_action(_bot(admins), _ws_event(user)).toast
+    toast = card_actions.on_card_action(_bot(admins), _ws_event(user)).toast
     assert switched == ([] if blocked else [(user, "mar")])
     assert (toast.content == account_admin.BUTTON_ADMIN_ONLY) is blocked
 
 
 def test_ws_other_buttons_still_work_for_everyone(monkeypatch, switched):
     monkeypatch.setattr(asyncio, "run_coroutine_threadsafe", lambda coro, _loop: coro.close())
-    toast = main._on_card_action(_bot({ADMIN}), _ws_event(USER, "run_cmd")).toast
+    toast = card_actions.on_card_action(_bot({ADMIN}), _ws_event(USER, "run_cmd")).toast
     assert toast.content == "正在刷新用量…"
 
 
 def test_ws_entry_is_the_guarded_one():
-    """main 装配时登记的必须是带检查的那个。"""
+    """main 装配时登记的必须是带检查的那几个。"""
     source = open(main.__file__, encoding="utf-8").read()
-    assert "on_card_action=_on_card_action" in source
+    assert "on_card_action=card_actions.on_card_action" in source
+    assert "card_action_ext=card_actions.card_action_ext" in source
 
 
 @pytest.mark.parametrize(("admins", "user", "blocked"), CASES)
 def test_http_switch_button(monkeypatch, switched, admins, user, blocked):
     monkeypatch.setattr(http_server, "_bots", {"work": _bot(admins)})
-    monkeypatch.setattr(http_server, "_handlers", SimpleNamespace(handle_switch_usage=card_actions.handle_switch_usage))
-    monkeypatch.setattr(http_server, "_submit", _run)
+    monkeypatch.setattr(http_server, "_handlers", SimpleNamespace(card_action_ext=card_actions.card_action_ext))
+    monkeypatch.setattr(asyncio, "run_coroutine_threadsafe", _run)
     payload = _card_payload(_signed(user), event_id="evt")
     payload["header"]["app_id"] = "app_work"
     payload["event"]["operator"]["open_id"] = user
