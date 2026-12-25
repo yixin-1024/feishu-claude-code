@@ -17,8 +17,8 @@ os.environ.setdefault("PERMISSION_MODE", "bypassPermissions")
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from run_control import ActiveRunRegistry, _key  # noqa: E402
-from session_store import SHARED_THREAD_UID, SessionStore  # noqa: E402
+from run_control import ActiveRunRegistry, _key
+from session_store import SHARED_THREAD_UID, SessionStore
 
 THREAD_CHAT = "oc_group1:omt_thread1"
 OTHER_THREAD = "oc_group1:omt_thread2"

@@ -24,7 +24,6 @@ import subprocess
 import sys
 import threading
 import time
-from typing import Optional
 
 ENV_HANDOFF = "CC_LARK_HOT_HANDOFF"
 
@@ -77,11 +76,11 @@ def preflight(timeout: float = 120.0) -> tuple[bool, str]:
     try:
         r = subprocess.run(
             [sys.executable, "-c", code], cwd=_base_dir(), env=env,
-            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout,
+            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout, check=False,
         )
     except subprocess.TimeoutExpired:
         return False, f"新代码 import 超过 {int(timeout)} 秒没完成"
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         return False, f"预检没跑起来：{type(e).__name__}: {e}"
     if r.returncode == 0 and r.stdout.strip().endswith("ok"):
         return True, ""
@@ -92,7 +91,7 @@ def preflight(timeout: float = 120.0) -> tuple[bool, str]:
 # ── 交接文件 ───────────────────────────────────────────────────────────
 
 
-def write_handoff(records: list[dict], path: Optional[str] = None) -> str:
+def write_handoff(records: list[dict], path: str | None = None) -> str:
     path = path or handoff_path()
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
     tmp = f"{path}.tmp"
@@ -136,7 +135,7 @@ def exec_self(path: str) -> None:
     for stream in (sys.stdout, sys.stderr):
         try:
             stream.flush()
-        except Exception:  # noqa: BLE001
+        except Exception:
             pass
     argv = [sys.executable] + list(sys.argv)
     os.execv(sys.executable, argv)
@@ -164,7 +163,7 @@ def reap_inherited_children() -> int:
                 os.waitpid(p, 0)
             except ChildProcessError:
                 pass
-            except Exception:  # noqa: BLE001
+            except Exception:
                 pass
         threading.Thread(target=_wait, name=f"reap-{pid}", daemon=True).start()
     return len(pids)

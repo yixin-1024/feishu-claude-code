@@ -25,14 +25,15 @@ import json
 import os
 import shutil
 import signal
-from typing import Any, Callable, Optional
+from collections.abc import Callable
+from typing import Any
 
 IDLE_TIMEOUT = 600  # mimo 首轮要做 sqlite 迁移 + 中转延迟，给比 opencode 更宽的无输出窗口
 DEFAULT_PROVIDER = "quotio"
 CONFIG_PATH = os.path.expanduser("~/.config/mimocode/mimocode.json")
 
 
-def resolve_mimo_bin(configured: Optional[str] = None) -> str:
+def resolve_mimo_bin(configured: str | None = None) -> str:
     if configured:
         return configured
     found = shutil.which("mimo")
@@ -44,7 +45,7 @@ def resolve_mimo_bin(configured: Optional[str] = None) -> str:
     return "mimo"
 
 
-def _normalize_model(model: Optional[str], provider: Optional[str]) -> Optional[str]:
+def _normalize_model(model: str | None, provider: str | None) -> str | None:
     """mimo 需要 provider/model 形式；裸 model 名按配置 provider 补前缀。"""
     m = (model or "").strip()
     if not m:
@@ -55,7 +56,7 @@ def _normalize_model(model: Optional[str], provider: Optional[str]) -> Optional[
     return f"{prov}/{m}"
 
 
-def _context_window_for_model(model: Optional[str]) -> int:
+def _context_window_for_model(model: str | None) -> int:
     """模型上下文窗口（footer 占比用）。"""
     m = (model or "").lower()
     if "opus-4-8" in m or "opus-4-7" in m or "opus-4-6" in m:
@@ -73,7 +74,7 @@ def ensure_provider_config(
     provider: str,
     base_url: str,
     api_key: str,
-    models: Optional[list[str]] = None,
+    models: list[str] | None = None,
     config_path: str = CONFIG_PATH,
 ) -> bool:
     """幂等地把一个 OpenAI 兼容 provider 合并进 mimocode.json。
@@ -87,7 +88,7 @@ def ensure_provider_config(
     data: dict[str, Any] = {"$schema": "https://opencode.ai/config.json"}
     if os.path.exists(config_path):
         try:
-            with open(config_path, "r", encoding="utf-8") as fh:
+            with open(config_path, encoding="utf-8") as fh:
                 loaded = json.load(fh)
             if isinstance(loaded, dict):
                 data = loaded
@@ -123,7 +124,7 @@ async def _fire_callback(cb, *args):
         cb(*args)
 
 
-def _normalize_usage(tokens: dict[str, Any], model: Optional[str]) -> dict[str, int]:
+def _normalize_usage(tokens: dict[str, Any], model: str | None) -> dict[str, int]:
     """把 mimo step_finish 的 tokens 映射到 footer 字段名。"""
     cache = tokens.get("cache") if isinstance(tokens.get("cache"), dict) else {}
     usage = {
@@ -145,7 +146,7 @@ def _normalize_usage(tokens: dict[str, Any], model: Optional[str]) -> dict[str, 
     return usage
 
 
-def _tool_from_part(part: dict[str, Any]) -> Optional[tuple[str, dict]]:
+def _tool_from_part(part: dict[str, Any]) -> tuple[str, dict] | None:
     name = str(part.get("tool") or "tool").strip() or "tool"
     state = part.get("state") if isinstance(part.get("state"), dict) else {}
     inp = state.get("input") if isinstance(state.get("input"), dict) else {}
@@ -162,31 +163,31 @@ def _tool_from_part(part: dict[str, Any]) -> Optional[tuple[str, dict]]:
     return name, payload
 
 
-def _compose_text(text_parts: "dict[str, str]") -> str:
+def _compose_text(text_parts: dict[str, str]) -> str:
     parts = [t.strip() for t in text_parts.values() if isinstance(t, str) and t.strip()]
     return "\n\n".join(parts).strip()
 
 
-async def run_mimo(
+async def run_mimo(  # noqa: C901
     message: str,
-    session_id: Optional[str] = None,
-    model: Optional[str] = None,
-    cwd: Optional[str] = None,
-    permission_mode: Optional[str] = None,
-    on_text_chunk: Optional[Callable[[str], None]] = None,
-    on_tool_use: Optional[Callable[[str, dict], None]] = None,
-    on_process_start: Optional[Callable[[asyncio.subprocess.Process], None]] = None,
-    on_usage: Optional[Callable[[dict], None]] = None,
-    on_status: Optional[Callable[[str, str], None]] = None,
-    append_system_prompt: Optional[str] = None,
-    mimo_bin: Optional[str] = None,
-    provider: Optional[str] = None,
-    base_url: Optional[str] = None,
-    api_key: Optional[str] = None,
-    variant: Optional[str] = None,
+    session_id: str | None = None,
+    model: str | None = None,
+    cwd: str | None = None,
+    permission_mode: str | None = None,
+    on_text_chunk: Callable[[str], None] | None = None,
+    on_tool_use: Callable[[str, dict], None] | None = None,
+    on_process_start: Callable[[asyncio.subprocess.Process], None] | None = None,
+    on_usage: Callable[[dict], None] | None = None,
+    on_status: Callable[[str, str], None] | None = None,
+    append_system_prompt: str | None = None,
+    mimo_bin: str | None = None,
+    provider: str | None = None,
+    base_url: str | None = None,
+    api_key: str | None = None,
+    variant: str | None = None,
     dangerously_skip_permissions: bool = True,
     idle_timeout_sec: int = IDLE_TIMEOUT,
-) -> tuple[str, Optional[str], bool]:
+) -> tuple[str, str | None, bool]:
     del permission_mode, on_status
 
     prompt = message
@@ -236,7 +237,7 @@ async def run_mimo(
     stderr_task = asyncio.create_task(
         proc.stderr.read() if proc.stderr else asyncio.sleep(0, result=b"")
     )
-    thread_id: Optional[str] = None
+    thread_id: str | None = None
     text_parts: dict[str, str] = {}
     last_emitted = ""
     stdout_lines: list[str] = []
@@ -249,7 +250,7 @@ async def run_mimo(
                     proc.stdout.readline(),
                     timeout=idle_timeout_sec or None,
                 )
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 try:
                     os.killpg(os.getpgid(proc.pid), signal.SIGTERM)
                 except Exception:
@@ -257,7 +258,7 @@ async def run_mimo(
                 await proc.wait()
                 raise RuntimeError(
                     f"mimo 长时间无输出（>{idle_timeout_sec}s），进程已终止。"
-                )
+                ) from None
 
             if not raw:
                 break

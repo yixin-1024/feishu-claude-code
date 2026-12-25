@@ -17,8 +17,52 @@ dev = [
     "pytest-asyncio>=0.23",
     # 全量 2500+ 用例单进程 6 分钟，`pytest -n 4` 2 分钟
     "pytest-xdist>=3.5",
+    # 钉死版本：lint 规则随版本变，别让新版 ruff 突然把测试弄红
+    "ruff==0.17.8",
 ]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+
+[tool.ruff.lint]
+select = [
+    "E", "W", "F",  # pycodestyle / pyflakes
+    "I",            # import 顺序
+    "UP",           # 用新写法
+    "B",            # 常见隐患（循环变量闭包、可变默认值……）
+    "ASYNC",        # 事件循环里的阻塞调用
+    "C4", "PIE", "SIM",
+    "PLE", "PLW1510",
+    "RUF",
+    "C90",          # 复杂度，见 max-complexity
+]
+ignore = [
+    "E501",         # 行宽交给 formatter；中文长字符串不强拆
+    "RUF001", "RUF002", "RUF003",  # 中文标点不是写错的英文标点
+    "ASYNC109",     # 自己的函数带 timeout 参数是有意的
+    "ASYNC110",     # 等外部状态（进程、文件）只能轮询
+    "ASYNC230", "ASYNC240",  # 本地小文件和 os.path 调用够快；大文件自己放 asyncio.to_thread
+    "SIM102",       # 嵌套 if 常带注释说明每一层
+    "SIM114",       # 同上：分支各有各的注释，合成一行长条件更难读
+    "SIM105", "SIM108", "SIM110",  # 换成 suppress / 三元 / any() 未必更清楚
+    "RUF005",
+    "UP042",        # (str, Enum) 换 StrEnum 会改变 format() 的结果
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["B905", "E402", "E731", "E741", "C901", "C408", "RUF059", "UP031", "ASYNC", "PLE2502", "PLE2515", "RUF012", "SIM115", "SIM117", "B018"]
+# 在 browser-harness 里 exec：cdp() 等由它注入；往 JS 源码里填值用 % 才不用转义花括号
+"dots_driver.py" = ["F821", "UP031"]
+# 要先改 sys.path / 环境变量才能 import 其余模块的入口脚本
+"main.py" = ["E402"]
+"cc_mcp_server.py" = ["E402"]
+"run_external_watcher.py" = ["E402"]
+
+[tool.ruff.lint.mccabe]
+# 新函数超过这个就该拆。以前的大函数各自带 noqa: C901，拆小后 RUF100 会要求删掉那个 noqa
+max-complexity = 25

@@ -52,10 +52,10 @@ import time
 import urllib.error
 import urllib.request
 import uuid
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import datetime
-from typing import Callable, Optional
 
 _SCHEMA_VERSION = 1
 _VALID_NAME_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
@@ -110,7 +110,7 @@ def _lock(timeout: float = 15.0):
                 break
             except BlockingIOError:
                 if time.monotonic() >= deadline:
-                    raise TimeoutError("codex 账号锁被占用，稍后再试")
+                    raise TimeoutError("codex 账号锁被占用，稍后再试") from None
                 time.sleep(0.1)
         yield
     finally:
@@ -133,7 +133,7 @@ def _jwt_claims(token: str) -> dict:
     return claims if isinstance(claims, dict) else {}
 
 
-def _tokens(blob: Optional[dict]) -> dict:
+def _tokens(blob: dict | None) -> dict:
     t = (blob or {}).get("tokens") if isinstance(blob, dict) else None
     return t if isinstance(t, dict) else {}
 
@@ -142,7 +142,7 @@ def _strip_meta(blob: dict) -> dict:
     return {k: v for k, v in blob.items() if k != "_meta"}
 
 
-def blob_email(blob: Optional[dict]) -> str:
+def blob_email(blob: dict | None) -> str:
     if not blob:
         return ""
     claims = _jwt_claims(_tokens(blob).get("id_token") or "")
@@ -150,7 +150,7 @@ def blob_email(blob: Optional[dict]) -> str:
     return str(claims.get("email") or meta.get("email") or "")
 
 
-def blob_plan(blob: Optional[dict]) -> str:
+def blob_plan(blob: dict | None) -> str:
     if not blob:
         return ""
     claims = _jwt_claims(_tokens(blob).get("id_token") or "")
@@ -160,16 +160,16 @@ def blob_plan(blob: Optional[dict]) -> str:
     return str(plan or meta.get("plan") or "")
 
 
-def blob_account_id(blob: Optional[dict]) -> str:
+def blob_account_id(blob: dict | None) -> str:
     return str(_tokens(blob).get("account_id") or "")
 
 
-def blob_identity(blob: Optional[dict]) -> tuple[str, str]:
+def blob_identity(blob: dict | None) -> tuple[str, str]:
     """(account_id, email)。ChatGPT Team 下多人同 account_id，所以要连 email 一起认。"""
     return (blob_account_id(blob), blob_email(blob).lower())
 
 
-def blob_access_exp(blob: Optional[dict]) -> Optional[int]:
+def blob_access_exp(blob: dict | None) -> int | None:
     exp = _jwt_claims(_tokens(blob).get("access_token") or "").get("exp")
     try:
         return int(exp) if exp else None
@@ -177,7 +177,7 @@ def blob_access_exp(blob: Optional[dict]) -> Optional[int]:
         return None
 
 
-def is_chatgpt_blob(blob: Optional[dict]) -> bool:
+def is_chatgpt_blob(blob: dict | None) -> bool:
     t = _tokens(blob)
     return bool(t.get("refresh_token") and t.get("account_id"))
 
@@ -197,9 +197,9 @@ def mask_email(email: str) -> str:
 # ── auth.json 读写 ──────────────────────────────────────────────
 
 
-def _read_json(path: str) -> Optional[dict]:
+def _read_json(path: str) -> dict | None:
     try:
-        with open(path, "r", encoding="utf-8") as f:
+        with open(path, encoding="utf-8") as f:
             d = json.load(f)
     except (OSError, json.JSONDecodeError):
         return None
@@ -226,7 +226,7 @@ def _atomic_write_json(path: str, data: dict) -> None:
         raise
 
 
-def current_blob() -> Optional[dict]:
+def current_blob() -> dict | None:
     return _read_json(auth_path())
 
 
@@ -237,7 +237,7 @@ def current_email() -> str:
 # ── 快照 ────────────────────────────────────────────────────────
 
 
-def _validate_name(name: str) -> Optional[str]:
+def _validate_name(name: str) -> str | None:
     if not name:
         return "name required"
     if not _VALID_NAME_RE.match(name) or name.startswith("."):
@@ -259,13 +259,13 @@ def list_account_files() -> list[str]:
         return []
 
 
-def load_account(name: str) -> Optional[dict]:
+def load_account(name: str) -> dict | None:
     if _validate_name(name):
         return None
     return _read_json(_account_path(name))
 
 
-def _find_snapshot(blob: Optional[dict]) -> Optional[str]:
+def _find_snapshot(blob: dict | None) -> str | None:
     """哪个快照是这个号：account_id + email 都对上。"""
     acc, mail = blob_identity(blob)
     if not acc:
@@ -277,7 +277,7 @@ def _find_snapshot(blob: Optional[dict]) -> Optional[str]:
     return None
 
 
-def current_account_name() -> Optional[str]:
+def current_account_name() -> str | None:
     return _find_snapshot(current_blob())
 
 
@@ -299,7 +299,7 @@ def _write_snapshot(name: str, blob: dict) -> None:
     _atomic_write_json(_account_path(name), payload)
 
 
-def _save_blob_as(blob: dict, name: Optional[str], *, overwrite: bool,
+def _save_blob_as(blob: dict, name: str | None, *, overwrite: bool,
                   guard_email: bool) -> tuple[bool, str]:
     """不加锁的内部版本（调用方持锁）。"""
     if not is_chatgpt_blob(blob):
@@ -325,7 +325,7 @@ def _save_blob_as(blob: dict, name: Optional[str], *, overwrite: bool,
     return True, name
 
 
-def save_current_account(name: Optional[str] = None, *, overwrite: bool = True,
+def save_current_account(name: str | None = None, *, overwrite: bool = True,
                          guard_email: bool = True) -> tuple[bool, str]:
     """把当前 auth.json 存成快照。name 省略：已有同号快照就用它，否则取 email 用户名。"""
     cur = current_blob()
@@ -338,7 +338,7 @@ def save_current_account(name: Optional[str] = None, *, overwrite: bool = True,
     return True, f"saved `{info}` — {mask_email(blob_email(cur))}"
 
 
-def _resync_locked() -> tuple[str, Optional[str]]:
+def _resync_locked() -> tuple[str, str | None]:
     cur = current_blob()
     if not cur or not is_chatgpt_blob(cur):
         return ("noop", None)
@@ -355,7 +355,7 @@ def _resync_locked() -> tuple[str, Optional[str]]:
     return ("resynced", name)
 
 
-def resync_current() -> tuple[str, Optional[str]]:
+def resync_current() -> tuple[str, str | None]:
     """把当前 auth.json 回收进它对应的快照（捕获 codex 自己刷的新 token）。不抛。"""
     try:
         with _lock():
@@ -438,7 +438,7 @@ def remove_account(name: str) -> tuple[bool, str]:
 # ── 额度（wham/usage，只读）────────────────────────────────────
 
 
-def fetch_usage(blob: Optional[dict], timeout: float = _USAGE_TIMEOUT) -> dict:
+def fetch_usage(blob: dict | None, timeout: float = _USAGE_TIMEOUT) -> dict:
     """查一个号的实时额度/套餐。返回 {ok, plan, used, reset_at, window_secs,
     limit_reached, secondary_used, secondary_reset_at, reset_credits, error}。
 
@@ -462,7 +462,7 @@ def fetch_usage(blob: Optional[dict], timeout: float = _USAGE_TIMEOUT) -> dict:
         if e.code in (401, 403):
             return {"ok": False, "error": "token 已过期（切过去后 codex 会自己续）", "expired": True}
         return {"ok": False, "error": f"HTTP {e.code}"}
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         return {"ok": False, "error": type(e).__name__}
     if not isinstance(data, dict):
         return {"ok": False, "error": "响应格式不对"}
@@ -490,7 +490,7 @@ def fetch_usage(blob: Optional[dict], timeout: float = _USAGE_TIMEOUT) -> dict:
     }
 
 
-def _usage_for(name: str, active_blob: Optional[dict], active_name: Optional[str]) -> dict:
+def _usage_for(name: str, active_blob: dict | None, active_name: str | None) -> dict:
     # 正在用的号拿 auth.json 里的（codex 刚刷过，最新）；其他号用快照
     blob = active_blob if (name == active_name and active_blob) else load_account(name)
     return fetch_usage(blob)
@@ -507,7 +507,7 @@ def list_accounts_summary(with_usage: bool = False) -> list[dict]:
             for n, f in futs.items():
                 try:
                     usages[n] = f.result()
-                except Exception as e:  # noqa: BLE001
+                except Exception as e:
                     usages[n] = {"ok": False, "error": type(e).__name__}
     out = []
     for n in names:
@@ -524,7 +524,7 @@ def list_accounts_summary(with_usage: bool = False) -> list[dict]:
     return out
 
 
-def _fmt_reset(ts: Optional[int]) -> str:
+def _fmt_reset(ts: int | None) -> str:
     if not ts:
         return "?"
     dt = datetime.fromtimestamp(ts)
@@ -536,7 +536,7 @@ def _fmt_reset(ts: Optional[int]) -> str:
     return f"{dt.strftime('%m/%d %H:%M')}（{rel}）"
 
 
-def format_usage_brief(u: Optional[dict]) -> str:
+def format_usage_brief(u: dict | None) -> str:
     if not u:
         return "额度未查"
     if not u.get("ok"):
@@ -619,7 +619,7 @@ def _load_state() -> dict:
     return _read_json(_state_path()) or {}
 
 
-def _mark_walled(state: dict, name: str, reset_at: Optional[int]) -> None:
+def _mark_walled(state: dict, name: str, reset_at: int | None) -> None:
     now = time.time()
     until = reset_at if reset_at and reset_at > now else now + _walled_cooldown_sec()
     walled = state.setdefault("walled", {})
@@ -662,7 +662,7 @@ def emergency_switch_on_limit(run_account: str = "", exclude: tuple = ()) -> dic
                 return {"switched": None, "from": walled_src,
                         "reason": "其他号都在冷却（最近撞过墙）"}
             with ThreadPoolExecutor(max_workers=min(6, len(candidates))) as ex:
-                usages = dict(zip(candidates, ex.map(lambda n: fetch_usage(load_account(n)), candidates)))
+                usages = dict(zip(candidates, ex.map(lambda n: fetch_usage(load_account(n)), candidates), strict=True))
             known = sorted(
                 (n for n in candidates
                  if usages[n].get("ok") and not usages[n].get("limit_reached")
@@ -692,7 +692,7 @@ def emergency_switch_on_limit(run_account: str = "", exclude: tuple = ()) -> dic
             return {"switched": target, "from": walled_src, "kept": False, "reason": reason}
     except TimeoutError as e:
         return {"switched": None, "reason": str(e)}
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         return {"switched": None, "reason": f"{type(e).__name__}"}
 
 
@@ -712,7 +712,7 @@ class LoginSession:
         self.requested_name = requested_name
         self.user_id = user_id
         self.started = time.time()
-        self.proc: Optional[subprocess.Popen] = None
+        self.proc: subprocess.Popen | None = None
         self.url = ""
         self.code = ""
         self.state = "starting"   # starting / waiting / saved / failed / expired / cancelled
@@ -739,7 +739,7 @@ def _codex_bin() -> str:
     try:
         from codex_runner import resolve_codex_bin
         return resolve_codex_bin(os.getenv("CODEX_BIN", "").strip() or None)
-    except Exception:  # noqa: BLE001
+    except Exception:
         return shutil.which("codex") or "codex"
 
 
@@ -759,7 +759,7 @@ def _cleanup_stale_login_dirs() -> None:
             pass
 
 
-def _kill(proc: Optional[subprocess.Popen]) -> None:
+def _kill(proc: subprocess.Popen | None) -> None:
     if proc is None or proc.poll() is not None:
         return
     try:
@@ -811,7 +811,7 @@ def _finish_login(sess: LoginSession) -> None:
 
 
 def start_device_login(requested_name: str = "", user_id: str = "",
-                       on_done: Optional[Callable[[dict], None]] = None) -> tuple[bool, dict | str]:
+                       on_done: Callable[[dict], None] | None = None) -> tuple[bool, dict | str]:
     """起一个 `codex login --device-auth`（临时 CODEX_HOME），返回链接 + 一次性码。
 
     已有一个还在等的登录就直接复用它（同一组链接+码）。登录完成 / 失败 / 过期后
@@ -878,12 +878,12 @@ def start_device_login(requested_name: str = "", user_id: str = "",
             return
         try:
             _finish_login(sess)
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             sess.state, sess.result = "failed", f"收尾出错：{type(e).__name__}"
         if on_done is not None:
             try:
                 on_done(sess.public())
-            except Exception:  # noqa: BLE001
+            except Exception:
                 pass
 
     threading.Thread(target=_reader, daemon=True, name=f"codex-login-r-{login_id}").start()
@@ -899,7 +899,7 @@ def start_device_login(requested_name: str = "", user_id: str = "",
     return True, sess.public()
 
 
-def login_status(login_id: str) -> Optional[dict]:
+def login_status(login_id: str) -> dict | None:
     s = _LOGINS.get(login_id)
     return s.public() if s else None
 

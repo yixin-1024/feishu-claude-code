@@ -25,7 +25,6 @@ from bot_config import Profile
 from bot_instance import BotInstance
 from claude_runner import COMPACTING_LABEL, run_claude
 
-
 # ── runner：把 CLI 的事件翻成 on_status ─────────────────────────────
 
 class _Stdin:

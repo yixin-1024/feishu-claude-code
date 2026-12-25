@@ -74,10 +74,10 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Callable, Optional
 
 # ── 调参 ──────────────────────────────────────────────────────────
 
@@ -164,7 +164,7 @@ TIER_FABLE = "fable"
 TIER_LABELS = {TIER_MAIN: "Opus 等", TIER_FABLE: "Fable"}
 
 
-def model_tier(model: Optional[str]) -> str:
+def model_tier(model: str | None) -> str:
     """模型串 → 档位。fable / fable[1m] / claude-fable-5-2 → Fable 档；
     `best`（CLI 的「最强」别名）也按 Fable 算：真落到 Fable 上却用了 Fable 额度见底的号会
     直接撞墙，反过来最多是多花一点 Fable 号的总额度。其余（opus / sonnet / haiku /
@@ -175,11 +175,11 @@ def model_tier(model: Optional[str]) -> str:
     return TIER_MAIN
 
 
-def _norm_tier(tier: Optional[str]) -> str:
+def _norm_tier(tier: str | None) -> str:
     return TIER_FABLE if (tier or "").strip().lower() == TIER_FABLE else TIER_MAIN
 
 
-def _tier_key(tier: Optional[str]) -> str:
+def _tier_key(tier: str | None) -> str:
     return "fable_active" if _norm_tier(tier) == TIER_FABLE else "active"
 
 
@@ -194,16 +194,16 @@ class Account:
     subscription: str = ""  # e.g. "team" / "max"
     tier: str = ""          # e.g. "default_claude_max_5x"
     # 探测结果
-    u5h: Optional[float] = None
-    u7d: Optional[float] = None
-    r5h: Optional[int] = None
-    r7d: Optional[int] = None
+    u5h: float | None = None
+    u7d: float | None = None
+    r5h: int | None = None
+    r7d: int | None = None
     s5h: str = "unknown"
     s7d: str = "unknown"
     # 分模型周额度（OAuth usage 端点 limits[] 里 kind=weekly_scoped），
     # 每项 {"name": "Fable", "u": 0.08, "r": <epoch|None>, "sev": "normal"}
     scoped7d: list[dict] = field(default_factory=list)
-    probe_error: Optional[str] = None
+    probe_error: str | None = None
     probed_at: float = 0.0
 
     # decide 阶段填的衍生字段
@@ -233,11 +233,11 @@ def list_account_files() -> list[str]:
     return out
 
 
-def _load_account_blob(name: str) -> Optional[dict]:
+def _load_account_blob(name: str) -> dict | None:
     """读 ~/.claude/accounts/<name>.json 全 dict（含 _meta）。"""
     path = os.path.join(ACCOUNTS_DIR, f"{name}.json")
     try:
-        with open(path, "r", encoding="utf-8") as f:
+        with open(path, encoding="utf-8") as f:
             return json.load(f)
     except OSError:
         return None
@@ -251,7 +251,7 @@ def _strip_meta(blob: dict) -> dict:
     return {k: v for k, v in blob.items() if k in _KEYCHAIN_TOPLEVEL}
 
 
-def _account_identity(blob: dict) -> Optional[dict]:
+def _account_identity(blob: dict) -> dict | None:
     """返回 saved file 里的 identity dict（含 oauthAccount / userID），无则 None。"""
     meta = blob.get("_meta") or {}
     ident = meta.get("identity") or {}
@@ -260,7 +260,7 @@ def _account_identity(blob: dict) -> Optional[dict]:
     return ident
 
 
-def _identity_uuid(blob_or_ident: Optional[dict]) -> str:
+def _identity_uuid(blob_or_ident: dict | None) -> str:
     """取 oauthAccount.accountUuid。入参可以是整个 saved blob（identity 在 _meta 下）
     或已经抠出来的 identity dict。取不到返回 ""。"""
     if not blob_or_ident:
@@ -272,10 +272,10 @@ def _identity_uuid(blob_or_ident: Optional[dict]) -> str:
     return oa.get("accountUuid") or ""
 
 
-def _read_identity() -> Optional[dict]:
+def _read_identity() -> dict | None:
     """从 ~/.claude.json 抠出 Claude CLI 关心的身份字段。"""
     try:
-        with open(IDENTITY_PATH, "r", encoding="utf-8") as f:
+        with open(IDENTITY_PATH, encoding="utf-8") as f:
             d = json.load(f)
     except (OSError, json.JSONDecodeError):
         return None
@@ -283,7 +283,7 @@ def _read_identity() -> Optional[dict]:
     return out or None
 
 
-def _patch_identity(ident: Optional[dict]) -> tuple[bool, str]:
+def _patch_identity(ident: dict | None) -> tuple[bool, str]:
     """把 ident (含 oauthAccount + userID) atomic 写回 ~/.claude.json。
 
     `~/.claude.json` 是 200KB+ 的 settings/cache 大文件，绝大部分字段必须保留——
@@ -292,7 +292,7 @@ def _patch_identity(ident: Optional[dict]) -> tuple[bool, str]:
     if not ident:
         return True, "identity empty (no-op)"
     try:
-        with open(IDENTITY_PATH, "r", encoding="utf-8") as f:
+        with open(IDENTITY_PATH, encoding="utf-8") as f:
             d = json.load(f)
     except (OSError, json.JSONDecodeError) as e:
         return False, f"read {IDENTITY_PATH}: {e}"
@@ -313,7 +313,7 @@ def _patch_identity(ident: Optional[dict]) -> tuple[bool, str]:
         return False, f"write {IDENTITY_PATH}: {e}"
 
 
-def load_account(name: str) -> Optional[Account]:
+def load_account(name: str) -> Account | None:
     blob = _load_account_blob(name)
     if not blob:
         return None
@@ -370,7 +370,7 @@ def credentials_store_label() -> str:
     return CREDENTIALS_FILE
 
 
-def _read_keychain_macos() -> Optional[str]:
+def _read_keychain_macos() -> str | None:
     """读 macOS keychain 里当前 active 的凭证 blob 字符串。
 
     ⚠️ 必须先按 `-a <用户名>` 精确取：新版 Claude CLI 把凭证写在
@@ -385,7 +385,7 @@ def _read_keychain_macos() -> Optional[str]:
             r = subprocess.run(
                 ["security", "find-generic-password",
                  "-s", _KEYCHAIN_SERVICE, *extra, "-w"],
-                capture_output=True, text=True, timeout=5,
+                capture_output=True, text=True, timeout=5, check=False,
             )
             if r.returncode == 0:
                 return decode_security_stdout(r.stdout)
@@ -394,17 +394,17 @@ def _read_keychain_macos() -> Optional[str]:
     return None
 
 
-def _read_credentials_file() -> Optional[str]:
+def _read_credentials_file() -> str | None:
     """读 `~/.claude/.credentials.json`（Linux / 非 macOS 的 CLI 凭证落盘位置）。"""
     try:
-        with open(CREDENTIALS_FILE, "r", encoding="utf-8") as f:
+        with open(CREDENTIALS_FILE, encoding="utf-8") as f:
             blob = f.read().strip()
     except OSError:
         return None
     return blob or None
 
 
-def _read_keychain_blob() -> Optional[str]:
+def _read_keychain_blob() -> str | None:
     """读当前 active 的 Claude 凭证 blob 字符串（按平台自动选后端）。
 
     名字保留 `keychain` 是历史原因（macOS 是主部署形态），实际语义是"当前生效的
@@ -431,7 +431,7 @@ def _token_fingerprint(blob_or_dict) -> str:
         return ""
 
 
-def current_account_name() -> Optional[str]:
+def current_account_name() -> str | None:
     """读 keychain → 找出它对应哪个 saved 账户名。
 
     匹配优先级：
@@ -481,7 +481,7 @@ def _write_keychain_macos(blob: str) -> tuple[bool, str]:
              "-s", _KEYCHAIN_SERVICE,
              "-a", os.environ.get("USER") or os.path.basename(os.path.expanduser("~")),
              "-w", blob],
-            capture_output=True, text=True, timeout=5,
+            capture_output=True, text=True, timeout=5, check=False,
         )
         if r.returncode != 0:
             return False, (r.stderr or r.stdout or "security add-generic-password failed").strip()
@@ -568,7 +568,7 @@ def _claude_dir_lock(budget_sec: float = 2.0):
                 pass
 
 
-def ensure_keychain_intact() -> tuple[str, Optional[str]]:
+def ensure_keychain_intact() -> tuple[str, str | None]:
     """检测 keychain 凭证 blob 是否含完整的 `claudeAiOauth.accessToken`，缺失则
     从 saved 账户文件自动恢复。
 
@@ -627,7 +627,7 @@ def ensure_keychain_intact() -> tuple[str, Optional[str]]:
     for name in candidates:
         path = os.path.join(ACCOUNTS_DIR, f"{name}.json")
         try:
-            with open(path, "r", encoding="utf-8") as f:
+            with open(path, encoding="utf-8") as f:
                 d = json.load(f)
         except Exception:
             continue
@@ -681,8 +681,8 @@ def _refresh_account_inplace(name: str, *, force: bool = False,
     （e.g. 用户在另一设备 login 了同账户、被人工 revoke），probe 收到 401 需要
     强制 refresh 一次拿新 token；如果 refresh_token 也死了，让上层走重 login。
     """
-    import urllib.request
     import urllib.error
+    import urllib.request
 
     with _REFRESH_LOCKS_GUARD:
         lock = _REFRESH_LOCKS.setdefault(name, threading.Lock())
@@ -775,7 +775,7 @@ def urlopen_with_retry(req, *, context=None, timeout=10, retries=2, backoff=0.6)
     - 仅对 _TRANSIENT_NET_EXC（TLS reset / 断连 / 超时）重试 retries 次，线性退避。
     返回 urlopen 的响应对象（可直接用于 `with`）。
     """
-    last_exc: Optional[BaseException] = None
+    last_exc: BaseException | None = None
     for attempt in range(retries + 1):
         try:
             return urllib.request.urlopen(req, context=context, timeout=timeout)
@@ -799,9 +799,9 @@ def _probe_one(acc: Account, is_current: bool = False, *, refreshable: bool = Tr
 
     refreshable=False：setup-token 这类没有 refresh_token、也不在账户池里的凭证。
     401/403 直接判失效，绝不按 acc.name 去刷 ~/.claude/accounts 里的同名 slot。"""
-    import urllib.request
-    import urllib.error
     import ssl
+    import urllib.error
+    import urllib.request
 
     acc.probed_at = time.time()
 
@@ -829,19 +829,7 @@ def _probe_one(acc: Account, is_current: bool = False, *, refreshable: bool = Tr
         "messages": [{"role": "user", "content": "hi"}],
     }).encode()
 
-    req = urllib.request.Request(
-        _API_URL,
-        data=body,
-        headers={
-            "Authorization": f"Bearer {acc.access_token}",
-            "anthropic-beta": "oauth-2025-04-20",
-            "anthropic-version": "2023-06-01",
-            "Content-Type": "application/json",
-        },
-        method="POST",
-    )
-
-    def _send_probe(token: str) -> tuple[Optional[dict], Optional[int], Optional[str]]:
+    def _send_probe(token: str) -> tuple[dict | None, int | None, str | None]:
         """返回 (headers, http_code_if_error, err_msg_if_other)。"""
         req2 = urllib.request.Request(
             _API_URL,
@@ -1083,7 +1071,7 @@ def probe_all(parallel: int = 4) -> dict[str, Account]:
 # ── 打分 / 硬筛 ──────────────────────────────────────────────────
 
 
-def fable_quota(acc: Account) -> Optional[dict]:
+def fable_quota(acc: Account) -> dict | None:
     """acc 的 Fable 周额度（scoped7d 里名字带 Fable 的那项），探不到返回 None。"""
     for sc in getattr(acc, "scoped7d", None) or []:
         if "fable" in str(sc.get("name") or "").lower():
@@ -1091,7 +1079,7 @@ def fable_quota(acc: Account) -> Optional[dict]:
     return None
 
 
-def evaluate(acc: Account, current_name: Optional[str], now: Optional[float] = None,
+def evaluate(acc: Account, current_name: str | None, now: float | None = None,
              *, tier: str = TIER_MAIN) -> None:
     """填充 acc.score / acc.usable / acc.reasons / acc.is_current。
 
@@ -1158,10 +1146,10 @@ def evaluate(acc: Account, current_name: Optional[str], now: Optional[float] = N
 
 def decide(
     accounts: dict[str, Account],
-    current_name: Optional[str],
+    current_name: str | None,
     *,
-    now: Optional[float] = None,
-) -> Optional[str]:
+    now: float | None = None,
+) -> str | None:
     """决策：返回目标账户名 (≠ current_name) 或 None（保持现状）。"""
     if not accounts:
         return None
@@ -1195,7 +1183,7 @@ def decide(
 _VALID_NAME_RE = __import__("re").compile(r"^[A-Za-z0-9._-]+$")
 
 
-def _validate_name(name: str) -> Optional[str]:
+def _validate_name(name: str) -> str | None:
     if not name:
         return "name required"
     if not _VALID_NAME_RE.match(name):
@@ -1277,7 +1265,7 @@ def save_current_account(name: str, *, overwrite: bool = True,
     return True, f"saved {name}: {' / '.join(summary_parts) or '(no metadata)'}"
 
 
-def resync_current_from_keychain() -> tuple[str, Optional[str]]:
+def resync_current_from_keychain() -> tuple[str, str | None]:
     """把 keychain 当前活 token + ~/.claude.json identity 回写进它对应的 saved 快照。
 
     目的：捕获 Claude CLI 在 spawn 期间自行轮换的 token，使快照始终镜像 keychain。
@@ -1381,7 +1369,7 @@ def list_accounts_summary() -> list[dict]:
     return out
 
 
-def auto_stash_identity_for_current() -> tuple[str, Optional[str]]:
+def auto_stash_identity_for_current() -> tuple[str, str | None]:
     """启动期补全：当前 keychain 指向哪个 saved 账户，如果它没存 identity，
     把当前 ~/.claude.json 的 identity 抠出来补进去。
     用户手动 login 切到 reg 干了一阵子，下次 cc-lark 启动就能自动把当时的
@@ -1429,7 +1417,7 @@ def _load_state() -> dict:
     if not os.path.isfile(STATE_FILE):
         return {}
     try:
-        with open(STATE_FILE, "r", encoding="utf-8") as f:
+        with open(STATE_FILE, encoding="utf-8") as f:
             d = json.load(f)
         return d if isinstance(d, dict) else {}
     except Exception:
@@ -1458,7 +1446,7 @@ def _save_state(state: dict) -> None:
 # （429 事件 force=True）跳过节流。真正的切换决策 / 冷却 / 紧急绕过仍全在
 # maybe_switch() 内部，这里只管"要不要现在去问一次"。
 
-_DEFAULT_SWITCHER: Optional["AccountSwitcher"] = None
+_DEFAULT_SWITCHER: AccountSwitcher | None = None
 _SPAWN_PROBE_THROTTLE_SEC = 45
 _last_spawn_probe_at = 0.0
 _spawn_probe_lock = threading.Lock()
@@ -1467,7 +1455,7 @@ _spawn_probe_lock = threading.Lock()
 _ACCOUNT_SWITCH_LOCK = threading.Lock()
 
 
-def set_default_switcher(sw: Optional["AccountSwitcher"]) -> None:
+def set_default_switcher(sw: AccountSwitcher | None) -> None:
     """runtime 启动时把配置好的 AccountSwitcher 注册成模块级默认实例，
     供 spawn 路径（claude_runner.run_claude）按需触发。"""
     global _DEFAULT_SWITCHER
@@ -1546,7 +1534,7 @@ def switch_account_manually(name: str) -> tuple[bool, str]:
         _ACCOUNT_SWITCH_LOCK.release()
 
 
-def maybe_switch_before_spawn(*, force: bool = False) -> Optional[str]:
+def maybe_switch_before_spawn(*, force: bool = False) -> str | None:
     """spawn claude 前按需切换。带探测节流，避免连发消息把 probe 打爆给每次
     spawn 加延迟。无注册的 default switcher 时 no-op。返回切到的新账户名 / None。
 
@@ -1557,7 +1545,7 @@ def maybe_switch_before_spawn(*, force: bool = False) -> Optional[str]:
     global _last_spawn_probe_at
     try:
         sync_env_token_from_pool()  # 终端里改了选中的 token，这一拍就跟上
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         print(f"[switcher] 同步 env token 失败: {e}", flush=True)
     sw = _DEFAULT_SWITCHER
     if sw is None or not getattr(sw, "enabled", False):
@@ -1610,7 +1598,7 @@ def pinned_env_credential() -> tuple[str, str]:
     return "", ""
 
 
-def probe_pinned_env_credential() -> Optional[Account]:
+def probe_pinned_env_credential() -> Account | None:
     """探 env 钉死的那份凭证自己的额度 —— 它才是真正在跑的席位，配额恢复时刻必须
     按它算，不能拿账户池里名义上的当前 slot 顶替。探不出来返回 None。"""
     key, token = pinned_env_credential()
@@ -1619,7 +1607,7 @@ def probe_pinned_env_credential() -> Optional[Account]:
     name = (active_env_token_name() if key == _ENV_TOKEN_KEY else "") or f"env:{key}"
     try:
         return _probe_one(Account(name=name, access_token=token), refreshable=False)
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         print(f"[switcher] 探 env 钉死凭证失败: {type(e).__name__}: {e}", flush=True)
         return None
 
@@ -1638,7 +1626,7 @@ def _load_env_tokens() -> dict:
     """{"active": 名字, "fable_active": 名字, "tokens": {名字: token}}（登记顺序）；
     文件不存在 / 坏了按空池算。fable_active 没写 / 指向已删的 token → 跟 active 同一个。"""
     try:
-        with open(ENV_TOKENS_FILE, "r", encoding="utf-8") as f:
+        with open(ENV_TOKENS_FILE, encoding="utf-8") as f:
             d = json.load(f)
     except (OSError, ValueError):
         d = {}
@@ -1692,7 +1680,7 @@ def list_env_tokens() -> list[dict]:
     ]
 
 
-def _effective_claude_model(model: Optional[str], extra_env: Optional[dict] = None) -> str:
+def _effective_claude_model(model: str | None, extra_env: dict | None = None) -> str:
     """这次 spawn 的 claude 实际跑什么模型：和 runner 一样 ANTHROPIC_MODEL 压过 --model；
     都没给就看 CLI 自己的默认（env ANTHROPIC_MODEL → settings.json 的 model）。"""
     extra = extra_env or {}
@@ -1708,8 +1696,8 @@ def _effective_claude_model(model: Optional[str], extra_env: Optional[dict] = No
         return ""
 
 
-def route_spawn_credential(model: Optional[str], extra_env: Optional[dict] = None
-                           ) -> tuple[str, Optional[dict], str]:
+def route_spawn_credential(model: str | None, extra_env: dict | None = None
+                           ) -> tuple[str, dict | None, str]:
     """spawn claude 前按模型挑 token → (号名, 给子进程的 extra_env, 档位)。
 
     登记了 token 池时：Fable 模型用 Fable 档选中的 token，其余用 Opus 等那档的，
@@ -1743,7 +1731,7 @@ def sync_env_token_from_pool() -> str:
 _VALID_TOKEN_NAME_RE = __import__("re").compile(r"^[\w.\-]{1,32}$")
 
 
-def _validate_token_name(name: str) -> Optional[str]:
+def _validate_token_name(name: str) -> str | None:
     """token 名只是池文件里的 key，不像 saved 账户那样落成文件名，所以中文也行
     （「温泉」）；空白、反引号、斜杠这些会弄坏 `/all switch <名>` 和卡片的不收。"""
     if not name:
@@ -1848,7 +1836,7 @@ def switch_env_token(name: str, tier: str = TIER_MAIN) -> tuple[bool, str]:
 def _probe_env_token(acc: Account) -> Account:
     try:
         return _probe_one(acc, refreshable=False)
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         acc.probe_error = f"probe crashed: {e}"
         return acc
 
@@ -1865,7 +1853,7 @@ def probe_env_tokens(parallel: int = 4) -> dict[str, Account]:
     return {a.name: a for a in accs}
 
 
-def spawn_credential_name(extra_env: Optional[dict] = None) -> str:
+def spawn_credential_name(extra_env: dict | None = None) -> str:
     """这次 spawn 的 claude 实际用的是哪个号：token 池里的名字 / saved 账户名 /
     `env:<变量名>`。撞墙时拿它当「撞墙的号」——不能拿撞墙那一刻池里选中的号，
     任务跑的这段时间里池子可能已经被切过了（见 emergency_switch_on_limit）。
@@ -1886,19 +1874,19 @@ def spawn_credential_name(extra_env: Optional[dict] = None) -> str:
     return current_account_name() or ""
 
 
-def _walled_accounts(hit: Optional[str], exclude: tuple = ()) -> set:
+def _walled_accounts(hit: str | None, exclude: tuple = ()) -> set:
     """撞过墙、不能再当候选的号：这次撞墙的 + 这一轮任务之前撞过的。"""
     return {n for n in (hit, *(exclude or ())) if n}
 
 
-def _usage_summary(acc: Optional["Account"]) -> str:
+def _usage_summary(acc: Account | None) -> str:
     if acc is None or acc.u7d is None:
         return "额度未探到"
     u5 = f"{acc.u5h*100:.0f}%" if acc.u5h is not None else "无"
     return f"5h 已用 {u5} / 7d 已用 {acc.u7d*100:.0f}%"
 
 
-def _keep_current_if_moved_on(out: dict, accounts: dict, current: Optional[str],
+def _keep_current_if_moved_on(out: dict, accounts: dict, current: str | None,
                               skip: set, *, kind: str) -> bool:
     """池里选中的号已经不是撞墙的那个（别的任务撞墙切过 / 有人手动切过）→ 它没撞墙，
     不再切，直接用它续跑。只有探测拿到了数据、明确说它也没余量时才返回 False，
@@ -2026,7 +2014,7 @@ def emergency_switch_on_limit(*, notify: bool = True, run_account: str = "",
                 _DEFAULT_SWITCHER._notify(
                     f"🔁 **撞用量墙，账户已紧急切换**\n从 `{current or '?'}` → `{best.name}`（新账户 {out['reason']}）"
                 )
-            except Exception:  # noqa: BLE001
+            except Exception:
                 pass
         return out
     finally:
@@ -2087,7 +2075,7 @@ def _emergency_switch_env_token(out: dict, *, notify: bool, run_account: str = "
                 f"🔁 **撞用量墙，{TIER_LABELS[tier]} 档的 token 已紧急切换**\n"
                 f"从 `{current or '?'}` → `{best.name}`（新 token {out['reason']}）"
             )
-        except Exception:  # noqa: BLE001
+        except Exception:
             pass
     return out
 
@@ -2100,7 +2088,7 @@ class AccountSwitcher:
 
     def __init__(
         self,
-        send_fn: Optional[Callable[[str], None]] = None,
+        send_fn: Callable[[str], None] | None = None,
         *,
         cooldown_sec: int = _DEFAULT_COOLDOWN_SEC,
         enabled: bool = True,
@@ -2115,10 +2103,10 @@ class AccountSwitcher:
     def probe_all(self) -> dict[str, Account]:
         return probe_all()
 
-    def current_name(self) -> Optional[str]:
+    def current_name(self) -> str | None:
         return current_account_name()
 
-    def render_matrix(self, accounts: dict[str, Account], current: Optional[str]) -> str:
+    def render_matrix(self, accounts: dict[str, Account], current: str | None) -> str:
         """渲染 /accounts 命令展示用的矩阵。"""
         if not accounts:
             return "(无保存的账户。先 `claude-switch save <name>` 把当前账户保存进来。)"
@@ -2152,7 +2140,7 @@ class AccountSwitcher:
         lines.append("● 当前 active · score 越高越优先 · 自动切换由 cc-lark 后台决定")
         return "\n".join(lines)
 
-    def maybe_switch(self) -> Optional[str]:
+    def maybe_switch(self) -> str | None:
         """完整流程。返回切到的新账户名（成功切换时），否则 None。
 
         线程安全：内部 lock，并发调用只跑一次。"""
@@ -2169,7 +2157,7 @@ class AccountSwitcher:
             _ACCOUNT_SWITCH_LOCK.release()
             self._lock.release()
 
-    def _maybe_switch_locked(self) -> Optional[str]:
+    def _maybe_switch_locked(self) -> str | None:
         # `/switch <name>` 是用户的显式选择。自动切换启用时，在一个 cooldown
         # 内连 emergency 路径也不覆盖它；否则手动选中临近 reset 的账户后，下一次
         # spawn 会立刻因 hard-limit 又切走，看起来像命令完全没生效。
@@ -2236,7 +2224,7 @@ class AccountSwitcher:
 
     # ── 内部 ──
 
-    def _switch_reason_lines(self, cur: Optional[Account], tgt: Account) -> list[str]:
+    def _switch_reason_lines(self, cur: Account | None, tgt: Account) -> list[str]:
         lines = []
         if cur is not None:
             cur_label = f"{cur.name}"

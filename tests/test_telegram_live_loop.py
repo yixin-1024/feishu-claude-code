@@ -26,12 +26,13 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+from fake_bot_api import FakeBotAPI
+
 import dispatcher
 import telegram_client
 import telegram_gateway as gw
 from bot_config import Profile
 from bot_instance import BotInstance
-from fake_bot_api import FakeBotAPI
 
 GROUP = -100777
 DM = 777
@@ -129,7 +130,7 @@ async def test_private_message_full_round_trip(live):
     calls = []
     with mock.patch.object(dispatcher, "run_agent", stub_runner(calls, "在的，说吧")):
         live.api.user_message(text="在吗", chat={"id": DM, "type": "private"})
-        texts = await live.texts(DM, 1)
+        await live.texts(DM, 1)
         await live.wait_for(lambda: "在的，说吧" in texts_now(live, DM),
                             what="终态正文落到那条消息里")
     assert len(calls) == 1
@@ -333,7 +334,7 @@ async def test_tg_cli_sends_files_through_the_same_api(live, tmp_path, monkeypat
     out = subprocess.run(
         [sys.executable, os.path.join(repo, "tg-cli"), "--profile", "e2e",
          "send", "--image", str(img), "--caption", "对比图"],
-        env=env, capture_output=True, text=True, timeout=30,
+        env=env, capture_output=True, text=True, timeout=30, check=False,
     )
     assert out.returncode == 0, out.stderr
     payload = live.api.method_calls("sendPhoto")
@@ -345,7 +346,7 @@ async def test_tg_cli_sends_files_through_the_same_api(live, tmp_path, monkeypat
     out = subprocess.run(
         [sys.executable, os.path.join(repo, "tg-cli"), "--profile", "e2e",
          "send", "--file", str(img)],
-        env=env, capture_output=True, text=True, timeout=30,
+        env=env, capture_output=True, text=True, timeout=30, check=False,
     )
     assert out.returncode == 0, out.stderr
     assert live.api.method_calls("sendDocument")

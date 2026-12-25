@@ -5,7 +5,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from bot_config import resolve_cc_lark_gates  # noqa: E402
+from bot_config import resolve_cc_lark_gates
 
 _FLAGS = ("CC_LARK_ALLOW_DISPATCH", "CC_LARK_ALLOW_WAKE", "CC_LARK_ALLOW_CRON")
 

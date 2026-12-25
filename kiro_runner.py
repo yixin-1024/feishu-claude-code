@@ -47,7 +47,7 @@ import signal
 import subprocess
 import time
 import uuid
-from typing import Callable, Optional
+from collections.abc import Callable
 
 from bot_config import resolve_claude_wall_clock_limit
 from claude_context import build_claude_context_brief, link_claude_skills
@@ -138,7 +138,7 @@ KIRO_MODELS: list[tuple[str, float, str]] = [
 _RESUME_FAILED_MARKS = ("Session not found", "load_session failed")
 
 
-def resolve_kiro_bin(configured: Optional[str] = None) -> str:
+def resolve_kiro_bin(configured: str | None = None) -> str:
     if configured:
         return os.path.expanduser(configured)
     found = shutil.which("kiro-cli")
@@ -151,7 +151,7 @@ def resolve_kiro_bin(configured: Optional[str] = None) -> str:
     return "kiro-cli"
 
 
-def _normalize_effort(effort: Optional[str]) -> Optional[str]:
+def _normalize_effort(effort: str | None) -> str | None:
     e = (effort or "").strip().lower()
     if not e or e in ("auto", "default"):
         return None
@@ -162,7 +162,7 @@ def _normalize_effort(effort: Optional[str]) -> Optional[str]:
     return e
 
 
-def default_effort(profile_name: Optional[str] = None) -> Optional[str]:
+def default_effort(profile_name: str | None = None) -> str | None:
     """profile 级默认强度：<PROFILE>_KIRO_EFFORT 优先，再退到 KIRO_EFFORT；非法值当没配。"""
     prof = (profile_name or "").strip().upper()
     raw = (os.getenv(f"{prof}_KIRO_EFFORT") if prof else None) or os.getenv("KIRO_EFFORT") or ""
@@ -172,7 +172,7 @@ def default_effort(profile_name: Optional[str] = None) -> Optional[str]:
         return None
 
 
-def context_window_for(model: Optional[str]) -> int:
+def context_window_for(model: str | None) -> int:
     override = (os.getenv("KIRO_CONTEXT_WINDOW") or "").strip()
     if override.isdigit() and int(override) > 0:
         return int(override)
@@ -182,7 +182,7 @@ def context_window_for(model: Optional[str]) -> int:
 _models_cache: dict[str, tuple[float, list[dict]]] = {}
 
 
-def list_kiro_models(kiro_bin: Optional[str] = None, timeout: float = 30.0) -> list[dict]:
+def list_kiro_models(kiro_bin: str | None = None, timeout: float = 30.0) -> list[dict]:
     """`kiro-cli chat --list-models --format json` 的 models 数组；缓存 10 分钟，失败返回 []。"""
     key = kiro_bin or ""
     hit = _models_cache.get(key)
@@ -192,10 +192,10 @@ def list_kiro_models(kiro_bin: Optional[str] = None, timeout: float = 30.0) -> l
         out = subprocess.run(
             [resolve_kiro_bin(kiro_bin), "chat", "--list-models", "--format", "json"],
             capture_output=True, text=True, timeout=timeout,
-            env=dict(os.environ, CC_LARK_MIRROR_OFF="1"),
+            env=dict(os.environ, CC_LARK_MIRROR_OFF="1"), check=False,
         )
         models = json.loads(out.stdout or "{}").get("models") or []
-    except Exception:  # noqa: BLE001 — 拿不到就用静态表
+    except Exception:
         return []
     if models:
         _models_cache[key] = (time.time(), models)
@@ -237,7 +237,7 @@ def parse_kiro_usage_screen(text: str) -> dict:
     return out
 
 
-def fetch_kiro_plan_usage(kiro_bin: Optional[str] = None, timeout: float = 40.0) -> dict:
+def fetch_kiro_plan_usage(kiro_bin: str | None = None, timeout: float = 40.0) -> dict:
     """跑一次交互式 /usage，返回 parse_kiro_usage_screen 的结果；失败抛 RuntimeError。"""
     import fcntl
     import pty
@@ -263,7 +263,7 @@ def fetch_kiro_plan_usage(kiro_bin: Optional[str] = None, timeout: float = 40.0)
     buf = bytearray()
     deadline = time.time() + timeout
 
-    def pump(sec: float, until: Optional[str] = None, start: int = 0) -> bool:
+    def pump(sec: float, until: str | None = None, start: int = 0) -> bool:
         end = min(time.time() + sec, deadline)
         while time.time() < end:
             ready, _, _ = select.select([master], [], [], 0.2)
@@ -313,7 +313,7 @@ def fetch_kiro_plan_usage(kiro_bin: Optional[str] = None, timeout: float = 40.0)
     return result
 
 
-def _with_claude_context(append_system_prompt: Optional[str], cwd: Optional[str]) -> str:
+def _with_claude_context(append_system_prompt: str | None, cwd: str | None) -> str:
     """把 Claude Code 的 skill 软链进 ~/.kiro/skills，规则 / 记忆拼到系统提示后面。"""
     base = append_system_prompt or ""
     if os.getenv("CC_LARK_KIRO_CLAUDE_CONTEXT", "1") == "0":
@@ -329,7 +329,7 @@ def _with_claude_context(append_system_prompt: Optional[str], cwd: Optional[str]
                 "都在你的 skill 列表里，按名字正常用。"
             ),
         )
-    except Exception as exc:  # noqa: BLE001 — 接不上 Claude 的上下文不该拖垮这一轮
+    except Exception as exc:
         print(f"[run_kiro] Claude 上下文跳过: {type(exc).__name__}: {exc}", flush=True)
         return base
     if not brief:
@@ -350,7 +350,7 @@ def _cleanup_stale_agents(agents_dir: str) -> None:
         pass
 
 
-def _picked_user_mcp_servers(path: Optional[str] = None) -> dict:
+def _picked_user_mcp_servers(path: str | None = None) -> dict:
     """CC_LARK_KIRO_MCP_SERVERS 点名的个人 MCP（逗号分隔的名字），从 ~/.kiro/settings/mcp.json 原样取。
 
     useLegacyMcpJson 是全带或全不带；这里只带点了名的（Mac 上是 mac = Computer Use，它自己按
@@ -378,7 +378,7 @@ def _picked_user_mcp_servers(path: Optional[str] = None) -> dict:
 
 def write_temp_agent(
     system_prompt: str,
-    mcp_cfg: Optional[dict],
+    mcp_cfg: dict | None,
     agents_dir: str = KIRO_AGENTS_DIR,
     trust_all: bool = True,
 ) -> tuple[str, str]:
@@ -454,14 +454,14 @@ def _sum_credits(items) -> float:
     return total
 
 
-def _usage(ctx_pct: Optional[float], credits: Optional[float], model: Optional[str]) -> dict:
+def _usage(ctx_pct: float | None, credits: float | None, model: str | None) -> dict:
     out: dict = {}
     if isinstance(ctx_pct, (int, float)) and ctx_pct > 0:
         window = context_window_for(model)
         ratio = float(ctx_pct) / 100.0
         out["_context_ratio"] = ratio
         out["_context_window"] = window
-        out["_context_tokens"] = int(round(ratio * window))
+        out["_context_tokens"] = round(ratio * window)
     if isinstance(credits, (int, float)):
         out["_turn_credits"] = round(float(credits), 4)
     return out
@@ -471,25 +471,25 @@ class _ResumeFailed(Exception):
     pass
 
 
-async def run_kiro(
+async def run_kiro(  # noqa: C901
     message: str,
-    session_id: Optional[str] = None,
-    model: Optional[str] = None,
-    cwd: Optional[str] = None,
-    permission_mode: Optional[str] = None,
-    on_text_chunk: Optional[Callable[[str], None]] = None,
-    on_tool_use: Optional[Callable[[str, dict], None]] = None,
-    on_process_start: Optional[Callable[[asyncio.subprocess.Process], None]] = None,
-    on_usage: Optional[Callable[[dict], None]] = None,
-    on_status: Optional[Callable[[str, str], None]] = None,
-    append_system_prompt: Optional[str] = None,
-    extra_env: Optional[dict] = None,
-    effort: Optional[str] = None,
-    kiro_bin: Optional[str] = None,
+    session_id: str | None = None,
+    model: str | None = None,
+    cwd: str | None = None,
+    permission_mode: str | None = None,
+    on_text_chunk: Callable[[str], None] | None = None,
+    on_tool_use: Callable[[str, dict], None] | None = None,
+    on_process_start: Callable[[asyncio.subprocess.Process], None] | None = None,
+    on_usage: Callable[[dict], None] | None = None,
+    on_status: Callable[[str, str], None] | None = None,
+    append_system_prompt: str | None = None,
+    extra_env: dict | None = None,
+    effort: str | None = None,
+    kiro_bin: str | None = None,
     dangerously_skip_permissions: bool = True,
     idle_timeout_sec: int = IDLE_TIMEOUT,
     agents_dir: str = KIRO_AGENTS_DIR,
-) -> tuple[str, Optional[str], bool]:
+) -> tuple[str, str | None, bool]:
     """返回 (full_text, session_id, used_fresh_session_fallback)。"""
     del on_status  # kiro 没有独立的状态事件通道
     # /effort 没覆盖时用 profile 默认（KIRO_EFFORT）；session 里只存覆盖值
@@ -502,7 +502,7 @@ async def run_kiro(
     system_prompt = _with_claude_context(append_system_prompt, cwd)
     agent_name, agent_path = write_temp_agent(system_prompt, mcp_cfg, agents_dir, trust_all)
 
-    async def _run_once(active_session_id: Optional[str]) -> tuple[str, Optional[str], Optional[int], str]:
+    async def _run_once(active_session_id: str | None) -> tuple[str, str | None, int | None, str]:  # noqa: C901
         cmd = [
             resolve_kiro_bin(kiro_bin), "chat",
             "--agent-engine", "v2",
@@ -543,14 +543,14 @@ async def run_kiro(
         finally:
             try:
                 proc.stdin.close()
-            except Exception:  # noqa: BLE001
+            except Exception:
                 pass
 
         full_text = ""
         new_session_id = active_session_id
         reported_tool_ids: set[str] = set()
-        ctx_pct: Optional[float] = None
-        credits: Optional[float] = None
+        ctx_pct: float | None = None
+        credits: float | None = None
         idle_seconds = 0
         loop = asyncio.get_event_loop()
         start_time = loop.time()
@@ -574,7 +574,7 @@ async def run_kiro(
                     print(f"[run_kiro] skip oversized stdout line: {e}", flush=True)
                     idle_seconds = 0
                     continue
-                except asyncio.TimeoutError:
+                except TimeoutError:
                     idle_seconds += _CHECK_INTERVAL
                     has_kids = _has_children(proc.pid)
                     threshold = STUCK_CHILD_TIMEOUT if has_kids else idle_limit
@@ -585,8 +585,8 @@ async def run_kiro(
                             raise RuntimeError(
                                 f"Kiro 执行超时（{threshold}秒有子进程但 Kiro 端无任何新输出），已终止进程。"
                                 f"常见原因：tail -f / watch / npm run dev 等永不退出的阻塞命令。"
-                            )
-                        raise RuntimeError(f"Kiro 执行超时（{threshold}秒无输出且无活跃子进程），已终止进程")
+                            ) from None
+                        raise RuntimeError(f"Kiro 执行超时（{threshold}秒无输出且无活跃子进程），已终止进程") from None
                     continue
                 if not raw_line:
                     break

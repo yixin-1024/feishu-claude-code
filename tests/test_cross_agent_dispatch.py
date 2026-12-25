@@ -77,7 +77,7 @@ def test_unknown_agent_lists_options():
 
 
 def test_empty_spec_errs():
-    b, err = resolve_target_agent(_bots(), "")
+    b, _err = resolve_target_agent(_bots(), "")
     assert b is None
 
 

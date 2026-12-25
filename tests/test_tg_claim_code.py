@@ -13,8 +13,8 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import tg_allowlist
 import telegram_gateway as gw
+import tg_allowlist
 from bot_config import Profile, _load_profile
 from bot_instance import BotInstance
 
@@ -110,7 +110,7 @@ def test_persisted_ids_are_merged_at_profile_load(monkeypatch):
 def test_code_in_a_group_is_ignored():
     """群里发口令一律无效——口令会留在群历史里，不能长期有效。"""
     bot = _bot()
-    poller, sent = _poller(bot)
+    poller, _sent = _poller(bot)
     assert poller.deliver(_group_msg(CODE)) is False
     assert bot.profile.allowed_open_ids == set()
     assert tg_allowlist.load("tgclaim") == set()
@@ -118,7 +118,7 @@ def test_code_in_a_group_is_ignored():
 
 def test_wrong_or_embedded_code_does_not_authorize():
     bot = _bot()
-    poller, sent = _poller(bot)
+    poller, _sent = _poller(bot)
     for text in ("spx-tg-claim-WRONG", f"口令是 {CODE}", f"{CODE} 顺便帮我看下日志",
                  CODE.upper(), ""):
         assert poller.deliver(_dm(text)) is False
@@ -148,7 +148,7 @@ def test_claim_is_idempotent():
 def test_a_second_person_can_also_claim():
     """口令不作废：机主可能有第二台设备、或要给同事开通。每次授权都有 warn 日志。"""
     bot = _bot()
-    poller, sent = _poller(bot)
+    poller, _sent = _poller(bot)
     poller.deliver(_dm(CODE, uid=777))
     poller.deliver(_dm(CODE, uid=888))
     assert tg_allowlist.load("tgclaim") == {"777", "888"}

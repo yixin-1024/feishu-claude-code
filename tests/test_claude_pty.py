@@ -25,14 +25,13 @@ os.environ.setdefault("FEISHU_APP_SECRET", "test_app_secret")
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import claude_pty  # noqa: E402
-from claude_pty import (  # noqa: E402
+import claude_pty
+from claude_pty import (
     _encode_cwd_to_project_dir,
     _extract_text_from_content,
     _extract_tool_uses,
     _snapshot_session_uuids,
 )
-
 
 # ────────────────── 纯函数单测 ──────────────────
 
@@ -1300,7 +1299,7 @@ def test_fresh_session_force_session_id_env_still_supported(tmp_path, monkeypatc
     monkeypatch.setattr(claude_pty, "CLAUDE_PROJECTS_DIR", str(project_root))
     monkeypatch.setattr(claude_pty, "_has_children", lambda _pid: False)
 
-    text, sid, used_fallback = asyncio.run(
+    _text, sid, used_fallback = asyncio.run(
         claude_pty.run_claude("hello", cwd=str(cwd), permission_mode="bypassPermissions")
     )
 

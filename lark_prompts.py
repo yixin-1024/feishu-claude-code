@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import os
 import re
-from typing import Optional
 
 from bot_config import Profile
 
@@ -158,7 +157,7 @@ def _fmt_minutes(seconds: float) -> str:
     seconds = float(seconds)
     if seconds >= 3600 and seconds % 3600 == 0:
         return f"{int(seconds // 3600)} 小时"
-    return f"{int(round(seconds / 60))} 分钟"
+    return f"{round(seconds / 60)} 分钟"
 
 
 # agy(Antigravity CLI) 的 MCP 调用形态：工具不叫 mcp__cc-lark__xxx，而是统一
@@ -217,20 +216,21 @@ def _build_timeout_ctx(profile: Profile, runner: str) -> dict:
     """
     backend = (runner or "claude").strip().lower()
     try:
-        from claude_pty import IDLE_TIMEOUT as _idle, STUCK_CHILD_TIMEOUT as _stuck
-    except Exception:  # noqa: BLE001 — 常量拿不到就退回历史默认
+        from claude_pty import IDLE_TIMEOUT as _idle
+        from claude_pty import STUCK_CHILD_TIMEOUT as _stuck
+    except Exception:
         _idle, _stuck = 300, 3600
 
     if backend in {"claude", "codex", "qoder", "kiro"} or backend not in {"opencode", "mimo", "grok", "maka", "agy"}:
         if backend == "codex":
             idle = int(getattr(profile, "codex_idle_timeout_sec", 3600) or 3600)
             rules = [f"连续 {_fmt_minutes(idle)}没有任何新输出 → 强杀"]
-            stuck_minutes = int(round(idle / 60))
+            stuck_minutes = round(idle / 60)
             wall_rule = "单轮总时长不设上限（只要持续有输出就不会因总时长被杀）"
         else:
             from bot_config import resolve_claude_wall_clock_limit
             wall = resolve_claude_wall_clock_limit(profile_name=profile.name)
-            stuck_minutes = int(round(_stuck / 60))
+            stuck_minutes = round(_stuck / 60)
             if backend == "qoder":
                 # qoder_runner 的判活和 claude print 同构（无输出且无子进程 / 有子进程但卡住 /
                 # wall-clock），只是「无输出」的阈值取 profile 的 qoder_idle_timeout_sec
@@ -257,7 +257,7 @@ def _build_timeout_ctx(profile: Profile, runner: str) -> dict:
             "agy": "agy_idle_timeout_sec",
         }[backend]
         idle = int(getattr(profile, idle_attr, 300) or 300)
-        stuck_minutes = int(round(idle / 60))
+        stuck_minutes = round(idle / 60)
         rules = [f"连续 {_fmt_minutes(idle)}没有任何新输出 → 强杀"]
         wall_rule = "单轮总时长不设上限（只要持续有输出就不会因总时长被杀）"
         rules.append(wall_rule)
@@ -310,7 +310,7 @@ def _build_workspace_routing(profile: Profile) -> str:
     try:
         import workspaces
         catalog = workspaces.catalog_doc(indent="    ")
-    except Exception:  # noqa: BLE001 — 路由表缺失/损坏只是少一段说明
+    except Exception:
         return ""
     if not catalog:
         return ""
@@ -367,7 +367,7 @@ def render_lark_prompt(
     user_message_id: str,
     is_group: bool,
     asker_open_id: str = "",
-    ticket_state: Optional[str] = None,
+    ticket_state: str | None = None,
     ticket_id: str = "",
     ticket_history: str = "",
     runner: str = "",
@@ -498,7 +498,7 @@ def _build_external_location_block(
         "- 本轮消息 id 与提问者 open_id：见用户消息开头的【本轮 · …】行；"
         "Bash 里也可用 `$CC_LARK_MESSAGE_ID` / `$CC_LARK_USER_ID`"
     )
-    lines.append(f"- 场景: 外部群聊")
+    lines.append("- 场景: 外部群聊")
     lines.append(f"- 平台: {brand}")
     lines.append(f"- 对应 lark-cli profile: **{cli_profile}**（必须 `--as user`）")
     return "\n".join(lines)
@@ -653,6 +653,6 @@ def _ask_user_rule(profile, backend: str, ask_cmd: str) -> str:
             env = {"CLAUDE_RUNNER": profile.claude_runner} if getattr(profile, "claude_runner", "") else None
             if ask_user_supported(None, env):
                 return _ASK_USER_RULE_CARD
-        except Exception:  # noqa: BLE001 —— 判断不了就按老规矩
+        except Exception:
             pass
     return _ASK_USER_RULE_TEXT.replace("${ask_cmd}", ask_cmd)

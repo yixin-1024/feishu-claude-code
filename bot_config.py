@@ -44,7 +44,6 @@ import re
 import shutil
 import threading
 from dataclasses import dataclass, field
-from typing import Optional
 
 from dotenv import dotenv_values, load_dotenv
 
@@ -168,7 +167,7 @@ def pi_local_provider() -> str:
     return (os.getenv("PI_LOCAL_PROVIDER") or "ollama").strip().lower() or "ollama"
 
 
-def pi_local_env(provider: Optional[str], key: str) -> str:
+def pi_local_env(provider: str | None, key: str) -> str:
     """某家本地 provider 的一项配置：主 provider 读 PI_LOCAL_<项>，其余读 PI_LOCAL_<名字>_<项>。"""
     prov = (provider or "").strip().lower()
     if not prov or prov == pi_local_provider():
@@ -178,7 +177,7 @@ def pi_local_env(provider: Optional[str], key: str) -> str:
     return (os.getenv(name) or "").strip()
 
 
-def pi_local_models(provider: Optional[str] = None) -> tuple[str, ...]:
+def pi_local_models(provider: str | None = None) -> tuple[str, ...]:
     """某家（默认主 provider）配置的模型 id。"""
     raw = pi_local_env(provider, "MODELS")
     return tuple(dict.fromkeys(m.strip() for m in raw.split(",") if m.strip()))
@@ -191,7 +190,7 @@ def pi_local_providers() -> tuple[str, ...]:
     return tuple(p for p in dict.fromkeys(names) if pi_local_models(p))
 
 
-def pi_local_ref(model: Optional[str]) -> Optional[tuple[str, str]]:
+def pi_local_ref(model: str | None) -> tuple[str, str] | None:
     """<provider>/<id> 或裸 id 是配置里的本地模型 → (provider, 配置里的原样 id)，否则 None。
 
     id 自己可能带斜杠（Lebrel 的 lebrel/deepseek-…），所以先按「provider/ 前缀 + id」找，
@@ -213,7 +212,7 @@ def pi_local_ref(model: Optional[str]) -> Optional[tuple[str, str]]:
     return None
 
 
-def pi_local_model_id(model: Optional[str]) -> Optional[str]:
+def pi_local_model_id(model: str | None) -> str | None:
     """<provider>/<id> 或裸 id 是配置里的本地模型 → 返回配置里的原样 id，否则 None。"""
     ref = pi_local_ref(model)
     return ref[1] if ref else None
@@ -256,9 +255,7 @@ def is_model_compatible_with_runner(model: str, runner: str) -> bool:
         # claude: opus, sonnet, haiku, fable, opusplan, best, 或 claude-* 开头，或 [1m] 结尾（非 google/quotio）
         if low.startswith("claude") or low in {"opus", "sonnet", "haiku", "fable", "opusplan", "best"}:
             return True
-        if low.endswith("[1m]") and not low.startswith(("google/", "quotio/")):
-            return True
-        return False
+        return bool(low.endswith("[1m]") and not low.startswith(("google/", "quotio/")))
 
     if runner == "agy":
         # agy: Gemini 3.x（gemini-* 或 agy 别名）+ 内置的第三方模型
@@ -270,7 +267,7 @@ def is_model_compatible_with_runner(model: str, runner: str) -> bool:
         # 档位走 --effort（2026-11-28 实测 agy 1.5.18 接受 `--model claude-opus-5-5 --effort high`）
         if AGY_SUBSCRIPTION_CLAUDE_RE.match(low):
             return True
-        return low.startswith("gemini-") or low.startswith("agy")
+        return low.startswith(("gemini-", "agy"))
 
     if runner == "codex":
         # gpt-oss-120b-medium 是 agy 内置的，codex 跑不了 —— 别被 gpt-* 前缀放行
@@ -281,15 +278,15 @@ def is_model_compatible_with_runner(model: str, runner: str) -> bool:
 
     if runner == "opencode":
         # opencode: google/gemini-* 或 gemini-*
-        return low.startswith("google/") or low.startswith("gemini")
+        return low.startswith(("google/", "gemini"))
 
     if runner == "mimo":
         # mimo: quotio/* 或 mimo
-        return low.startswith("quotio/") or low.startswith("mimo")
+        return low.startswith(("quotio/", "mimo"))
 
     if runner == "grok":
         # grok: wow-* 或 grok
-        return low.startswith("wow-") or low.startswith("grok")
+        return low.startswith(("wow-", "grok"))
 
     if runner == "qoder":
         # qoder: CLI 实时表里有的才算（大小写不敏感）——下架的名字 CLI 不报错、悄悄退回
@@ -297,7 +294,7 @@ def is_model_compatible_with_runner(model: str, runner: str) -> bool:
         try:
             from qoder_runner import known_qoder_models
             known = known_qoder_models()
-        except Exception:  # noqa: BLE001 — 取不到实时表就按静态规则
+        except Exception:
             known = ()
         if known:
             return low in {m.lower() for m in known}
@@ -326,7 +323,7 @@ def is_model_compatible_with_runner(model: str, runner: str) -> bool:
 
     if runner == "maka":
         # maka: deepseek-*, nemotron-*, maka
-        return low.startswith("deepseek-") or low.startswith("nemotron-") or low.startswith("maka")
+        return low.startswith(("deepseek-", "nemotron-", "maka"))
 
     return True
 
@@ -380,7 +377,7 @@ def _load_tg_allowlist(profile: str) -> set[str]:
         import tg_allowlist
 
         return tg_allowlist.load(profile)
-    except Exception as e:  # noqa: BLE001 — 白名单读失败不能让 bot 起不来
+    except Exception as e:
         print(f"⚠️ 读取 {profile} 的 Telegram 自助授权白名单失败（当作空）: {e}")
         return set()
 
@@ -637,18 +634,18 @@ def _acl_from_env(name: str, platform: str, environ) -> dict:
             if chat_id and users is not None:
                 chat_allowed_open_ids[chat_id] = users
 
-    return dict(
+    return {
         # 白名单 = .env 里配的 ∪ 自助授权落盘的（见 tg_allowlist）
-        allowed_open_ids=(
+        "allowed_open_ids": (
             _split_csv(env("ALLOWED_OPEN_IDS"))
             | (_load_tg_allowlist(name) if platform == "telegram" else set())
         ),
-        allowed_group_chat_ids=_split_csv(env("ALLOWED_GROUP_CHAT_IDS")),
-        admin_open_ids=_split_csv(env("ADMIN_OPEN_IDS")),
-        chat_allowed_open_ids=chat_allowed_open_ids,
-        allow_p2p=_env_flag(env("ALLOW_P2P"), True),
-        p2p_allowed_open_ids=_split_csv(env("P2P_USERS")),
-    )
+        "allowed_group_chat_ids": _split_csv(env("ALLOWED_GROUP_CHAT_IDS")),
+        "admin_open_ids": _split_csv(env("ADMIN_OPEN_IDS")),
+        "chat_allowed_open_ids": chat_allowed_open_ids,
+        "allow_p2p": _env_flag(env("ALLOW_P2P"), True),
+        "p2p_allowed_open_ids": _split_csv(env("P2P_USERS")),
+    }
 
 
 def _models_from_env(name: str, environ) -> dict:
@@ -674,17 +671,17 @@ def _models_from_env(name: str, environ) -> dict:
                     out[chat_id] = val.lower() if lower else val
         return out
 
-    return dict(
-        default_model=env("DEFAULT_MODEL"),
-        dispatch_model=env("DISPATCH_MODEL").strip(),
+    return {
+        "default_model": env("DEFAULT_MODEL"),
+        "dispatch_model": env("DISPATCH_MODEL").strip(),
         # <PREFIX>_CHAT_MODEL_<chat_id>：给个别群钉一个不同于 profile 默认的模型。
-        chat_default_model=scan("CHAT_MODEL"),
+        "chat_default_model": scan("CHAT_MODEL"),
         # <PREFIX>_CHAT_EFFORT_<chat_id>：给个别群钉一个默认推理强度。
-        chat_default_effort=scan("CHAT_EFFORT", lower=True),
-        agy_model_provider=env("AGY_MODEL_PROVIDER", "gemini").strip(),
-        agy_api_key=env("AGY_API_KEY", environ.get("GEMINI_API_KEY", "") or "").strip(),
-        agy_api_key_env=env("AGY_API_KEY_ENV", "GEMINI_API_KEY").strip() or "GEMINI_API_KEY",
-    )
+        "chat_default_effort": scan("CHAT_EFFORT", lower=True),
+        "agy_model_provider": env("AGY_MODEL_PROVIDER", "gemini").strip(),
+        "agy_api_key": env("AGY_API_KEY", environ.get("GEMINI_API_KEY", "") or "").strip(),
+        "agy_api_key_env": env("AGY_API_KEY_ENV", "GEMINI_API_KEY").strip() or "GEMINI_API_KEY",
+    }
 
 
 # 不在 Profile 上、而是 runner 每次现读 os.environ 的模型配置（pi 的默认模型、各后端的默认
@@ -745,7 +742,7 @@ def reload_acl_from_env(profile: "Profile") -> bool:
             merged = {**_BASE_ENVIRON, **file_vals}
             acl = _acl_from_env(profile.name, profile.platform, merged)
             models = _models_from_env(profile.name, merged)
-        except Exception as e:  # noqa: BLE001 — 读坏了就用旧配置，不能让收消息挂掉
+        except Exception as e:
             print(f"[acl] {profile.name} 重读 .env 失败，沿用旧配置: {e}", flush=True)
             return False
         before = (set(profile.admin_open_ids), set(profile.allowed_open_ids),
@@ -781,7 +778,7 @@ def reload_acl_from_env(profile: "Profile") -> bool:
         for hook in list(getattr(profile, "env_reload_hooks", ()) or ()):
             try:
                 hook(profile)
-            except Exception as e:  # noqa: BLE001
+            except Exception as e:
                 print(f"[env] {profile.name} 模型热重读回调失败: {e}", flush=True)
     return True
 
@@ -817,7 +814,7 @@ def _sync_live_env_models(name: str, merged: dict) -> None:
             os.environ.pop(key, None)
 
 
-def _load_profile(name: str) -> Profile:
+def _load_profile(name: str) -> Profile:  # noqa: C901
     prefix = name.upper()
 
     def env(suffix: str, default: str = "") -> str:
@@ -1054,7 +1051,7 @@ def _load_profile(name: str) -> Profile:
     )
 
 
-def _load_legacy_profile() -> Optional[Profile]:
+def _load_legacy_profile() -> Profile | None:
     """兼容旧版单实例 .env：FEISHU_APP_ID / FEISHU_APP_SECRET / LARK_PLATFORM / DEFAULT_CWD / ALLOWED_OPEN_IDS / ALLOWED_GROUP_CHAT_IDS"""
     app_id = os.getenv("FEISHU_APP_ID", "")
     app_secret = os.getenv("FEISHU_APP_SECRET", "")
@@ -1372,7 +1369,7 @@ def load_claude_extra_env(profile: "Profile") -> dict[str, str]:
     if cached and cached[0] == mtime:
         return cached[1]
     try:
-        with open(path, "r", encoding="utf-8") as f:
+        with open(path, encoding="utf-8") as f:
             parsed = _parse_claude_env_text(f.read())
     except Exception:
         parsed = {}
@@ -1439,7 +1436,7 @@ CLAUDE_WALL_CLOCK_LIMIT_DEFAULT = 3600.0  # 60 分钟，保持历史行为
 
 
 def resolve_claude_wall_clock_limit(
-    extra_env: Optional[dict] = None,
+    extra_env: dict | None = None,
     profile_name: str = "",
 ) -> float:
     """解析单轮 wall-clock 上限（秒）。返回 0 表示不限时。

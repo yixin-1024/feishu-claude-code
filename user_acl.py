@@ -27,7 +27,7 @@
 from __future__ import annotations
 
 import re
-from typing import Callable, Iterable, Optional, Sequence, Tuple
+from collections.abc import Callable, Iterable, Sequence
 
 import group_allowlist
 
@@ -37,10 +37,10 @@ OPEN_ID_RE = re.compile(r"^ou_[A-Za-z0-9]{1,64}$")
 # ── 判定 ─────────────────────────────────────────────────────────
 
 
-_ENV_RELOADER: Optional[Callable[[object], bool]] = None
+_ENV_RELOADER: Callable[[object], bool] | None = None
 
 
-def set_env_reloader(fn: Optional[Callable[[object], bool]]) -> None:
+def set_env_reloader(fn: Callable[[object], bool] | None) -> None:
     """bot_config 加载完 profile 后注册（避免互相 import）。"""
     global _ENV_RELOADER
     _ENV_RELOADER = fn
@@ -53,7 +53,7 @@ def refresh(profile) -> None:
         return
     try:
         fn(profile)
-    except Exception as e:  # noqa: BLE001 — 重读失败就沿用旧名单，不能挡住收消息
+    except Exception as e:
         print(f"[acl] 重读 .env 名单失败，沿用旧名单: {e}", flush=True)
 
 
@@ -74,7 +74,7 @@ def is_admin(profile, user_id: str) -> bool:
     return bool(user_id) and user_id in admins
 
 
-def chat_list(profile, raw_chat_id: str) -> Optional[set[str]]:
+def chat_list(profile, raw_chat_id: str) -> set[str] | None:
     """本群单独配的名单；None = 没配（沿用全局）。空集 = 只有管理员。"""
     lists = getattr(profile, "chat_allowed_open_ids", None) or {}
     if raw_chat_id in lists:
@@ -107,7 +107,7 @@ def user_allowed(profile, user_id: str, *, is_group: bool, raw_chat_id: str = ""
     return not glob or user_id in glob
 
 
-def parse_chat_users(value: Optional[str]) -> Optional[set[str]]:
+def parse_chat_users(value: str | None) -> set[str] | None:
     """.env 里 `<PREFIX>_CHAT_USERS_<chat_id>` 的值 → 名单。`*` → None（不单独限制）。"""
     text = (value or "").strip()
     if text == "*":
@@ -122,8 +122,8 @@ def chat_users_key(profile_name: str, chat_id: str) -> str:
     return f"{profile_name.upper()}_CHAT_USERS_{chat_id}"
 
 
-def set_chat_users(profile, chat_id: str, users: Optional[set[str]],
-                   env_path: str = "") -> Tuple[bool, str]:
+def set_chat_users(profile, chat_id: str, users: set[str] | None,
+                   env_path: str = "") -> tuple[bool, str]:
     """内存实时生效 + 落 .env。users=None = 去掉本群名单（写 `*`）。"""
     if not group_allowlist.CHAT_ID_RE.match(chat_id or ""):
         return False, f"❌ chat_id 非法: {chat_id!r}"
@@ -144,7 +144,7 @@ def set_chat_users(profile, chat_id: str, users: Optional[set[str]],
         chat_users_key(profile.name, chat_id), value, env_path)
 
 
-def set_p2p(profile, enabled: bool, env_path: str = "") -> Tuple[bool, str]:
+def set_p2p(profile, enabled: bool, env_path: str = "") -> tuple[bool, str]:
     profile.allow_p2p = bool(enabled)
     return group_allowlist.set_env_line(
         f"{profile.name.upper()}_ALLOW_P2P", "1" if enabled else "0", env_path)
@@ -172,7 +172,7 @@ async def _names(bot, ids: Iterable[str], known: dict[str, str]) -> dict[str, st
             got = await feishu.batch_resolve_names(missing)
             for i in missing:
                 out[i] = got.get(i, "") or ""
-        except Exception:  # noqa: BLE001 — 名字只是展示用，取不到就显示 id
+        except Exception:
             pass
     return out
 
@@ -226,7 +226,7 @@ async def handle_acl_command(
     user_id: str,
     chat_id: str,
     args: str,
-    mentions: Sequence[Tuple[str, str]] = (),
+    mentions: Sequence[tuple[str, str]] = (),
 ) -> str:
     """`/acl …`。chat_id 是会话键（群 `oc_x[:omt_y]` / 私聊 = user_id）；
     mentions 是消息里 @ 到的人 [(open_id, 名字)]，已去掉 bot 自己。"""
@@ -309,9 +309,9 @@ async def handle_acl_command(
     return "\n".join(lines)
 
 
-def mention_targets(mentions, bot_open_id: str) -> list[Tuple[str, str]]:
+def mention_targets(mentions, bot_open_id: str) -> list[tuple[str, str]]:
     """Lark 消息的 mentions → [(open_id, 名字)]，去掉 bot 自己和 @所有人。"""
-    out: list[Tuple[str, str]] = []
+    out: list[tuple[str, str]] = []
     for m in mentions or []:
         oid = getattr(getattr(m, "id", None), "open_id", "") or ""
         if not oid or oid == bot_open_id or not OPEN_ID_RE.match(oid):

@@ -24,9 +24,9 @@ import os
 import re
 import threading
 import time
+from collections.abc import Iterable
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
-from typing import Iterable, Optional
+from datetime import UTC, datetime, timedelta, timezone
 
 PEER_DIR = os.path.expanduser("~/.feishu-claude/peer-transcripts")
 SUPPORTED_RUNNERS = ("claude", "codex", "pi")
@@ -110,7 +110,7 @@ def locate_source(runner: str, session_id: str, *, claude_home: str = "",
             try:
                 import pi_runner
                 pi_dir = pi_runner.session_dir()
-            except Exception:  # noqa: BLE001
+            except Exception:
                 pi_dir = os.path.expanduser("~/.feishu-claude/pi-sessions")
         hits = glob.glob(os.path.join(pi_dir, f"*_{sid}.jsonl"))
     else:
@@ -217,11 +217,11 @@ def _ts(raw) -> str:
     """各家时间戳（ISO 串 / 毫秒数）→ 北京时间 MM-DD HH:MM:SS。"""
     try:
         if isinstance(raw, (int, float)):
-            dt = datetime.fromtimestamp(raw / 1000 if raw > 1e11 else raw, tz=timezone.utc)
+            dt = datetime.fromtimestamp(raw / 1000 if raw > 1e11 else raw, tz=UTC)
         elif isinstance(raw, str) and raw:
             dt = datetime.fromisoformat(raw.replace("Z", "+00:00"))
             if dt.tzinfo is None:
-                dt = dt.replace(tzinfo=timezone.utc)
+                dt = dt.replace(tzinfo=UTC)
         else:
             return ""
         return dt.astimezone(_BJ).strftime("%m-%d %H:%M:%S")
@@ -494,13 +494,13 @@ def render_digest(peer: PeerSession, dest: str) -> DigestStats:
     return st
 
 
-def digest_path(chat_id: str, peer: PeerSession, base: Optional[str] = None) -> str:
+def digest_path(chat_id: str, peer: PeerSession, base: str | None = None) -> str:
     base = base or PEER_DIR
     safe_chat = re.sub(r"[^A-Za-z0-9_-]", "_", chat_id)
     return os.path.join(base, safe_chat, f"{peer.profile}-{peer.session_id}.md")
 
 
-def ensure_digest(chat_id: str, peer: PeerSession, base: Optional[str] = None) -> tuple[str, int]:
+def ensure_digest(chat_id: str, peer: PeerSession, base: str | None = None) -> tuple[str, int]:
     """只复用同一源版本的稿。读完到发布之间源文件可能追加，不能比较稿和源的 mtime。"""
     dest = digest_path(chat_id, peer, base)
     with _digest_lock(os.path.dirname(dest)):
@@ -517,7 +517,7 @@ def ensure_digest(chat_id: str, peer: PeerSession, base: Optional[str] = None) -
         return dest, os.path.getsize(dest)
 
 
-def prune(base: Optional[str] = None, keep_days: int = _KEEP_DAYS) -> None:
+def prune(base: str | None = None, keep_days: int = _KEEP_DAYS) -> None:
     base = base or PEER_DIR
     cutoff = time.time() - keep_days * 86400
     for d in glob.glob(os.path.join(base, "*")):
@@ -579,14 +579,14 @@ def snapshot(chat_id: str, self_profile: str, bots: Iterable) -> list[tuple]:
             continue
         try:
             entries = b.store.peek_thread_sessions(chat_id)
-        except Exception:  # noqa: BLE001
+        except Exception:
             continue
         for e in entries:
             model = e.get("model_override") or ""
             if not model and e.get("is_current"):
                 try:
                     model = b.store.default_model_for(chat_id, e.get("runner")) or ""
-                except Exception:  # noqa: BLE001
+                except Exception:
                     model = ""
             e["model"] = model
         if entries:
@@ -595,8 +595,8 @@ def snapshot(chat_id: str, self_profile: str, bots: Iterable) -> list[tuple]:
 
 
 def collect(chat_id: str, snapshots: list[tuple], *, self_cwd: str = "",
-            seen: Optional[dict] = None, fresh: bool = False,
-            base: Optional[str] = None) -> tuple[str, dict]:
+            seen: dict | None = None, fresh: bool = False,
+            base: str | None = None) -> tuple[str, dict]:
     """snapshot() 的结果 → (提示词块, 更新后的 peer_seen)。
 
     要读几 MB 的 jsonl、写整理稿，dispatcher 放到线程里跑。
@@ -615,7 +615,7 @@ def collect(chat_id: str, snapshots: list[tuple], *, self_cwd: str = "",
             try:
                 from agent_runner import claude_context_dir
                 claude_home = claude_context_dir(profile)
-            except Exception:  # noqa: BLE001
+            except Exception:
                 claude_home = ""
         for e in entries:
             runner = (e.get("runner") or "").lower()
@@ -640,7 +640,7 @@ def collect(chat_id: str, snapshots: list[tuple], *, self_cwd: str = "",
                 continue
             try:
                 path, size = ensure_digest(chat_id, peer, base)
-            except Exception:  # noqa: BLE001
+            except Exception:
                 continue
             items.append((peer, path, size))
             seen[peer.key] = mtime

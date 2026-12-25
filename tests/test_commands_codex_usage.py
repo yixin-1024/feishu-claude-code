@@ -28,14 +28,14 @@ def test_format_codex_rate_line_supports_multiple_server_windows(monkeypatch):
 
 
 def test_format_codex_rate_line_does_not_show_stale_data_on_fetch_failure(monkeypatch):
-    monkeypatch.setattr(commands, "_fetch_codex_rate_limits", lambda: {})
-    monkeypatch.setattr(commands, "_read_latest_codex_rate_limits", lambda: {})
+    monkeypatch.setattr(commands, "_fetch_codex_rate_limits", dict)
+    monkeypatch.setattr(commands, "_read_latest_codex_rate_limits", dict)
 
     assert commands._format_codex_rate_line("old-session") == "Codex 配额: `实时获取失败，请稍后重试`"
 
 
 def test_format_codex_rate_line_uses_latest_global_report_as_fallback(monkeypatch):
-    monkeypatch.setattr(commands, "_fetch_codex_rate_limits", lambda: {})
+    monkeypatch.setattr(commands, "_fetch_codex_rate_limits", dict)
     monkeypatch.setattr(
         commands,
         "_read_latest_codex_rate_limits",

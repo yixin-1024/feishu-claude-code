@@ -28,7 +28,8 @@ import signal
 import sys
 import time
 import uuid
-from typing import Any, Awaitable, Callable, Optional
+from collections.abc import Awaitable, Callable
+from typing import Any
 
 CLIENT_NAME = "cc-lark"
 CLIENT_VERSION = "1"
@@ -58,7 +59,7 @@ _RESUME_ARCHIVED_MARKERS = ("is archived", "codex unarchive")
 class AppServerError(RuntimeError):
     """app-server 回了 JSON-RPC error，或进程中途没了。"""
 
-    def __init__(self, message: str, code: Optional[int] = None, method: str = ""):
+    def __init__(self, message: str, code: int | None = None, method: str = ""):
         super().__init__(message)
         self.code = code
         self.method = method
@@ -101,7 +102,7 @@ class _Connection:
         self,
         proc,
         server_request_handler: Callable[[str, dict], Awaitable[Any]],
-        on_frame: Optional[Callable[[], None]] = None,
+        on_frame: Callable[[], None] | None = None,
     ):
         self.proc = proc
         self._handler = server_request_handler
@@ -111,7 +112,7 @@ class _Connection:
         self.notifications: asyncio.Queue = asyncio.Queue()
         self.closed = asyncio.Event()
         self.close_reason = ""
-        self._reader: Optional[asyncio.Task] = None
+        self._reader: asyncio.Task | None = None
         self._tasks: set[asyncio.Task] = set()
         self._trace = _open_trace()
         # ── 热重启接管（托管进程才有）：输出偏移 <= mute_until 的帧是旧进程处理过的，
@@ -158,8 +159,8 @@ class _Connection:
         except Exception:
             pass
 
-    async def request(self, method: str, params: Optional[dict] = None,
-                      timeout: Optional[float] = _REQUEST_TIMEOUT) -> Any:
+    async def request(self, method: str, params: dict | None = None,
+                      timeout: float | None = _REQUEST_TIMEOUT) -> Any:
         self._next_id += 1
         rid = self._next_id
         fut = asyncio.get_running_loop().create_future()
@@ -173,12 +174,12 @@ class _Connection:
         await self._drain()
         try:
             return await asyncio.wait_for(fut, timeout=timeout)
-        except asyncio.TimeoutError:
-            raise AppServerError(f"app-server {method} 超时（>{timeout:.0f}s）", method=method)
+        except TimeoutError:
+            raise AppServerError(f"app-server {method} 超时（>{timeout:.0f}s）", method=method) from None
         finally:
             self._pending.pop(rid, None)
 
-    async def notify(self, method: str, params: Optional[dict] = None) -> None:
+    async def notify(self, method: str, params: dict | None = None) -> None:
         msg: dict[str, Any] = {"method": method}
         if params is not None:
             msg["params"] = params
@@ -364,16 +365,16 @@ class CodexRunInput:
     def __init__(self, conn: _Connection, thread_id: str):
         self._conn = conn
         self.thread_id = thread_id
-        self.turn_id: Optional[str] = None      # 当前活动 turn（None = 两个 turn 之间）
+        self.turn_id: str | None = None      # 当前活动 turn（None = 两个 turn 之间）
         self._closed = False
         self.stopped = False
         self.preempting = False
         self._steered: dict[str, str] = {}       # clientUserMessageId → 正文（已 steer，未见回显）
         self._queued: list[tuple[str, str]] = []  # (uid, 正文)：等下一个 turn 再发
-        self.pending_now: Optional[tuple[str, str]] = None  # `!` 打断后要立刻接着跑的指令
+        self.pending_now: tuple[str, str] | None = None  # `!` 打断后要立刻接着跑的指令
         self._turn_ended = asyncio.Event()
-        self.on_started: Optional[Callable[[str], Any]] = None
-        self.on_turn_result: Optional[Callable[[str], Any]] = None
+        self.on_started: Callable[[str], Any] | None = None
+        self.on_turn_result: Callable[[str], Any] | None = None
 
     @property
     def open(self) -> bool:
@@ -391,7 +392,7 @@ class CodexRunInput:
         }
 
     @classmethod
-    def from_state(cls, conn: "_Connection", st: dict) -> "CodexRunInput":
+    def from_state(cls, conn: _Connection, st: dict) -> CodexRunInput:
         ri = cls(conn, str(st.get("thread_id") or ""))
         ri.turn_id = st.get("turn_id") or None
         ri._closed = bool(st.get("closed"))
@@ -420,7 +421,7 @@ class CodexRunInput:
         self.turn_id = None
         self._turn_ended.set()
 
-    async def _user_message_seen(self, client_id: Optional[str]) -> None:
+    async def _user_message_seen(self, client_id: str | None) -> None:
         if client_id and client_id in self._steered:
             self._steered.pop(client_id, None)
             await _fire(self.on_started, client_id)
@@ -433,7 +434,7 @@ class CodexRunInput:
         return items
 
     # dispatcher 侧 ---------------------------------------------------------
-    async def send(self, text: str, priority: str = "next") -> Optional[str]:
+    async def send(self, text: str, priority: str = "next") -> str | None:
         del priority  # app-server 只有一种：追加进当前 turn，下一步就送达
         if not self.open:
             return None
@@ -458,7 +459,7 @@ class CodexRunInput:
                 self._queued.append((uid, text))
         return uid
 
-    async def steer(self, text: str) -> Optional[str]:
+    async def steer(self, text: str) -> str | None:
         if not self.open:
             return None
         uid = f"cc-lark-{uuid.uuid4().hex[:12]}"
@@ -486,7 +487,7 @@ class CodexRunInput:
         if self.turn_id is not None and await self.interrupt():
             try:
                 await asyncio.wait_for(self._turn_ended.wait(), timeout=settle)
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 pass
         self.close()
 
@@ -512,7 +513,7 @@ _TOOL_STATUS = {
 }
 
 
-def item_to_tool(item: dict, completed: bool) -> Optional[tuple[str, dict]]:
+def item_to_tool(item: dict, completed: bool) -> tuple[str, dict] | None:
     """把 app-server 的 ThreadItem 映射成 dispatcher 认识的 (tool_name, input)。"""
     itype = str(item.get("type") or "")
     status = _TOOL_STATUS.get(str(item.get("status") or ""), "completed" if completed else "in_progress")
@@ -568,7 +569,7 @@ def normalize_token_usage(token_usage: dict) -> dict[str, int]:
     return usage
 
 
-def format_turn_error(err: Optional[dict]) -> str:
+def format_turn_error(err: dict | None) -> str:
     if not isinstance(err, dict):
         return ""
     msg = str(err.get("message") or "").strip()
@@ -578,7 +579,7 @@ def format_turn_error(err: Optional[dict]) -> str:
     return msg
 
 
-def error_info_code(err: Optional[dict]) -> str:
+def error_info_code(err: dict | None) -> str:
     info = (err or {}).get("codexErrorInfo") if isinstance(err, dict) else None
     if isinstance(info, str):
         return info
@@ -662,7 +663,7 @@ class _TurnText:
 # ── 进程 ─────────────────────────────────────────────────────────────────
 
 
-async def spawn_app_server(cmd: list[str], cwd: Optional[str], env: Optional[dict] = None):
+async def spawn_app_server(cmd: list[str], cwd: str | None, env: dict | None = None):
     return await asyncio.create_subprocess_exec(
         *cmd,
         stdin=asyncio.subprocess.PIPE,
@@ -696,15 +697,15 @@ async def _shutdown(proc, conn: _Connection, grace: float = 5.0) -> None:
     if getattr(proc, "returncode", None) is None:
         try:
             await asyncio.wait_for(proc.wait(), timeout=grace)
-        except asyncio.TimeoutError:
+        except TimeoutError:
             _signal_group(proc, signal.SIGTERM)
             try:
                 await asyncio.wait_for(proc.wait(), timeout=3)
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 _signal_group(proc, signal.SIGKILL)
                 try:
                     await asyncio.wait_for(proc.wait(), timeout=3)
-                except asyncio.TimeoutError:
+                except TimeoutError:
                     pass
     await conn.aclose()
 
@@ -725,23 +726,23 @@ def _signal_group(proc, sig) -> None:
 class TurnOutcome:
     def __init__(self):
         self.status = ""
-        self.error: Optional[dict] = None
+        self.error: dict | None = None
         self.text = ""
         self.final = ""
         self.saw_sentinel = False
 
 
-async def run_app_server_session(
+async def run_app_server_session(  # noqa: C901
     *,
     cmd: list[str],
     message: str,
-    session_id: Optional[str],
-    cwd: Optional[str],
-    model: Optional[str],
-    effort: Optional[str],
+    session_id: str | None,
+    cwd: str | None,
+    model: str | None,
+    effort: str | None,
     sandbox: str,
     approval_policy: str,
-    developer_instructions: Optional[str],
+    developer_instructions: str | None,
     on_text_chunk=None,
     on_tool_use=None,
     on_process_start=None,
@@ -749,12 +750,12 @@ async def run_app_server_session(
     on_status=None,
     on_input_ready=None,
     on_rate_limits=None,
-    should_stop: Optional[Callable[[], bool]] = None,
+    should_stop: Callable[[], bool] | None = None,
     idle_timeout_sec: int = 3600,
-    auto_continue: Optional[dict] = None,
+    auto_continue: dict | None = None,
     spawn=spawn_app_server,
-    adopt: Optional[dict] = None,
-) -> tuple[str, Optional[str], bool]:
+    adopt: dict | None = None,
+) -> tuple[str, str | None, bool]:
     """跑一轮：起 app-server → initialize → start/resume thread → turn/start → 收事件到 turn 结束。
 
     auto_continue: None = 不续跑；否则 {"sentinel", "nudge", "max_passes", "budget"}——
@@ -786,9 +787,9 @@ async def run_app_server_session(
         conn._next_id = int(adopt.get("next_id") or 0)
         conn.answered_ids = _answered_server_request_ids(proc)
     conn.start()
-    run_input: Optional[CodexRunInput] = None
+    run_input: CodexRunInput | None = None
     fresh_fallback = bool((adopt or {}).get("fresh_fallback"))
-    thread_id: Optional[str] = (adopt or {}).get("thread_id") or session_id
+    thread_id: str | None = (adopt or {}).get("thread_id") or session_id
 
     def _stderr_text() -> str:
         from codex_runner import _clean_stderr
@@ -861,10 +862,10 @@ async def run_app_server_session(
         budget = float((auto_continue or {}).get("budget") or 0)
         started = time.monotonic() - float((adopt or {}).get("elapsed") or 0)
         passes = int((adopt or {}).get("passes") or 0)
-        next_input: Optional[str] = message
+        next_input: str | None = message
         last_final = str((adopt or {}).get("last_final") or "")
         # 接管时：第一个 turn 不发 turn/start，直接接着等交接时正在跑的那个
-        adopt_turn: Optional[str] = (adopt.get("run_input") or {}).get("turn_id") if adopt else None
+        adopt_turn: str | None = (adopt.get("run_input") or {}).get("turn_id") if adopt else None
 
         # 同一进程连跑几个 turn（插话 / 打断改道 / 续跑）时，后一个 turn 的正文另起一段，
         # 别和上一个 turn 的最后一句粘在一起
@@ -872,7 +873,7 @@ async def run_app_server_session(
         if adopt and isinstance(adopt.get("streamed"), dict):
             streamed.update(adopt["streamed"])
 
-        def _hot_snapshot() -> Optional[dict]:
+        def _hot_snapshot() -> dict | None:
             """热重启交接包（同步调用，调完马上 execve）。不在 turn 里（刚起 / 两个 turn
             之间）返回 None：这段很短，编排方会稍等再试，等不到就照旧打断续跑。"""
             if run_input is None or run_input.turn_id is None or run_input._closed:
@@ -924,7 +925,7 @@ async def run_app_server_session(
                 break
             if outcome.status == "interrupted":
                 if run_input.pending_now is not None:
-                    uid, text = run_input.pending_now
+                    _uid, text = run_input.pending_now
                     run_input.pending_now = None
                     run_input.preempting = False
                     followups = run_input._take_followups()
@@ -1011,14 +1012,14 @@ def _join_inputs(texts: list[str]) -> str:
     return "\n\n---\n\n".join(texts)
 
 
-def _incomplete(reason: str, thread_id: Optional[str], outcome: TurnOutcome):
+def _incomplete(reason: str, thread_id: str | None, outcome: TurnOutcome):
     from auto_continue import IncompleteTaskError
     err = IncompleteTaskError(reason, thread_id)
     err.partial_text = outcome.final or outcome.text  # type: ignore[attr-defined]
     return err
 
 
-async def _run_turn(
+async def _run_turn(  # noqa: C901
     conn: _Connection,
     run_input: CodexRunInput,
     thread_id: str,
@@ -1027,7 +1028,7 @@ async def _run_turn(
     model, effort, cwd, sentinel,
     on_text_chunk, on_tool_use, on_usage, on_status, on_rate_limits,
     idle_timeout_sec: int, last_frame: list, proc, stderr_text,
-    existing_turn_id: Optional[str] = None,
+    existing_turn_id: str | None = None,
 ) -> TurnOutcome:
     if existing_turn_id:
         turn_id = existing_turn_id  # 热重启接管：turn 早就开了
@@ -1072,10 +1073,10 @@ async def _run_turn(
                     msg = await asyncio.wait_for(conn.notifications.get(), timeout=timeout)
                 finally:
                     conn.at_rest = False
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 if idle and time.monotonic() - last_frame[0] >= idle:
                     _signal_group(proc, signal.SIGTERM)
-                    raise RuntimeError(f"Codex 长时间无输出（>{idle}s），进程已终止。")
+                    raise RuntimeError(f"Codex 长时间无输出（>{idle}s），进程已终止。") from None
                 continue
             if msg is None:
                 # 连接断了：进程没了还没等到 turn/completed

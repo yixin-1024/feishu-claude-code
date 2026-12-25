@@ -15,8 +15,6 @@ import os
 import sys
 from unittest import mock
 
-import pytest
-
 os.environ.setdefault("FEISHU_APP_ID", "test-app-id")
 os.environ.setdefault("FEISHU_APP_SECRET", "test-app-secret")
 

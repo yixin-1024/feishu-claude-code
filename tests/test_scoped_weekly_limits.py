@@ -18,10 +18,10 @@ os.environ.setdefault("FEISHU_APP_SECRET", "test-app-secret")
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import pytest  # noqa: E402
+import pytest
 
-import account_switcher as accs  # noqa: E402
-import commands  # noqa: E402
+import account_switcher as accs
+import commands
 
 _FABLE_HEADERS = {
     "anthropic-ratelimit-unified-7d_oi-utilization": "0.37",

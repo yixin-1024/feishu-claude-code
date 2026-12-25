@@ -64,7 +64,7 @@ def test_private_message_maps_to_p2p():
 def test_group_message_gets_synthetic_thread():
     bot = _bot()
     ev = gw.build_event(bot, _msg(text="@spx_bot 看一下"))
-    user_id, chat_id, is_group, raw_chat_id, thread_id = extract_chat_info(ev)
+    _user_id, chat_id, is_group, _raw_chat_id, thread_id = extract_chat_info(ev)
     assert is_group is True
     assert thread_id == "c-100123"
     # 复合 chat key 让"一个群 = 一条共享 session"，也让 last_seen 水位线有地方落
@@ -412,7 +412,7 @@ def test_poll_once_routes_callback_query():
         {"action": "run_cmd", "cmd": "/new", "profile": "tg", "_cc_uid": "777"},
         "-100123:9",
     )
-    poller, delivered = _poller(bot, [[{
+    poller, _delivered = _poller(bot, [[{
         "update_id": 20,
         "callback_query": {
             "id": "cq", "data": token, "from": {"id": 777},
@@ -497,7 +497,7 @@ def test_album_is_merged_into_one_event():
 
 def test_album_without_caption_still_merges():
     bot = _bot()
-    poller, delivered = _poller_for(bot)
+    poller, _delivered = _poller_for(bot)
     poller.deliver(_album_part(111, gid="G2"))
     poller.deliver(_album_part(112, gid="G2"))
     poller.flush_albums(force=True)
@@ -508,7 +508,7 @@ def test_album_without_caption_still_merges():
 
 def test_single_photo_is_not_delayed_by_album_logic():
     bot = _bot()
-    poller, delivered = _poller_for(bot)
+    poller, _delivered = _poller_for(bot)
     single = _msg(message_id=120, text=None, caption="@spx_bot 看这张",
                   photo=[{"file_id": "solo", "file_size": 900}])
     assert poller.deliver(single) is True
@@ -705,7 +705,7 @@ def test_conflict_drops_the_connection_pool():
     poller, _ = _poller_for(bot)
     with pytest.raises(gw.TelegramApiError):
         poller.poll_once()          # poll_once 只管抛，重试在监督循环里
-    assert dropped == [] or True    # poll_once 自己不丢连接，下面测监督循环
+    assert dropped == []            # poll_once 自己不丢连接，下面测监督循环
 
 
 def test_supervisor_retries_conflicts_fast_then_escalates(monkeypatch):

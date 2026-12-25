@@ -91,7 +91,7 @@ HAND: list[str] = [
     r"设 $f(x) = \sum_{i=1}^{n} x_i$，则 **结论**成立",
     # unicode
     "😀", "😀" * 500, "a😀*b*😀c", "👨‍👩‍👧‍👦 家庭 emoji", "🇸🇬 旗帜",
-    "零宽​空格", "​‌‍﻿", "⁠word⁠",
+    "零宽\u200b空格", "\u200b‌‍﻿", "⁠word⁠",
     "مرحبا بالعالم", "עברית ‏RTL‎ 混排", "**مرحبا**", "*عربي*",
     "́̂ 组合符", "ｆｕｌｌｗｉｄｔｈ", "\x00", "\x00\x01", "\x000\x01",
     "a\x001\x01b", "\x1b[31m颜色\x1b[0m", "\x07\x08\x0b\x0c",
@@ -175,7 +175,7 @@ _FRAGMENTS = [
     "  - 嵌套项", "> 引用", ">> 双引用", "| a | b |", "|---|---|",
     "[链接](https://x.com/a_b)", "[本地](./a.md)", "![图](https://x.com/i.png)",
     "```py", "```", "~~~", "x = a * b", "a < b && c > d", "&amp;", "<div>",
-    "😀", "​", "مرحبا", r"$x_i^2$", "\t缩进", "   ", "普通中文句子。",
+    "😀", "\u200b", "مرحبا", r"$x_i^2$", "\t缩进", "   ", "普通中文句子。",
     "plain english words", "a" * 120, "|", "#", "*", "`", "~", "[", "]", "(", ")",
     "!", "\\", "\"", "'", "\x00", "\x011",
 ]
@@ -405,11 +405,10 @@ def _repro(md: str, extra: str = "") -> str:
 def test_render_never_raises():
     """渲染在发送路径上先于 API 调用，抛异常 = 整条消息发不出去（还不走纯文本兜底）。"""
     unexpected = []
-    known = 0
     for md in SAMPLES:
         try:
             render_html(md)
-        except Exception as exc:                     # noqa: BLE001 - 就是要抓一切
+        except Exception as exc:
             unexpected.append((md, repr(exc)))
     assert not unexpected, f"渲染抛异常 {len(unexpected)} 例：" + "".join(
         f"\n  {md[:200]!r} -> {e}" for md, e in unexpected[:5])
@@ -437,7 +436,7 @@ def test_only_whitelisted_tag_names():
         for name in _ANY_TAG_RE.findall(out):
             if name not in tg_md._VOID_OK:
                 bad.append((md, name))
-    assert not bad, f"出现白名单外的标签：" + "".join(
+    assert not bad, "出现白名单外的标签：" + "".join(
         f"\n  <{n}> ← {m[:200]!r}" for m, n in bad[:5])
 
 
@@ -458,7 +457,6 @@ def test_render_output_has_no_stray_angle_or_amp():
 
 def test_no_visible_content_lost():
     bad = []
-    known = 0
     for md in SAMPLES:
         if _known_placeholder_crash(md):
             continue

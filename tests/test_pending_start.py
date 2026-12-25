@@ -166,7 +166,7 @@ async def test_hot_restart_saves_it_without_touching_the_running_task_of_that_to
     hot.prompt, hot.anchor_msg_id, hot.is_group, hot.thread_id = "正在干的活", "om_x", True, "omt_1"
     dispatcher._record_resume(bot, hot)
     hot.proc = _hosted(lambda: {"kind": "claude", "host_dir": "/x", "offset": 1})
-    hot.hot_display = lambda: {}
+    hot.hot_display = dict
     await bot._ensure_chat_lock(CHAT).acquire()
     env.mp.setattr(dispatcher, "_bots", {"main": bot})
     task = asyncio.create_task(dispatcher.wake_thread_announced(bot, **WAKE))

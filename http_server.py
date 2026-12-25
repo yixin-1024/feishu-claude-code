@@ -31,12 +31,14 @@ import subprocess
 import threading
 import time
 import urllib.request
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Awaitable, Callable, Optional
-from urllib.parse import urlparse, parse_qs
+from urllib.parse import parse_qs, urlparse
 
 import external_api
+import workspaces as _workspaces
+from agent_alias import AGENT_RUNNER_ALIASES as _AGENT_RUNNER_ALIASES
 from bot_config import SWITCHABLE_RUNNERS
 from bot_instance import BotInstance
 from card_security import (
@@ -46,7 +48,6 @@ from card_security import (
     verify_action_value,
 )
 from log_util import log
-
 
 # ── 注入点 ────────────────────────────────────────────────────
 
@@ -75,17 +76,17 @@ class HttpHandlers:
     # 同步：重复定时任务（cc_mcp_server 的 schedule_cron / list_crons 后端）
     schedule_cron: Callable[..., dict]
     list_crons: Callable[..., dict]
-    cancel_wake: Optional[Callable[..., dict]] = None
+    cancel_wake: Callable[..., dict] | None = None
     # async：agent 自己给本话题换模型 / 推理强度并续跑（cc_mcp_server 的 set_model_effort 后端）
-    set_model_effort: Optional[Callable[..., Awaitable[dict]]] = None
+    set_model_effort: Callable[..., Awaitable[dict]] | None = None
     # 同步：停止按钮 / 下拉框 / 提问卡 / 定时任务按钮（dispatcher.card_action_ext）。
     # 返回 (toast 类型, 文案)，不认识的动作返回 None。
-    card_action_ext: Optional[Callable[..., Optional[tuple]]] = None
+    card_action_ext: Callable[..., tuple | None] | None = None
 
 
-_bot_loop: Optional[asyncio.AbstractEventLoop] = None
+_bot_loop: asyncio.AbstractEventLoop | None = None
 _bots: dict[str, BotInstance] = {}
-_handlers: Optional[HttpHandlers] = None
+_handlers: HttpHandlers | None = None
 _control_token = ""
 
 _CONTROL_TOKEN_FILE = os.path.expanduser(
@@ -143,7 +144,7 @@ def load_or_create_control_token(path: str = "") -> str:
             if raced:
                 os.chmod(token_path, 0o600)
                 return raced
-            raise RuntimeError(f"control token file is empty: {token_path}")
+            raise RuntimeError(f"control token file is empty: {token_path}") from None
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(token + "\n")
         os.chmod(token_path, 0o600)
@@ -173,7 +174,7 @@ def _extract_control_token(headers) -> str:
     return (headers.get("X-CC-Lark-Token") or "").strip()
 
 
-def _resolve_callback_bot(header: dict) -> Optional[BotInstance]:
+def _resolve_callback_bot(header: dict) -> BotInstance | None:
     """Resolve an HTTP callback only from Lark's header.app_id, never action.value."""
     app_id = header.get("app_id", "") if isinstance(header, dict) else ""
     matches = [bot for bot in _bots.values() if bot.profile.app_id == app_id]
@@ -182,12 +183,9 @@ def _resolve_callback_bot(header: dict) -> Optional[BotInstance]:
 
 # 跨 agent 派发：dispatch_task 的 `agent` 参数 → 已加载的目标 bot。
 # runner 家族别名让编排 agent 用直觉名字（"gpt"）而不用记内部 profile 名。
-from agent_alias import AGENT_RUNNER_ALIASES as _AGENT_RUNNER_ALIASES
-
 # 跨群派发：dispatch_task 的 `workspace` 参数 → 目标群 + 工作目录。
 # cc_mcp_server 也读同一张表（用来渲染工具说明 + 预检名字），但**权威解析在这边**：
 # 客户端只需要传名字，chat_id / cwd 一律以路由表为准，不信客户端传来的值。
-import workspaces as _workspaces
 
 
 def resolve_workspace_target(spec: str, fallback_chat_id: str) -> tuple[str, str, str, str]:
@@ -222,7 +220,7 @@ def _bot_serves_chat(bot: BotInstance, chat_id: str) -> bool:
 
 def resolve_target_agent(
     bots: dict[str, BotInstance], spec: str, *, exclude: str = "", chat_id: str = "",
-) -> tuple[Optional[BotInstance], str]:
+) -> tuple[BotInstance | None, str]:
     """把 dispatch_task 的 `agent` 解析成目标 bot。返回 (bot, err)。
 
     解析顺序：① 精确 profile 名（区分/不区分大小写）→ ② runner 家族别名
@@ -288,7 +286,7 @@ def runner_fallback_for(bots: dict[str, BotInstance], spec: str) -> str:
 
 def _resolve_spawn_request(
     params: dict,
-) -> tuple[Optional[BotInstance], str, dict, Optional[dict]]:
+) -> tuple[BotInstance | None, str, dict, dict | None]:
     """从扁平 dict 解析 spawn 参数。
 
     返回 (bot, user_id, kwargs, error_dict)。error_dict 非空 = 参数有误，回 HTTP 400。
@@ -316,7 +314,7 @@ def _resolve_spawn_request(
             "error": f"missing required params: {', '.join(missing)}",
         }
 
-    bot: Optional[BotInstance] = None
+    bot: BotInstance | None = None
     if profile_name:
         bot = _bots.get(profile_name)
         if bot is None:
@@ -449,7 +447,7 @@ class _CardCallbackHandler(BaseHTTPRequestHandler):
 
         self._respond(404, {"error": "not found"})
 
-    def _read_body(self) -> Optional[bytes]:
+    def _read_body(self) -> bytes | None:
         """在完成 path/auth 判定后读取受限、带超时的请求体。"""
         try:
             length = int(self.headers.get("Content-Length", "0") or "0")
@@ -694,7 +692,7 @@ class _CardCallbackHandler(BaseHTTPRequestHandler):
             return
         self._mcp_respond("wake/cancel", _prof, result)
 
-    def _resolve_bot_by_profile(self, name: str) -> Optional[BotInstance]:
+    def _resolve_bot_by_profile(self, name: str) -> BotInstance | None:
         name = (name or "").strip()
         if name and name in _bots:
             return _bots[name]
@@ -736,7 +734,7 @@ class _CardCallbackHandler(BaseHTTPRequestHandler):
         try:
             ws_chat, ws_cwd, ws_name, ws_err = resolve_workspace_target(
                 p.get("workspace") or "", caller_chat)
-        except Exception as e:  # noqa: BLE001 — 路由表坏了也只能是清晰报错，不能 500
+        except Exception as e:
             ws_chat, ws_cwd, ws_name, ws_err = "", "", "", f"工作域解析失败: {type(e).__name__}: {e}"
         if ws_err:
             self._mcp_respond(endpoint, _prof, {"ok": False, "error": ws_err})
@@ -1000,7 +998,7 @@ class _CardCallbackHandler(BaseHTTPRequestHandler):
         try:
             chat_id, _cwd, ws_name, ws_err = resolve_workspace_target(
                 p.get("workspace") or "", (p.get("chat_id") or "").strip())
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             chat_id, ws_name, ws_err = "", "", f"工作域解析失败: {type(e).__name__}: {e}"
         if ws_err:
             self._mcp_respond("schedule_cron", _prof, {"ok": False, "error": ws_err})
@@ -1241,7 +1239,7 @@ def start_control_server(port: int) -> ThreadingHTTPServer:
     return server
 
 
-def _matching_ngrok_tunnel(data: dict, port: int) -> Optional[str]:
+def _matching_ngrok_tunnel(data: dict, port: int) -> str | None:
     """只复用确实转发到 callback port 的 HTTPS tunnel。"""
     for tunnel in data.get("tunnels", []):
         if tunnel.get("proto") != "https":
@@ -1259,7 +1257,7 @@ def _matching_ngrok_tunnel(data: dict, port: int) -> Optional[str]:
     return None
 
 
-def start_ngrok(port: int) -> Optional[str]:
+def start_ngrok(port: int) -> str | None:
     """启动 ngrok 隧道，返回公网 URL。已有隧道复用。"""
     try:
         with urllib.request.urlopen("http://127.0.0.1:4040/api/tunnels", timeout=2) as r:

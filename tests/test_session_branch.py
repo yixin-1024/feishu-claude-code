@@ -181,7 +181,7 @@ async def test_fork_creates_topic_and_binds_new_session(tmp_path, monkeypatch):
     session_branch.set_option("OLD", resume_at="a1")  # 原话题有没用掉的回退：分叉也从那里分
     reply = await dispatcher._handle_fork(bot, "ou", "oc_g:omt_old", True, "omt_old", "试试方案B")
     assert "已分叉" in reply and "试试方案B" in reply
-    (uid, key, new_sid), kw = bot.store.handover_session.call_args
+    (_uid, key, new_sid), kw = bot.store.handover_session.call_args
     assert key == "oc_g:omt_new" and kw["cwd"] == "/work"
     assert session_branch.get_option(new_sid) == {"resume_at": "a1", "fork_from": "OLD"}
     assert session_branch.get_option("OLD") == {"resume_at": "a1"}  # 原话题不动

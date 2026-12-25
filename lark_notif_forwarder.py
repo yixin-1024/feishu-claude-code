@@ -197,7 +197,7 @@ def main():
                 last = mx
                 save_state({"last_rec_id": last})
 
-            for rec_id, ident, data in fetch_new(cfg, last):
+            for rec_id, _ident, data in fetch_new(cfg, last):
                 decoded = decode_notif(data)
                 if decoded is None:
                     last = rec_id

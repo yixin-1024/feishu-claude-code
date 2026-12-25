@@ -23,7 +23,7 @@ import json
 import os
 import threading
 import time
-from typing import Awaitable, Callable, Iterable
+from collections.abc import Awaitable, Callable, Iterable
 
 from bot_config import _profile_env_prefix
 from log_util import log
@@ -79,11 +79,11 @@ def _store_path() -> str:
 
 def _load() -> dict[str, dict]:
     try:
-        with open(_store_path(), "r", encoding="utf-8") as f:
+        with open(_store_path(), encoding="utf-8") as f:
             data = json.load(f)
     except FileNotFoundError:
         return {}
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         log("all", "autorefresh", "warn", f"读 {_store_path()} 失败，当作没有在跟的卡: {e}")
         return {}
     if not isinstance(data, dict):
@@ -164,7 +164,7 @@ async def refresh_due(bots: dict, refresh: RefreshFn, *, now: float | None = Non
             await refresh(bot, user_id, message_id)
         except asyncio.CancelledError:
             raise
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             n = _fails[message_id] = _fails.get(message_id, 0) + 1
             if n >= MAX_FAILS:
                 _drop(key, message_id, f"连续 {n} 轮刷新失败（{type(e).__name__}: {e}）")
@@ -185,5 +185,5 @@ async def run_loop(bots: dict, refresh: RefreshFn) -> None:
             await refresh_due(bots, refresh)
         except asyncio.CancelledError:
             raise
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             log("all", "autorefresh", "error", f"自动刷新这一轮出错: {type(e).__name__}: {e}")

@@ -55,7 +55,6 @@ import subprocess
 import sys
 import time
 from datetime import datetime
-from typing import Optional
 
 KEYCHAIN_SERVICE = "gemini"
 KEYCHAIN_ACCOUNT = "antigravity"
@@ -74,7 +73,7 @@ def keychain_supported() -> bool:
     return sys.platform == "darwin"
 
 
-def _read_keychain_raw() -> Optional[str]:
+def _read_keychain_raw() -> str | None:
     """读 keychain 里 agy 当前的原始凭证串（含 go-keyring 前缀）。没有则 None。"""
     if not keychain_supported():
         return None
@@ -82,7 +81,7 @@ def _read_keychain_raw() -> Optional[str]:
         r = subprocess.run(
             ["security", "find-generic-password",
              "-s", KEYCHAIN_SERVICE, "-a", KEYCHAIN_ACCOUNT, "-w"],
-            capture_output=True, text=True, timeout=_SECURITY_TIMEOUT,
+            capture_output=True, text=True, timeout=_SECURITY_TIMEOUT, check=False,
         )
     except Exception:
         return None
@@ -104,7 +103,7 @@ def _write_keychain_raw(raw: str) -> tuple[bool, str]:
     try:
         r = subprocess.run(
             ["security", "-i"], input=script,
-            capture_output=True, text=True, timeout=_SECURITY_TIMEOUT,
+            capture_output=True, text=True, timeout=_SECURITY_TIMEOUT, check=False,
         )
     except Exception as e:
         return False, f"exec security: {e}"
@@ -118,7 +117,7 @@ def _write_keychain_raw(raw: str) -> tuple[bool, str]:
 # ── blob 编解码 / 元信息 ──────────────────────────────────────────
 
 
-def decode_raw(raw: str) -> Optional[dict]:
+def decode_raw(raw: str) -> dict | None:
     """把 keychain 原始串解成 dict。非 go-keyring 格式时按裸 JSON 试一次。"""
     if not raw:
         return None
@@ -146,7 +145,7 @@ def _strip_meta(blob: dict) -> dict:
     return {k: v for k, v in blob.items() if k != "_meta"}
 
 
-def blob_email(blob: Optional[dict]) -> str:
+def blob_email(blob: dict | None) -> str:
     """从 id_token（Google JWT）本地解出 email，不联网。取不到返回 ""。"""
     if not blob:
         return ""
@@ -163,7 +162,7 @@ def blob_email(blob: Optional[dict]) -> str:
     return str(claims.get("email") or meta.get("email") or "")
 
 
-def blob_fingerprint(blob: Optional[dict]) -> str:
+def blob_fingerprint(blob: dict | None) -> str:
     """refresh_token 前 24 位——refresh_token 长期不变，比 access_token 更适合认账户。"""
     if not blob:
         return ""
@@ -171,7 +170,7 @@ def blob_fingerprint(blob: Optional[dict]) -> str:
     return rt[:24]
 
 
-def blob_expiry_ts(blob: Optional[dict]) -> Optional[float]:
+def blob_expiry_ts(blob: dict | None) -> float | None:
     """access_token 过期时间（epoch 秒）。解析不出返回 None。"""
     if not blob:
         return None
@@ -187,7 +186,7 @@ def blob_expiry_ts(blob: Optional[dict]) -> Optional[float]:
         return None
 
 
-def _fmt_expiry(ts: Optional[float]) -> str:
+def _fmt_expiry(ts: float | None) -> str:
     if not ts:
         return "?"
     delta = ts - time.time()
@@ -200,7 +199,7 @@ def _fmt_expiry(ts: Optional[float]) -> str:
 # ── 快照文件 ─────────────────────────────────────────────────────
 
 
-def _validate_name(name: str) -> Optional[str]:
+def _validate_name(name: str) -> str | None:
     if not name:
         return "name required"
     if not _VALID_NAME_RE.match(name):
@@ -222,16 +221,16 @@ def list_account_files() -> list[str]:
         return []
 
 
-def load_account(name: str) -> Optional[dict]:
+def load_account(name: str) -> dict | None:
     try:
-        with open(_account_path(name), "r", encoding="utf-8") as f:
+        with open(_account_path(name), encoding="utf-8") as f:
             d = json.load(f)
     except (OSError, json.JSONDecodeError):
         return None
     return d if isinstance(d, dict) else None
 
 
-def current_blob() -> Optional[dict]:
+def current_blob() -> dict | None:
     raw = _read_keychain_raw()
     return decode_raw(raw) if raw else None
 
@@ -240,7 +239,7 @@ def current_email() -> str:
     return blob_email(current_blob())
 
 
-def current_account_name() -> Optional[str]:
+def current_account_name() -> str | None:
     """当前 keychain 对应哪个快照：先比 refresh_token 指纹，再退回比 email。"""
     cur = current_blob()
     if not cur:
@@ -264,7 +263,7 @@ def _default_name_from_email(email: str) -> str:
     return name or "default"
 
 
-def save_current_account(name: Optional[str] = None, *, overwrite: bool = True,
+def save_current_account(name: str | None = None, *, overwrite: bool = True,
                          guard_email: bool = True) -> tuple[bool, str]:
     """把当前 keychain 凭证 stash 成快照。name 省略时用 email 的用户名部分。
 
@@ -315,7 +314,7 @@ def save_current_account(name: Optional[str] = None, *, overwrite: bool = True,
     return True, f"saved `{name}` — {email or '(email 未知)'}"
 
 
-def resync_current() -> tuple[str, Optional[str]]:
+def resync_current() -> tuple[str, str | None]:
     """把 keychain 当前凭证回收进它对应的快照（捕获 agy 自己刷的新 token）。
 
     返回 ("noop"|"resynced"|"skip"|"error", name_or_reason)。best-effort，不抛。
@@ -387,7 +386,7 @@ def _delete_keychain() -> tuple[bool, str]:
             r = subprocess.run(
                 ["security", "delete-generic-password",
                  "-s", KEYCHAIN_SERVICE, "-a", KEYCHAIN_ACCOUNT],
-                capture_output=True, text=True, timeout=_SECURITY_TIMEOUT,
+                capture_output=True, text=True, timeout=_SECURITY_TIMEOUT, check=False,
             )
         except Exception as e:
             return False, f"exec security: {e}"

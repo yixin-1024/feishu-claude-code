@@ -27,7 +27,6 @@ import external_api
 import group_allowlist
 import http_server
 
-
 SECRET = "0123456789abcdef0123456789abcdef"
 OTHER_SECRET = "fedcba9876543210fedcba9876543210"
 PARTNER_CHAT = "oc_partner01"
@@ -414,7 +413,7 @@ def test_continue_thread_created_by_same_route_and_chat(api):
                            "thread_id": first["thread_id"], "vars": {**VARS, "round": "2"}})
     assert code == 202, payload
     assert len(api.deps.dispatch_calls) == 1          # 没有新开话题
-    bot, kwargs = api.deps.continue_calls[-1]
+    _bot, kwargs = api.deps.continue_calls[-1]
     assert kwargs["thread_id"] == first["thread_id"]
     assert kwargs["group_chat_id"] == PARTNER_CHAT
     assert kwargs["cwd"] == api.workdir
@@ -563,7 +562,7 @@ def test_legacy_route_works_without_new_deps(api, tmp_path):
 
 
 def test_routes_listing_shows_dynamic_flags(api):
-    code, payload = external_api.handle("GET", "/api/v1/routes", _hdr(), b"", "127.0.0.1")
+    _code, payload = external_api.handle("GET", "/api/v1/routes", _hdr(), b"", "127.0.0.1")
     by_name = {r["route"]: r for r in payload["routes"]}
     assert by_name["partner-intake"]["dynamic_chat"] is True
     assert by_name["doc-extract"]["dynamic_chat"] is False

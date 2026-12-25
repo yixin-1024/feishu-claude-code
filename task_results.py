@@ -8,9 +8,9 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-from pathlib import Path
 import tempfile
 import time
+from pathlib import Path
 
 
 def _directory() -> Path:
@@ -43,9 +43,9 @@ def begin(*, thread_id: str, profile: str, user_id: str, title: str,
           chat_id: str) -> None:
     if not profile or not user_id:
         raise ValueError("dispatch result requires caller identity")
-    _write(dict(thread_id=thread_id, profile=profile, user_id=user_id,
-                title=title, chat_id=chat_id, status="running", result="",
-                updated_at=time.time()))
+    _write({"thread_id": thread_id, "profile": profile, "user_id": user_id,
+                "title": title, "chat_id": chat_id, "status": "running", "result": "",
+                "updated_at": time.time()})
 
 
 _RESULT_MAX_CHARS = 40_000

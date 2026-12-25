@@ -16,7 +16,6 @@ import shutil
 import socket
 import time
 from datetime import datetime
-from typing import Optional
 from zoneinfo import ZoneInfo
 
 _PROC = "/proc"
@@ -58,7 +57,7 @@ def parse_cpu_times(text: str) -> tuple[int, int]:
     return 0, 0
 
 
-def cpu_percent(before: tuple[int, int], after: tuple[int, int]) -> Optional[float]:
+def cpu_percent(before: tuple[int, int], after: tuple[int, int]) -> float | None:
     d_total = after[1] - before[1]
     if d_total <= 0:
         return None
@@ -81,7 +80,7 @@ def parse_pressure(text: str) -> dict[str, float]:
     return out
 
 
-def parse_proc_stat(text: str) -> Optional[tuple[str, int, int]]:
+def parse_proc_stat(text: str) -> tuple[str, int, int] | None:
     """/proc/<pid>/stat → (comm, utime+stime ticks, rss 字节)。
 
     comm 可能含空格和括号，所以按最后一个 ')' 切。
@@ -98,7 +97,7 @@ def parse_proc_stat(text: str) -> Optional[tuple[str, int, int]]:
         return None
 
 
-def service_cgroup(self_cgroup_text: str) -> Optional[str]:
+def service_cgroup(self_cgroup_text: str) -> str | None:
     """/proc/self/cgroup（v2）→ 所在 systemd .service 的 cgroup 路径。
 
     开了 Delegate 后 bot 自己在 `<unit>.service/supervisor` 叶子里，要往上找到
@@ -161,7 +160,7 @@ def _disks() -> list[dict]:
     return out
 
 
-def _cgroup_mem() -> Optional[dict]:
+def _cgroup_mem() -> dict | None:
     path = service_cgroup(_read(f"{_PROC}/self/cgroup"))
     if not path:
         return None
@@ -234,7 +233,7 @@ def collect() -> dict:
 
 # ── 渲染 ────────────────────────────────────────────────────
 
-def _lvl(pct: Optional[float], warn: float, crit: float) -> str:
+def _lvl(pct: float | None, warn: float, crit: float) -> str:
     if pct is None:
         return "⚪"
     return "🔴" if pct >= crit else ("🟡" if pct >= warn else "🟢")
@@ -245,7 +244,7 @@ def _bar(pct: float, width: int = 10) -> str:
     return "█" * filled + "░" * (width - filled)
 
 
-def _size(n: Optional[float]) -> str:
+def _size(n: float | None) -> str:
     if n is None:
         return "?"
     if n >= 1024 ** 4:
@@ -402,7 +401,7 @@ def get_report(compact: bool = False) -> str:
     try:
         snap = collect()
         return render_compact(snap) if compact else render(snap)
-    except Exception as e:  # noqa: BLE001 —— 看板命令本身不能把 bot 带崩
+    except Exception as e:
         return f"❌ 读取服务器指标失败：{type(e).__name__}: {e}"
 
 
@@ -483,10 +482,10 @@ def get_report_rich() -> tuple[str, list[dict] | None]:
     """(文字版, 卡片元素)。采集失败时卡片元素为 None，只给文字。"""
     try:
         snap = collect()
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         return f"❌ 读取服务器指标失败：{type(e).__name__}: {e}", None
     text = render(snap)
     try:
         return text, render_elements(snap)
-    except Exception:  # noqa: BLE001 —— 卡片画不出来就退回文字版
+    except Exception:
         return text, None

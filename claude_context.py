@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import os
 import re
-from typing import Iterable, Optional
+from collections.abc import Iterable
 
 CLAUDE_HOME = os.path.expanduser("~/.claude")
 CLAUDE_SKILLS_DIR = os.path.join(CLAUDE_HOME, "skills")
@@ -38,7 +38,7 @@ def claude_project_slug(path: str) -> str:
     return re.sub(r"[^A-Za-z0-9]", "-", os.path.abspath(os.path.expanduser(path)))
 
 
-def claude_memory_dir(cwd: str, claude_home: Optional[str] = None) -> str:
+def claude_memory_dir(cwd: str, claude_home: str | None = None) -> str:
     """claude_home：Claude Code 的配置目录（CLAUDE_CONFIG_DIR），不给就是 ~/.claude。"""
     home = os.path.expanduser(claude_home) if claude_home else CLAUDE_HOME
     return os.path.join(home, "projects", claude_project_slug(cwd), "memory")
@@ -135,7 +135,7 @@ def _project_skills(cwd: str) -> list[tuple[str, str, str]]:
     return out
 
 
-def _memory_index(cwd: str, claude_home: Optional[str] = None) -> tuple[str, str]:
+def _memory_index(cwd: str, claude_home: str | None = None) -> tuple[str, str]:
     """(记忆目录, 截断后的 MEMORY.md)；没有就 ("", "")。"""
     mem_dir = claude_memory_dir(cwd, claude_home)
     index_path = os.path.join(mem_dir, "MEMORY.md")
@@ -212,9 +212,9 @@ def _global_rules(claude_home: str, mode: str) -> tuple[str, list[str]]:
 
 
 def build_claude_context_brief(
-    cwd: Optional[str], skills_note: str = "", include_project_rules: bool = True,
+    cwd: str | None, skills_note: str = "", include_project_rules: bool = True,
     *,
-    claude_home: Optional[str] = None,
+    claude_home: str | None = None,
     global_rules: str = "paste",
     skip_rule_files: Iterable[str] = (),
     full: bool = True,

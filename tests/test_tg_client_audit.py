@@ -576,7 +576,7 @@ def test_every_prod_call_site_attribute_exists():
         #                        （external_watcher/feishu_im_pb2.py 就是）。
         ["grep", "-rhno", r"\.feishu\.[a-zA-Z_]*", "--include=*.py",
          "--exclude=*_pb2.py", "--exclude-dir=tests", "."],
-        cwd=root, capture_output=True, text=True,
+        cwd=root, capture_output=True, text=True, check=False,
     ).stdout
     attrs = {
         line.split(".feishu.")[1]

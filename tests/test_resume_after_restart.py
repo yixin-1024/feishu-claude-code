@@ -10,7 +10,7 @@ import os
 import sys
 import time
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 
@@ -351,7 +351,7 @@ def test_restore_skips_stale_record(monkeypatch, _sched_state):
 
 
 def test_restore_drops_record_of_unloaded_profile(_sched_state):
-    fake, _bot_ = _sched_state
+    _fake, _bot_ = _sched_state
     _put(profile="gone")
 
     armed, skipped = scheduler.restore_pending_resumes()
@@ -376,7 +376,7 @@ def test_fired_job_injects_resume_prompt_and_bumps_attempt(_sched_state, monkeyp
 
     monkeypatch.setattr(dispatcher, "resume_run_internal", fake_resume)
 
-    fire, kw = fake.jobs[0]
+    fire, _kw = fake.jobs[0]
     # scheduler 线程调同步 wrapper → 投回 bot_loop；测试里直接把协程跑完。
     with patch.object(asyncio, "run_coroutine_threadsafe",
                       side_effect=lambda coro, _loop: loop.run_until_complete(coro)):

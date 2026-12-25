@@ -27,7 +27,7 @@ import os
 import time
 import uuid
 from dataclasses import dataclass, field
-from typing import Any, Optional
+from typing import Any
 
 import card_ui
 
@@ -51,7 +51,7 @@ class PendingAsk:
     card_msg_id: str = ""
     created: float = field(default_factory=time.time)
     # 已经有人答了（卡片点选 / 打字）：防止两路同时进来答两次
-    answered: Optional[dict] = None
+    answered: dict | None = None
     answered_via: str = ""
 
 
@@ -96,7 +96,7 @@ def create(questions: list[dict], *, user_id: str, chat_id: str, profile: str) -
     return ask
 
 
-def get(ask_id: str) -> Optional[PendingAsk]:
+def get(ask_id: str) -> PendingAsk | None:
     return _PENDING.get(ask_id or "")
 
 
@@ -111,7 +111,7 @@ def _compose(labels: list[str], other: str) -> str:
     return base or other
 
 
-def answers_from_form(ask: PendingAsk, form_value: Optional[dict]) -> tuple[Optional[dict], str]:
+def answers_from_form(ask: PendingAsk, form_value: dict | None) -> tuple[dict | None, str]:
     """表单提交 → (答案, 错误提示)。每道题要么选了选项、要么「其他」里写了字。"""
     form_value = form_value if isinstance(form_value, dict) else {}
     answers: dict[str, str] = {}
@@ -139,7 +139,7 @@ def answers_from_form(ask: PendingAsk, form_value: Optional[dict]) -> tuple[Opti
     return answers, ""
 
 
-def answers_from_option(ask: PendingAsk, opt: Any) -> Optional[dict]:
+def answers_from_option(ask: PendingAsk, opt: Any) -> dict | None:
     """单题单选的一键按钮。"""
     if len(ask.questions) != 1:
         return None

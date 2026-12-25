@@ -495,7 +495,7 @@ def test_dispatch_passes_chat_id_into_agent_resolution(monkeypatch):
         lambda *a, **kw: (seen.update(kw), real(*a, **kw))[1],
     )
 
-    p, bot, target, responses = _dispatch_family(
+    _p, _bot, target, responses = _dispatch_family(
         {"profile": "spx", "chat_id": "oc_allowed", "agent": "claude", "prompt": "干活"},
         monkeypatch, bots,
     )

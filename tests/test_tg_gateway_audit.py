@@ -24,7 +24,6 @@ from bot_config import Profile
 from bot_instance import BotInstance
 from dispatcher import extract_chat_info
 
-
 # ── fixtures ────────────────────────────────────────────────
 
 def _bot(*, users=("777",), groups=("-100123", "-100999"), bot_id=42,
@@ -159,7 +158,7 @@ def test_bug_unauthorized_message_is_persisted_before_acl():
     stranger = _msg(message_id=1, chat={"id": 999, "type": "private"},
                     text="A" * 200)
     stranger["from"] = {"id": 999, "first_name": "陌生人"}
-    poller, submitted = _poller(bot, [[{"update_id": 1, "message": stranger}]])
+    poller, _submitted = _poller(bot, [[{"update_id": 1, "message": stranger}]])
     poller.poll_once()
 
     assert list(bot.feishu.buffer._threads.keys()) == [], (
@@ -403,8 +402,8 @@ def test_bug_anonymous_admin_message_is_silently_dropped():
     anon = _msg(text="@spx_bot 帮我看下这个")
     anon.pop("from")
     anon["sender_chat"] = {"id": -100123, "type": "supergroup", "title": "群"}
-    import io
     import contextlib
+    import io
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):
         ev = gw.build_event(bot, anon)
@@ -738,6 +737,7 @@ def test_safe_every_produced_type_has_a_dispatcher_branch():
     """网关只会产出 text/image/post/audio/file 这 5 种；_extract_message_text（从
     _process_message 拆出来的按类型取正文）的 else 分支是"直接 return"，多一种就是静默丢消息。"""
     import inspect
+
     import dispatcher
 
     src = inspect.getsource(dispatcher._extract_message_text)

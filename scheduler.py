@@ -29,14 +29,14 @@ from __future__ import annotations
 
 import asyncio
 import glob
+import json
 import os
 import threading
 import time
 import traceback
-from dataclasses import dataclass
-from typing import Awaitable, Callable
-
 import uuid
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -51,6 +51,7 @@ import pending_start
 from bot_config import _EFFORT_LEVELS  # noqa: F401  （沿用旧名，测试/调试可见）
 from bot_config import normalize_effort as _normalize_effort
 from bot_config import normalize_model as _normalize_model
+
 
 # ── 后台 lock reaper：兜底清 stale lock，让链能自愈 ───────────
 # 背景：每个定时 task prompt STEP 0 里都有 `mkdir $LOCK` 的并发互斥。正常路径下
@@ -179,7 +180,7 @@ class ScheduledTask:
         return parts[0] if parts else ""
 
     @classmethod
-    def from_dict(cls, raw: dict, base_dir: str) -> "ScheduledTask":
+    def from_dict(cls, raw: dict, base_dir: str) -> ScheduledTask:
         # prompt 与 prompt_file 二选一
         prompt_inline = raw.get("prompt")
         prompt_file = raw.get("prompt_file")
@@ -193,7 +194,7 @@ class ScheduledTask:
             path = prompt_file if os.path.isabs(prompt_file) else os.path.join(base_dir, prompt_file)
             if not os.path.exists(path):
                 raise FileNotFoundError(f"task {raw.get('name')!r}: prompt_file 不存在 {path!r}")
-            with open(path, "r", encoding="utf-8") as f:
+            with open(path, encoding="utf-8") as f:
                 prompt_text = f.read()
         else:
             prompt_text = str(prompt_inline)
@@ -224,7 +225,7 @@ class ScheduledTask:
 def _load_tasks(path: str) -> list[ScheduledTask]:
     if not os.path.exists(path):
         return []
-    with open(path, "r", encoding="utf-8") as f:
+    with open(path, encoding="utf-8") as f:
         text = f.read()
     # 支持在 yaml 里写 ${SPX_DISPATCH_CHAT_ID} 这类引用，避免把 chat_id 直接落到代码库
     text = os.path.expandvars(text)
@@ -278,11 +279,11 @@ def _once_state_path() -> str:
 def _once_load() -> dict[str, dict]:
     try:
         with open(_once_state_path(), encoding="utf-8") as f:
-            data = _json.load(f)
+            data = json.load(f)
         return data if isinstance(data, dict) else {}
     except FileNotFoundError:
         return {}
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         print(f"[scheduler/once] ⚠️ 读取状态失败: {type(e).__name__}: {e}", flush=True)
         return {}
 
@@ -293,13 +294,13 @@ def _once_save(data: dict[str, dict]) -> None:
         os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
         tmp = f"{path}.tmp"
         with open(tmp, "w", encoding="utf-8") as f:
-            _json.dump(data, f, ensure_ascii=False, indent=1)
+            json.dump(data, f, ensure_ascii=False, indent=1)
         os.replace(tmp, path)
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         print(f"[scheduler/once] ⚠️ 保存状态失败: {type(e).__name__}: {e}", flush=True)
 
 
-def _once_plan(tasks: list["ScheduledTask"], now: datetime | None = None) -> tuple[dict[str, str], set[str]]:
+def _once_plan(tasks: list[ScheduledTask], now: datetime | None = None) -> tuple[dict[str, str], set[str]]:
     """对齐 once 任务的落盘状态。返回 (错过的: 任务名 -> 原定时刻, 认领过却没收尾的任务名)。
 
     状态里没有的任务（新建的）和 cron 被改过的任务，从现在起算下一次；yaml 里已经
@@ -317,7 +318,7 @@ def _once_plan(tasks: list["ScheduledTask"], now: datetime | None = None) -> tup
             if not isinstance(rec, dict) or rec.get("cron") != t.cron or rec.get("tz") != t.timezone:
                 try:
                     due = CronTrigger.from_crontab(t.cron, timezone=t.timezone).get_next_fire_time(None, now)
-                except Exception:  # noqa: BLE001 —— cron 非法：注册那一步会报
+                except Exception:
                     continue
                 rec = {"cron": t.cron, "tz": t.timezone,
                        "due": due.isoformat() if due else "", "attempts": 0}
@@ -368,14 +369,14 @@ def _once_attempts(name: str) -> int:
     return int(rec.get("attempts") or 0) if isinstance(rec, dict) else _ONCE_MAX_ATTEMPTS
 
 
-def _once_remove(task: "ScheduledTask", why: str) -> bool:
+def _once_remove(task: ScheduledTask, why: str) -> bool:
     """把跑过的一次性任务从 yaml 里删掉（走 cron_store.cancel：留档 + 重载）。"""
     import cron_store
     try:
         with _YAML_LOCK:
             res = cron_store.cancel(task.name, chat_id=task.chat_id, reload_fn=reload_tasks,
                                     path=_STATE.get("config_path") or None)
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         res = {"ok": False, "error": f"{type(e).__name__}: {e}"}
     if res.get("ok"):
         print(f"[scheduler/once] 🧹 {task.name}「{task.topic_title}」{why}，条目已删"
@@ -387,7 +388,7 @@ def _once_remove(task: "ScheduledTask", why: str) -> bool:
     return False
 
 
-def _arm_once_job(task: "ScheduledTask", bot, run_date: datetime, *, late_from: str = "",
+def _arm_once_job(task: ScheduledTask, bot, run_date: datetime, *, late_from: str = "",
                   late_due: str = "") -> None:
     """排一发补跑 / 重试（DateTrigger）。同一条任务只留最新的一发。
 
@@ -405,7 +406,7 @@ def _arm_once_job(task: "ScheduledTask", bot, run_date: datetime, *, late_from: 
     )
 
 
-def _once_after_load(tasks: list["ScheduledTask"], bots: dict,
+def _once_after_load(tasks: list[ScheduledTask], bots: dict,
                      missed: dict[str, str], spent: set[str]) -> None:
     """任务注册完之后：错过的排补跑，认领过却没收尾的把条目收掉。"""
     sched = _STATE["scheduler"]
@@ -430,7 +431,7 @@ def _once_after_load(tasks: list["ScheduledTask"], bots: dict,
             )
 
 
-async def _once_failed(task: "ScheduledTask", bot, *, anchor: str, err: str) -> None:
+async def _once_failed(task: ScheduledTask, bot, *, anchor: str, err: str) -> None:
     """一次性任务这一发没成之后怎么办：话题没开出来就重试，开出来了就在话题里说明。
 
     话题开出来的那一刻条目已经删了（见 _make_async_fire），这里不用再删。"""
@@ -442,7 +443,7 @@ async def _once_failed(task: "ScheduledTask", bot, *, anchor: str, err: str) -> 
                 f"⚠️ 这条一次性定时任务没能跑起来或中途出错（{err}）。任务已收掉，不会再自动跑；"
                 "需要的话让 AI 重新排一次。",
             )
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             print(f"[scheduler/once] ⚠️ {task.name} 失败说明没发出去: {type(e).__name__}: {e}", flush=True)
         return
     attempts = _once_attempts(task.name)
@@ -486,11 +487,11 @@ def _due_grace_sec() -> float:
 def _due_load() -> dict[str, dict]:
     try:
         with open(_due_state_path(), encoding="utf-8") as f:
-            data = _json.load(f)
+            data = json.load(f)
         return data if isinstance(data, dict) else {}
     except FileNotFoundError:
         return {}
-    except Exception as e:  # noqa: BLE001 —— 读坏了就当没有：全部从现在起算，不会误补
+    except Exception as e:
         print(f"[scheduler/late] ⚠️ 读取状态失败: {type(e).__name__}: {e}", flush=True)
         return {}
 
@@ -501,24 +502,24 @@ def _due_save(data: dict[str, dict]) -> None:
         os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
         tmp = f"{path}.tmp"
         with open(tmp, "w", encoding="utf-8") as f:
-            _json.dump(data, f, ensure_ascii=False, indent=1)
+            json.dump(data, f, ensure_ascii=False, indent=1)
         os.replace(tmp, path)
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         print(f"[scheduler/late] ⚠️ 保存状态失败: {type(e).__name__}: {e}", flush=True)
 
 
-def _next_due(task: "ScheduledTask", after: datetime) -> str:
+def _next_due(task: ScheduledTask, after: datetime) -> str:
     """after 之后（不含 after 那一刻）下一次该跑的时刻；cron 非法或再也不跑 → 空串。"""
     try:
         trig = CronTrigger.from_crontab(task.cron, timezone=task.timezone)
         # 往后挪一秒：now 正好踩在触发时刻上时，「下一次」不能还是这一次
         nxt = trig.get_next_fire_time(None, after + timedelta(seconds=1))
-    except Exception:  # noqa: BLE001
+    except Exception:
         return ""
     return nxt.isoformat() if nxt else ""
 
 
-def _due_plan(tasks: list["ScheduledTask"], now: datetime | None = None) -> dict[str, tuple[str, str]]:
+def _due_plan(tasks: list[ScheduledTask], now: datetime | None = None) -> dict[str, tuple[str, str]]:
     """对齐重复任务的「下一次该跑的时刻」。
 
     返回 错过且还在补跑窗口内的：任务名 -> (状态里记的那个时刻, 给人看的原定时刻)。
@@ -561,7 +562,7 @@ def _due_plan(tasks: list["ScheduledTask"], now: datetime | None = None) -> dict
     return missed
 
 
-def _due_claim(task: "ScheduledTask", expect: str = "", now: datetime | None = None) -> bool:
+def _due_claim(task: ScheduledTask, expect: str = "", now: datetime | None = None) -> bool:
     """这一轮开跑前，把「下一次该跑的时刻」往后推一格。
 
     expect 为空：到点的正常触发，总能跑。
@@ -577,7 +578,7 @@ def _due_claim(task: "ScheduledTask", expect: str = "", now: datetime | None = N
     return True
 
 
-def _due_after_load(tasks: list["ScheduledTask"], bots: dict,
+def _due_after_load(tasks: list[ScheduledTask], bots: dict,
                     missed: dict[str, tuple[str, str]]) -> None:
     """任务注册完之后，给错过的那一轮排补跑。"""
     if _STATE["scheduler"] is None or not missed:
@@ -614,7 +615,6 @@ async def fire_task_now(name: str) -> None:
 # 一次性唤醒以前只活在内存 BackgroundScheduler 里：/restart 一次，所有排队中的
 # wake 静默蒸发（等 CI 的那条话题永远醒不来，也没人通知）。这里把每条 pending
 # wake 写进 data/pending_wakes.json，启动时重装；重启期间错过时间的立即补跑。
-import json as _json
 
 _WAKE_STORE_LOCK = threading.Lock()
 
@@ -630,11 +630,11 @@ def _load_pending_wakes() -> dict[str, dict]:
     path = _wake_store_path()
     try:
         with open(path, encoding="utf-8") as f:
-            data = _json.load(f)
+            data = json.load(f)
         return data if isinstance(data, dict) else {}
     except FileNotFoundError:
         return {}
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         print(f"[scheduler/wake] ⚠️ 读取 {path} 失败: {type(e).__name__}: {e}", flush=True)
         return {}
 
@@ -644,7 +644,7 @@ def _save_pending_wakes(data: dict[str, dict]) -> None:
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
     tmp = f"{path}.tmp"
     with open(tmp, "w", encoding="utf-8") as f:
-        _json.dump(data, f, ensure_ascii=False, indent=1)
+        json.dump(data, f, ensure_ascii=False, indent=1)
     os.replace(tmp, path)
 
 
@@ -654,7 +654,7 @@ def _persist_wake(rec: dict) -> None:
         data[rec["job_id"]] = rec
         try:
             _save_pending_wakes(data)
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             print(f"[scheduler/wake] ⚠️ 落盘 {rec['job_id']} 失败: {type(e).__name__}: {e}", flush=True)
 
 
@@ -665,7 +665,7 @@ def _unpersist_wake(job_id: str) -> None:
             data.pop(job_id, None)
             try:
                 _save_pending_wakes(data)
-            except Exception as e:  # noqa: BLE001
+            except Exception as e:
                 print(f"[scheduler/wake] ⚠️ 清理落盘 {job_id} 失败: {type(e).__name__}: {e}", flush=True)
 
 
@@ -893,7 +893,7 @@ def restore_pending_wakes() -> tuple[int, int]:
         try:
             _arm_wake(bot, rec, run_date, persist=bool(rec.get("late_from")))
             restored += 1
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             print(f"[scheduler/wake] ⚠️ 恢复 {job_id} 失败: {type(e).__name__}: {e}", flush=True)
             dropped.append(job_id)
     if dropped:
@@ -903,7 +903,7 @@ def restore_pending_wakes() -> tuple[int, int]:
                 data.pop(job_id, None)
             try:
                 _save_pending_wakes(data)
-            except Exception:  # noqa: BLE001
+            except Exception:
                 pass
     print(
         f"[scheduler/wake] 重启恢复 {restored} 个待触发唤醒（{late} 个已过期，5s 后补跑；丢弃 {len(dropped)} 个无效记录）",
@@ -934,7 +934,7 @@ def restore_pending_resumes() -> tuple[int, int]:
 
     try:
         recs = resume_store.load_all()
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         print(f"[scheduler/resume] ⚠️ 读取续跑记录失败: {type(e).__name__}: {e}", flush=True)
         return (0, 0)
     if not recs:
@@ -988,7 +988,7 @@ def restore_pending_resumes() -> tuple[int, int]:
                 id=job_id, name=job_id,
                 misfire_grace_time=None, coalesce=True, max_instances=1,
             )
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             print(f"[scheduler/resume] ⚠️ 排 {key[:40]} 失败: {type(e).__name__}: {e}", flush=True)
             skipped += 1
             continue
@@ -1009,7 +1009,7 @@ def _submit_resume_notice(bot, bot_loop, rec: dict, why: str) -> None:
     try:
         from dispatcher import notify_resume_skipped
         asyncio.run_coroutine_threadsafe(notify_resume_skipped(bot, rec, why), bot_loop)
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         print(f"[scheduler/resume] ⚠️ 跳过提示发送失败: {type(e).__name__}: {e}", flush=True)
 
 
@@ -1044,7 +1044,7 @@ def _make_resume_fire(bot, bot_loop, rec: dict, job_id: str):
                 )
                 if ok:
                     return
-            except Exception as e:  # noqa: BLE001
+            except Exception as e:
                 print(f"[scheduler/resume] ⚠️ {job_id} 直投异常 {type(e).__name__}: {e}", flush=True)
             if not (is_group and spawn_fn):
                 print(f"[scheduler/resume] ❌ {job_id} 续跑未成功且无法回退 spawn", flush=True)
@@ -1053,13 +1053,13 @@ def _make_resume_fire(bot, bot_loop, rec: dict, job_id: str):
             try:
                 await spawn_fn(bot, user_id=user_id, chat_id_raw=raw_chat_id,
                                thread_id=thread_id, anchor_message_id=anchor, prompt=prompt)
-            except Exception as e:  # noqa: BLE001
+            except Exception as e:
                 print(f"[scheduler/resume] ❌ {job_id} 回退 spawn 也失败: {type(e).__name__}: {e}", flush=True)
 
         try:
             asyncio.run_coroutine_threadsafe(_do(), bot_loop)
             print(f"[scheduler/resume] 🔔 fire {job_id} → chat={chat_id[:24]}", flush=True)
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             print(f"[scheduler/resume] ❌ {job_id} submit 失败: {type(e).__name__}: {e}", flush=True)
         finally:
             _JOB_CHAT_SCOPE.pop(job_id, None)
@@ -1157,12 +1157,12 @@ def schedule_wake(
     async def _announce():
         try:
             await bot.feishu.reply_text(anchor, announce)
-        except Exception as e:  # noqa: BLE001 — best-effort 公告，绝不因发送失败影响唤醒
+        except Exception as e:
             print(f"[scheduler/wake] ⚠️ {job_id} 唤醒公告发送失败: {type(e).__name__}: {e}", flush=True)
 
     try:
         asyncio.run_coroutine_threadsafe(_announce(), bot_loop)
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         print(f"[scheduler/wake] ⚠️ {job_id} 唤醒公告提交失败: {type(e).__name__}: {e}", flush=True)
 
     return {"ok": True, "fire_at_local": fire_local, "job_id": job_id}
@@ -1250,7 +1250,7 @@ def schedule_cron(
         "timezone": timezone,
         "chat_id": chat_id,
         "user_id": user,
-        "topic_title": (title.strip() or f"⏰ 定时任务")[:60],
+        "topic_title": (title.strip() or "⏰ 定时任务")[:60],
         "topic_body": ("🧵 一次性定时任务（agent 创建，跑完自动删除）" if once
                        else "🧵 定时任务（agent 创建）"),
         "prompt_file": rel_prompt,
@@ -1268,7 +1268,7 @@ def schedule_cron(
         with _YAML_LOCK:
             existing = ""
             if os.path.exists(config_path):
-                with open(config_path, "r", encoding="utf-8") as f:
+                with open(config_path, encoding="utf-8") as f:
                     existing = f.read()
             sep = "" if (not existing or existing.endswith("\n")) else "\n"
             with open(config_path, "w", encoding="utf-8") as f:
@@ -1391,7 +1391,7 @@ def _reload_tasks_locked(sched, config_path, bots, bot_loop, spawn_fn) -> dict:
     try:
         _once_after_load(new_tasks, bots, missed, spent)
         _due_after_load(new_tasks, bots, due_missed)
-    except Exception as e:  # noqa: BLE001 —— 补跑排不上不该让整次重载失败
+    except Exception as e:
         print(f"[scheduler/once] ⚠️ 重载后处理失败: {type(e).__name__}: {e}", flush=True)
     return {"ok": True, "removed": removed, "added": added, "errors": errors}
 
@@ -1471,7 +1471,7 @@ def start_scheduler(
     try:
         _once_after_load(tasks, bots, missed, spent)
         _due_after_load(tasks, bots, due_missed)
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         print(f"[scheduler/once] ⚠️ 启动后处理失败: {type(e).__name__}: {e}", flush=True)
 
     # 60s 一次的 wake-nudger：强制 scheduler 重算 next_run_time。
@@ -1496,13 +1496,13 @@ def start_scheduler(
     # 重装上次进程留下的 pending wake（/restart 不再吞掉排队中的 wake_me_in）
     try:
         restore_pending_wakes()
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         print(f"[scheduler/wake] ⚠️ 恢复落盘唤醒失败: {type(e).__name__}: {e}", flush=True)
 
     # 重投上个进程没跑完的 run（/restart / 崩溃 / 机器重启后自动接着跑，不用人再发一遍）
     try:
         restore_pending_resumes()
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         print(f"[scheduler/resume] ⚠️ 恢复续跑失败: {type(e).__name__}: {e}", flush=True)
 
     print(
@@ -1565,7 +1565,7 @@ def _make_async_fire(task: ScheduledTask, bot, spawn_fn: SpawnFn, *, late_from: 
                 # 结束才返回（长任务一小时以上），中途热重启的话这个协程就没了。
                 try:
                     await asyncio.to_thread(_once_remove, task, "已触发")
-                except Exception as e:  # noqa: BLE001 —— 删不掉不耽误开跑（认领标记挡着，不会再跑）
+                except Exception as e:
                     print(f"{tag} ⚠️ 一次性任务删条目异常: {type(e).__name__}: {e}", flush=True)
 
             prompt = task.prompt
@@ -1596,7 +1596,7 @@ def _make_async_fire(task: ScheduledTask, bot, spawn_fn: SpawnFn, *, late_from: 
         if once and err:
             try:
                 await _once_failed(task, bot, anchor=anchor_msg_id, err=err)
-            except Exception as e:  # noqa: BLE001 —— 收尾出错不能影响别的任务
+            except Exception as e:
                 print(f"{tag} ⚠️ 一次性任务收尾异常: {type(e).__name__}: {e}", flush=True)
 
     return _fire

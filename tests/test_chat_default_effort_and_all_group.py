@@ -157,7 +157,7 @@ def test_follow_global_removes_group_setting(env):
     assert f"MAIN_CHAT_MODEL_{GROUP}" not in os.environ
     cur = asyncio.run(bot.store.get_current(ADMIN, TOPIC))
     assert cur.model == "opus[1m]" and cur.effort is None
-    assert [b["text"] for b in _rows(out)[0]][0] == "● 跟随全局"
+    assert next(b["text"] for b in _rows(out)[0]) == "● 跟随全局"
 
 
 def test_group_change_refused_for_non_admin(env):

@@ -9,9 +9,9 @@ import asyncio
 import os
 import sys
 import time
+from unittest import mock
 
 import pytest
-from unittest import mock
 
 os.environ.setdefault("FEISHU_APP_ID", "test-app-id")
 os.environ.setdefault("FEISHU_APP_SECRET", "test-app-secret")

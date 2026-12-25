@@ -1,10 +1,9 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import os
 from pathlib import Path
-from typing import Optional
+
 from log_util import log
 
 # playwright 只在浏览器路径用得到，且默认关闭（browser_listener=false）。
@@ -31,7 +30,7 @@ class SessionManager:
         # 直接访问租户主页，由官方前端自动引导至带完整 context 的扫码登录页
         login_url = f"https://c8ytzah4el.sg.{self.domain}/messenger"
         log(TAG, "session", "info", f"启动浏览器进行登录引导: {login_url}")
-        
+
         async with async_playwright() as p:
             browser = await p.chromium.launch(
                 headless=headless,
@@ -41,7 +40,7 @@ class SessionManager:
                 user_agent="Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
             )
             page = await context.new_page()
-            
+
             await page.goto(login_url)
             log(TAG, "session", "info", "请在弹出的浏览器窗口中扫码登录...")
 
@@ -80,7 +79,7 @@ class SessionManager:
         """基于持久化的 session 状态创建已认证的 BrowserContext"""
         if not self.has_session():
             raise FileNotFoundError(f"未找到登录会话文件: {self.state_file}，请先执行登录")
-        
+
         browser = await playwright_instance.chromium.launch(
             headless=headless,
             args=[

@@ -23,7 +23,7 @@ class _Store:
         out = []
         for uid, ud in self._data.items():
             summ = ud.get("summaries", {})
-            for k, v in ud.items():
+            for _k, v in ud.items():
                 if isinstance(v, dict) and "history" in v:
                     for h in v["history"]:
                         if not summ.get(h["session_id"]):
@@ -87,6 +87,7 @@ def test_no_token_only_marks_missing_without_hitting_api(monkeypatch):
 def test_get_api_token_reads_keychain_via_account_switcher(monkeypatch):
     """keychain 回落必须走带 -a 的 _read_keychain_blob（否则命中死条目拿到过期 token）。"""
     import json
+
     import account_switcher
 
     monkeypatch.setattr(session_store.os.path, "isfile", lambda p: False)  # 没有 credentials 文件

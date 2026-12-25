@@ -14,15 +14,14 @@ from __future__ import annotations
 
 import asyncio
 import os
-from typing import Iterable, Optional
-
-from log_util import log
+from collections.abc import Iterable
 
 from external_watcher.config import ExternalWatcherConfig, GroupConfig
 from external_watcher.dispatcher_bridge import ExternalSendBlocked, handle_external_message
 from external_watcher.lark_user_api import LarkCliError, LarkUserApi
 from external_watcher.session_manager import SessionManager
 from external_watcher.state import WatcherState
+from log_util import log
 
 TAG = "ext-web"
 
@@ -38,7 +37,7 @@ def flatten_thread_messages(roots: Iterable[dict]) -> list[dict]:
     flat: list[dict] = []
     seen: set[str] = set()
 
-    def _add(m: dict, parent: Optional[dict] = None) -> None:
+    def _add(m: dict, parent: dict | None = None) -> None:
         mid = str((m or {}).get("message_id") or "")
         if not mid or mid in seen:
             return
@@ -98,8 +97,8 @@ class ExternalWebWatcher:
         self.owner_open_id = self.config.owner_open_id
         self.owner_name = self.config.owner_name
         self.running = False
-        self._task: Optional[asyncio.Task] = None
-        self._browser_task: Optional[asyncio.Task] = None
+        self._task: asyncio.Task | None = None
+        self._browser_task: asyncio.Task | None = None
         self._inflight: set[asyncio.Task] = set()
         # 发送被 Lark 永久拒绝（230027）的群。进程内熔断，不落盘——
         # 后台开了外部共享 / 换了方案之后，重启一次就恢复。
@@ -107,7 +106,7 @@ class ExternalWebWatcher:
         self._thread_locks: dict[str, asyncio.Lock] = {}
         # 在 start() 里建：__init__ 是在主线程跑的，而循环活在 bot_loop 上，
         # 同步原语一律留到进了目标事件循环再创建。
-        self._sem: Optional[asyncio.Semaphore] = None
+        self._sem: asyncio.Semaphore | None = None
 
     # ── 生命周期 ─────────────────────────────────────────────
     async def start(self) -> None:
@@ -263,18 +262,17 @@ class ExternalWebWatcher:
     async def _run_one(self, group: GroupConfig, msg: dict) -> None:
         try:
             assert self._sem is not None  # start() 里已建
-            async with self._sem:
-                async with self._lock_for(msg):
-                    await handle_external_message(
-                        cfg=self.config,
-                        group=group,
-                        api=self.api,
-                        state=self.state,
-                        msg=msg,
-                        owner_open_id=self.owner_open_id,
-                        owner_name=self.owner_name,
-                        download_dir=os.path.expanduser(self.config.download_dir),
-                    )
+            async with self._sem, self._lock_for(msg):
+                await handle_external_message(
+                    cfg=self.config,
+                    group=group,
+                    api=self.api,
+                    state=self.state,
+                    msg=msg,
+                    owner_open_id=self.owner_open_id,
+                    owner_name=self.owner_name,
+                    download_dir=os.path.expanduser(self.config.download_dir),
+                )
         except asyncio.CancelledError:
             raise
         except ExternalSendBlocked as e:

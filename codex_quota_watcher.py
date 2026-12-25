@@ -22,14 +22,13 @@ state 持久化到 ~/.feishu-claude/codex_quota_state.json。
 
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 import threading
 import time
+from collections.abc import Callable
 from contextlib import contextmanager
-from typing import Callable, Optional
-
-import fcntl
 
 # 默认 poll 间隔：30 分钟
 DEFAULT_INTERVAL_SEC = 1800
@@ -64,7 +63,7 @@ def _load_state() -> dict:
     if not os.path.isfile(_STATE_FILE):
         return {}
     try:
-        with open(_STATE_FILE, "r", encoding="utf-8") as f:
+        with open(_STATE_FILE, encoding="utf-8") as f:
             data = json.load(f)
         return data if isinstance(data, dict) else {}
     except Exception:
@@ -83,10 +82,10 @@ def _save_state(state: dict) -> None:
 
 
 def _detect_reset(
-    prev_used: Optional[float],
+    prev_used: float | None,
     cur_used: float,
-    prev_resets: Optional[int],
-    cur_resets: Optional[int],
+    prev_resets: int | None,
+    cur_resets: int | None,
 ) -> bool:
     """判定窗口是否重置。prev 缺失（冷启动）一律不算重置。"""
     if prev_used is None:
@@ -192,7 +191,7 @@ def poll_once(send_fn: Callable[[str], None]) -> None:
 # 不用干等 30 分钟一次的 poll。推送很密，按 _OBSERVE_MIN_INTERVAL 节流。
 _PUSHED_FILE = os.path.join(_STATE_DIR, "codex_rate_limits_pushed.json")
 _OBSERVE_MIN_INTERVAL = 60.0
-_send_fn: Optional[Callable[[str], None]] = None
+_send_fn: Callable[[str], None] | None = None
 _observe_lock = threading.Lock()
 _last_observed = 0.0
 

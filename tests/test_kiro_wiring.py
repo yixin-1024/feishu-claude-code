@@ -194,7 +194,7 @@ def test_footer_shows_tokens_window_and_credits():
     usage = {"_context_ratio": 0.0888, "_context_window": 1_000_000, "_context_tokens": 88800,
              "_turn_credits": 0.0387}
     footer = _format_usage_footer(usage, "auto")
-    assert footer.startswith("— 📊 上下文 88.8k / 1M") or footer.startswith("— 📊 上下文 88.8k / 1000k")
+    assert footer.startswith(("— 📊 上下文 88.8k / 1M", "— 📊 上下文 88.8k / 1000k"))
     assert "本轮 0.04 credits" in footer
 
 

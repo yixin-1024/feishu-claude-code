@@ -30,9 +30,8 @@ import struct
 import subprocess as sp
 import sys
 import termios
-import time
 import uuid
-from typing import Callable, Optional
+from collections.abc import Callable
 
 from bot_config import (
     CLAUDE_CLI,
@@ -41,6 +40,7 @@ from bot_config import (
     PERMISSION_MODE,
     resolve_claude_wall_clock_limit,
 )
+from passthrough import is_builtin_passthrough as _is_builtin_passthrough
 
 CLAUDE_PROJECTS_DIR = os.path.expanduser("~/.claude/projects")
 CLAUDE_CONFIG_PATH = os.path.expanduser("~/.claude.json")
@@ -146,7 +146,7 @@ def _snapshot_session_files(project_dir: str) -> dict[str, tuple[str, int]]:
     return out
 
 
-def _jsonl_birth_time(path: str) -> Optional[float]:
+def _jsonl_birth_time(path: str) -> float | None:
     """文件创建时间（macOS st_birthtime；Linux 没有则回退到 st_ctime）。"""
     try:
         st = os.stat(path)
@@ -155,14 +155,14 @@ def _jsonl_birth_time(path: str) -> Optional[float]:
     return getattr(st, "st_birthtime", st.st_ctime)
 
 
-def _jsonl_first_user_content(path: str, max_lines: int = 16) -> Optional[str]:
+def _jsonl_first_user_content(path: str, max_lines: int = 16) -> str | None:
     """读 jsonl 前若干行，返回第一条"真正用户消息"的 content 文本。
     跳过 tool_result 这类 user 事件——那是工具回写不是用户输入。
     返回 None 表示前 max_lines 行里还没出现真正的用户消息（不一定不是自己的，
     等下次 poll 再试）。OSError / JSON 错误一律吞掉——文件可能正在写。
     """
     try:
-        with open(path, "r", encoding="utf-8", errors="replace") as f:
+        with open(path, encoding="utf-8", errors="replace") as f:
             for _ in range(max_lines):
                 line = f.readline()
                 if not line:
@@ -217,7 +217,7 @@ def _jsonl_has_real_user_event(path: str, max_lines: int = 40) -> bool:
     "输入没到位"一路重发到超时。只排除 isMeta（resume 收尾注入）和纯 tool_result。
     """
     try:
-        with open(path, "r", encoding="utf-8", errors="replace") as f:
+        with open(path, encoding="utf-8", errors="replace") as f:
             for _ in range(max_lines):
                 line = f.readline()
                 if not line:
@@ -262,7 +262,7 @@ def _normalize_for_match(s: str) -> str:
     return _WHITESPACE_RUN.sub(" ", s).strip()
 
 
-def _expected_match_prefix(message: str) -> Optional[str]:
+def _expected_match_prefix(message: str) -> str | None:
     """从用户消息里挑一段稳定的前缀做 jsonl 匹配 key。
     太短或全空白时返回 None——并发 race 概率极低，没法匹配就走单候选默认接受路径。
     """
@@ -290,9 +290,9 @@ def _expected_match_prefix(message: str) -> Optional[str]:
 # optimize 的内容）。修复：content==None 一律 return None，等 PTY 把 user 行落出来再判。
 def _jsonl_owns_message(
     path: str,
-    expected_prefix: Optional[str],
+    expected_prefix: str | None,
     only_candidate: bool,
-) -> Optional[bool]:
+) -> bool | None:
     content = _jsonl_first_user_content(path)
     if expected_prefix is None:
         # 短消息无 prefix 可匹配——单候选放行，多候选无法分辨保守等。
@@ -307,11 +307,11 @@ def _jsonl_owns_message(
 
 def _jsonl_owns_message_since(
     path: str,
-    expected_prefix: Optional[str],
+    expected_prefix: str | None,
     start_offset: int,
     *,
     max_lines: int = 120,
-) -> Optional[bool]:
+) -> bool | None:
     """Whether JSONL content appended after start_offset belongs to this prompt.
 
     Used when fresh sessions let Claude choose the session id. For normal text we
@@ -366,9 +366,7 @@ def _jsonl_owns_message_since(
                     continue
                 if expected_prefix is None:
                     return True
-                if text and expected_prefix in _normalize_for_match(text):
-                    return True
-                return False
+                return bool(text and expected_prefix in _normalize_for_match(text))
     except OSError:
         return None
     return None
@@ -377,8 +375,8 @@ def _jsonl_owns_message_since(
 def _find_matching_session_jsonl(
     project_dir: str,
     before_files: dict[str, tuple[str, int]],
-    expected_prefix: Optional[str],
-) -> Optional[tuple[str, str, int]]:
+    expected_prefix: str | None,
+) -> tuple[str, str, int] | None:
     """Find the actual JSONL produced by a fresh interactive Claude run.
 
     Claude Code versions can change how strictly interactive mode honors
@@ -469,7 +467,7 @@ def _has_children(pid: int) -> bool:
         return sp.run(
             ["pgrep", "-P", str(pid)],
             capture_output=True,
-            timeout=5,
+            timeout=5, check=False,
         ).returncode == 0
     except Exception:
         return False
@@ -484,7 +482,7 @@ def _get_proc_cpu_seconds(pid: int) -> float:
     try:
         result = sp.run(
             ["ps", "-o", "time=", "-p", str(pid)],
-            capture_output=True, text=True, timeout=2,
+            capture_output=True, text=True, timeout=2, check=False,
         )
         if result.returncode != 0:
             return -1.0
@@ -566,8 +564,8 @@ def _set_fd_nonblocking(fd: int):
 async def _drain_pty(
     master_fd: int,
     tail_buffer: bytearray,
-    ready_event: Optional[asyncio.Event] = None,
-    bytes_counter: Optional[list] = None,
+    ready_event: asyncio.Event | None = None,
+    bytes_counter: list | None = None,
 ):
     """非阻塞 drain PTY 输出 + 可选的"第一个字节到达"信号。
 
@@ -627,7 +625,7 @@ async def _drain_pty(
             pass
 
 
-def _scan_tail_for_warning(tail: bytes) -> Optional[str]:
+def _scan_tail_for_warning(tail: bytes) -> str | None:
     """从 PTY tail buffer 里找出当下最显眼的 API 异常字面。
 
     只匹配字面 token：claude TUI 的 ANSI 染色不会插在 `rate_limit_error` 中间。
@@ -647,7 +645,7 @@ async def _wait_for_ready(ready_event: asyncio.Event, timeout: float) -> bool:
     try:
         await asyncio.wait_for(ready_event.wait(), timeout=timeout)
         return True
-    except asyncio.TimeoutError:
+    except TimeoutError:
         return False
 
 
@@ -655,11 +653,6 @@ async def _wait_for_ready(ready_event: asyncio.Event, timeout: float) -> bool:
 # 成普通文本，避免误触发 claude 内置（用户的"/pwd"通常是想让模型执行 pwd）。
 # 定义抽到零依赖的 passthrough 模块，让 dispatcher（不能 import 带 termios 的本
 # 文件）也能共享同一份白名单——话题群注入上下文前要先识别这类控制命令。
-from passthrough import (  # noqa: E402
-    CLAUDE_BUILTIN_PASSTHROUGH as _CLAUDE_BUILTIN_PASSTHROUGH,
-    is_builtin_passthrough as _is_builtin_passthrough,
-)
-
 
 def _escape_for_pty(message: str) -> str:
     """把消息处理成 PTY 安全的格式，避免 Claude Code 把它当成内置控制操作。
@@ -820,21 +813,21 @@ async def _clear_and_resend_user_input(
 
 # ────────────────── 主入口 ──────────────────
 
-async def run_claude(
+async def run_claude(  # noqa: C901
     message: str,
-    session_id: Optional[str] = None,
-    model: Optional[str] = None,
-    cwd: Optional[str] = None,
-    permission_mode: Optional[str] = None,
-    on_text_chunk: Optional[Callable[[str], None]] = None,
-    on_tool_use: Optional[Callable[[str, dict], None]] = None,
-    on_process_start: Optional[Callable[[asyncio.subprocess.Process], None]] = None,
-    on_usage: Optional[Callable[[dict], None]] = None,
-    on_status: Optional[Callable[[str, str], None]] = None,
-    append_system_prompt: Optional[str] = None,
-    extra_env: Optional[dict] = None,
-    effort: Optional[str] = None,
-) -> tuple[str, Optional[str], bool]:
+    session_id: str | None = None,
+    model: str | None = None,
+    cwd: str | None = None,
+    permission_mode: str | None = None,
+    on_text_chunk: Callable[[str], None] | None = None,
+    on_tool_use: Callable[[str, dict], None] | None = None,
+    on_process_start: Callable[[asyncio.subprocess.Process], None] | None = None,
+    on_usage: Callable[[dict], None] | None = None,
+    on_status: Callable[[str, str], None] | None = None,
+    append_system_prompt: str | None = None,
+    extra_env: dict | None = None,
+    effort: str | None = None,
+) -> tuple[str, str | None, bool]:
     """drop-in 替代 claude_runner.run_claude。内部走 PTY + tail JSONL。
 
     extra_env: 注入 spawn 子进程的额外环境变量（覆盖 os.environ），用于把某个
@@ -848,7 +841,7 @@ async def run_claude(
     # 否则会把 claude-opus-4-x 这种 Anthropic 模型名发去 deepseek 端点导致 404。
     effective_model = (extra_env or {}).get("ANTHROPIC_MODEL") or model
 
-    async def _run_once(active_session_id: Optional[str]):
+    async def _run_once(active_session_id: str | None):  # noqa: C901
         run_cwd = cwd or os.path.expanduser("~")
         # 关键：预先把 cwd 标为 trusted，否则 PTY 模式 claude 会弹对话框死等
         _ensure_cwd_trusted(run_cwd)
@@ -869,7 +862,7 @@ async def run_claude(
             active_session_id
             or (str(uuid.uuid4()) if force_fresh_session_id else None)
         )
-        jsonl_path: Optional[str] = (
+        jsonl_path: str | None = (
             os.path.join(project_dir, f"{forced_session_id}.jsonl")
             if forced_session_id
             else None
@@ -972,8 +965,8 @@ async def run_claude(
         master_fd, slave_fd = pty.openpty()
         _set_winsize(slave_fd)
 
-        proc: Optional[asyncio.subprocess.Process] = None
-        drain_task: Optional[asyncio.Task] = None
+        proc: asyncio.subprocess.Process | None = None
+        drain_task: asyncio.Task | None = None
         tail_buffer = bytearray()
         # 单调递增的累计字节数——_wait_pty_quiet 用它判 PTY 是否还在响。
         # 不能直接用 len(tail_buffer)：tail_buffer 被裁剪到 8KB 后，新数据
@@ -982,7 +975,7 @@ async def run_claude(
         full_text = ""
         new_session_id = forced_session_id
         last_usage: dict = {}
-        early_return: Optional[tuple] = None  # 设上就是非正常结束，跳过 usage 推送
+        early_return: tuple | None = None  # 设上就是非正常结束，跳过 usage 推送
 
         # 透传给 claude 内置 slash 命令（如 /compact）走的是 claude 自己的处理，
         # 大上下文压缩会发巨型 API 请求，期间 CPU/PTY/JSONL 三信号都可能长时间
@@ -1117,14 +1110,14 @@ async def run_claude(
 
             # ── 主循环：tail JSONL ───────────────────────
             if early_return is None:
-                last_stop_reason: Optional[str] = None
+                last_stop_reason: str | None = None
                 offset = start_offset
                 leftover = b""
                 last_event_time = loop.time()
                 idle_seconds = 0.0
                 announce_user_seen = False        # JSONL 出现 user 行 = 输入已被 claude 接收
                 announce_assistant_started = False
-                last_warning: Optional[str] = None  # 当前向 dispatcher 暴露的 PTY warning
+                last_warning: str | None = None  # 当前向 dispatcher 暴露的 PTY warning
                 pending_synthetic_assistant = False  # 上一条 user 是 isMeta=True → 下一条 assistant 是 resume 收尾 dummy
                 synthetic_cycle_seen = False         # 本轮是否经历过 orphan-resume 修复对话——用于事后判断要不要 fresh 重试
 
@@ -1373,7 +1366,7 @@ async def run_claude(
                 drain_task.cancel()
                 try:
                     await asyncio.wait_for(drain_task, timeout=0.5)
-                except (asyncio.TimeoutError, asyncio.CancelledError, Exception):
+                except (TimeoutError, asyncio.CancelledError, Exception):
                     pass
             if proc is not None:
                 await _ensure_terminated(proc)
@@ -1500,7 +1493,7 @@ async def _ensure_terminated(proc: asyncio.subprocess.Process):
     try:
         await asyncio.wait_for(proc.wait(), timeout=3.0)
         return
-    except asyncio.TimeoutError:
+    except TimeoutError:
         pass
     if not _signal_group(proc.pid, signal.SIGKILL):
         try:
@@ -1509,7 +1502,7 @@ async def _ensure_terminated(proc: asyncio.subprocess.Process):
             return
     try:
         await asyncio.wait_for(proc.wait(), timeout=2.0)
-    except asyncio.TimeoutError:
+    except TimeoutError:
         pass
 
 

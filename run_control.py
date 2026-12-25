@@ -2,11 +2,10 @@ import asyncio
 import os
 import signal
 import subprocess
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from typing import Awaitable, Callable, Optional
 
 from bot_config import THREAD_SHARED_SESSION
-
 
 _KILL_WAIT_TIMEOUT_SECONDS = 1.0
 
@@ -43,7 +42,7 @@ def _descendant_pids(pid) -> list[int]:
         try:
             out = subprocess.run(
                 ["pgrep", "-P", ",".join(str(p) for p in frontier)],
-                capture_output=True, text=True, timeout=3,
+                capture_output=True, text=True, timeout=3, check=False,
             ).stdout
         except Exception:
             break
@@ -141,10 +140,10 @@ class ActiveRunRegistry:
         self._runs[_key(user_id, chat_id)] = active_run
         return active_run
 
-    def get_run(self, user_id: str, chat_id: str) -> Optional[ActiveRun]:
+    def get_run(self, user_id: str, chat_id: str) -> ActiveRun | None:
         return self._runs.get(_key(user_id, chat_id))
 
-    def attach_process(self, user_id: str, chat_id: str, proc) -> Optional[ActiveRun]:
+    def attach_process(self, user_id: str, chat_id: str, proc) -> ActiveRun | None:
         active_run = self._runs.get(_key(user_id, chat_id))
         if active_run is None:
             return None
@@ -157,7 +156,7 @@ class ActiveRunRegistry:
                     pass
         return active_run
 
-    def clear_run(self, user_id: str, chat_id: str, active_run: Optional[ActiveRun] = None):
+    def clear_run(self, user_id: str, chat_id: str, active_run: ActiveRun | None = None):
         k = _key(user_id, chat_id)
         current = self._runs.get(k)
         if current is None:
@@ -176,7 +175,7 @@ async def stop_run(
     registry: ActiveRunRegistry,
     user_id: str,
     chat_id: str,
-    on_stopped: Optional[Callable[[ActiveRun], Awaitable[None] | None]] = None,
+    on_stopped: Callable[[ActiveRun], Awaitable[None] | None] | None = None,
     grace_seconds: float = 2.0,
 ) -> bool:
     active_run = registry.get_run(user_id, chat_id)
@@ -214,7 +213,7 @@ async def stop_run(
                 pass
         try:
             await asyncio.wait_for(proc.wait(), timeout=grace_seconds)
-        except asyncio.TimeoutError:
+        except TimeoutError:
             if not _kill_pgroup(proc, signal.SIGKILL):
                 try:
                     proc.kill()
@@ -227,7 +226,7 @@ async def stop_run(
                     proc.wait(),
                     timeout=max(_KILL_WAIT_TIMEOUT_SECONDS, grace_seconds),
                 )
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 pass
 
     if on_stopped is not None and not active_run.stop_announced:
@@ -271,7 +270,7 @@ class RunGate:
     def __init__(self, limit: int, max_wait: float = 0):
         self.limit = limit
         self.max_wait = max_wait      # 排队上限秒数，0 = 一直等
-        self._sem: Optional[asyncio.Semaphore] = None
+        self._sem: asyncio.Semaphore | None = None
         self.running = 0
         self.waiting = 0
 
@@ -300,8 +299,8 @@ class RunGate:
     async def acquire(
         self,
         *,
-        timeout: Optional[float] = None,
-        abort: Optional[Callable[[], bool]] = None,
+        timeout: float | None = None,
+        abort: Callable[[], bool] | None = None,
     ) -> str:
         """占一个名额。返回 "ok" / "timeout" / "aborted"。只有 "ok" 才需要 release()。
 

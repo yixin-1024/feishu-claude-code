@@ -16,8 +16,7 @@ import json
 import os
 import tempfile
 import time
-from dataclasses import dataclass, field, asdict
-from typing import Optional
+from dataclasses import asdict, dataclass
 
 from log_util import log
 
@@ -154,9 +153,9 @@ class WatcherState:
         self,
         chat_id: str,
         thread_id: str,
-        session_id: Optional[str] = None,
-        last_seen: Optional[str] = None,
-        prompt_sig: Optional[str] = None,
+        session_id: str | None = None,
+        last_seen: str | None = None,
+        prompt_sig: str | None = None,
     ) -> None:
         st = self.get_thread(chat_id, thread_id)
         if session_id is not None:

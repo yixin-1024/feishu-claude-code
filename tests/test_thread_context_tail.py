@@ -62,7 +62,7 @@ def _long_thread(n_old=292):
 
 async def test_long_thread_bare_mention_sees_messages_since_last_seen():
     fs = ThreadStub(_long_thread())
-    ctx, paths, err = await thread_context.build_thread_context(
+    ctx, _paths, err = await thread_context.build_thread_context(
         fs, "omt_x", "om_291", "om_at",
     )
     assert err is None
@@ -112,7 +112,7 @@ async def test_short_thread_unchanged():
     fs = ThreadStub(msgs)
     ctx, _paths, err = await thread_context.build_thread_context(fs, "omt_x", "om_a", "om_at")
     assert "【话题新增 · 1 条（距上次处理后）】" in ctx and "新的一条" in ctx
-    ctx, _paths, err = await thread_context.build_thread_context(fs, "omt_x", "", "om_at")
+    ctx, _paths, _err = await thread_context.build_thread_context(fs, "omt_x", "", "om_at")
     assert "【话题历史 · 3 条（按时间顺序）】" in ctx
 
 

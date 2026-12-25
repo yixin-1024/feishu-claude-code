@@ -230,7 +230,7 @@ def test_cancel_wake_prevents_firing_if_job_executed(monkeypatch):
     import dispatcher
     monkeypatch.setattr(dispatcher, "wake_thread_announced", fake_wake)
     try:
-        res = scheduler.schedule_wake(
+        scheduler.schedule_wake(
             profile="spx", chat_id="oc_x", thread_id="omt_cancel_test",
             anchor_message_id="om_anchor", user_id="ou_user", minutes=5, note="will cancel",
         )

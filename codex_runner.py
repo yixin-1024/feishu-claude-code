@@ -20,7 +20,8 @@ import shutil
 import signal
 import sys
 import time
-from typing import Any, Callable, Optional
+from collections.abc import Callable
+from typing import Any
 
 from auto_continue import CONTINUE_NUDGE, CONTINUE_SYSTEM_HINT, DONE_SENTINEL
 from workspace_isolation import codex_hook_flags, codex_process_env
@@ -61,7 +62,7 @@ _CONTINUE_SYSTEM_HINT = CONTINUE_SYSTEM_HINT
 _CONTINUE_NUDGE = CONTINUE_NUDGE
 
 
-def _auto_continue_enabled(extra_env: Optional[dict]) -> bool:
+def _auto_continue_enabled(extra_env: dict | None) -> bool:
     """全局 CODEX_AUTO_CONTINUE（默认开）；<PROFILE>_CODEX_AUTO_CONTINUE 可 per-profile 覆盖。"""
     def _truthy(v: str) -> bool:
         return (v or "").strip().lower() not in ("0", "false", "no", "off")
@@ -79,9 +80,9 @@ _VALID_EFFORTS = {"none", "minimal", "low", "medium", "high", "xhigh", "max", "u
 
 
 def _reasoning_effort(
-    extra_env: Optional[dict],
-    explicit: Optional[str] = None,
-) -> Optional[str]:
+    extra_env: dict | None,
+    explicit: str | None = None,
+) -> str | None:
     """解析 codex reasoning effort：会话显式覆盖优先，其次 profile/global env。
 
     环境默认顺序为 <PROFILE>_CODEX_REASONING_EFFORT 优先，
@@ -142,7 +143,7 @@ _APP_BUNDLE_BINS = (
 )
 
 
-def resolve_codex_bin(configured: Optional[str] = None) -> str:
+def resolve_codex_bin(configured: str | None = None) -> str:
     if configured:
         return configured
     found = shutil.which("codex")
@@ -158,7 +159,7 @@ _TRANSPORTS = ("app-server", "exec")
 DEFAULT_TRANSPORT = "app-server"
 
 
-def codex_transport(extra_env: Optional[dict] = None) -> str:
+def codex_transport(extra_env: dict | None = None) -> str:
     """<PROFILE>_CODEX_TRANSPORT 优先，其次 CODEX_TRANSPORT，默认 app-server。非法值退回默认。"""
     profile = ((extra_env or {}).get("CC_LARK_PROFILE") or "").strip().upper()
     raw = os.getenv(f"{profile}_CODEX_TRANSPORT") if profile else None
@@ -186,7 +187,7 @@ def _codex_doc_fallbacks() -> list[str]:
     return [n for n in names if isinstance(n, str) and n]
 
 
-def codex_loaded_claude_mds(cwd: Optional[str]) -> list[str]:
+def codex_loaded_claude_mds(cwd: str | None) -> list[str]:
     """codex 自己会加载的项目 CLAUDE.md（给 Claude 上下文简报去重用）。
 
     codex 从 git 根（不在仓库里就只看 cwd）一路往下到 cwd，每层取第一个存在的
@@ -217,8 +218,8 @@ def codex_loaded_claude_mds(cwd: Optional[str]) -> list[str]:
 
 
 def _sandbox_and_approval(
-    sandbox_mode: Optional[str],
-    approval_policy: Optional[str],
+    sandbox_mode: str | None,
+    approval_policy: str | None,
     dangerous_bypass_level: int,
 ) -> tuple[str, str]:
     """和 exec 参数等效的沙箱 / 审批：bypass=2 即 --dangerously-bypass-approvals-and-sandbox。"""
@@ -236,7 +237,7 @@ def _to_toml_array(values: list[str]) -> str:
     return "[" + ", ".join(_to_toml_string(v) for v in values) + "]"
 
 
-def _cc_lark_mcp_config_flags(extra_env: Optional[dict]) -> list[str]:
+def _cc_lark_mcp_config_flags(extra_env: dict | None) -> list[str]:
     """Build per-spawn Codex config overrides for the cc-lark runtime MCP server."""
     if not (extra_env or {}).get("CC_LARK_THREAD_ID"):
         return []
@@ -308,12 +309,12 @@ def _consume_exec_event(
     evt: dict[str, Any],
     messages: list[str],
     current_agent_text: str,
-) -> tuple[Optional[str], list[str], str, bool, Optional[tuple[str, dict]], Optional[dict], Optional[str]]:
-    thread_id: Optional[str] = None
+) -> tuple[str | None, list[str], str, bool, tuple[str, dict] | None, dict | None, str | None]:
+    thread_id: str | None = None
     changed = False
-    tool: Optional[tuple[str, dict]] = None
-    usage: Optional[dict] = None
-    error_msg: Optional[str] = None
+    tool: tuple[str, dict] | None = None
+    usage: dict | None = None
+    error_msg: str | None = None
     event_type = str(evt.get("type") or "").strip().lower()
 
     if event_type == "thread.started":
@@ -350,9 +351,7 @@ def _consume_exec_event(
             or _extract_text_fragment(item.get("text_delta"))
         )
         if delta:
-            if not current_agent_text:
-                current_agent_text = delta
-            elif delta.startswith(current_agent_text):
+            if not current_agent_text or delta.startswith(current_agent_text):
                 current_agent_text = delta
             elif not current_agent_text.endswith(delta):
                 current_agent_text += delta
@@ -428,7 +427,7 @@ def _normalize_usage(raw: dict[str, Any]) -> dict[str, int]:
     return usage
 
 
-def _find_codex_session_file(thread_id: Optional[str]) -> str:
+def _find_codex_session_file(thread_id: str | None) -> str:
     if not thread_id:
         return ""
     root = os.path.expanduser("~/.codex/sessions")
@@ -442,7 +441,7 @@ def _find_codex_session_file(thread_id: Optional[str]) -> str:
     return ""
 
 
-def _read_last_context_usage(thread_id: Optional[str]) -> dict[str, int]:
+def _read_last_context_usage(thread_id: str | None) -> dict[str, int]:
     """Read Codex last-turn context usage from the persisted session file."""
     fpath = _find_codex_session_file(thread_id)
     if not fpath:
@@ -469,27 +468,27 @@ def _read_last_context_usage(thread_id: Optional[str]) -> dict[str, int]:
     return {}
 
 
-async def _run_codex_once(
+async def _run_codex_once(  # noqa: C901
     message: str,
-    session_id: Optional[str] = None,
-    model: Optional[str] = None,
-    cwd: Optional[str] = None,
-    permission_mode: Optional[str] = None,
-    on_text_chunk: Optional[Callable[[str], None]] = None,
-    on_tool_use: Optional[Callable[[str, dict], None]] = None,
-    on_process_start: Optional[Callable[[asyncio.subprocess.Process], None]] = None,
-    on_usage: Optional[Callable[[dict], None]] = None,
-    on_status: Optional[Callable[[str, str], None]] = None,
-    append_system_prompt: Optional[str] = None,
-    codex_bin: Optional[str] = None,
-    sandbox_mode: Optional[str] = None,
-    approval_policy: Optional[str] = None,
+    session_id: str | None = None,
+    model: str | None = None,
+    cwd: str | None = None,
+    permission_mode: str | None = None,
+    on_text_chunk: Callable[[str], None] | None = None,
+    on_tool_use: Callable[[str, dict], None] | None = None,
+    on_process_start: Callable[[asyncio.subprocess.Process], None] | None = None,
+    on_usage: Callable[[dict], None] | None = None,
+    on_status: Callable[[str, str], None] | None = None,
+    append_system_prompt: str | None = None,
+    codex_bin: str | None = None,
+    sandbox_mode: str | None = None,
+    approval_policy: str | None = None,
     dangerous_bypass_level: int = 0,
     idle_timeout_sec: int = IDLE_TIMEOUT,
-    extra_env: Optional[dict] = None,
+    extra_env: dict | None = None,
     sentinel: str = "",
-    reasoning_effort: Optional[str] = None,
-) -> tuple[str, Optional[str], bool]:
+    reasoning_effort: str | None = None,
+) -> tuple[str, str | None, bool]:
     """跑一次 codex exec pass。返回 (final_text, thread_id, saw_sentinel)。
 
     saw_sentinel: 本轮输出里是否出现了 `sentinel`（=模型宣告整件任务已全部完成）。
@@ -550,12 +549,12 @@ async def _run_codex_once(
     await _fire_callback(on_process_start, proc)
 
     stderr_task = asyncio.create_task(proc.stderr.read() if proc.stderr else asyncio.sleep(0, result=b""))
-    thread_id: Optional[str] = None
+    thread_id: str | None = None
     messages: list[str] = []
     current_agent_text = ""
     last_emitted = ""
     stdout_lines: list[str] = []
-    codex_error: Optional[str] = None
+    codex_error: str | None = None
     idle_timeout_sec = max(0, int(idle_timeout_sec or 0))
 
     try:
@@ -565,13 +564,13 @@ async def _run_codex_once(
                     proc.stdout.readline(),
                     timeout=idle_timeout_sec or None,
                 )
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 try:
                     os.killpg(os.getpgid(proc.pid), signal.SIGTERM)
                 except Exception:
                     proc.terminate()
                 await proc.wait()
-                raise RuntimeError(f"Codex 长时间无输出（>{idle_timeout_sec}s），进程已终止。")
+                raise RuntimeError(f"Codex 长时间无输出（>{idle_timeout_sec}s），进程已终止。") from None
 
             if not raw:
                 break
@@ -640,27 +639,27 @@ async def _run_codex_once(
 
 async def run_codex(
     message: str,
-    session_id: Optional[str] = None,
-    model: Optional[str] = None,
-    cwd: Optional[str] = None,
-    permission_mode: Optional[str] = None,
-    on_text_chunk: Optional[Callable[[str], None]] = None,
-    on_tool_use: Optional[Callable[[str, dict], None]] = None,
-    on_process_start: Optional[Callable[[asyncio.subprocess.Process], None]] = None,
-    on_usage: Optional[Callable[[dict], None]] = None,
-    on_status: Optional[Callable[[str, str], None]] = None,
-    should_stop: Optional[Callable[[], bool]] = None,
-    append_system_prompt: Optional[str] = None,
-    codex_bin: Optional[str] = None,
-    sandbox_mode: Optional[str] = None,
-    approval_policy: Optional[str] = None,
+    session_id: str | None = None,
+    model: str | None = None,
+    cwd: str | None = None,
+    permission_mode: str | None = None,
+    on_text_chunk: Callable[[str], None] | None = None,
+    on_tool_use: Callable[[str, dict], None] | None = None,
+    on_process_start: Callable[[asyncio.subprocess.Process], None] | None = None,
+    on_usage: Callable[[dict], None] | None = None,
+    on_status: Callable[[str, str], None] | None = None,
+    should_stop: Callable[[], bool] | None = None,
+    append_system_prompt: str | None = None,
+    codex_bin: str | None = None,
+    sandbox_mode: str | None = None,
+    approval_policy: str | None = None,
     dangerous_bypass_level: int = 0,
     idle_timeout_sec: int = IDLE_TIMEOUT,
-    extra_env: Optional[dict] = None,
-    reasoning_effort: Optional[str] = None,
-    on_input_ready: Optional[Callable[[Any], None]] = None,
-    adopt: Optional[dict] = None,
-) -> tuple[str, Optional[str], bool]:
+    extra_env: dict | None = None,
+    reasoning_effort: str | None = None,
+    on_input_ready: Callable[[Any], None] | None = None,
+    adopt: dict | None = None,
+) -> tuple[str, str | None, bool]:
     """codex 后端入口。传输见 codex_transport()；app-server 走 _run_codex_app_server。
 
     以下是 exec 传输的续跑逻辑——默认在内部自动续跑，直到模型宣告整件任务完成或触顶。
@@ -695,15 +694,15 @@ async def run_codex(
             # 外部取消探针不应让 runner 自身崩溃；进程信号仍是第二道兜底。
             return False
 
-    common = dict(
-        model=model, reasoning_effort=reasoning_effort,
-        cwd=cwd, permission_mode=permission_mode,
-        on_text_chunk=on_text_chunk, on_tool_use=on_tool_use,
-        on_process_start=_track_start, on_usage=on_usage, on_status=on_status,
-        codex_bin=codex_bin, sandbox_mode=sandbox_mode, approval_policy=approval_policy,
-        dangerous_bypass_level=dangerous_bypass_level, idle_timeout_sec=idle_timeout_sec,
-        extra_env=extra_env,
-    )
+    common = {
+        "model": model, "reasoning_effort": reasoning_effort,
+        "cwd": cwd, "permission_mode": permission_mode,
+        "on_text_chunk": on_text_chunk, "on_tool_use": on_tool_use,
+        "on_process_start": _track_start, "on_usage": on_usage, "on_status": on_status,
+        "codex_bin": codex_bin, "sandbox_mode": sandbox_mode, "approval_policy": approval_policy,
+        "dangerous_bypass_level": dangerous_bypass_level, "idle_timeout_sec": idle_timeout_sec,
+        "extra_env": extra_env,
+    }
 
     if _stop_requested():
         return "", session_id, False
@@ -738,7 +737,7 @@ async def run_codex(
 
     started = time.monotonic()
     sess = session_id
-    thread_out: Optional[str] = None
+    thread_out: str | None = None
     final_text = ""
 
     for pass_idx in range(max_passes + 1):
@@ -789,21 +788,21 @@ def _on_rate_limits_pushed(snapshot: dict) -> None:
 async def _run_codex_app_server(
     message: str,
     *,
-    session_id: Optional[str],
-    model: Optional[str],
-    cwd: Optional[str],
+    session_id: str | None,
+    model: str | None,
+    cwd: str | None,
     on_text_chunk, on_tool_use, on_process_start, on_usage, on_status,
     on_input_ready, should_stop,
-    append_system_prompt: Optional[str],
-    codex_bin: Optional[str],
-    sandbox_mode: Optional[str],
-    approval_policy: Optional[str],
+    append_system_prompt: str | None,
+    codex_bin: str | None,
+    sandbox_mode: str | None,
+    approval_policy: str | None,
     dangerous_bypass_level: int,
     idle_timeout_sec: int,
-    extra_env: Optional[dict],
-    reasoning_effort: Optional[str],
-    adopt: Optional[dict] = None,
-) -> tuple[str, Optional[str], bool]:
+    extra_env: dict | None,
+    reasoning_effort: str | None,
+    adopt: dict | None = None,
+) -> tuple[str, str | None, bool]:
     """app-server 传输：一个进程跑完这一轮（含插话 / 打断改道 / 完成标记续跑的后续 turn）。
 
     - 系统提示走 thread 的 developerInstructions（start / resume 都带），不再拼进用户消息。
@@ -860,7 +859,7 @@ async def _run_codex_app_server(
     )
 
 
-async def _spawn_app_server(cmd: list[str], cwd: Optional[str], env: Optional[dict] = None):
+async def _spawn_app_server(cmd: list[str], cwd: str | None, env: dict | None = None):
     """起 codex app-server：默认经托管壳（热重启时不停，见 run_host.py），壳起不来就直接起。
 
     env：None = 继承本进程 env（独立空间会传带隔离变量的一份，见 codex_process_env）。"""
@@ -871,7 +870,7 @@ async def _spawn_app_server(cmd: list[str], cwd: Optional[str], env: Optional[di
         try:
             return await run_host.spawn(
                 cmd, cwd=cwd or os.path.expanduser("~"), env=env or os.environ.copy(), kind="codex")
-        except Exception as e:  # noqa: BLE001 — 托管是增强，失败退回老路
+        except Exception as e:
             print(f"[codex_runner] 托管壳没起来，直接起进程: {type(e).__name__}: {e}",
                   file=sys.stderr, flush=True)
     return await codex_app_server.spawn_app_server(cmd, cwd, env)

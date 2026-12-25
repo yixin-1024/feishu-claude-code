@@ -27,7 +27,6 @@ import json
 import os
 import shlex
 import sys
-from typing import Optional
 
 MARKER = ".cc-lark-isolated"
 _REPO_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -40,7 +39,7 @@ LARK_SKILLS_DIR = os.path.expanduser("~/.agents/skills")
 BRIEF_MAX_CHARS = 16_000
 
 
-def isolated_root(cwd: Optional[str]) -> Optional[str]:
+def isolated_root(cwd: str | None) -> str | None:
     """cwd 落在带标记文件的目录里 → 返回那个目录（realpath）；否则 None。"""
     if not cwd:
         return None
@@ -205,7 +204,7 @@ def _toml_str(value: str) -> str:
     return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
-def codex_hook_flags(extra_env: Optional[dict]) -> tuple[list[str], list[str]]:
+def codex_hook_flags(extra_env: dict | None) -> tuple[list[str], list[str]]:
     """(顶层参数, -c 配置参数)。不在隔离模式、或系统级钩子已装好时返回两个空列表。"""
     env = extra_env or {}
     root = (env.get("CC_LARK_ISOLATED_ROOT") or "").strip()
@@ -218,7 +217,7 @@ def codex_hook_flags(extra_env: Optional[dict]) -> tuple[list[str], list[str]]:
     return ["--dangerously-bypass-hook-trust"], ["-c", f"hooks.PreToolUse={hooks}"]
 
 
-def codex_process_env(extra_env: Optional[dict]) -> Optional[dict]:
+def codex_process_env(extra_env: dict | None) -> dict | None:
     """隔离模式下给 codex 进程的 env：在本进程 env 上补工作区根 / lark profile / 群号，
     系统级钩子靠它们查 lark-cli 的 profile 和群号。不在隔离模式返回 None（照旧继承）。"""
     env = extra_env or {}
@@ -245,7 +244,7 @@ def agy_hooks_spec() -> dict:
     }
 
 
-def ensure_agy_hooks(home: Optional[str]) -> Optional[str]:
+def ensure_agy_hooks(home: str | None) -> str | None:
     """把隔离钩子并进 <home>/.gemini/config/hooks.json（保留里面已有的其他具名 hook）。"""
     if not home:
         return None

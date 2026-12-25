@@ -1,8 +1,9 @@
-import pytest
 import json
-import tempfile
 import os
 import sys
+import tempfile
+
+import pytest
 
 # Set test environment variables before importing
 os.environ.setdefault("FEISHU_APP_ID", "test_app_id")

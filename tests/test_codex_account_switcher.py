@@ -21,8 +21,8 @@ os.environ.setdefault("FEISHU_APP_ID", "test-app-id")
 os.environ.setdefault("FEISHU_APP_SECRET", "test-app-secret")
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import codex_account_switcher as cas  # noqa: E402
-import commands  # noqa: E402
+import codex_account_switcher as cas
+import commands
 
 
 def _b64(d: dict) -> str:
@@ -242,7 +242,7 @@ def test_fetch_usage_401_is_expired_without_token_in_error(monkeypatch):
 
 def _seed(home, names_used: dict, active: str):
     blobs = {}
-    for i, n in enumerate(names_used):
+    for _i, n in enumerate(names_used):
         blobs[n] = make_blob(f"{n}@example.com", f"acc-{n}")
         write_auth(home, blobs[n])
         assert cas.save_current_account(n)[0]
@@ -455,7 +455,7 @@ async def test_usage_card_has_codex_switch_buttons(home, monkeypatch):
     for n in ("alice", "bob"):
         write_auth(home, make_blob(f"{n}@example.com", f"acc-{n}"))
         cas.save_current_account(n)
-    monkeypatch.setattr(commands, "_get_codex_rate_limits", lambda: {})
+    monkeypatch.setattr(commands, "_get_codex_rate_limits", dict)
     monkeypatch.setattr(commands, "_format_context_line", lambda *a, **k: "上下文：1k")
     reply = await commands.handle_command("usage", "", "ou", "oc_chat", _Store())
     actions = [(b["value"]["action"], b["value"].get("name") or b["value"].get("cmd")) for b in reply["buttons"]]
@@ -512,7 +512,7 @@ def test_quota_watcher_rebaselines_on_account_switch(home, monkeypatch):
     monkeypatch.setattr(cqw, "_load_state", lambda: dict(holder["state"]))
     monkeypatch.setattr(cqw, "_save_state", lambda s: holder.__setitem__("state", s))
     sent = []
-    snap = lambda used: {"primary": {"usedPercent": used, "windowDurationMins": 10080,  # noqa: E731
+    snap = lambda used: {"primary": {"usedPercent": used, "windowDurationMins": 10080,
                                      "resetsAt": 1797895454}}
     write_auth(home, make_blob("alice@example.com", "acc-a"))
     cqw._process_snapshot(snap(100), sent.append)

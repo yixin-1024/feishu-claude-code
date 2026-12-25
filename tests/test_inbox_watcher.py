@@ -15,8 +15,6 @@ import pytest
 
 import inbox_watcher as iw
 from inbox_watcher import (
-    Attachment,
-    CaseThread,
     InboxConfig,
     Message,
     _auto_exec_quota_ok,

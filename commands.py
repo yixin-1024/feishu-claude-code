@@ -4,7 +4,6 @@
 """
 
 import asyncio
-import getpass
 import glob
 import json
 import math
@@ -17,8 +16,11 @@ import sys
 import tempfile
 import time
 from datetime import datetime
-from typing import Optional, Tuple
 
+import group_allowlist
+import user_acl
+from agy_runner import AGY_EFFORT_LEVELS, resolve_agy_bin
+from bg_tasks import spawn
 from bot_config import (
     CLAUDE_CLI,
     CLAUDE_EFFORT_LEVELS,
@@ -27,14 +29,15 @@ from bot_config import (
     load_claude_extra_env,
 )
 from grok_runner import GROK_EFFORT_LEVELS
-from agy_runner import AGY_EFFORT_LEVELS, resolve_agy_bin
-from qoder_runner import QODER_EFFORT_LEVELS
 from kiro_runner import KIRO_EFFORT_LEVELS
 from pi_runner import model_buttons as pi_model_buttons
+from qoder_runner import QODER_EFFORT_LEVELS
 from run_control import RUN_GATE
-import group_allowlist
-import user_acl
-from session_store import SessionStore, scan_cli_sessions, generate_summary, _get_api_token, _write_custom_title, _find_session_file
+from session_store import (
+    SessionStore,
+    _find_session_file,
+    scan_cli_sessions,
+)
 
 PLUGINS_DIR = os.path.expanduser("~/.claude/plugins")
 
@@ -214,7 +217,7 @@ def resolve_model_alias(name: str, runner: str = "") -> str:
     return resolved
 
 
-def _profile_default_effort(store: SessionStore, bot, runner: str) -> Optional[str]:
+def _profile_default_effort(store: SessionStore, bot, runner: str) -> str | None:
     """Return the configured runner default for display; None means CLI default."""
     runner = (runner or "").strip().lower()
     profile = getattr(bot, "profile", None)
@@ -270,7 +273,7 @@ def _profile_default_effort(store: SessionStore, bot, runner: str) -> Optional[s
     return None
 
 
-def _default_effort_for(store: SessionStore, bot, runner: str, chat_id: str = "") -> Tuple[Optional[str], bool]:
+def _default_effort_for(store: SessionStore, bot, runner: str, chat_id: str = "") -> tuple[str | None, bool]:
     """没有 /effort 覆盖时实际用的默认强度：群级默认（<PREFIX>_CHAT_EFFORT_<chat_id>）> profile/全局。
     返回 (档位或 None=CLI 默认, 是不是群级的)。"""
     resolver = getattr(store, "default_effort_for", None)
@@ -281,7 +284,7 @@ def _default_effort_for(store: SessionStore, bot, runner: str, chat_id: str = ""
     return _profile_default_effort(store, bot, runner), False
 
 
-def _effective_effort_label(store: SessionStore, bot, runner: str, override: Optional[str],
+def _effective_effort_label(store: SessionStore, bot, runner: str, override: str | None,
                             chat_id: str = "") -> str:
     return override or _default_effort_for(store, bot, runner, chat_id)[0] or "CLI 默认"
 
@@ -291,7 +294,7 @@ def _effective_effort_label(store: SessionStore, bot, runner: str, override: Opt
 CODEX_MODELS_CACHE = "~/.codex/models_cache.json"
 
 # 目录还没有（这台机器上 codex 一次都没跑过）时 /model 卡片的兜底按钮
-_CODEX_FALLBACK_MODEL_BUTTONS: Tuple[Tuple[str, str], ...] = (
+_CODEX_FALLBACK_MODEL_BUTTONS: tuple[tuple[str, str], ...] = (
     ("gpt-6.3-astra", "GPT-6.3-Astra"),
     ("gpt-6.2-sol", "GPT-6.2-Sol"),
     ("gpt-6.1-terra", "GPT-6.1 Terra"),
@@ -312,13 +315,13 @@ def _codex_catalog() -> list[dict]:
     return [m for m in models if isinstance(m, dict) and isinstance(m.get("slug"), str) and m["slug"]]
 
 
-def _codex_model_buttons() -> list[Tuple[str, str]]:
+def _codex_model_buttons() -> list[tuple[str, str]]:
     """/model 卡片上 codex 的按钮 (模型 id, 显示名)。
 
     取目录里公开列出（visibility=list）的模型，同一系列（sol / astra / terra / luna …）
     只留版本号最大的那款，旧款要用就直接发 `/model gpt-6-astra`。按目录的 priority 排序。
     """
-    newest: dict[str, Tuple[Tuple[int, ...], dict]] = {}
+    newest: dict[str, tuple[tuple[int, ...], dict]] = {}
     for item in _codex_catalog():
         if item.get("visibility", "list") != "list":
             continue
@@ -474,7 +477,7 @@ def _fmt_next_run(raw) -> str:
     try:
         dt = datetime.fromisoformat(str(raw))
         return dt.strftime("%m-%d %H:%M")
-    except Exception:  # noqa: BLE001
+    except Exception:
         return str(raw)[:16]
 
 
@@ -488,7 +491,7 @@ def cron_overview(chat_id: str, headline: str = "") -> "str | dict":
     try:
         active = cron_store.list_active(raw_chat)
         paused = cron_store.list_paused(raw_chat)
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         return f"❌ 读取定时任务失败：{type(e).__name__}: {e}"
     next_runs: dict[str, str] = {}
     try:
@@ -496,7 +499,7 @@ def cron_overview(chat_id: str, headline: str = "") -> "str | dict":
         res = scheduler.list_crons(raw_chat)
         for j in res.get("jobs") or []:
             next_runs[str(j.get("name"))] = j.get("next_run") or ""
-    except Exception:  # noqa: BLE001 —— 拿不到下次时间不影响列表
+    except Exception:
         pass
 
     head = f"⏰ **本群定时任务**　{len(active)} 个在跑" + (f"，{len(paused)} 个暂停" if paused else "")
@@ -670,14 +673,14 @@ def _current_option_cmd(buttons: list[dict], prefix: str, current: str, runner: 
             continue
         try:
             resolved = resolve_model_alias(arg, runner) if prefix.startswith("/model") else arg
-        except Exception:  # noqa: BLE001
+        except Exception:
             resolved = arg
         if arg.lower() == cur or str(resolved or "").lower() == cur:
             return cmd
     return ""
 
 
-def parse_command(text: str) -> Optional[Tuple[str, str]]:
+def parse_command(text: str) -> tuple[str, str] | None:
     """
     尝试解析斜杠命令。
     返回 (command, args) 或 None（不是命令）。
@@ -714,12 +717,12 @@ MODEL_SHORTCUT_TARGETS: dict[str, dict[str, str]] = {
     **{k: {"claude": MODEL_ALIASES[k]} for k in ("fable", "opus", "sonnet", "haiku")},
     **{k: {"agy": MODEL_ALIASES[f"agy-{k}"]} for k in ("flash", "neon", "hydrogen", "carbon", "argon")},
 }
-MODEL_SHORTCUTS: Tuple[str, ...] = tuple(MODEL_SHORTCUT_TARGETS)
+MODEL_SHORTCUTS: tuple[str, ...] = tuple(MODEL_SHORTCUT_TARGETS)
 
 # `/low` `/medium` `/high` `/xhigh` `/max` [指令]：同上，换的是推理强度（= `/effort X`），
 # 本来就不动 session。带指令由 dispatcher 拦截后继续跑；裸命令走 handle_command 只切档。
 # 档位是否可用按当前 runner/模型判断（和 `/effort` 同一份档位表），不支持就拒绝、不执行。
-EFFORT_SHORTCUTS: Tuple[str, ...] = ("low", "medium", "high", "xhigh", "max")
+EFFORT_SHORTCUTS: tuple[str, ...] = ("low", "medium", "high", "xhigh", "max")
 
 BOT_COMMANDS = {
     "help", "h", "new", "clear", "resume", "runner", "model", "effort", "mode", "status", "cd", "ls",
@@ -856,7 +859,7 @@ async def _format_session_list(user_id: str, chat_id: str, store: SessionStore):
             missing.append(sid)
     if missing:
         for sid in missing[:5]:
-            asyncio.create_task(store._bg_generate_summary(user_id, sid))
+            spawn(store._bg_generate_summary(user_id, sid), name="session-summary")
 
     def _desc(sid: str, preview_raw: str) -> str:
         s = summaries.get(sid, "")
@@ -907,7 +910,7 @@ def _list_skills(chat_id: str = ""):
     skills = []
     # 扫描 plugins (旧格式)
     if os.path.isdir(PLUGINS_DIR):
-        for root, dirs, files in os.walk(PLUGINS_DIR):
+        for root, _dirs, files in os.walk(PLUGINS_DIR):
             if os.path.basename(root) != "commands":
                 continue
             for fname in files:
@@ -978,15 +981,17 @@ def fetch_quota_headers() -> dict:
 
     quota_watcher 和 /usage / /status 都共用这一个入口。
     """
-    import urllib.request
-    import urllib.error
     import ssl
+    import urllib.error
+    import urllib.request
 
     # 凭证读取由 account_switcher 按平台分流（macOS keychain / Linux
     # ~/.claude/.credentials.json），不再限定 macOS。
     try:
         from account_switcher import (
-            _read_keychain_blob, credentials_store_label, ensure_keychain_intact,
+            _read_keychain_blob,
+            credentials_store_label,
+            ensure_keychain_intact,
             pinned_env_credential,
         )
         # 凭证被 env 钉死时 claude CLI 只认 env 那份 token，额度也必须按它探——
@@ -1106,7 +1111,7 @@ def _fmt_pct_bar(val) -> str:
 _QUOTA_BLOCKED_STATUSES = ("rejected", "blocked")
 
 
-def _usage_title(account_label: Optional[str] = None) -> str:
+def _usage_title(account_label: str | None = None) -> str:
     title = "📊 **Claude 用量**"
     return f"{title} · 当前 `{account_label}`" if account_label else title
 
@@ -1166,7 +1171,7 @@ def _quota_line(label: str, used, status=None, reset_ts=None, countdown: bool = 
     return line
 
 
-def _usage_single_account_lines(data: dict, account_label: Optional[str] = None,
+def _usage_single_account_lines(data: dict, account_label: str | None = None,
                                 countdown: bool = False) -> list[str]:
     """当前账户的额度（共用片段）：周额度一行；还有 5 小时限额的号多一行；分模型周额度
     （Fable）各一行，重置时刻和周额度显示出来一样就不重复写。"""
@@ -1224,7 +1229,7 @@ def _usage_other_line(a, tail: str = "", countdown: bool = False) -> str:
     return f"`{a.name}` {mark} " + " · ".join(parts) + tail
 
 
-def _usage_chart(accounts, current: Optional[str]) -> Optional[list[dict]]:
+def _usage_chart(accounts, current: str | None) -> list[dict] | None:
     """/usage 的柱状图：每个账户 / token 的周额度、5 小时额度还剩多少（%）。
 
     返回 [图, 图例那行字]。Lark 手机端不画 VChart 的 title / legends（12-03 截图），
@@ -1267,7 +1272,7 @@ def _account_usage_data(acc) -> dict:
     }
 
 
-def _get_env_token_usage(chat_id: Optional[str] = None, compact: bool = False) -> "str | dict":
+def _get_env_token_usage(chat_id: str | None = None, compact: bool = False) -> "str | dict":
     """登记了 env token 池时的 /usage：顶部是正在用的 token，下面每个其他 token 一行，
     底部切换按钮分两排：Opus 等用哪个号、Fable 用哪个号（token 池分档，见
     account_switcher.TIER_*）。两档选的是同一个号时顶部和以前一样一块；不是同一个时
@@ -1276,8 +1281,12 @@ def _get_env_token_usage(chat_id: Optional[str] = None, compact: bool = False) -
     compact=True 是 /all 用的精简版（用户 2026-11-04 定的样式）：标题不带 token 名
     （按钮上有 ●），重置时刻后面跟倒计时，不写「其他 token」小标题和自动切换那行。"""
     from account_switcher import (
-        TIER_FABLE, TIER_MAIN, active_env_token_name, evaluate,
-        probe_env_tokens, switch_on_limit_enabled,
+        TIER_FABLE,
+        TIER_MAIN,
+        active_env_token_name,
+        evaluate,
+        probe_env_tokens,
+        switch_on_limit_enabled,
     )
     active = active_env_token_name(TIER_MAIN)
     fable = active_env_token_name(TIER_FABLE)
@@ -1285,7 +1294,7 @@ def _get_env_token_usage(chat_id: Optional[str] = None, compact: bool = False) -
     for a in accounts.values():
         evaluate(a, active)
 
-    def _block(name: str, label: Optional[str]) -> list[str]:
+    def _block(name: str, label: str | None) -> list[str]:
         acc = accounts.get(name)
         if acc is not None and not acc.probe_error and acc.u7d is not None:
             return _usage_single_account_lines(
@@ -1333,7 +1342,7 @@ def _get_env_token_usage(chat_id: Optional[str] = None, compact: bool = False) -
     return reply
 
 
-def _get_usage(chat_id: Optional[str] = None, compact: bool = False) -> "str | dict":
+def _get_usage(chat_id: str | None = None, compact: bool = False) -> "str | dict":
     """渲染 /usage 命令的完整输出。
 
     保存了多个账户时：顶部是当前 active 账户的额度（一个额度一行，写剩余），下方
@@ -1350,9 +1359,9 @@ def _get_usage(chat_id: Optional[str] = None, compact: bool = False) -> "str | d
     except Exception:
         pass
     accounts: dict = {}
-    current: Optional[str] = None
+    current: str | None = None
     try:
-        from account_switcher import probe_all, current_account_name, evaluate
+        from account_switcher import current_account_name, evaluate, probe_all
         accounts = probe_all()
         current = current_account_name()
         for a in accounts.values():
@@ -1493,7 +1502,7 @@ def _all_buttons(buttons: list[dict], chat_id: str) -> list[dict]:
 # 改的是本进程里**所有 Claude bot** 的 profile 默认模型：实时生效 + 写进 .env（重启后仍在）。
 # 优先级不变：话题里 /model、/opus 钉的覆盖 > 群级默认（<PREFIX>_CHAT_MODEL_<chat_id>）> 这里。
 ALL_MODEL_PREFIX = "/all model "
-GLOBAL_MODEL_CHOICES: Tuple[str, ...] = ("fable", "opus", "sonnet", "haiku")
+GLOBAL_MODEL_CHOICES: tuple[str, ...] = ("fable", "opus", "sonnet", "haiku")
 GLOBAL_MODEL_LABEL = "**全局默认模型**"
 
 
@@ -1577,7 +1586,7 @@ def _all_model_buttons(bot, chat_id: str) -> list[dict]:
 # 话题里 /effort、/max 这类钉的覆盖仍然优先；profile 的 claude env 文件里单独写了
 # CLAUDE_EFFORT 的 bot 也不跟（runner 里那个优先级更高），会在卡上提示。
 ALL_EFFORT_PREFIX = "/all effort "
-GLOBAL_EFFORT_CHOICES: Tuple[str, ...] = CLAUDE_EFFORT_LEVELS
+GLOBAL_EFFORT_CHOICES: tuple[str, ...] = CLAUDE_EFFORT_LEVELS
 GLOBAL_EFFORT_LABEL = "**全局默认推理强度**"
 _EFFORT_NAMES = {"low": "Low", "medium": "Medium", "high": "High", "xhigh": "XHigh", "max": "Max"}
 
@@ -1802,7 +1811,7 @@ async def _get_all(args: str, user_id: str, chat_id: str, store: SessionStore, b
     if runner == "codex":
         try:
             text, buttons = await asyncio.to_thread(_codex_all_view, chat_id)
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             text, buttons = f"📊 **Codex 账号**\n\n❌ 读取账号失败：{type(e).__name__}", [
                 {"text": "🔄 刷新", "value": {"action": "run_cmd", "cmd": "/all", "cid": chat_id}}]
         if headline:
@@ -1854,7 +1863,7 @@ def _list_mcp() -> str:
     try:
         result = subprocess.run(
             [CLAUDE_CLI, "mcp", "list"],
-            capture_output=True, text=True, timeout=10,
+            capture_output=True, text=True, timeout=10, check=False,
         )
         output = result.stdout.strip()
     except Exception as e:
@@ -1912,7 +1921,7 @@ def _normalize_codex_usage(raw: dict) -> dict:
     return usage
 
 
-def _read_last_usage(session_id: Optional[str], runner: str = "claude") -> dict:
+def _read_last_usage(session_id: str | None, runner: str = "claude") -> dict:
     """从 runner session 文件倒着找最后一次 usage。"""
     if not session_id:
         return {}
@@ -1953,7 +1962,7 @@ def _read_last_usage(session_id: Optional[str], runner: str = "claude") -> dict:
     return {}
 
 
-def _format_context_line(session_id: Optional[str], model: str, runner: str = "claude", current_usage: Optional[dict] = None) -> str:
+def _format_context_line(session_id: str | None, model: str, runner: str = "claude", current_usage: dict | None = None) -> str:
     usage = current_usage or _read_last_usage(session_id, runner=runner)
     if not usage:
         return "上下文: （暂无数据，发一条消息后可见）"
@@ -2138,7 +2147,7 @@ def _get_codex_rate_limits() -> dict:
     return rate_limits
 
 
-def _format_codex_rate_line(_session_id: Optional[str] = None) -> str:
+def _format_codex_rate_line(_session_id: str | None = None) -> str:
     """实时获取 Codex 额度的紧凑一行版（用于 /status）；失败不回退历史快照。"""
     rate_limits = _get_codex_rate_limits()
     parts = [
@@ -2181,7 +2190,7 @@ def _codex_usage_bar_lines(rate_limits: dict) -> list[str]:
 _AGY_QUOTA_TIMEOUT = 60
 
 
-def _agy_iso_to_unix(text: str) -> Optional[int]:
+def _agy_iso_to_unix(text: str) -> int | None:
     """agy 的重置时刻是 ISO8601 UTC（...Z）→ unix 秒，好复用 codex 那套渲染。"""
     if not text:
         return None
@@ -2212,7 +2221,7 @@ def _agy_oauth_email(home: str = "") -> str:
         home or os.path.expanduser("~"), ".gemini", "antigravity-cli", "antigravity-oauth-token"
     )
     try:
-        with open(path, "r", encoding="utf-8") as fh:
+        with open(path, encoding="utf-8") as fh:
             data = json.load(fh)
     except (OSError, ValueError):
         return ""
@@ -2242,7 +2251,7 @@ def _fetch_agy_quota(profile=None) -> list[dict]:
             capture_output=True,
             text=True,
             timeout=_AGY_QUOTA_TIMEOUT + 15,
-            env=env,
+            env=env, check=False,
         )
     except (OSError, subprocess.SubprocessError):
         return []
@@ -2293,7 +2302,7 @@ def _qoder_plan_lines(profile) -> list[str]:
             getattr(profile, "qoder_config_dir", "") or None,
             getattr(profile, "qoder_api_key", "") or None,
         )
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         return [f"**订阅额度**：读取失败（{type(e).__name__}: {str(e)[:120]}）"]
     head = "**订阅额度**"
     if u.get("plan"):
@@ -2324,7 +2333,7 @@ def _kiro_plan_lines(profile) -> list[str]:
 
     try:
         u = fetch_kiro_plan_usage(getattr(profile, "kiro_bin", "") or None)
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         return [f"**订阅额度**：读取失败（{type(e).__name__}: {str(e)[:120]}）"]
     head = "**订阅额度**"
     if u.get("plan"):
@@ -2410,12 +2419,14 @@ def _get_quota_compact() -> str:
 def _get_accounts() -> str:
     """渲染 /accounts 命令——展示所有保存账户的 5h/7d 用量、score、可用性。"""
     try:
-        from account_switcher import AccountSwitcher, probe_all, current_account_name
+        from account_switcher import AccountSwitcher, current_account_name, probe_all
     except Exception as e:
         return f"❌ account_switcher 加载失败：{e}"
     try:
         from account_switcher import (
-            active_env_token_name, env_token_names, probe_env_tokens,
+            active_env_token_name,
+            env_token_names,
+            probe_env_tokens,
         )
         if env_token_names():
             accounts, current = probe_env_tokens(), active_env_token_name()
@@ -2489,7 +2500,7 @@ def _account_switch_buttons(chat_id: str, *, for_usage: bool = False) -> list[di
         tiers = [("", "active", TOKEN_TIER_GROUPS["main"]),
                  (FABLE_SWITCH_PREFIX, "fable_active", TOKEN_TIER_GROUPS["fable"])]
 
-    def _btn(row: dict, prefix: str, flag: str, group: Optional[str], value: dict) -> dict:
+    def _btn(row: dict, prefix: str, flag: str, group: str | None, value: dict) -> dict:
         b = {"text": ("● " if row.get(flag) else "") + row["name"], "value": value}
         if group:
             b["group"] = group
@@ -2811,7 +2822,7 @@ def _codex_is_admin(bot, user_id: str) -> bool:
 
 
 def _codex_switch_buttons(
-    chat_id: str, *, for_usage: bool = False, rows: Optional[list[dict]] = None,
+    chat_id: str, *, for_usage: bool = False, rows: list[dict] | None = None,
 ) -> list[dict]:
     """codex 账号按钮——`/accounts`、`/switch` 选择卡、`/usage` 底部共用。
 
@@ -2866,7 +2877,10 @@ def _get_codex_switch_picker(chat_id: str) -> dict | str:
     """`/switch` 无参数（codex runner）时的选择卡，不查额度（快）。"""
     try:
         from codex_account_switcher import (
-            SHARED_NOTE, current_email, list_accounts_summary, mask_email,
+            SHARED_NOTE,
+            current_email,
+            list_accounts_summary,
+            mask_email,
         )
         rows = list_accounts_summary()
         cur_email = mask_email(current_email()) if current_email() else "无"
@@ -3055,7 +3069,7 @@ async def _exec_shell(user_id: str, chat_id: str, store: SessionStore, args: str
     timed_out = False
     try:
         out_bytes, _ = await asyncio.wait_for(proc.communicate(), timeout=_EXEC_TIMEOUT_SEC)
-    except asyncio.TimeoutError:
+    except TimeoutError:
         timed_out = True
         try:
             proc.kill()
@@ -3143,7 +3157,7 @@ async def _format_workspace_list(user_id: str, chat_id: str, store: SessionStore
 
     buttons = []
     if workspaces:
-        for name, path in workspaces.items():
+        for name, _path in workspaces.items():
             marker = " ✓" if name == current_name else ""
             buttons.append({
                 "text": f"📁 {name}{marker}",
@@ -3232,8 +3246,8 @@ async def _handle_workspace_command(
 
 
 def _modify_env_add_chat_to_profile(
-    profile_name: str, chat_id: str, cwd: Optional[str]
-) -> Tuple[bool, str]:
+    profile_name: str, chat_id: str, cwd: str | None
+) -> tuple[bool, str]:
     """
     把 chat_id 追加到 .env 的 <PREFIX>_ALLOWED_GROUP_CHAT_IDS；
     若 cwd 非空，再追加/覆盖 <PREFIX>_CHAT_CWD_<chat_id>=<cwd>。
@@ -3255,7 +3269,7 @@ async def _handle_group_command(args: str, bot) -> str:
 
     chat_id = parts[1].strip()
     cwd_arg = parts[2].strip() if len(parts) >= 3 else ""
-    cwd: Optional[str] = None
+    cwd: str | None = None
     if cwd_arg:
         cwd = os.path.expanduser(cwd_arg)
         if not os.path.isdir(cwd):
@@ -3291,7 +3305,7 @@ async def _handle_group_command(args: str, bot) -> str:
 LAUNCHD_LABEL = os.getenv("CC_LARK_LAUNCHD_LABEL", "cc-lark-main")
 
 
-def _launchd_target() -> Optional[str]:
+def _launchd_target() -> str | None:
     """若当前进程由 launchd KeepAlive 托管，返回 `gui/<uid>/<label>`，否则 None。
 
     判定：label 在 launchd 里可查到（`launchctl print` 成功）。生产部署下
@@ -3307,14 +3321,14 @@ def _launchd_target() -> Optional[str]:
     try:
         r = subprocess.run(
             ["launchctl", "print", target],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5,
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5, check=False,
         )
         return target if r.returncode == 0 else None
     except Exception:
         return None
 
 
-def _systemd_unit() -> Optional[str]:
+def _systemd_unit() -> str | None:
     """Return the current systemd service unit when it can safely relaunch us.
 
     The unit name comes from the kernel-owned cgroup path rather than config, then
@@ -3362,7 +3376,7 @@ def _systemd_unit() -> Optional[str]:
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
             text=True,
-            timeout=5,
+            timeout=5, check=False,
         )
     except Exception:
         return None
@@ -3494,7 +3508,7 @@ async def apply_model_shortcut(
     return model
 
 
-def _effort_levels_for(runner: str, model: str) -> tuple[Optional[tuple[str, ...]], str]:
+def _effort_levels_for(runner: str, model: str) -> tuple[tuple[str, ...] | None, str]:
     """当前 runner/模型能用的推理强度档位。`/effort` 和 `/max` 等快捷指令共用这一份。
 
     返回 (levels, "")；不支持调档时返回 (None, 可直接回给用户的说明)。
@@ -3604,7 +3618,7 @@ async def apply_model_effort(
     effort_before = _effective_effort_label(store, bot, runner, raw.get("effort_override"), chat_id)
 
     # ── 模型 ──
-    new_model: Optional[str] = None   # None=不动；""=清掉覆盖
+    new_model: str | None = None   # None=不动；""=清掉覆盖
     target_model = model_before
     if model_req:
         if model_req.lower() in _SELF_TUNE_DEFAULT_WORDS:
@@ -3625,7 +3639,7 @@ async def apply_model_effort(
             target_model = resolved
 
     # ── 推理强度（按换完之后的模型判断档位）──
-    new_effort: Optional[str] = None  # None=不动；""=清掉覆盖
+    new_effort: str | None = None  # None=不动；""=清掉覆盖
     if effort_req:
         if effort_req in _SELF_TUNE_DEFAULT_WORDS:
             new_effort = ""
@@ -3658,14 +3672,14 @@ async def apply_model_effort(
     }
 
 
-async def handle_command(
+async def handle_command(  # noqa: C901
     cmd: str,
     args: str,
     user_id: str,
     chat_id: str,
     store: SessionStore,
     bot=None,
-) -> Optional[str]:
+) -> str | None:
     """处理命令，返回回复文本。返回 None 表示不是 bot 命令，应转发给 Claude。"""
 
     if cmd not in BOT_COMMANDS:
@@ -3819,7 +3833,7 @@ async def handle_command(
             requested = "pi"
         from bot_config import RUNNERS
         if requested not in RUNNERS:
-            return "❌ 未知 runner：`{}`\n可选：`codex`、`claude`（Claude Code）、`opencode`、`mimo`（MiMo Code）、`grok`（Grok CLI）、`maka`（Apache Maka）、`agy`（Antigravity CLI）、`qoder`（Qoder CLI）、`kiro`（Kiro CLI）、`pi`（earendil-works/pi）、`dots`（网页版 OpenAI Dots）".format(args)
+            return f"❌ 未知 runner：`{args}`\n可选：`codex`、`claude`（Claude Code）、`opencode`、`mimo`（MiMo Code）、`grok`（Grok CLI）、`maka`（Apache Maka）、`agy`（Antigravity CLI）、`qoder`（Qoder CLI）、`kiro`（Kiro CLI）、`pi`（earendil-works/pi）、`dots`（网页版 OpenAI Dots）"
         model = _runner_default_model(bot, requested)
         await store.set_runner(user_id, chat_id, requested, model=model)
         return f"✅ 已切换 runner 为 `{requested}`，模型 `{model}`。已开始新 session。"
@@ -3916,10 +3930,11 @@ async def handle_command(
                 ]
             elif runner == "pi":
                 # 当前用的那款前面带 ●；收费的本地 provider（Venice / Lebrel）在正文里报余额
-                from pi_runner import local_balance_lines, resolve_model as pi_resolve_model
+                from pi_runner import local_balance_lines
+                from pi_runner import resolve_model as pi_resolve_model
                 try:
                     pi_current = pi_resolve_model(cur.model, getattr(getattr(bot, "profile", None), "name", None)).lower()
-                except Exception:  # noqa: BLE001
+                except Exception:
                     pi_current = ""
                 buttons = [
                     {
@@ -3930,7 +3945,7 @@ async def handle_command(
                 ]
                 try:
                     balance_lines = await asyncio.wait_for(asyncio.to_thread(local_balance_lines), timeout=8)
-                except Exception:  # noqa: BLE001 — 查余额失败不影响切模型
+                except Exception:
                     balance_lines = []
                 if balance_lines:
                     pi_balance_hint = "\n" + "\n".join(balance_lines)
@@ -4199,7 +4214,7 @@ async def handle_command(
                 st = await dots_runner.run_driver_oneshot(profile_name, "status")
                 lines.append(f"Dot：`{st.get('name') or '?'}`（房间 `{(st.get('room') or '?')[:12]}…`）")
                 lines.append("状态：" + (f"忙（{st.get('label')}）" if st.get("busy") else "空闲"))
-            except Exception as e:  # noqa: BLE001
+            except Exception as e:
                 lines.append(f"❌ 连不上 Dots 页面：{e}")
             relay = "运行中" if dots_runner.relay_running(profile_name) else "没在跑"
             lines.append(f"回复转发器：{relay}（豆包说的每一条都转到私聊）")
@@ -4235,7 +4250,7 @@ async def handle_command(
             except Exception:
                 codex_rows = []
             lines.append("")
-            lines.append(f"Runner: `codex`")
+            lines.append("Runner: `codex`")
             lines.append(f"模型: `{model}`")
             codex_buttons = (_codex_switch_buttons(chat_id, for_usage=True, rows=codex_rows)
                              if chat_id else [])
@@ -4253,7 +4268,7 @@ async def handle_command(
             )
             if ctx_line:
                 lines.append(ctx_line)
-            lines.append(f"Runner: `opencode`")
+            lines.append("Runner: `opencode`")
             lines.append(f"模型: `{model}`")
             return _wrap_usage_output(lines)
         if runner == "qoder":
@@ -4272,7 +4287,7 @@ async def handle_command(
             credits = format_credits_suffix(last_usage or {})
             if credits:
                 lines.append(f"上一轮 credits: {credits}")
-            lines.append(f"Runner: `qoder`")
+            lines.append("Runner: `qoder`")
             lines.append(f"模型: `{model}`")
             lines.append("")
             lines.extend(await asyncio.to_thread(_qoder_plan_lines, getattr(bot, "profile", None)))
@@ -4336,7 +4351,7 @@ async def handle_command(
             )
             if ctx_line:
                 lines.append(ctx_line)
-            lines.append(f"Runner: `grok`")
+            lines.append("Runner: `grok`")
             lines.append(f"模型: `{model}`")
             return _wrap_usage_output(lines)
         if runner == "agy":
@@ -4381,7 +4396,7 @@ async def handle_command(
                 else:
                     lines.append("订阅额度: `拿不到——agy 没登录，或 /usage 查询失败`")
             lines.append("")
-            lines.append(f"Runner: `agy`")
+            lines.append("Runner: `agy`")
             lines.append(f"模型: `{model}`")
             # 底部账号切换按钮：点击即切本机全局 agy 凭证并原地重渲染 /usage。
             # bot 用自己的 agy_home 时只留刷新按钮，因为全局那份不是它在用的号。
@@ -4404,7 +4419,7 @@ async def handle_command(
             )
             if ctx_line:
                 lines.append(ctx_line)
-            lines.append(f"Runner: `mimo`")
+            lines.append("Runner: `mimo`")
             lines.append(f"模型: `{model}`")
             return _wrap_usage_output(lines)
         if runner == "maka":
@@ -4418,7 +4433,7 @@ async def handle_command(
             )
             if ctx_line:
                 lines.append(ctx_line)
-            lines.append(f"Runner: `maka`")
+            lines.append("Runner: `maka`")
             lines.append(f"模型: `{model}`")
             return _wrap_usage_output(lines)
         # 走线程：_get_usage 内部 probe_all() 会给**每个账户**发一次真实 API 请求

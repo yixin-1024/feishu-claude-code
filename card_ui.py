@@ -13,7 +13,8 @@ from __future__ import annotations
 import copy
 import os
 import re
-from typing import Any, Iterable, Optional
+from collections.abc import Iterable
+from typing import Any
 
 from lark_md import normalize_lark_md
 
@@ -44,7 +45,7 @@ def plain(text: str) -> dict:
 
 
 def header(status: str, title: str = "", *, tags: Iterable[str] = (),
-           force: bool = False) -> Optional[dict]:
+           force: bool = False) -> dict | None:
     """状态色标题栏。LARK_CARD_HEADER=0 时返回 None（force=True 的提问卡除外）。"""
     if not force and not headers_enabled():
         return None
@@ -169,8 +170,8 @@ def text_panel(title_md: str, content: str, *, expanded: bool = False) -> dict:
     return panel(title_md, md(content), expanded=expanded)
 
 
-def button(text: str, value: Optional[dict] = None, *, type: str = "default",
-           size: str = "small", name: str = "", confirm: Optional[tuple[str, str]] = None,
+def button(text: str, value: dict | None = None, *, type: str = "default",
+           size: str = "small", name: str = "", confirm: tuple[str, str] | None = None,
            url: str = "") -> dict:
     """按钮。value 走回调（未签名，发出去前统一签）；url 走打开链接。"""
     b: dict[str, Any] = {"tag": "button", "text": plain(text), "type": type, "size": size}
@@ -195,7 +196,7 @@ def button_row(buttons: list[dict], *, flow: bool = True) -> dict:
     }
 
 
-def footer_row(footer_md: str, right: Optional[dict] = None) -> dict:
+def footer_row(footer_md: str, right: dict | None = None) -> dict:
     """左边灰色小字（计时），右边一个按钮（停止）。没按钮就只是一行小字。"""
     if right is None:
         return note(footer_md)
@@ -356,7 +357,7 @@ def chart(spec: dict, *, aspect_ratio: str = "16:9") -> dict:
     return {"tag": "chart", "aspect_ratio": aspect_ratio, "chart_spec": spec}
 
 
-def card(elements: list[dict], *, head: Optional[dict] = None,
+def card(elements: list[dict], *, head: dict | None = None,
          summary: str = "") -> dict:
     """拼一张完整的 2.0 卡片。"""
     c: dict[str, Any] = {"schema": "2.0"}

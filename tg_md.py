@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import html
 import re
-from typing import Optional
 
 # Telegram 单条消息 4096 字符上限。留出余量给 footer / 分页标记。
 TG_TEXT_LIMIT = 4096
@@ -86,12 +85,12 @@ def _sanitize_lang(info: str) -> str:
     return re.sub(r"[^A-Za-z0-9_+.#-]", "", (info or "").strip())[:20]
 
 
-def _fence_open(line: str) -> Optional[tuple[str, str]]:
+def _fence_open(line: str) -> tuple[str, str] | None:
     m = _FENCE_RE.match(line)
     return (m.group(1), m.group(2)) if m else None
 
 
-def _fence_closes(line: str, fence: Optional[tuple[str, str]]) -> bool:
+def _fence_closes(line: str, fence: tuple[str, str] | None) -> bool:
     """CommonMark：收尾行的 marker 必须同字符、不短于开头、且没有 info 串。"""
     if fence is None:
         return False
@@ -105,7 +104,7 @@ def _fence_closes(line: str, fence: Optional[tuple[str, str]]) -> bool:
     )
 
 
-def _fence_step(line: str, fence: Optional[tuple[str, str]]) -> Optional[tuple[str, str]]:
+def _fence_step(line: str, fence: tuple[str, str] | None) -> tuple[str, str] | None:
     """逐行推进围栏状态。**render_html / split_md / tail_md 必须共用这一套**，
     否则三者对"现在在不在代码块里"的判断会岔开：段落收在围栏里（后文整块被 <pre>
     吞）、或者段尾凭空多出一个空代码块。"""
@@ -276,7 +275,7 @@ def _split_source(text: str, limit: int) -> list[str]:
     chunks: list[str] = []
     cur: list[str] = []
     cur_len = 0
-    fence: Optional[tuple[str, str]] = None
+    fence: tuple[str, str] | None = None
 
     def opener() -> str:
         marker, info = fence
@@ -294,7 +293,7 @@ def _split_source(text: str, limit: int) -> list[str]:
         （"``` 说明…" 这种行本来因为行尾有反引号才不算围栏，切开之后就算了），
         那种段落也必须自己闭合，否则整段被渲染成代码块。
         """
-        state: Optional[tuple[str, str]] = None
+        state: tuple[str, str] | None = None
         for line in body.split("\n"):
             state = _fence_step(line, state)
         return body if state is None else f"{body}\n{state[0]}"
@@ -391,7 +390,7 @@ def tail_md(text: str, limit: int = SPLIT_LIMIT) -> str:
         cut_at += nl + 1
         cut = text[cut_at:]
 
-    fence: Optional[tuple[str, str]] = None
+    fence: tuple[str, str] | None = None
     for line in text[:cut_at].replace("\r\n", "\n").split("\n"):
         fence = _fence_step(line, fence)
     if fence is not None:

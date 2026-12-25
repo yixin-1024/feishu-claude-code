@@ -65,7 +65,7 @@ def _fake_workspace(tmp_path, rows=()):
 
 def test_run_maka_returns_final_output_and_streams_once(monkeypatch, tmp_path):
     captured = {}
-    _patch_exec(monkeypatch, FakeProc(stdout="banana-7788\n".encode()), captured)
+    _patch_exec(monkeypatch, FakeProc(stdout=b"banana-7788\n"), captured)
 
     chunks, statuses = [], []
     text, sid, fallback = asyncio.run(

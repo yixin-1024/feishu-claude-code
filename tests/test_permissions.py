@@ -66,7 +66,7 @@ def test_full_happy_path():
         (Role.YUSHITAI, Role.USER, State.SUMMARIZING, State.DONE, State.DONE),
     ]
     state = None
-    for sender, recipient, expected_from, hint, expected_to in transitions:
+    for sender, recipient, expected_from, hint, _expected_to in transitions:
         assert state == expected_from, f"state drift at {sender.value}→{recipient.value}"
         r = validate_transition(sender, recipient, state, hint)
         assert r.ok

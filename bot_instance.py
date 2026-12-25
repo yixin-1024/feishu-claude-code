@@ -93,7 +93,7 @@ def _install_connect_timeout() -> None:
             return await orig(conf, req, option)
         try:
             return await orig(conf, req, option)
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             if not lark_keepalive.should_resend(e) or getattr(req, "files", None):
                 raise
             lark_keepalive.note_resend(e)

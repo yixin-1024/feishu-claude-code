@@ -8,16 +8,12 @@
 
 from __future__ import annotations
 
-import asyncio
 import hashlib
 import os
 import re
-from typing import Optional
 
 from agent_runner import run_agent
 from bot_config import PROFILES, Profile
-from log_util import log
-
 from external_watcher.lark_user_api import (
     EXTERNAL_WRITE_DENIED,
     LarkCliError,
@@ -28,6 +24,7 @@ from external_watcher.lark_user_api import (
 from external_watcher.state import WatcherState
 from external_watcher.thread_context import build_thread_context
 from lark_prompts import render_external_prompt
+from log_util import log
 
 TAG = "ext-web"
 
@@ -68,7 +65,7 @@ def turn_header(message_id: str, asker_open_id: str) -> str:
     return "【本轮 · " + " · ".join(parts) + "】\n\n"
 
 
-def strip_mentions(content: str, mentions: Optional[list]) -> str:
+def strip_mentions(content: str, mentions: list | None) -> str:
     """把 `@张三` 这类 mention 文本从正文里去掉（结构化 mentions 里有名字才去）。"""
     text = content or ""
     for men in mentions or []:
@@ -160,7 +157,7 @@ async def handle_external_message(
     # ── 话题上下文（跟主 bot 同一套【话题新增 · N 条】格式）─────────
     thread_state = state.get_thread(chat_id, thread_id)
     context_block = ""
-    ctx_err: Optional[str] = None
+    ctx_err: str | None = None
     if thread_id:
         context_block, _ctx_paths, ctx_err = await build_thread_context(
             api, chat_id, thread_id,

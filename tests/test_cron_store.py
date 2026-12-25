@@ -1,6 +1,5 @@
 """cron_store 的删/停/改：重点验「只动目标那几行、其余字节原样」和「跨群一律拒绝」。"""
 
-import os
 
 import pytest
 

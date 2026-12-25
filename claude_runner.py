@@ -24,11 +24,11 @@ import os
 import subprocess as sp
 import sys
 import uuid
-from typing import Any, Callable, Optional
+from collections.abc import Callable
+from typing import Any
 
 import compact_window
 import session_branch
-
 from bot_config import (
     CLAUDE_CLI,
     CLAUDE_EFFORT_LEVELS,
@@ -59,7 +59,7 @@ WALL_CLOCK_LIMIT = CLAUDE_WALL_CLOCK_LIMIT_DEFAULT  # 兼容旧引用；实际�
 def _has_children(pid: int) -> bool:
     """进程是否有活跃子进程（说明在跑 bash 命令、编译等）。"""
     try:
-        result = sp.run(["pgrep", "-P", str(pid)], capture_output=True, timeout=5)
+        result = sp.run(["pgrep", "-P", str(pid)], capture_output=True, timeout=5, check=False)
         return result.returncode == 0
     except Exception:
         return False
@@ -205,7 +205,7 @@ def _classify_result_error(data: dict, text: str):
     return (f"Claude API 错误（{label}{http_part}）：{detail}", transient)
 
 
-def _runner_backend_from_env(extra_env: Optional[dict]) -> str:
+def _runner_backend_from_env(extra_env: dict | None) -> str:
     return (
         (extra_env or {}).get("CLAUDE_RUNNER")
         or os.getenv("CLAUDE_RUNNER", _RUNNER_BACKEND)
@@ -213,7 +213,7 @@ def _runner_backend_from_env(extra_env: Optional[dict]) -> str:
     ).strip().lower()
 
 
-def _cc_lark_cli_args(extra_env: Optional[dict]) -> list[str]:
+def _cc_lark_cli_args(extra_env: dict | None) -> list[str]:
     """Build cc-lark specific Claude CLI flags shared by print and PTY modes."""
     args: list[str] = []
     default_deny = (
@@ -230,7 +230,7 @@ def _cc_lark_cli_args(extra_env: Optional[dict]) -> list[str]:
     return args
 
 
-def cc_lark_mcp_config(extra_env: Optional[dict], log_tag: str = "cc-mcp") -> Optional[dict]:
+def cc_lark_mcp_config(extra_env: dict | None, log_tag: str = "cc-mcp") -> dict | None:
     """本轮的 cc-lark 运行时 MCP 配置（Claude `--mcp-config` 的 JSON 形状）。
 
     没有话题上下文（私聊直跑 / 非 bot 调用）或 CC_LARK_WAKE_MCP=0 时返回 None。
@@ -293,15 +293,15 @@ async def _fire_callback(cb, *args):
 # 关 stdin 时已经写进去、还在排队的消息照样会跑完再退出，所以「关」永远不丢消息；
 # 唯一要处理的竞态是「关了之后还想写」——send 返回 None，调用方退回排队。
 
-def stream_input_enabled(extra_env: Optional[dict] = None) -> bool:
+def stream_input_enabled(extra_env: dict | None = None) -> bool:
     raw = (extra_env or {}).get("CLAUDE_PRINT_STREAM_INPUT")
     if raw is None:
         raw = os.getenv("CLAUDE_PRINT_STREAM_INPUT", "")
     return str(raw).strip().lower() in ("1", "true", "yes", "on")
 
 
-def ask_user_supported(permission_mode: Optional[str] = None,
-                       extra_env: Optional[dict] = None) -> bool:
+def ask_user_supported(permission_mode: str | None = None,
+                       extra_env: dict | None = None) -> bool:
     """AskUserQuestion 能不能接成 Lark 提问卡（见 ask_user.py）。
 
     要 print 后端 + stream-json 输入（得往 stdin 回 control_response），且只在全自动
@@ -343,7 +343,7 @@ async def _answer_control_request(run_input: "RunInput", data: dict, on_ask_user
             answers = await on_ask_user(inp)
         except asyncio.CancelledError:
             raise
-        except Exception as e:  # noqa: BLE001 —— 发卡失败之类：回 deny 让模型改用文字问
+        except Exception as e:
             print(f"[ask] on_ask_user 失败: {type(e).__name__}: {e}", flush=True)
             answers = None
         if answers:
@@ -385,8 +385,8 @@ class RunInput:
         # 有在等的就不关 stdin：关了 CLI 会按「正在退出」回绝，/btw 的回答就丢了。
         self._ctrl_waiters: dict[str, asyncio.Future] = {}
         # dispatcher 挂的回调：某条插话开始被处理 / 每轮结束（参数是这一轮的最终文本）
-        self.on_started: Optional[Callable[[str], Any]] = None
-        self.on_turn_result: Optional[Callable[[str], Any]] = None
+        self.on_started: Callable[[str], Any] | None = None
+        self.on_turn_result: Callable[[str], Any] | None = None
 
     # ── 热重启交接（见 hot_restart.py）：旧进程打包，新进程原样恢复 ──
     def to_state(self) -> dict:
@@ -402,7 +402,7 @@ class RunInput:
         }
 
     @classmethod
-    def from_state(cls, proc, state: Optional[dict]) -> "RunInput":
+    def from_state(cls, proc, state: dict | None) -> "RunInput":
         ri = cls(proc)
         st = state or {}
         ri._closed = bool(st.get("closed"))
@@ -472,7 +472,7 @@ class RunInput:
             msg["priority"] = priority
         return msg
 
-    def _register(self, text: str, priority: str) -> Optional[str]:
+    def _register(self, text: str, priority: str) -> str | None:
         uid = str(uuid.uuid4())
         if not self._write(self._user_msg(text, priority, uid)):
             return None
@@ -481,20 +481,20 @@ class RunInput:
             self.preempting = True
         return uid
 
-    async def send_first(self, text: str) -> Optional[str]:
+    async def send_first(self, text: str) -> str | None:
         uid = self._register(text, "next")
         self._first_uid = uid or ""
         await self._drain()
         return uid
 
-    async def send(self, text: str, priority: str = "next") -> Optional[str]:
+    async def send(self, text: str, priority: str = "next") -> str | None:
         """补一条用户消息。进程已收尾（stdin 关了）返回 None。"""
         uid = self._register(text, priority)
         if uid:
             await self._drain()
         return uid
 
-    async def steer(self, text: str) -> Optional[str]:
+    async def steer(self, text: str) -> str | None:
         """打断当前这一轮，立刻按新指令接着跑：软中断后紧跟一条 now。
 
         两行必须在同一个同步段里写完再 drain——中间一让出事件循环，解析循环可能
@@ -535,7 +535,7 @@ class RunInput:
         if await self.interrupt():
             try:
                 await asyncio.wait_for(self._turn_ended.wait(), timeout=settle)
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 pass
         self.close()
 
@@ -554,8 +554,8 @@ class RunInput:
         await self._drain()
         try:
             return await asyncio.wait_for(fut, timeout=timeout)
-        except asyncio.TimeoutError:
-            raise RuntimeError(f"{timeout:.0f} 秒内没等到回应")
+        except TimeoutError:
+            raise RuntimeError(f"{timeout:.0f} 秒内没等到回应") from None
         finally:
             self._ctrl_waiters.pop(rid, None)
             self._maybe_close()
@@ -635,7 +635,7 @@ class RunInput:
         self._maybe_close()
 
 
-async def _spawn_claude_proc(cmd: list, cwd: Optional[str], env: dict):
+async def _spawn_claude_proc(cmd: list, cwd: str | None, env: dict):
     """起 claude 子进程：默认经托管壳（热重启时不停，见 run_host.py），壳起不来就直接起。"""
     import run_host
 
@@ -643,7 +643,7 @@ async def _spawn_claude_proc(cmd: list, cwd: Optional[str], env: dict):
     if run_host.enabled("claude"):
         try:
             return await run_host.spawn(cmd, cwd=work_dir, env=env, kind="claude")
-        except Exception as e:  # noqa: BLE001 — 托管是增强，失败退回老路
+        except Exception as e:
             print(f"[run_claude] 托管壳没起来，直接起进程: {type(e).__name__}: {e}", flush=True)
     return await asyncio.create_subprocess_exec(
         *cmd,
@@ -667,22 +667,22 @@ def _is_preempted_result(data: dict) -> bool:
 
 async def run_claude(
     message: str,
-    session_id: Optional[str] = None,
-    model: Optional[str] = None,
-    cwd: Optional[str] = None,
-    permission_mode: Optional[str] = None,
-    on_text_chunk: Optional[Callable[[str], None]] = None,
-    on_tool_use: Optional[Callable[[str, dict], None]] = None,
-    on_process_start: Optional[Callable[[asyncio.subprocess.Process], None]] = None,
-    on_usage: Optional[Callable[[dict], None]] = None,
-    on_status: Optional[Callable[[str, str], None]] = None,
-    append_system_prompt: Optional[str] = None,
-    extra_env: Optional[dict] = None,
-    effort: Optional[str] = None,
-    on_input_ready: Optional[Callable[["RunInput"], None]] = None,
-    on_ask_user: Optional[Callable[[dict], Any]] = None,
-    adopt: Optional[dict] = None,
-) -> tuple[str, Optional[str], bool]:
+    session_id: str | None = None,
+    model: str | None = None,
+    cwd: str | None = None,
+    permission_mode: str | None = None,
+    on_text_chunk: Callable[[str], None] | None = None,
+    on_tool_use: Callable[[str, dict], None] | None = None,
+    on_process_start: Callable[[asyncio.subprocess.Process], None] | None = None,
+    on_usage: Callable[[dict], None] | None = None,
+    on_status: Callable[[str, str], None] | None = None,
+    append_system_prompt: str | None = None,
+    extra_env: dict | None = None,
+    effort: str | None = None,
+    on_input_ready: Callable[["RunInput"], None] | None = None,
+    on_ask_user: Callable[[dict], Any] | None = None,
+    adopt: dict | None = None,
+) -> tuple[str, str | None, bool]:
     """
     调用 Claude Code CLI 并流式解析输出。
 
@@ -737,7 +737,7 @@ async def run_claude(
                 if moved_from:
                     print(f"[run_claude] 会话记录随工作目录搬家 sid={session_id[:13]} "
                           f"{moved_from} -> {cwd}", flush=True)
-        except Exception as exc:  # noqa: BLE001 — 同步失败就照原样跑，最坏是开新会话
+        except Exception as exc:
             print(f"[run_claude] 会话记录搬家失败 sid={session_id[:13]}: "
                   f"{type(exc).__name__}: {exc}", flush=True)
     # spawn 前按需切账户：当前账户烧穿时在这一拍就切到好账户，不必等 quota_watcher
@@ -803,12 +803,12 @@ async def run_claude(
         if spawn_account and not getattr(exc, "cc_account", None):
             try:
                 exc.cc_account = spawn_account
-            except Exception:  # noqa: BLE001
+            except Exception:
                 pass
         if spawn_tier and not getattr(exc, "cc_tier", None):
             try:
                 exc.cc_tier = spawn_tier
-            except Exception:  # noqa: BLE001
+            except Exception:
                 pass
         raise
     finally:
@@ -823,24 +823,24 @@ async def run_claude(
             pass
 
 
-async def _run_claude_print(
+async def _run_claude_print(  # noqa: C901
     message: str,
-    session_id: Optional[str] = None,
-    model: Optional[str] = None,
-    cwd: Optional[str] = None,
-    permission_mode: Optional[str] = None,
-    on_text_chunk: Optional[Callable[[str], None]] = None,
-    on_tool_use: Optional[Callable[[str, dict], None]] = None,
-    on_process_start: Optional[Callable[[asyncio.subprocess.Process], None]] = None,
-    on_usage: Optional[Callable[[dict], None]] = None,
-    append_system_prompt: Optional[str] = None,
-    extra_env: Optional[dict] = None,
-    effort: Optional[str] = None,
-    on_input_ready: Optional[Callable[[RunInput], None]] = None,
-    on_ask_user: Optional[Callable[[dict], Any]] = None,
-    adopt: Optional[dict] = None,
-    on_status: Optional[Callable[[str, str], None]] = None,
-) -> tuple[str, Optional[str], bool]:
+    session_id: str | None = None,
+    model: str | None = None,
+    cwd: str | None = None,
+    permission_mode: str | None = None,
+    on_text_chunk: Callable[[str], None] | None = None,
+    on_tool_use: Callable[[str, dict], None] | None = None,
+    on_process_start: Callable[[asyncio.subprocess.Process], None] | None = None,
+    on_usage: Callable[[dict], None] | None = None,
+    append_system_prompt: str | None = None,
+    extra_env: dict | None = None,
+    effort: str | None = None,
+    on_input_ready: Callable[[RunInput], None] | None = None,
+    on_ask_user: Callable[[dict], Any] | None = None,
+    adopt: dict | None = None,
+    on_status: Callable[[str, str], None] | None = None,
+) -> tuple[str, str | None, bool]:
     """`claude --print --output-format stream-json` 模式（兼容/兜底后端）。"""
 
     stream_input = stream_input_enabled(extra_env)
@@ -854,9 +854,9 @@ async def _run_claude_print(
     # extra_env 里的 ANTHROPIC_MODEL 覆盖命令行 --model（供应商路由用）
     effective_model = (extra_env or {}).get("ANTHROPIC_MODEL") or model
 
-    async def _run_once(
-        active_session_id: Optional[str], adopt_st: Optional[dict] = None,
-    ) -> tuple[str, Optional[str], int, str]:
+    async def _run_once(  # noqa: C901
+        active_session_id: str | None, adopt_st: dict | None = None,
+    ) -> tuple[str, str | None, int, str]:
         cmd = [
             CLAUDE_CLI,
             "--print",
@@ -923,7 +923,7 @@ async def _run_claude_print(
 
         await _fire_callback(on_process_start, proc)
 
-        run_input: Optional[RunInput] = None
+        run_input: RunInput | None = None
         if adopt_st:
             if stream_input:
                 run_input = RunInput.from_state(proc, adopt_st.get("run_input"))
@@ -995,7 +995,7 @@ async def _run_claude_print(
         # 会被当成「已处理」静音掉。
         at_rest = [False]
 
-        def _hot_snapshot() -> Optional[dict]:
+        def _hot_snapshot() -> dict | None:
             """热重启交接包：同步调用，不能 await（调完马上 execve）。不在安全点返回 None。"""
             if not at_rest[0] or adopt_live_pending:
                 return None  # 接管后还在重放旧输出（几毫秒）也算不安全
@@ -1046,7 +1046,7 @@ async def _run_claude_print(
                     finally:
                         at_rest[0] = False
                     idle_seconds = 0  # 收到输出，重置计时
-                except asyncio.TimeoutError:
+                except TimeoutError:
                     if ask_tasks:
                         idle_seconds = 0
                         wall_deadline += _CHECK_INTERVAL
@@ -1069,10 +1069,10 @@ async def _run_claude_print(
                             raise RuntimeError(
                                 f"Claude 执行超时（{threshold}秒有子进程但 Claude 端无任何新输出），已终止进程。"
                                 f"常见原因：tail -f / watch / npm run dev 等永不退出的阻塞命令。"
-                            )
+                            ) from None
                         raise RuntimeError(
                             f"Claude 执行超时（{threshold}秒无输出且无活跃子进程），已终止进程"
-                        )
+                        ) from None
                     continue
 
                 if not raw_line:  # EOF

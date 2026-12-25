@@ -13,8 +13,7 @@ from datetime import datetime
 from typing import Optional
 
 from feishu_client import FeishuClient
-from feishu_post import parse_post_content, extract_post_image_keys, strip_lark_mentions
-
+from feishu_post import extract_post_image_keys, parse_post_content, strip_lark_mentions
 
 # app_id → 群内显示名。运行时的 bot（app token）拿不到别的 bot 的名字
 # （contact 只认自然人；application.get 跨 app 返回 210508；chat members 用 app
@@ -44,7 +43,7 @@ def _bot_names() -> dict[str, str]:
     return names
 
 
-def _fmt_time(create_time: Optional[str]) -> str:
+def _fmt_time(create_time: str | None) -> str:
     """飞书 create_time 是毫秒字符串"""
     if not create_time:
         return ""
@@ -123,7 +122,7 @@ async def _fetch_card_texts_as_user(
                 stdout, stderr = await asyncio.wait_for(
                     proc.communicate(), timeout=_CARD_FETCH_TIMEOUT,
                 )
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 proc.kill()
                 print(f"[thread] user 身份补捞卡片正文超时（{len(batch)} 条）", flush=True)
                 continue
@@ -233,7 +232,7 @@ def _degraded_card_text(obj: dict, msg) -> str:
 def _extract(
     msg,
     feishu: Optional["FeishuClient"] = None,
-    card_texts: Optional[dict] = None,
+    card_texts: dict | None = None,
 ) -> tuple[str, list[dict]]:
     """
     从消息体提取纯文本和附件描述。
@@ -338,8 +337,8 @@ def _extract(
 
 def _sender_label(
     msg,
-    name_map: Optional[dict] = None,
-    bot_names: Optional[dict] = None,
+    name_map: dict | None = None,
+    bot_names: dict | None = None,
     self_app_id: str = "",
 ) -> str:
     """给消息发送者取一个可读 label。
@@ -382,7 +381,7 @@ async def _render_messages(
     feishu: FeishuClient,
     msgs: list,
     cli_profile: str = "",
-    marks: Optional[dict] = None,
+    marks: dict | None = None,
 ) -> tuple[list[str], list[str]]:
     """把一组消息渲染成「[序号] 发送者 (时间): 正文」，顺带下载其中的附件。
 
@@ -491,7 +490,7 @@ async def build_thread_context(
     last_seen_message_id: str,
     current_message_id: str,
     cli_profile: str = "",
-) -> tuple[str, list[str], Optional[str]]:
+) -> tuple[str, list[str], str | None]:
     """
     构建话题上下文文本块，并下载历史消息里的附件。
 
@@ -569,8 +568,8 @@ async def build_chat_context(
     current_message_id: str,
     parent_id: str = "",
     cli_profile: str = "",
-    now: Optional[float] = None,
-) -> tuple[str, list[str], Optional[str]]:
+    now: float | None = None,
+) -> tuple[str, list[str], str | None]:
     """普通群里有人只 @ bot 不写字：把群里最近的消息（含附件）拼成上下文。
 
     常见的发法是先发图、再发问题、最后单独补一条 @；或者引用回复某条消息、只写 @。
@@ -613,7 +612,7 @@ async def build_quoted_context(
     feishu: FeishuClient,
     parent_id: str,
     cli_profile: str = "",
-) -> tuple[str, list[str], Optional[str]]:
+) -> tuple[str, list[str], str | None]:
     """普通群里引用回复某条消息并 @ bot：把被引用的那条（含附件）拼成上下文。"""
     try:
         parent = await feishu.get_message(parent_id)

@@ -19,9 +19,9 @@ os.environ.setdefault("FEISHU_APP_SECRET", "test-app-secret")
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import account_switcher as accs  # noqa: E402
-import dispatcher  # noqa: E402
-from account_switcher import Account  # noqa: E402
+import account_switcher as accs
+import dispatcher
+from account_switcher import Account
 
 
 def _clear_pins(monkeypatch):
@@ -114,7 +114,7 @@ def test_manual_switch_warns_when_pinned(monkeypatch):
     monkeypatch.setattr(accs, "current_account_name", lambda: "reg")
     monkeypatch.setattr(accs, "resync_current_from_keychain", lambda: ("noop", ""))
     monkeypatch.setattr(accs, "use_account", lambda name: (True, f"switched to {name}"))
-    monkeypatch.setattr(accs, "_load_state", lambda: {})
+    monkeypatch.setattr(accs, "_load_state", dict)
     monkeypatch.setattr(accs, "_save_state", lambda state: None)
 
     ok, msg = accs.switch_account_manually("info")

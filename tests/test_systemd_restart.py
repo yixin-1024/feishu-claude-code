@@ -42,6 +42,7 @@ def test_systemd_unit_detects_current_restartable_service():
         stderr=subprocess.DEVNULL,
         text=True,
         timeout=5,
+        check=False,
     )
 
 

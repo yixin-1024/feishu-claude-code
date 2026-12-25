@@ -91,7 +91,7 @@ import os
 import re
 import shutil
 import tempfile
-from typing import Callable, Optional
+from collections.abc import Callable
 
 from auto_continue import IncompleteTaskError
 from bot_config import (
@@ -103,7 +103,6 @@ from bot_config import (
     resolve_claude_wall_clock_limit,
 )
 from claude_context import CLAUDE_SKILLS_DIR, build_claude_context_brief
-from workspace_isolation import isolated_root
 from claude_runner import (
     COMPACTING_LABEL,
     _fire_callback,
@@ -112,6 +111,7 @@ from claude_runner import (
     is_fatal_error_text,
 )
 from pi_rpc import FIRST_PROMPT_ID, STATE_ID, PiRunInput
+from workspace_isolation import isolated_root
 
 IDLE_TIMEOUT = 600  # 无输出且无子进程 → 视为挂死
 STUCK_CHILD_TIMEOUT = int(os.getenv("STUCK_CHILD_TIMEOUT_SEC", "3600"))
@@ -180,7 +180,7 @@ _TOOL_DISPLAY = {"find": "glob", "ls": "list_dir"}
 THINKING_PREVIEW_CHARS = 200
 
 
-def resolve_pi_bin(configured: Optional[str] = None) -> str:
+def resolve_pi_bin(configured: str | None = None) -> str:
     if configured:
         return os.path.expanduser(configured)
     found = shutil.which("pi")
@@ -193,12 +193,12 @@ def resolve_pi_bin(configured: Optional[str] = None) -> str:
     return "pi"
 
 
-def _bare_model(model: Optional[str]) -> str:
+def _bare_model(model: str | None) -> str:
     low = (model or "").strip().lower()
     return low[len("google/"):] if low.startswith("google/") else low
 
 
-def is_local_model(model: Optional[str]) -> bool:
+def is_local_model(model: str | None) -> bool:
     return pi_local_ref(model) is not None
 
 
@@ -207,12 +207,12 @@ def _env_int(name: str, default: int) -> int:
     return int(raw) if raw.isdigit() and int(raw) > 0 else default
 
 
-def _local_int(provider: Optional[str], key: str, default: int) -> int:
+def _local_int(provider: str | None, key: str, default: int) -> int:
     raw = pi_local_env(provider, key)
     return int(raw) if raw.isdigit() and int(raw) > 0 else default
 
 
-def effort_levels_for_model(model: Optional[str]) -> tuple[str, ...]:
+def effort_levels_for_model(model: str | None) -> tuple[str, ...]:
     """该模型能用的推理档位：low / medium / high，Neon / Hydrogen 多一档 xhigh，本地模型多一档 none。"""
     if is_local_model(model):
         return PI_LOCAL_EFFORT_LEVELS
@@ -220,7 +220,7 @@ def effort_levels_for_model(model: Optional[str]) -> tuple[str, ...]:
     return PI_EFFORT_LEVELS + (("xhigh",) if meta and meta[3] else ())
 
 
-def normalize_thinking(effort: Optional[str], model: Optional[str] = None) -> Optional[str]:
+def normalize_thinking(effort: str | None, model: str | None = None) -> str | None:
     """cc-lark 的 effort → pi 的 --thinking；空 / auto / default = 不传（跟 pi 自己的默认）。
 
     收敛到该模型真有的档位：none / off / minimal → low（Gemini 关不掉思考，pi 也会这么抬）；
@@ -284,7 +284,7 @@ def provider_config(api_key_env: str = "GEMINI_API_KEY") -> dict:
     }
 
 
-def local_provider_config(provider: Optional[str] = None) -> Optional[dict]:
+def local_provider_config(provider: str | None = None) -> dict | None:
     """本机配了 PI_LOCAL_MODELS 时，扩展拿去注册的本地 OpenAI 兼容 provider；没配返回 None。
 
     provider：哪一家（默认主 provider）；PI_LOCAL_MORE_PROVIDERS 里的那几家读
@@ -350,7 +350,7 @@ def local_provider_configs() -> list[dict]:
     return [cfg for cfg in (local_provider_config(p) for p in pi_local_providers()) if cfg]
 
 
-def _local_cost(provider: Optional[str] = None) -> dict:
+def _local_cost(provider: str | None = None) -> dict:
     """PI_LOCAL_COST=输入,输出[,缓存命中[,缓存写入]]（美元/百万 token）→ pi 模型表的 cost；没配或写错都是 0。"""
     keys = ("input", "output", "cacheRead", "cacheWrite")
     cost = dict.fromkeys(keys, 0.0)
@@ -365,11 +365,11 @@ def _local_cost(provider: Optional[str] = None) -> dict:
     if len(vals) > len(keys) or any(v < 0 for v in vals):
         print(f"[run_pi] PI_LOCAL_COST 最多 4 个非负数，按 0 算：{raw!r}", flush=True)
         return cost
-    cost.update(zip(keys, vals))
+    cost.update(zip(keys, vals, strict=False))
     return cost
 
 
-def _local_extra_body(provider: Optional[str] = None) -> Optional[dict]:
+def _local_extra_body(provider: str | None = None) -> dict | None:
     """PI_LOCAL_EXTRA_BODY（JSON 对象）：扩展在请求发出前并进本地 provider 的请求体。"""
     raw = pi_local_env(provider, "EXTRA_BODY")
     if not raw:
@@ -428,7 +428,7 @@ def model_buttons() -> list[tuple[str, str]]:
 _LEBREL_SITE = "https://lebrel.ai"
 
 
-def _http_json(url: str, key: str = "", timeout: float = 5.0) -> Optional[dict]:
+def _http_json(url: str, key: str = "", timeout: float = 5.0) -> dict | None:
     import urllib.request
     headers = {"Accept": "application/json", "User-Agent": "cc-lark"}
     if key:
@@ -436,7 +436,7 @@ def _http_json(url: str, key: str = "", timeout: float = 5.0) -> Optional[dict]:
     try:
         with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=timeout) as resp:
             return json.loads(resp.read().decode("utf-8", "replace"))
-    except Exception:  # noqa: BLE001 — 网络 / 401 / 403 / 非 JSON 一律当查不到
+    except Exception:
         return None
 
 
@@ -444,7 +444,7 @@ def _money(usd: float) -> str:
     return f"${usd:,.2f}"
 
 
-def _lebrel_phase(now_ms: Optional[float] = None) -> str:
+def _lebrel_phase() -> str:
     """Lebrel 当前价位（公开接口）：免费时段 / 原价几折；查不到返回空串。"""
     import time as _time
     data = _http_json(f"{_LEBREL_SITE}/api/drop/policy")
@@ -503,7 +503,7 @@ def local_balance_lines() -> list[str]:
     return [line for line in lines if line]
 
 
-def default_effort(profile_name: Optional[str] = None, model: Optional[str] = None) -> Optional[str]:
+def default_effort(profile_name: str | None = None, model: str | None = None) -> str | None:
     """profile 级默认强度：<PROFILE>_PI_EFFORT 优先，再退到 PI_EFFORT；非法值当没配。"""
     prof = (profile_name or "").strip().upper()
     raw = (os.getenv(f"{prof}_PI_EFFORT") if prof else None) or os.getenv("PI_EFFORT") or ""
@@ -513,7 +513,7 @@ def default_effort(profile_name: Optional[str] = None, model: Optional[str] = No
         return None
 
 
-def default_model(profile_name: Optional[str] = None) -> str:
+def default_model(profile_name: str | None = None) -> str:
     """没 /model 覆盖时用的模型：<PROFILE>_PI_MODEL > PI_MODEL > google/gemini-3.8-flash。
 
     PI_MODEL 可以是本地模型（ollama/<id> 或裸 id，得在 PI_LOCAL_MODELS 里）。"""
@@ -526,7 +526,7 @@ def default_model(profile_name: Optional[str] = None) -> str:
     return f"{ref[0]}/{ref[1]}" if ref else DEFAULT_MODEL
 
 
-def resolve_model(model: Optional[str], profile_name: Optional[str] = None) -> str:
+def resolve_model(model: str | None, profile_name: str | None = None) -> str:
     """会话里记的模型 → 传给 pi 的 provider/id。
 
     别名（pi-flash …）在这里解析；不是 pi 的模型（话题没 /model 覆盖时会话里记的是
@@ -544,7 +544,7 @@ def session_dir() -> str:
     return os.path.expanduser(os.getenv("PI_SESSION_DIR") or DEFAULT_SESSION_DIR)
 
 
-def pi_transport(profile_name: Optional[str] = None) -> str:
+def pi_transport(profile_name: str | None = None) -> str:
     """<PROFILE>_PI_TRANSPORT 优先，其次 PI_TRANSPORT，默认 rpc。非法值退回默认。"""
     prof = (profile_name or "").strip().upper()
     raw = (os.getenv(f"{prof}_PI_TRANSPORT") if prof else None) or os.getenv("PI_TRANSPORT") or ""
@@ -558,7 +558,7 @@ def _scrub_host_secrets(env: dict) -> dict:
     return env
 
 
-def _usable_session_file(path: str, cwd: Optional[str]) -> Optional[str]:
+def _usable_session_file(path: str, cwd: str | None) -> str | None:
     """开跑前确认 pi 打得开这个会话文件；打不开的返回 None（换新会话）。
 
     会话头里记的工作目录已经不在了（临时 worktree 用完删了之类）：pi 会拒绝打开，
@@ -594,7 +594,7 @@ def _usable_session_file(path: str, cwd: Optional[str]) -> Optional[str]:
     return path
 
 
-def find_session_file(session_id: Optional[str], sessions: Optional[str] = None) -> Optional[str]:
+def find_session_file(session_id: str | None, sessions: str | None = None) -> str | None:
     """按会话 id 找 pi 的会话文件（`<时间戳>_<id>.jsonl`）；找不到返回 None。"""
     sid = (session_id or "").strip()
     if not sid or not re.fullmatch(r"[0-9A-Za-z-]{8,64}", sid):
@@ -608,7 +608,7 @@ def _usage_cost(usage) -> float:
     return float(cost) if isinstance(cost, (int, float)) else 0.0
 
 
-def session_cost(session_id: Optional[str], sessions: Optional[str] = None) -> Optional[float]:
+def session_cost(session_id: str | None, sessions: str | None = None) -> float | None:
     """会话累计花费（美元）：每条 assistant 消息 + 每次压缩上下文的 usage.cost.total 求和。"""
     path = find_session_file(session_id, sessions)
     if not path:
@@ -633,7 +633,7 @@ def session_cost(session_id: Optional[str], sessions: Optional[str] = None) -> O
     return total
 
 
-def context_window_for(model: Optional[str] = None) -> int:
+def context_window_for(model: str | None = None) -> int:
     """这几款 Gemini 都是 1M 窗口；本地模型按 PI_LOCAL_CONTEXT_WINDOW；PI_CONTEXT_WINDOW 全局覆盖。"""
     override = (os.getenv("PI_CONTEXT_WINDOW") or "").strip()
     if override.isdigit() and int(override) > 0:
@@ -645,7 +645,7 @@ def context_window_for(model: Optional[str] = None) -> int:
 
 
 def _with_claude_context(
-    append_system_prompt: Optional[str], cwd: Optional[str], claude_home: Optional[str] = None,
+    append_system_prompt: str | None, cwd: str | None, claude_home: str | None = None,
 ) -> str:
     base = append_system_prompt or ""
     if os.getenv("CC_LARK_PI_CLAUDE_CONTEXT", "1") == "0":
@@ -663,7 +663,7 @@ def _with_claude_context(
             include_project_rules=False,
             claude_home=claude_home,
         )
-    except Exception as exc:  # noqa: BLE001 — 接不上 Claude 的上下文不该拖垮这一轮
+    except Exception as exc:
         print(f"[run_pi] Claude 上下文跳过: {type(exc).__name__}: {exc}", flush=True)
         return base
     if not brief:
@@ -671,7 +671,7 @@ def _with_claude_context(
     return f"{base}\n\n{brief}" if base else brief
 
 
-def _claude_skills_dir(claude_home: Optional[str] = None) -> str:
+def _claude_skills_dir(claude_home: str | None = None) -> str:
     """跟着 claude_home 走：设了 <PREFIX>_CLAUDE_CONTEXT_DIR 的 bot（如飞书梁武峰）不该带上
     ~/.claude/skills 里那批 SPX 的 skill（打款、WhatsApp 发消息……）。"""
     if claude_home:
@@ -679,7 +679,7 @@ def _claude_skills_dir(claude_home: Optional[str] = None) -> str:
     return CLAUDE_SKILLS_DIR
 
 
-def _skill_args(cwd: Optional[str], claude_home: Optional[str] = None) -> list[str]:
+def _skill_args(cwd: str | None, claude_home: str | None = None) -> list[str]:
     if os.getenv("CC_LARK_PI_CLAUDE_CONTEXT", "1") == "0":
         return []
     if isolated_root(cwd):
@@ -783,12 +783,12 @@ class _Progress:
     turn_cost: float = 0.0
     status: list = dataclasses.field(default_factory=list)  # 卡片上挂着的状态 [level, 文字]
 
-    def add_usage(self, usage: Optional[dict]) -> None:
+    def add_usage(self, usage: dict | None) -> None:
         self.turn_tokens += int((usage or {}).get("totalTokens") or 0)
         self.turn_cost += _usage_cost(usage)
 
     @classmethod
-    def from_state(cls, state: Optional[dict]) -> "_Progress":
+    def from_state(cls, state: dict | None) -> _Progress:
         known = {f.name for f in dataclasses.fields(cls)}
         return cls(**{k: v for k, v in (state or {}).items() if k in known})
 
@@ -800,7 +800,7 @@ async def _spawn_pi_proc(cmd: list, work_dir: str, env: dict):
     if run_host.enabled("pi"):
         try:
             return await run_host.spawn(cmd, cwd=work_dir, env=env, kind="pi")
-        except Exception as e:  # noqa: BLE001 — 托管是增强，失败退回老路
+        except Exception as e:
             print(f"[run_pi] 托管壳没起来，直接起进程: {type(e).__name__}: {e}", flush=True)
     return await asyncio.create_subprocess_exec(
         *cmd,
@@ -815,29 +815,29 @@ async def _spawn_pi_proc(cmd: list, work_dir: str, env: dict):
     )
 
 
-async def run_pi(
+async def run_pi(  # noqa: C901
     message: str,
-    session_id: Optional[str] = None,
-    model: Optional[str] = None,
-    cwd: Optional[str] = None,
-    permission_mode: Optional[str] = None,
-    on_text_chunk: Optional[Callable[[str], None]] = None,
-    on_tool_use: Optional[Callable[[str, dict], None]] = None,
-    on_process_start: Optional[Callable[[asyncio.subprocess.Process], None]] = None,
-    on_usage: Optional[Callable[[dict], None]] = None,
-    on_status: Optional[Callable[[str, str], None]] = None,
-    append_system_prompt: Optional[str] = None,
-    extra_env: Optional[dict] = None,
-    effort: Optional[str] = None,
-    pi_bin: Optional[str] = None,
-    agent_dir: Optional[str] = None,
+    session_id: str | None = None,
+    model: str | None = None,
+    cwd: str | None = None,
+    permission_mode: str | None = None,
+    on_text_chunk: Callable[[str], None] | None = None,
+    on_tool_use: Callable[[str, dict], None] | None = None,
+    on_process_start: Callable[[asyncio.subprocess.Process], None] | None = None,
+    on_usage: Callable[[dict], None] | None = None,
+    on_status: Callable[[str, str], None] | None = None,
+    append_system_prompt: str | None = None,
+    extra_env: dict | None = None,
+    effort: str | None = None,
+    pi_bin: str | None = None,
+    agent_dir: str | None = None,
     dangerously_skip_permissions: bool = True,
     idle_timeout_sec: int = IDLE_TIMEOUT,
-    sessions_dir: Optional[str] = None,
-    claude_home: Optional[str] = None,
-    on_input_ready: Optional[Callable[[object], None]] = None,
-    adopt: Optional[dict] = None,
-) -> tuple[str, Optional[str], bool]:
+    sessions_dir: str | None = None,
+    claude_home: str | None = None,
+    on_input_ready: Callable[[object], None] | None = None,
+    adopt: dict | None = None,
+) -> tuple[str, str | None, bool]:
     """返回 (full_text, session_id, used_fresh_session_fallback)。
 
     claude_home：从哪套 Claude Code 配置取规则 / 记忆（research 是 ~/.claude-research）。
@@ -905,7 +905,7 @@ async def run_pi(
         cmd += _skill_args(cwd, claude_home)
         return cmd, _scrub_host_secrets(env)
 
-    async def _run_once(session_file: Optional[str]) -> tuple[str, Optional[str], Optional[int], str]:
+    async def _run_once(session_file: str | None) -> tuple[str, str | None, int | None, str]:  # noqa: C901
         if adopt:
             proc = await run_host.attach(adopt["host_dir"], "pi", offset=int(adopt.get("offset") or 0))
         else:
@@ -917,7 +917,7 @@ async def run_pi(
         await _fire_callback(on_process_start, proc)
         stderr_task = asyncio.ensure_future(proc.stderr.read())
         st = _Progress.from_state((adopt or {}).get("progress"))
-        run_input: Optional[PiRunInput] = None
+        run_input: PiRunInput | None = None
         if rpc:
             run_input = PiRunInput.from_state(proc, adopt["run_input"]) if adopt else PiRunInput(proc)
             await _fire_callback(on_input_ready, run_input)
@@ -938,7 +938,7 @@ async def run_pi(
             finally:
                 try:
                     proc.stdin.close()
-                except Exception:  # noqa: BLE001
+                except Exception:
                     pass
 
         show_thinking = _show_thinking()
@@ -962,7 +962,7 @@ async def run_pi(
         # 读流循环停在 readline 上（上一行的回调都做完了）才是交接安全点，见 claude_runner
         at_rest = [False]
 
-        def _hot_snapshot() -> Optional[dict]:
+        def _hot_snapshot() -> dict | None:
             if not at_rest[0] or (run_input is not None and run_input.busy):
                 return None
             return {
@@ -995,7 +995,7 @@ async def run_pi(
                     finally:
                         at_rest[0] = False
                     idle_seconds = 0
-                except asyncio.TimeoutError:
+                except TimeoutError:
                     if leaving:
                         print(f"[run_pi] 收尾 {_EXIT_GRACE} 秒还没退出，直接结束进程", flush=True)
                         forced_exit = True
@@ -1011,8 +1011,8 @@ async def run_pi(
                             raise RuntimeError(
                                 f"pi 执行超时（{threshold}秒有子进程但 pi 端无任何新输出），已终止进程。"
                                 f"常见原因：tail -f / watch / npm run dev 等永不退出的阻塞命令。"
-                            )
-                        raise RuntimeError(f"pi 执行超时（{threshold}秒无输出且无活跃子进程），已终止进程")
+                            ) from None
+                        raise RuntimeError(f"pi 执行超时（{threshold}秒无输出且无活跃子进程），已终止进程") from None
                     continue
                 if not raw_line:
                     break
@@ -1250,7 +1250,7 @@ async def run_pi(
     return final_text, new_session_id, used_fresh_session_fallback
 
 
-def format_cost(usd: Optional[float]) -> str:
+def format_cost(usd: float | None) -> str:
     if not isinstance(usd, (int, float)):
         return ""
     if usd < 0.01:

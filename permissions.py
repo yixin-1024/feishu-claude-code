@@ -11,7 +11,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
-from typing import Optional
 
 
 class Role(str, Enum):
@@ -58,7 +57,7 @@ STATE_OWNER: dict[State, Role] = {
 
 @dataclass(frozen=True)
 class Transition:
-    valid_from: frozenset[Optional[State]]   # None = ticket 还不存在（新建）
+    valid_from: frozenset[State | None]   # None = ticket 还不存在（新建）
     to: State
     note: str = ""
 
@@ -123,15 +122,15 @@ TRANSITIONS: dict[tuple[Role, Role], list[Transition]] = {
 @dataclass
 class TransitionResult:
     ok: bool
-    new_state: Optional[State] = None
+    new_state: State | None = None
     reason: str = ""        # 失败原因（bot 拒绝时显示给上游）
 
 
 def validate_transition(
     sender: Role,
     recipient: Role,
-    current_state: Optional[State],
-    action_hint: Optional[State] = None,
+    current_state: State | None,
+    action_hint: State | None = None,
 ) -> TransitionResult:
     """校验一次 bot↔bot 调度是否合法。
 

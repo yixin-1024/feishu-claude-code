@@ -21,8 +21,6 @@ import json
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Optional
-
 
 # 进程内全局递增的 id 池。Telegram 的 message_id 在同一 chat 里不会重复，而
 # dispatcher 的重复事件表（_seen_messages）是模块级 + 带 TTL 的：两个测试各起一个
@@ -36,7 +34,7 @@ def _next_id(slot: int) -> int:
     return _ID_POOL[slot]
 
 
-def _reply_to(raw) -> Optional[int]:
+def _reply_to(raw) -> int | None:
     if isinstance(raw, str):
         try:
             raw = json.loads(raw)
@@ -65,8 +63,8 @@ class FakeBotAPI:
         self.calls: list[tuple[str, dict]] = []
         self._failures: dict[str, list[dict]] = {}
         self.files: dict[str, str] = {}     # file_id → 本地路径（getFile 用）
-        self._server: Optional[ThreadingHTTPServer] = None
-        self._thread: Optional[threading.Thread] = None
+        self._server: ThreadingHTTPServer | None = None
+        self._thread: threading.Thread | None = None
         self.port = 0
 
     # ── 生命周期 ──

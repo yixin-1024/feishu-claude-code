@@ -51,8 +51,8 @@ import subprocess
 import threading
 import time
 import uuid
+from collections.abc import Callable
 from datetime import datetime
-from typing import Callable, Optional
 
 from bot_config import PERMISSION_MODE, resolve_claude_wall_clock_limit
 from claude_context import build_claude_context_brief, link_claude_skills
@@ -92,7 +92,7 @@ _RESUME_FAILED_RC = 42
 _RESUME_FAILED_MARK = "Error resuming session"
 
 
-def resolve_qoder_bin(configured: Optional[str] = None) -> str:
+def resolve_qoder_bin(configured: str | None = None) -> str:
     if configured:
         return os.path.expanduser(configured)
     found = shutil.which("qodercli")
@@ -163,7 +163,7 @@ def _models_enabled() -> bool:
 
 
 def _fetch_qoder_models(
-    qoder_bin: Optional[str], config_dir: Optional[str], api_key: Optional[str], timeout: float,
+    qoder_bin: str | None, config_dir: str | None, api_key: str | None, timeout: float,
 ) -> tuple[str, ...]:
     cmd = [resolve_qoder_bin(qoder_bin), "--list-models"]
     if config_dir:
@@ -175,7 +175,7 @@ def _fetch_qoder_models(
         os.makedirs(QODER_USAGE_CWD, exist_ok=True)
         proc = subprocess.run(
             cmd, capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL,
-            cwd=QODER_USAGE_CWD, env=env, start_new_session=True,
+            cwd=QODER_USAGE_CWD, env=env, start_new_session=True, check=False,
         )
     except (OSError, subprocess.SubprocessError) as exc:
         print(f"[qoder_models] --list-models 失败: {type(exc).__name__}: {exc}", flush=True)
@@ -201,9 +201,9 @@ def _refresh_models(key: tuple, qoder_bin, config_dir, api_key, timeout: float) 
 
 
 def qoder_models(
-    qoder_bin: Optional[str] = None,
-    config_dir: Optional[str] = None,
-    api_key: Optional[str] = None,
+    qoder_bin: str | None = None,
+    config_dir: str | None = None,
+    api_key: str | None = None,
     *,
     wait: bool = True,
     timeout: float = 20.0,
@@ -245,7 +245,7 @@ def known_qoder_models() -> tuple[str, ...]:
     return _last_models if _models_enabled() else ()
 
 
-def canonical_qoder_model(name: str, available) -> Optional[str]:
+def canonical_qoder_model(name: str, available) -> str | None:
     """大小写不敏感地在 available 里找 name，返回 CLI 的原样写法；找不到 None。"""
     low = (name or "").strip().lower()
     return next((m for m in available or () if m.lower() == low), None)
@@ -275,7 +275,7 @@ def _model_fallback_notice(stderr_text: str) -> str:
     )
 
 
-def _normalize_permission_mode(mode: Optional[str], dangerous_skip: bool) -> str:
+def _normalize_permission_mode(mode: str | None, dangerous_skip: bool) -> str:
     m = (mode or "").strip()
     if m in QODER_PERMISSION_MODES:
         return m
@@ -290,7 +290,7 @@ def _normalize_permission_mode(mode: Optional[str], dangerous_skip: bool) -> str
     return _CAMEL_TO_QODER_MODE.get(fallback.lower(), "default")
 
 
-def _normalize_effort(effort: Optional[str]) -> Optional[str]:
+def _normalize_effort(effort: str | None) -> str | None:
     e = (effort or "").strip().lower()
     if not e:
         return None
@@ -302,7 +302,7 @@ def _normalize_effort(effort: Optional[str]) -> Optional[str]:
 
 
 def _with_claude_context(
-    append_system_prompt: Optional[str], cwd: Optional[str], config_dir: Optional[str],
+    append_system_prompt: str | None, cwd: str | None, config_dir: str | None,
 ) -> str:
     """把 Claude Code 的 skill 同步进 qoder，并把规则 / 记忆拼到系统提示后面。"""
     base = append_system_prompt or ""
@@ -322,7 +322,7 @@ def _with_claude_context(
                 "~/.agents/skills，都在你的 skill 列表里，按名字正常用。"
             ),
         )
-    except Exception as exc:  # noqa: BLE001 — 接不上 Claude 的上下文不该拖垮这一轮
+    except Exception as exc:
         print(f"[run_qoder] Claude 上下文跳过: {type(exc).__name__}: {exc}", flush=True)
         return base
     if not brief:
@@ -387,9 +387,9 @@ def parse_qoder_usage_screen(text: str) -> dict:
 
 
 def fetch_qoder_plan_usage(
-    qoder_bin: Optional[str] = None,
-    config_dir: Optional[str] = None,
-    api_key: Optional[str] = None,
+    qoder_bin: str | None = None,
+    config_dir: str | None = None,
+    api_key: str | None = None,
     timeout: float = 25.0,
 ) -> dict:
     """跑一次交互式 /usage，返回 parse_qoder_usage_screen 的结果；失败抛 RuntimeError。"""
@@ -418,7 +418,7 @@ def fetch_qoder_plan_usage(
     buf = bytearray()
     deadline = time.time() + timeout
 
-    def pump(sec: float, until: Optional[str] = None) -> bool:
+    def pump(sec: float, until: str | None = None) -> bool:
         end = min(time.time() + sec, deadline)
         while time.time() < end:
             ready, _, _ = select.select([master], [], [], 0.2)
@@ -478,7 +478,7 @@ _DEFAULT_CONTEXT_WINDOW = 200_000
 _MODEL_CONTEXT_WINDOWS = {"performance": 272_000}
 
 
-def context_window_for(model: Optional[str]) -> int:
+def context_window_for(model: str | None) -> int:
     override = (os.getenv("QODER_CONTEXT_WINDOW") or "").strip()
     if override.isdigit() and int(override) > 0:
         return int(override)
@@ -486,8 +486,8 @@ def context_window_for(model: Optional[str]) -> int:
 
 
 def _usage_from_result(
-    data: dict, model: Optional[str] = None,
-    message_credits: Optional[dict[str, tuple[float, bool]]] = None,
+    data: dict, model: str | None = None,
+    message_credits: dict[str, tuple[float, bool]] | None = None,
 ) -> dict:
     """qoder 的 token 数全是 0，真正有用的是上下文占比和 credits。
 
@@ -507,7 +507,7 @@ def _usage_from_result(
         window = context_window_for(model)
         out["_context_ratio"] = float(ratio)
         out["_context_window"] = window
-        out["_context_tokens"] = int(round(float(ratio) * window))
+        out["_context_tokens"] = round(float(ratio) * window)
     credits = data.get("total_credits")
     if isinstance(credits, (int, float)) and credits > 0:
         out["_session_credits"] = float(credits)
@@ -535,26 +535,26 @@ def format_credits_suffix(usage: dict) -> str:
     return " · ".join(parts)
 
 
-async def run_qoder(
+async def run_qoder(  # noqa: C901
     message: str,
-    session_id: Optional[str] = None,
-    model: Optional[str] = None,
-    cwd: Optional[str] = None,
-    permission_mode: Optional[str] = None,
-    on_text_chunk: Optional[Callable[[str], None]] = None,
-    on_tool_use: Optional[Callable[[str, dict], None]] = None,
-    on_process_start: Optional[Callable[[asyncio.subprocess.Process], None]] = None,
-    on_usage: Optional[Callable[[dict], None]] = None,
-    on_status: Optional[Callable[[str, str], None]] = None,
-    append_system_prompt: Optional[str] = None,
-    extra_env: Optional[dict] = None,
-    effort: Optional[str] = None,
-    qoder_bin: Optional[str] = None,
-    config_dir: Optional[str] = None,
-    api_key: Optional[str] = None,
+    session_id: str | None = None,
+    model: str | None = None,
+    cwd: str | None = None,
+    permission_mode: str | None = None,
+    on_text_chunk: Callable[[str], None] | None = None,
+    on_tool_use: Callable[[str, dict], None] | None = None,
+    on_process_start: Callable[[asyncio.subprocess.Process], None] | None = None,
+    on_usage: Callable[[dict], None] | None = None,
+    on_status: Callable[[str, str], None] | None = None,
+    append_system_prompt: str | None = None,
+    extra_env: dict | None = None,
+    effort: str | None = None,
+    qoder_bin: str | None = None,
+    config_dir: str | None = None,
+    api_key: str | None = None,
     dangerously_skip_permissions: bool = True,
     idle_timeout_sec: int = IDLE_TIMEOUT,
-) -> tuple[str, Optional[str], bool]:
+) -> tuple[str, str | None, bool]:
     """返回 (full_text, session_id, used_fresh_session_fallback)。"""
     del on_status  # qoder 没有独立的状态事件通道，正文/工具事件已够用
 
@@ -570,9 +570,9 @@ async def run_qoder(
     mcp_cfg = cc_lark_mcp_config(extra_env, log_tag="run_qoder")
     system_prompt = _with_claude_context(append_system_prompt, cwd, config_dir)
 
-    async def _run_once(
-        active_session_id: Optional[str],
-    ) -> tuple[str, Optional[str], Optional[int], str]:
+    async def _run_once(  # noqa: C901
+        active_session_id: str | None,
+    ) -> tuple[str, str | None, int | None, str]:
         cmd = [
             resolve_qoder_bin(qoder_bin),
             "-p",
@@ -631,7 +631,7 @@ async def run_qoder(
         finally:
             try:
                 proc.stdin.close()
-            except Exception:  # noqa: BLE001
+            except Exception:
                 pass
 
         full_text = ""
@@ -672,7 +672,7 @@ async def run_qoder(
                         proc.stdout.readline(), timeout=_CHECK_INTERVAL
                     )
                     idle_seconds = 0
-                except asyncio.TimeoutError:
+                except TimeoutError:
                     idle_seconds += _CHECK_INTERVAL
                     has_kids = _has_children(proc.pid)
                     threshold = STUCK_CHILD_TIMEOUT if has_kids else idle_limit
@@ -683,10 +683,10 @@ async def run_qoder(
                             raise RuntimeError(
                                 f"Qoder 执行超时（{threshold}秒有子进程但 Qoder 端无任何新输出），已终止进程。"
                                 f"常见原因：tail -f / watch / npm run dev 等永不退出的阻塞命令。"
-                            )
+                            ) from None
                         raise RuntimeError(
                             f"Qoder 执行超时（{threshold}秒无输出且无活跃子进程），已终止进程"
-                        )
+                        ) from None
                     continue
 
                 if not raw_line:  # EOF

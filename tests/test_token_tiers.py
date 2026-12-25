@@ -17,10 +17,10 @@ os.environ.setdefault("FEISHU_APP_SECRET", "test-app-secret")
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import account_switcher as accs  # noqa: E402
-import claude_runner  # noqa: E402
-import commands  # noqa: E402
-import dispatcher  # noqa: E402
+import account_switcher as accs
+import claude_runner
+import commands
+import dispatcher
 
 KEY = "CLAUDE_CODE_OAUTH_TOKEN"
 TOK = {n: f"sk-ant-oat01-{n}" for n in ("a", "b", "c")}
@@ -238,8 +238,14 @@ def test_fable_wall_keeps_fable_tier_already_moved_on(monkeypatch):
 
 # ── dispatcher：把档位传下去 ─────────────────────────────────────
 
-from tests.test_dispatcher_limit_and_codex_fallback import (  # noqa: E402
-    _bot, _final_body, _limit_exc, _owner_dms, _owner_env, _run, _session,
+from tests.test_dispatcher_limit_and_codex_fallback import (
+    _bot,
+    _final_body,
+    _limit_exc,
+    _owner_dms,
+    _owner_env,  # noqa: F401 — autouse fixture，删了收件人就变成本机 .env 里的
+    _run,
+    _session,
 )
 
 
@@ -284,7 +290,7 @@ def test_usage_card_splits_tiers_when_they_differ(monkeypatch):
     assert "**Opus 等用 `a`**" in lines and "**Fable 用 `b`**" in lines
     assert lines.index("**Opus 等用 `a`**") < lines.index("**Fable 用 `b`**")
     assert any(l.startswith("`c` ✅ 剩 56%") for l in lines), text
-    assert not any(l.startswith("`a` ") or l.startswith("`b` ") for l in lines), "顶部列过的不再重复"
+    assert not any(l.startswith(("`a` ", "`b` ")) for l in lines), "顶部列过的不再重复"
     assert "👇" not in text, "按钮自己带小标题"
 
     switch = [b for b in out["buttons"] if b["value"]["action"] == "switch_usage"]

@@ -133,7 +133,7 @@ async def _deliver(bot, msg: dict):
     await dispatcher.handle_message_async(bot, event)
 
 
-def _agent(recorder: list, reply: str = "结论：没问题", gate: asyncio.Event = None,
+def _agent(recorder: list, reply: str = "结论：没问题", gate: asyncio.Event | None = None,
            chunk_text: str = ""):
     async def run_agent(**kwargs):
         recorder.append(kwargs)
@@ -1105,7 +1105,7 @@ def test_new_prompt_templates_are_not_gitignored(name):
     （"已提交"不在测试范围：commit 是人的动作，本测试只保证不会被静默漏掉。）
     """
     rc = subprocess.run(["git", "check-ignore", "-q", f"prompts/{name}"],
-                        cwd=PROJECT_ROOT, capture_output=True).returncode
+                        cwd=PROJECT_ROOT, capture_output=True, check=False).returncode
     assert rc != 0, f"prompts/{name} 被 .gitignore 吞了（新克隆上 Lark 也会一起废）"
     assert os.path.exists(os.path.join(PROJECT_ROOT, "prompts", name))
 

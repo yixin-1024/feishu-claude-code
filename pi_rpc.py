@@ -25,7 +25,8 @@ import asyncio
 import contextlib
 import json
 import uuid
-from typing import Any, Callable, Optional
+from collections.abc import Callable
+from typing import Any
 
 FIRST_PROMPT_ID = "cc-lark-first"
 STATE_ID = "cc-lark-state"
@@ -67,9 +68,9 @@ class PiRunInput:
         self._waiters: dict[str, asyncio.Future] = {}
         self._ops = 0             # 正在进行的多步操作数：期间不许关 stdin
         self._lock = asyncio.Lock()
-        self._recover_task: Optional[asyncio.Task] = None
-        self.on_started: Optional[Callable[[str], Any]] = None
-        self.on_turn_result: Optional[Callable[[str], Any]] = None
+        self._recover_task: asyncio.Task | None = None
+        self.on_started: Callable[[str], Any] | None = None
+        self.on_turn_result: Callable[[str], Any] | None = None
 
     # ── 热重启交接 ──────────────────────────────────────────────────────
     @property
@@ -84,7 +85,7 @@ class PiRunInput:
         }
 
     @classmethod
-    def from_state(cls, proc, state: Optional[dict]) -> "PiRunInput":
+    def from_state(cls, proc, state: dict | None) -> PiRunInput:
         ri = cls(proc)
         st = state or {}
         ri._closed = bool(st.get("closed"))
@@ -111,14 +112,14 @@ class PiRunInput:
         try:
             self._proc.stdin.write((json.dumps(obj, ensure_ascii=False) + "\n").encode("utf-8"))
             return True
-        except Exception:  # noqa: BLE001 — 管道已断
+        except Exception:
             self._closed = True
             return False
 
     async def _drain(self) -> None:
         try:
             await asyncio.wait_for(self._proc.stdin.drain(), timeout=10)
-        except Exception:  # noqa: BLE001 — 对端没了由读流循环发现
+        except Exception:
             pass
 
     def close(self) -> None:
@@ -127,7 +128,7 @@ class PiRunInput:
         self._closed = True
         try:
             self._proc.stdin.close()
-        except Exception:  # noqa: BLE001
+        except Exception:
             pass
         self.fail_waiters()
 
@@ -147,7 +148,7 @@ class PiRunInput:
                 raise PiRpcError("pi 进程已收尾，写不进命令")
             await self._drain()
             return await asyncio.wait_for(fut, timeout=timeout)
-        except asyncio.TimeoutError:
+        except TimeoutError:
             raise PiRpcError(f"{cmd.get('type')} {timeout:.0f} 秒没有应答") from None
         finally:
             self._waiters.pop(rid, None)
@@ -238,7 +239,7 @@ class PiRunInput:
         data = (await self.request({"type": "clear_queue"}, timeout)).get("data") or {}
         return [str(t) for t in (data.get("steering") or []) + (data.get("followUp") or [])]
 
-    async def _enqueue(self, uid: str, text: str, behavior: str) -> Optional[str]:
+    async def _enqueue(self, uid: str, text: str, behavior: str) -> str | None:
         self._outstanding[uid] = (text, behavior)
         try:
             ok = bool((await self._prompt(text, behavior)).get("success"))
@@ -251,7 +252,7 @@ class PiRunInput:
         return None
 
     # ── dispatcher 侧 ───────────────────────────────────────────────────
-    async def send(self, text: str, priority: str = "next") -> Optional[str]:
+    async def send(self, text: str, priority: str = "next") -> str | None:
         """补一条用户消息。next = 手上这一步工具跑完就送达；later = 整个任务做完再送达。
         进程已收尾返回 None（调用方改走排队）。"""
         if not self.open:
@@ -262,7 +263,7 @@ class PiRunInput:
             uid = f"cc-lark-{uuid.uuid4().hex[:12]}"
             return await self._enqueue(uid, text, "followUp" if priority == "later" else "steer")
 
-    async def steer(self, text: str) -> Optional[str]:
+    async def steer(self, text: str) -> str | None:
         """`!` 打断：中止手上的事，同一进程同一上下文立刻按新指令接着跑。"""
         if not self.open:
             return None

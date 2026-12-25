@@ -13,8 +13,8 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import codex_runner
 import codex_quota_watcher
+import codex_runner
 from auto_continue import DONE_SENTINEL, IncompleteTaskError
 from codex_runner import run_codex
 

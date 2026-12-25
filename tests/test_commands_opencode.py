@@ -7,7 +7,6 @@ import session_store as session_store_module
 from commands import handle_command
 from session_store import SessionStore
 
-
 GEMINI_31 = "google/gemini-3.1-pro-preview"
 
 

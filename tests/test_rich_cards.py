@@ -22,7 +22,6 @@ from bot_config import Profile
 from bot_instance import BotInstance
 from card_security import verify_action_value
 
-
 # ── card_ui ──────────────────────────────────────────────────────────
 
 def test_summary_text_strips_markdown_and_takes_first_line():
@@ -180,7 +179,7 @@ async def test_ask_form_for_multi_select_and_multiple_questions():
                           user_id="ou_1", chat_id="oc_1", profile="p")
     try:
         card = ask_user.question_card(ask)
-        form = [e for e in card["body"]["elements"] if e["tag"] == "form"][0]
+        form = next(e for e in card["body"]["elements"] if e["tag"] == "form")
         kinds = [e["tag"] for e in form["elements"]]
         assert "multi_select_static" in kinds and "select_static" in kinds
         ans, err = ask_user.answers_from_form(ask, {"q0": ["0", "2"], "q1": "1", "q1_other": "下午"})
@@ -605,7 +604,7 @@ async def test_ask_quick_card_keeps_free_text_compact():
         els = card["body"]["elements"]
         text = els[0]["content"]
         assert "staging" in text and "都不要" not in text  # 没说明的选项按钮上有，不再列一遍
-        form = [e for e in els if e["tag"] == "form"][0]
+        form = next(e for e in els if e["tag"] == "form")
         row = form["elements"][0]
         assert row["tag"] == "column_set"  # 输入框和发送钮一行
         inp = row["columns"][0]["elements"][0]

@@ -6,16 +6,12 @@
 
 from __future__ import annotations
 
-from typing import Optional
-
-from external_watcher.lark_user_api import LarkCliError
-
 
 class FakeLarkUserApi:
     def __init__(
         self,
-        chat_messages: Optional[list] = None,
-        thread_messages: Optional[list] = None,
+        chat_messages: list | None = None,
+        thread_messages: list | None = None,
         owner: tuple[str, str] = ("ou_owner", "Lu Yixin"),
     ):
         self.chat_messages = chat_messages or []
@@ -26,9 +22,9 @@ class FakeLarkUserApi:
         self.downloads: list[tuple[str, str, str]] = []  # (message_id, key, kind)
         self.raw_calls: list[list[str]] = []
         # 故障注入
-        self.fail_thread_list: Optional[Exception] = None
-        self.fail_download: Optional[Exception] = None
-        self.fail_reply: Optional[Exception] = None
+        self.fail_thread_list: Exception | None = None
+        self.fail_download: Exception | None = None
+        self.fail_reply: Exception | None = None
         self.reply_counter = 0
 
     async def whoami(self):

@@ -1,7 +1,6 @@
 """claude_context：把 Claude Code 的规则 / 记忆 / skill 接给 qoder。"""
 
 import asyncio
-import json
 import os
 import sys
 

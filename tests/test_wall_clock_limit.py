@@ -16,7 +16,7 @@ os.environ.setdefault("FEISHU_APP_SECRET", "test_app_secret")
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from bot_config import (  # noqa: E402
+from bot_config import (
     CLAUDE_WALL_CLOCK_LIMIT_DEFAULT,
     resolve_claude_wall_clock_limit,
 )
@@ -168,7 +168,7 @@ def _run_print_with_clock(monkeypatch, extra_env, clock_step, max_ticks=200):
     try:
         asyncio.run(main())
         return None, proc
-    except Exception as exc:  # noqa: BLE001 — 用例要看的就是它抛了什么
+    except Exception as exc:
         return exc, proc
 
 

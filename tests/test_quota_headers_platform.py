@@ -13,8 +13,8 @@ import urllib.error
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import account_switcher  # noqa: E402
-import commands  # noqa: E402
+import account_switcher
+import commands
 
 _BLOB = json.dumps({"claudeAiOauth": {"accessToken": "sk-ant-oat01-test"}})
 

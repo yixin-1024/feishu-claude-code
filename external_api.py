@@ -39,8 +39,9 @@ import secrets
 import threading
 import time
 import uuid
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from typing import Any, Awaitable, Callable, Optional
+from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 import group_allowlist
@@ -110,7 +111,7 @@ class Route:
     continue_threads: bool = False
 
     @classmethod
-    def from_dict(cls, name: str, raw: dict) -> "Route":
+    def from_dict(cls, name: str, raw: dict) -> Route:
         if not _ROUTE_NAME_RE.match(name or ""):
             raise ValueError(f"route 名 {name!r} 非法（只允许字母数字 . _ -，≤64 字符）")
         if not isinstance(raw, dict):
@@ -134,7 +135,7 @@ class Route:
         try:
             max_chars = int(raw.get("max_prompt_chars") or _MAX_PROMPT_CHARS)
         except (TypeError, ValueError):
-            raise ValueError(f"route {name!r}: max_prompt_chars 必须是整数")
+            raise ValueError(f"route {name!r}: max_prompt_chars 必须是整数") from None
         route = cls(
             name=name,
             profile=str(raw["profile"]).strip(),
@@ -230,14 +231,14 @@ class ExternalApiDeps:
     read_thread: Callable[..., Awaitable[dict]]       # dispatcher.read_thread
     run_coro: Callable[[Awaitable, float], Any]       # 把 coroutine 投到 bot_loop 并等结果
     # 以下三个只服务 dynamic_chat / thread_id；没注入时对应能力返回 501，老 route 不受影响
-    continue_thread: Optional[Callable[..., Awaitable[dict]]] = None   # dispatcher.continue_task
-    check_membership: Optional[Callable[..., Awaitable[tuple]]] = None  # (bot, chat_id) -> (in_chat, detail)
-    add_group: Optional[Callable[..., Awaitable[tuple]]] = None        # (bot, chat_id, cwd) -> (changed, info)
+    continue_thread: Callable[..., Awaitable[dict]] | None = None   # dispatcher.continue_task
+    check_membership: Callable[..., Awaitable[tuple]] | None = None  # (bot, chat_id) -> (in_chat, detail)
+    add_group: Callable[..., Awaitable[tuple]] | None = None        # (bot, chat_id, cwd) -> (changed, info)
 
 
 _config = ApiConfig()
 _config_path = ""
-_deps: Optional[ExternalApiDeps] = None
+_deps: ExternalApiDeps | None = None
 _state_path = ""
 _state: dict = {"idempotency": {}, "tasks": {}}
 # 动态群登记簿：route -> {chat_id: rec}；threads: thread_id -> 派出它的 route/群。
@@ -276,7 +277,7 @@ def is_enabled() -> bool:
     return _config.enabled and _deps is not None
 
 
-def audit_route_groups(config: Optional[ApiConfig] = None) -> list[str]:
+def audit_route_groups(config: ApiConfig | None = None) -> list[str]:
     """交叉核对每条 route 的「群 ↔ workspace」是否一致，返回可疑项说明。
 
     群本身在 .env 里就有一份 workspace 映射（`<PROFILE>_CHAT_CWD_<chat_id>`）——
@@ -360,7 +361,7 @@ def load_config(path: str) -> ApiConfig:
         log("global", "extapi", "warn", "缺少 pyyaml，外部触发 API 保持关闭")
         return cfg
 
-    with open(path, "r", encoding="utf-8") as f:
+    with open(path, encoding="utf-8") as f:
         raw_text = f.read()
     # 和 scheduled_tasks.yaml 同一口径：允许 ${ENV} 引用，chat_id 之类不必落库
     raw = yaml.safe_load(os.path.expandvars(raw_text)) or {}
@@ -409,7 +410,7 @@ def _parse_client(item: Any, routes: dict[str, Route]) -> dict[str, Client]:
     try:
         rate = int(item.get("rate_limit_per_min") or 30)
     except (TypeError, ValueError):
-        raise ValueError("rate_limit_per_min 必须是整数")
+        raise ValueError("rate_limit_per_min 必须是整数") from None
     return {client_id: Client(
         client_id=client_id,
         secret=secret,
@@ -425,7 +426,7 @@ def _parse_client(item: Any, routes: dict[str, Route]) -> dict[str, Client]:
 
 def _load_state(path: str) -> dict:
     try:
-        with open(path, "r", encoding="utf-8") as f:
+        with open(path, encoding="utf-8") as f:
             data = json.load(f)
         if isinstance(data, dict):
             return {
@@ -466,7 +467,7 @@ def _save_state() -> None:
 def _load_chats(path: str) -> dict:
     """读动态群登记簿。坏文件不能悄悄变成空登记簿后被覆盖掉——改名留证、从空开始并告警。"""
     try:
-        with open(path, "r", encoding="utf-8") as f:
+        with open(path, encoding="utf-8") as f:
             data = json.load(f)
         if not isinstance(data, dict):
             raise ValueError("top level must be an object")
@@ -507,7 +508,7 @@ def _save_chats() -> bool:
         return False
 
 
-def _registered_chat(route_name: str, chat_id: str) -> Optional[dict]:
+def _registered_chat(route_name: str, chat_id: str) -> dict | None:
     with _lock:
         rec = ((_chats.get("routes") or {}).get(route_name) or {}).get(chat_id)
     return dict(rec) if isinstance(rec, dict) else None
@@ -519,7 +520,7 @@ def registered_chats(route_name: str) -> list[str]:
         return sorted(((_chats.get("routes") or {}).get(route_name) or {}).keys())
 
 
-def _thread_record(thread_id: str) -> Optional[dict]:
+def _thread_record(thread_id: str) -> dict | None:
     """按 thread_id（omt_）或话题根消息 id（om_）查登记簿里的话题记录。"""
     with _lock:
         threads = _chats.get("threads") or {}
@@ -549,7 +550,7 @@ def client_ip(peer_ip: str, headers) -> str:
     return peer_ip
 
 
-def _authenticate(headers, body: bytes, peer_ip: str) -> tuple[Optional[Client], int, str]:
+def _authenticate(headers, body: bytes, peer_ip: str) -> tuple[Client | None, int, str]:
     """校验 API key（+ 可选 HMAC 签名）。返回 (client, http_code, err)。"""
     token = _bearer(headers)
     if not token:
@@ -595,7 +596,7 @@ def _verify_signature(client: Client, headers, body: bytes) -> tuple[int, str]:
     if abs(now - ts) > _SIG_SKEW_SEC:
         return 401, f"timestamp skew too large (>{_SIG_SKEW_SEC}s)"
     expected = hmac.new(
-        client.secret.encode("utf-8"), f"{ts}.".encode("utf-8") + body, hashlib.sha256,
+        client.secret.encode("utf-8"), f"{ts}.".encode() + body, hashlib.sha256,
     ).hexdigest()
     if not hmac.compare_digest(sig.lower(), expected):
         return 401, "invalid signature"
@@ -799,7 +800,7 @@ def _parse_vars(raw: Any) -> tuple[dict[str, str], str]:
     return out, ""
 
 
-def _create_task(client: Client, headers, body: bytes) -> tuple[int, dict]:
+def _create_task(client: Client, headers, body: bytes) -> tuple[int, dict]:  # noqa: C901
     try:
         payload = json.loads(body or b"{}")
         if not isinstance(payload, dict):
@@ -862,7 +863,7 @@ def _create_task(client: Client, headers, body: bytes) -> tuple[int, dict]:
         # 老 route 一字不改：body 里的 chat_id 和以前一样被忽略，群只认配置
         chat_id = route.chat_id
 
-    thread_rec: Optional[dict] = None
+    thread_rec: dict | None = None
     # 没开 continue_threads 的 route 同理：thread_id 被忽略，照旧新开话题
     if req_thread:
         thread_rec = _thread_record(req_thread)

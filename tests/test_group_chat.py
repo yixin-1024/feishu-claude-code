@@ -3,8 +3,9 @@ Integration tests for group chat functionality.
 Tests message handling, session isolation, and chat detection.
 """
 import os
+from unittest.mock import MagicMock
+
 import pytest
-from unittest.mock import AsyncMock, MagicMock
 
 # Set environment variables before importing modules
 os.environ.setdefault("FEISHU_APP_ID", "test_app_id")

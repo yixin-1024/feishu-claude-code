@@ -37,7 +37,7 @@ import json
 import os
 import re
 import sys
-from typing import Iterable, Optional
+from collections.abc import Iterable
 
 MARKER = ".cc-lark-isolated"
 HOME = os.path.expanduser("~")
@@ -47,7 +47,7 @@ DENY_ROOTS = (
     "/home", "/mnt", "/media", "/root", "/srv", "/var", "/tmp", "/proc", "/run",
     "/opt", "/etc", "/data", "/boot", "/snap", "/sys", "/lost+found",
 )
-if HOME and not any(HOME == r or HOME.startswith(r + "/") for r in DENY_ROOTS):
+if HOME and not any(r == HOME or HOME.startswith(r + "/") for r in DENY_ROOTS):
     DENY_ROOTS = DENY_ROOTS + (HOME,)
 
 # 只读放行：lark-cli 的 skill 说明文档（查用法用），隔离 Claude 配置目录下链过来的 skill。
@@ -145,7 +145,7 @@ class Policy:
         return (not GLOB_CHARS.search(raw) and os.path.dirname(p) == "/tmp"
                 and os.path.basename(p).startswith("feishu-"))
 
-    def path_problem(self, raw: str, mode: str) -> Optional[str]:
+    def path_problem(self, raw: str, mode: str) -> str | None:
         """mode: read / write / search。返回拦截原因，放行返回 None。"""
         if not raw or not isinstance(raw, str):
             return None
@@ -183,7 +183,7 @@ class Policy:
         return first in PROTECTED_NAMES
 
     # ── Bash ────────────────────────────────────────────────
-    def bash_problem(self, cmd: str, cwd: Optional[str] = None) -> Optional[str]:
+    def bash_problem(self, cmd: str, cwd: str | None = None) -> str | None:
         if not cmd or not isinstance(cmd, str):
             return None
         here = os.path.realpath(cwd) if cwd else self.cwd
@@ -213,7 +213,7 @@ class Policy:
                 return problem
         return None
 
-    def _bash_token_problem(self, tok: str, here: str) -> Optional[str]:
+    def _bash_token_problem(self, tok: str, here: str) -> str | None:
         if not tok:
             return None
         raw = tok
@@ -246,7 +246,7 @@ class Policy:
             return f"`{raw}` 在独立空间之外"
         return None
 
-    def _lark_problem(self, cmd: str) -> Optional[str]:
+    def _lark_problem(self, cmd: str) -> str | None:
         if not LARK_CLI.search(cmd):
             return None
         if self.cli_profile:
@@ -262,7 +262,7 @@ class Policy:
         return None
 
     # ── apply_patch（codex） ────────────────────────────────
-    def patch_problem(self, patch: str) -> Optional[str]:
+    def patch_problem(self, patch: str) -> str | None:
         for m in re.finditer(r"^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)$", patch or "", re.M):
             problem = self.path_problem(m.group(1).strip(), "write")
             if problem:
@@ -270,7 +270,7 @@ class Policy:
         return None
 
     # ── 其它工具：把参数里所有像路径的字符串都查一遍 ─────────
-    def generic_problem(self, tool: str, args, mode: str) -> Optional[str]:
+    def generic_problem(self, tool: str, args, mode: str) -> str | None:
         if _has_workspace(args) and re.search(
                 r"dispatch_task|handover", f"{tool} {json.dumps(args, ensure_ascii=False)}", re.I):
             return "独立空间里派活 / 移交只能留在本群，不许带 workspace 参数"
@@ -318,7 +318,7 @@ def _strings(obj, key: str = "") -> Iterable[tuple[str, object]]:
 WRITE_TOOL_HINT = re.compile(r"write|edit|replace|create|delete|move|rename|patch|save|upload", re.I)
 
 
-def check(data: dict, policy: Policy) -> Optional[str]:
+def check(data: dict, policy: Policy) -> str | None:
     """返回拦截原因；None = 放行。data 是各后端的钩子输入（已归一成 tool/input/cwd）。"""
     if "toolCall" in data:  # agy
         call = data.get("toolCall") or {}
@@ -380,12 +380,12 @@ def _first_path(ti: dict) -> str:
     return ""
 
 
-def _agy_cwd(args: dict, policy: Policy) -> Optional[str]:
+def _agy_cwd(args: dict, policy: Policy) -> str | None:
     cwd = args.get("Cwd") or args.get("cwd")
     return _norm(str(cwd), policy.cwd) if cwd else None
 
 
-def find_marked_root(cwd: str) -> Optional[str]:
+def find_marked_root(cwd: str) -> str | None:
     cur = os.path.realpath(cwd or "")
     while cur and cur != os.path.dirname(cur):
         if os.path.isfile(os.path.join(cur, MARKER)):
@@ -394,7 +394,7 @@ def find_marked_root(cwd: str) -> Optional[str]:
     return None
 
 
-def main(argv: Optional[list[str]] = None) -> int:
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(add_help=False)
     ap.add_argument("--root", default="")
     ap.add_argument("--profile", default="")
@@ -426,7 +426,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         )
         try:
             reason = check(data, policy)
-        except Exception as exc:  # noqa: BLE001 — 拿不准就拦（fail closed）
+        except Exception as exc:
             reason = f"钩子自检出错（{type(exc).__name__}）"
     if not reason:
         if is_agy:

@@ -18,8 +18,8 @@ os.environ.setdefault("FEISHU_APP_SECRET", "test_app_secret")
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import cron_store  # noqa: E402
-import scheduler  # noqa: E402
+import cron_store
+import scheduler
 
 TZ = ZoneInfo("Asia/Shanghai")
 
@@ -269,7 +269,7 @@ def test_missed_while_offline_is_caught_up_with_a_note(env):
 
 def test_plan_tracks_due_time_claims_and_edits(env):
     now = datetime(2026, 12, 25, 12, 0, tzinfo=TZ)
-    tasks = lambda cron: [scheduler.ScheduledTask(  # noqa: E731
+    tasks = lambda cron: [scheduler.ScheduledTask(
         name="one_shot", profile="spx", cron=cron, timezone="Asia/Shanghai", chat_id="oc_test",
         user_id="ou", topic_title="t", topic_body="b", prompt="p", once=True)]
 
@@ -321,17 +321,17 @@ def test_schedule_cron_once_writes_flag_and_reports_it(env, monkeypatch):
     res = scheduler.schedule_cron(profile="spx", chat_id="oc_test", user_id="ou_user",
                                   cron="0 10 27 12 *", prompt="到点复查", title="复查", once=True)
     assert res["ok"] and res["once"] is True
-    task = [t for t in scheduler._load_tasks(str(env.cfg)) if t.name == res["name"]][0]
+    task = next(t for t in scheduler._load_tasks(str(env.cfg)) if t.name == res["name"])
     assert task.once is True and "跑完自动删除" in task.topic_body
     assert res["name"] in scheduler._ONCE_NAMES
     assert cron_store.field_value(
-        [b for b in cron_store.split_entries(env.cfg.read_text(encoding="utf-8"))[1]
-         if cron_store.field_value(b, "name") == res["name"]][0], "once") == "true"
+        next(b for b in cron_store.split_entries(env.cfg.read_text(encoding="utf-8"))[1]
+         if cron_store.field_value(b, "name") == res["name"]), "once") == "true"
 
     res2 = scheduler.schedule_cron(profile="spx", chat_id="oc_test", user_id="ou_user",
                                    cron="0 9 * * *", prompt="每天", title="日报")
     assert res2["ok"] and res2["once"] is False
-    assert [t for t in scheduler._load_tasks(str(env.cfg)) if t.name == res2["name"]][0].once is False
+    assert next(t for t in scheduler._load_tasks(str(env.cfg)) if t.name == res2["name"]).once is False
 
 
 # ── 重复任务：错过的那一轮回来后补跑 ─────────────────────────────

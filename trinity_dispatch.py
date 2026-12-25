@@ -15,17 +15,15 @@ prompt 由 lark_prompts.render_lark_prompt 用本模块返回的 TrinityContext 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Optional
 
 import bot_config
 from bot_config import Profile
-from permissions import Role, State, STATE_OWNER, validate_transition
-from ticket_store import TicketStore, Ticket
 from log_util import log
-
+from permissions import Role, State
+from ticket_store import Ticket, TicketStore
 
 # 进程内单例：所有 5 个 profile 共享同一份 ticket 状态
-_ticket_store_singleton: Optional[TicketStore] = None
+_ticket_store_singleton: TicketStore | None = None
 
 
 def get_ticket_store() -> TicketStore:
@@ -41,7 +39,7 @@ def ticket_id_for(chat_id_raw: str, thread_id: str) -> str:
     return f"{chat_id_raw}:{thread_id}" if thread_id else chat_id_raw
 
 
-def identify_sender(profile: Profile, sender_open_id: str) -> Optional[Role]:
+def identify_sender(profile: Profile, sender_open_id: str) -> Role | None:
     """根据发件人 open_id 判断角色。
 
     优先级：
@@ -81,7 +79,7 @@ class TrinityDecision:
     handled=True,  context=None  → trinity 路径，但被拒绝（reason 已发回话题），return
     """
     handled: bool
-    context: Optional[TrinityContext] = None
+    context: TrinityContext | None = None
     reject_reason: str = ""
 
 

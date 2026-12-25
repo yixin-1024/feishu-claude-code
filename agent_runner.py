@@ -3,22 +3,22 @@
 from __future__ import annotations
 
 import os
-from typing import Awaitable, Callable, Optional
+from collections.abc import Awaitable, Callable
 
 import compact_window
+from agy_runner import run_agy
 from bot_config import Profile, _profile_env_prefix, load_claude_extra_env, resolve_cc_lark_gates
 from claude_context import build_claude_context_brief
 from claude_runner import run_claude
 from codex_runner import codex_loaded_claude_mds, codex_transport, run_codex
-from opencode_runner import run_opencode
-from mimo_runner import run_mimo
-from grok_runner import run_grok
-from maka_runner import run_maka
-from agy_runner import run_agy
-from qoder_runner import run_qoder
-from kiro_runner import run_kiro
-from pi_runner import run_pi
 from dots_runner import run_dots
+from grok_runner import run_grok
+from kiro_runner import run_kiro
+from maka_runner import run_maka
+from mimo_runner import run_mimo
+from opencode_runner import run_opencode
+from pi_runner import run_pi
+from qoder_runner import run_qoder
 from workspace_isolation import (
     ensure_agy_hooks,
     ensure_claude_home,
@@ -26,7 +26,6 @@ from workspace_isolation import (
     isolation_brief,
     isolation_env,
 )
-
 
 # ── 把 Claude Code 的规则 / 记忆接给 codex、agy ─────────────────────────
 # 用户最早一直用 Claude Code，记忆攒在它那边最全；换成 codex / agy 的 bot 默认看不到。
@@ -47,7 +46,7 @@ def claude_context_dir(profile: Profile) -> str:
     if not home:
         try:
             home = (load_claude_extra_env(profile).get("CLAUDE_CONFIG_DIR") or "").strip()
-        except Exception:  # noqa: BLE001
+        except Exception:
             home = ""
     return os.path.expanduser(home) if home else ""
 
@@ -67,11 +66,11 @@ def _claude_context_rules(profile: Profile) -> str:
 def _with_claude_context(
     profile: Profile,
     backend: str,
-    append_system_prompt: Optional[str],
-    cwd: Optional[str],
+    append_system_prompt: str | None,
+    cwd: str | None,
     *,
     full: bool,
-) -> Optional[str]:
+) -> str | None:
     """把 Claude Code 的规则 / 记忆简报拼到系统提示后面。出错只记日志，不拖垮这一轮。
 
     独立空间（隔离工作区，见 workspace_isolation.py）不接：那些规则 / 记忆属于别的工作区。"""
@@ -94,7 +93,7 @@ def _with_claude_context(
             skip_rule_files=codex_loaded_claude_mds(cwd) if backend == "codex" else (),
             full=full,
         )
-    except Exception as exc:  # noqa: BLE001 — 接不上 Claude 的上下文不该拖垮这一轮
+    except Exception as exc:
         print(f"[run_agent] {backend} 的 Claude 上下文跳过: {type(exc).__name__}: {exc}", flush=True)
         return append_system_prompt
     if not brief:
@@ -105,7 +104,7 @@ def _with_claude_context(
 _AGY_EFFORT_VALUES = ("none", "minimal", "low", "medium", "high", "xhigh", "max")
 
 
-def _profile_agy_effort(profile_name: str) -> Optional[str]:
+def _profile_agy_effort(profile_name: str) -> str | None:
     """`<PROFILE>_AGY_EFFORT`（每次现读，.env 热重读会同步进 os.environ）；没配或不认识返回 None。"""
     raw = (os.getenv(f"{(profile_name or '').upper()}_AGY_EFFORT") or "").strip().lower()
     return raw if raw in _AGY_EFFORT_VALUES else None
@@ -116,23 +115,23 @@ async def run_agent(
     profile: Profile,
     runner: str,
     message: str,
-    session_id: Optional[str] = None,
-    model: Optional[str] = None,
-    effort: Optional[str] = None,
-    cwd: Optional[str] = None,
-    permission_mode: Optional[str] = None,
-    on_text_chunk: Optional[Callable[[str], None]] = None,
-    on_tool_use: Optional[Callable[[str, dict], None]] = None,
-    on_process_start: Optional[Callable[[object], None]] = None,
-    on_usage: Optional[Callable[[dict], None]] = None,
-    on_status: Optional[Callable[[str, str], None]] = None,
-    should_stop: Optional[Callable[[], bool]] = None,
-    append_system_prompt: Optional[str] = None,
-    wake_context: Optional[dict] = None,
-    on_input_ready: Optional[Callable[[object], None]] = None,
-    on_ask_user: Optional[Callable[[dict], Awaitable[Optional[dict]]]] = None,
-    adopt: Optional[dict] = None,
-) -> tuple[str, Optional[str], bool]:
+    session_id: str | None = None,
+    model: str | None = None,
+    effort: str | None = None,
+    cwd: str | None = None,
+    permission_mode: str | None = None,
+    on_text_chunk: Callable[[str], None] | None = None,
+    on_tool_use: Callable[[str, dict], None] | None = None,
+    on_process_start: Callable[[object], None] | None = None,
+    on_usage: Callable[[dict], None] | None = None,
+    on_status: Callable[[str, str], None] | None = None,
+    should_stop: Callable[[], bool] | None = None,
+    append_system_prompt: str | None = None,
+    wake_context: dict | None = None,
+    on_input_ready: Callable[[object], None] | None = None,
+    on_ask_user: Callable[[dict], Awaitable[dict | None]] | None = None,
+    adopt: dict | None = None,
+) -> tuple[str, str | None, bool]:
     """wake_context: 本轮 Lark 会话上下文（CC_LARK_* 形态）。
 
     adopt: 热重启接管（hot_restart.py）：claude / codex / agy / pi 四家各自的交接包，
@@ -283,7 +282,7 @@ async def run_agent(
             try:
                 from agy_runner import AGY_BOT_HOME
                 ensure_agy_hooks(getattr(profile, "agy_home", "") or AGY_BOT_HOME or os.path.expanduser("~"))
-            except Exception as exc:  # noqa: BLE001 — 钩子没装上也要让规范生效，记日志
+            except Exception as exc:
                 print(f"[run_agent] agy 隔离钩子没装上: {type(exc).__name__}: {exc}", flush=True)
         # agy 每轮把系统提示拼进用户消息：记忆索引只在新会话第一轮贴全文，后面只给路径。
         append_system_prompt = _with_claude_context(
@@ -415,7 +414,7 @@ async def run_agent(
         try:
             from codex_account_switcher import current_account_name as _codex_acct
             spawn_account = _codex_acct() or ""
-        except Exception:  # noqa: BLE001
+        except Exception:
             spawn_account = ""
         try:
             return await run_codex(
@@ -445,7 +444,7 @@ async def run_agent(
             if spawn_account and not getattr(exc, "cc_account", None):
                 try:
                     exc.cc_account = spawn_account
-                except Exception:  # noqa: BLE001
+                except Exception:
                     pass
             raise
 

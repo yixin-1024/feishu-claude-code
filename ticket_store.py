@@ -12,11 +12,10 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-from dataclasses import dataclass, field, asdict
+from dataclasses import asdict, dataclass, field
 from datetime import datetime
-from typing import Optional
 
-from permissions import Role, State, validate_transition, TransitionResult
+from permissions import Role, State, TransitionResult, validate_transition
 
 TICKETS_FILE = os.path.expanduser("~/.feishu-claude/tickets.json")
 
@@ -27,7 +26,7 @@ class TicketEvent:
     ts: str                  # ISO timestamp
     sender_role: str         # Role.value
     recipient_role: str
-    from_state: Optional[str]
+    from_state: str | None
     to_state: str
     message_id: str = ""     # Lark message id（触发本次转移的消息）
     note: str = ""           # 可选附言（如驳回理由）
@@ -53,7 +52,7 @@ class Ticket:
         }
 
     @classmethod
-    def from_json(cls, d: dict) -> "Ticket":
+    def from_json(cls, d: dict) -> Ticket:
         history = [TicketEvent(**e) for e in d.pop("history", [])]
         return cls(history=history, **d)
 
@@ -85,7 +84,7 @@ class TicketStore:
                 )
             os.replace(tmp, self._path)
 
-    def get(self, ticket_id: str) -> Optional[Ticket]:
+    def get(self, ticket_id: str) -> Ticket | None:
         return self._data.get(ticket_id)
 
     async def create(
@@ -128,7 +127,7 @@ class TicketStore:
         recipient: Role,
         message_id: str = "",
         note: str = "",
-        action_hint: Optional[State] = None,
+        action_hint: State | None = None,
     ) -> TransitionResult:
         """尝试推进 ticket。校验失败时不改 state、不写 history、返回失败原因。"""
         ticket = self._data.get(ticket_id)
@@ -155,7 +154,7 @@ class TicketStore:
         await self._save()
         return result
 
-    def current_owner(self, ticket_id: str) -> Optional[Role]:
+    def current_owner(self, ticket_id: str) -> Role | None:
         """当前 state 归谁管。bot 收到 @ 时校验：state 不属于我 → 拒绝。"""
         from permissions import STATE_OWNER
         ticket = self._data.get(ticket_id)
@@ -183,7 +182,8 @@ class TicketStore:
 # ── 自检 ───────────────────────────────────────────────────────────
 
 async def _self_test():
-    import tempfile, pathlib
+    import pathlib
+    import tempfile
     with tempfile.TemporaryDirectory() as tmp:
         path = str(pathlib.Path(tmp) / "tickets.json")
         store = TicketStore(path)

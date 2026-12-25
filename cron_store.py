@@ -28,7 +28,7 @@ import json
 import os
 import re
 import time
-from typing import Callable, Optional
+from collections.abc import Callable
 
 TASKS_FILENAME = "scheduled_tasks.yaml"
 
@@ -133,7 +133,7 @@ def join_entries(preamble: list[str], blocks: list[list[str]]) -> str:
     return text if text.endswith("\n") else text + "\n"
 
 
-def field_index(block: list[str], key: str) -> Optional[int]:
+def field_index(block: list[str], key: str) -> int | None:
     for i, ln in enumerate(block):
         m = _FIELD_RE.match(ln)
         if m and m.group(1) == key:
@@ -141,7 +141,7 @@ def field_index(block: list[str], key: str) -> Optional[int]:
     return None
 
 
-def field_value(block: list[str], key: str) -> Optional[str]:
+def field_value(block: list[str], key: str) -> str | None:
     i = field_index(block, key)
     if i is None:
         return None
@@ -204,7 +204,7 @@ def block_in_chat(block: list[str], chat_id: str) -> bool:
     return expanded == chat_id
 
 
-def _find(blocks: list[list[str]], name: str) -> Optional[int]:
+def _find(blocks: list[list[str]], name: str) -> int | None:
     for i, b in enumerate(blocks):
         if field_value(b, "name") == name:
             return i
@@ -216,7 +216,7 @@ def _find(blocks: list[list[str]], name: str) -> Optional[int]:
 def _read(path: str) -> str:
     if not os.path.exists(path):
         return ""
-    with open(path, "r", encoding="utf-8") as f:
+    with open(path, encoding="utf-8") as f:
         return f.read()
 
 
@@ -237,7 +237,7 @@ def _apply_and_reload(path: str, original: str, new_text: str, name: str,
     _write(path, new_text)
     try:
         res = reload_fn()
-    except Exception as e:  # noqa: BLE001 —— reload 打不通就当作失败回滚
+    except Exception as e:
         _write(path, original)
         return {"ok": False, "error": f"reload 失败已回滚: {type(e).__name__}: {e}"}
     if not res.get("ok", True):
@@ -254,7 +254,7 @@ def _apply_and_reload(path: str, original: str, new_text: str, name: str,
 # ── 对外操作 ──────────────────────────────────────────────────
 
 def cancel(name: str, *, chat_id: str, reload_fn: Callable[[], dict],
-           path: Optional[str] = None) -> dict:
+           path: str | None = None) -> dict:
     """永久删除一条任务。原始条目文本留档到 data/agent_crons/removed/ 以便找回。
 
     path：要改的 yaml（常驻 scheduler 收掉跑过的一次性任务时传它自己加载的那份）。"""
@@ -336,9 +336,9 @@ _EDITABLE = {"cron": "cron", "title": "topic_title", "model": "model", "effort":
 
 
 def update(name: str, *, chat_id: str, reload_fn: Callable[[], dict],
-           cron: Optional[str] = None, prompt: Optional[str] = None,
-           title: Optional[str] = None, model: Optional[str] = None,
-           effort: Optional[str] = None) -> dict:
+           cron: str | None = None, prompt: str | None = None,
+           title: str | None = None, model: str | None = None,
+           effort: str | None = None) -> dict:
     """改一条任务的 cron / prompt / 标题 / model / effort。只动传进来的字段。
 
     model / effort 传空串 = 清掉该覆盖（回落到 profile 默认）；不传 = 不动。
@@ -368,7 +368,7 @@ def update(name: str, *, chat_id: str, reload_fn: Callable[[], dict],
         return {"ok": False, "error": f"{name!r} 不属于本群，拒绝操作"}
 
     # prompt 先改文件（内容不进 yaml，从而绕开多行转义），失败就整体不落盘
-    prompt_backup: Optional[tuple[str, str]] = None
+    prompt_backup: tuple[str, str] | None = None
     if prompt is not None:
         if not prompt.strip():
             return {"ok": False, "error": "prompt 不能为空"}

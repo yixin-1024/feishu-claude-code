@@ -11,9 +11,9 @@ import agy_runner
 from agy_runner import (
     _build_permission_args,
     _extract_agy_log_error,
-    _usage_from_result,
     _normalize_effort,
     _resolve_model_effort,
+    _usage_from_result,
     ensure_cc_lark_mcp,
     ensure_model_provider,
     run_agy,
@@ -778,7 +778,7 @@ def test_extract_agy_log_error_unexpected_eof():
 def test_bot_home_isolates_settings_from_user_gemini():
     user_settings = os.path.expanduser("~/.gemini/antigravity-cli/settings.json")
     if agy_runner.AGY_BOT_HOME:
-        assert agy_runner.AGY_SETTINGS_PATH != user_settings
+        assert user_settings != agy_runner.AGY_SETTINGS_PATH
         for path in (
             agy_runner.AGY_HOME,
             agy_runner.AGY_SETTINGS_PATH,
@@ -787,7 +787,7 @@ def test_bot_home_isolates_settings_from_user_gemini():
         ):
             assert path.startswith(agy_runner.AGY_BOT_HOME)
     else:
-        assert agy_runner.AGY_SETTINGS_PATH == user_settings
+        assert user_settings == agy_runner.AGY_SETTINGS_PATH
 
 
 def test_run_agy_sets_home_to_bot_home(monkeypatch):
@@ -944,7 +944,7 @@ def test_run_agy_retries_flaky_location_error_then_succeeds(monkeypatch):
         monkeypatch, [_location_error(), _location_error(), ("pong", CID, False)]
     )
 
-    text, cid, _ = asyncio.run(run_agy(message="hi", cwd="/tmp"))
+    text, _cid, _ = asyncio.run(run_agy(message="hi", cwd="/tmp"))
 
     assert text == "pong"
     assert len(calls) == 3  # 两次抽风 + 一次成功

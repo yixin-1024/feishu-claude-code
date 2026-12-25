@@ -43,7 +43,7 @@ import re
 import shutil
 import sqlite3
 import sys
-from typing import Callable, Optional
+from collections.abc import Callable
 
 from bot_config import PERMISSION_MODE, resolve_claude_wall_clock_limit
 from claude_runner import _fire_callback, is_fatal_error_text
@@ -80,7 +80,7 @@ _SETUP_ERROR_PATTERNS = (
 )
 
 
-def resolve_maka_bin(configured: Optional[str] = None) -> str:
+def resolve_maka_bin(configured: str | None = None) -> str:
     if configured:
         return os.path.expanduser(configured)
     found = shutil.which("maka")
@@ -89,7 +89,7 @@ def resolve_maka_bin(configured: Optional[str] = None) -> str:
     return "maka"
 
 
-def resolve_maka_workspace_root(configured: Optional[str] = None) -> str:
+def resolve_maka_workspace_root(configured: str | None = None) -> str:
     """默认与上游 resolveMakaWorkspaceRoot 一致（profile 名 "Maka"，workspace "default"）。"""
     if configured:
         return os.path.expanduser(configured)
@@ -103,7 +103,7 @@ def resolve_maka_workspace_root(configured: Optional[str] = None) -> str:
     return os.path.join(base, "workspaces", "default")
 
 
-def _normalize_thinking(effort: Optional[str]) -> Optional[str]:
+def _normalize_thinking(effort: str | None) -> str | None:
     e = (effort or "").strip().lower()
     e = _THINKING_ALIASES.get(e, e)
     if not e:
@@ -115,7 +115,7 @@ def _normalize_thinking(effort: Optional[str]) -> Optional[str]:
     return e
 
 
-def _wants_full_access(permission_mode: Optional[str], dangerous_skip: bool) -> bool:
+def _wants_full_access(permission_mode: str | None, dangerous_skip: bool) -> bool:
     """maka 只有一个开关：--yolo（文件+网络全放开）。其余模式一律留在沙箱里。
 
     非交互模式下 maka 不会向用户请求扩权（会直接 deny 并以 rc=1 结束），所以
@@ -135,7 +135,7 @@ def _session_name_for(prompt: str) -> str:
     return re.sub(r"\s+", " ", first_line[:42]).strip()
 
 
-def _session_ids_snapshot(workspace_root: str) -> Optional[set[str]]:
+def _session_ids_snapshot(workspace_root: str) -> set[str] | None:
     """跑前快照全部 session_id。返回 None = 读不到库（认领时退化为按 cwd 取最新）。
 
     早先用「max(created_at) 水位线 + 会话名」认领，在真实 bot 里失效：cc-lark 会把
@@ -158,8 +158,8 @@ def _session_ids_snapshot(workspace_root: str) -> Optional[set[str]]:
 
 
 def _claim_session_id(
-    workspace_root: str, cwd: str, before: Optional[set[str]]
-) -> Optional[str]:
+    workspace_root: str, cwd: str, before: set[str] | None
+) -> str | None:
     """认领本轮新建的 session = 「跑后新增 ∩ cwd 匹配」里恰好一条的那个。
 
     maka 把 cwd realpath 之后存下来（/tmp → /private/tmp），所以两边都 realpath 再比。
@@ -204,29 +204,29 @@ def _claim_session_id(
 
 async def run_maka(
     message: str,
-    session_id: Optional[str] = None,
-    model: Optional[str] = None,
-    cwd: Optional[str] = None,
-    permission_mode: Optional[str] = None,
-    on_text_chunk: Optional[Callable[[str], None]] = None,
-    on_tool_use: Optional[Callable[[str, dict], None]] = None,
-    on_process_start: Optional[Callable[[asyncio.subprocess.Process], None]] = None,
-    on_usage: Optional[Callable[[dict], None]] = None,
-    on_status: Optional[Callable[[str, str], None]] = None,
-    append_system_prompt: Optional[str] = None,
-    extra_env: Optional[dict] = None,
-    effort: Optional[str] = None,
-    maka_bin: Optional[str] = None,
-    workspace_root: Optional[str] = None,
-    connection: Optional[str] = None,
-    api_key: Optional[str] = None,
-    api_key_env: Optional[str] = None,
-    base_url: Optional[str] = None,
-    base_url_env: Optional[str] = None,
+    session_id: str | None = None,
+    model: str | None = None,
+    cwd: str | None = None,
+    permission_mode: str | None = None,
+    on_text_chunk: Callable[[str], None] | None = None,
+    on_tool_use: Callable[[str, dict], None] | None = None,
+    on_process_start: Callable[[asyncio.subprocess.Process], None] | None = None,
+    on_usage: Callable[[dict], None] | None = None,
+    on_status: Callable[[str, str], None] | None = None,
+    append_system_prompt: str | None = None,
+    extra_env: dict | None = None,
+    effort: str | None = None,
+    maka_bin: str | None = None,
+    workspace_root: str | None = None,
+    connection: str | None = None,
+    api_key: str | None = None,
+    api_key_env: str | None = None,
+    base_url: str | None = None,
+    base_url_env: str | None = None,
     max_steps: int = 0,
     dangerously_skip_permissions: bool = True,
     idle_timeout_sec: int = DEFAULT_WALL_LIMIT,
-) -> tuple[str, Optional[str], bool]:
+) -> tuple[str, str | None, bool]:
     """返回 (full_text, session_id, used_fresh_session_fallback)。"""
     # maka run 不吐工具/用量事件，没东西可播报；on_status 也不能借用——dispatcher 的
     # on_status 是「PTY 抓到 API 限流/过载」告警通道（pty_warning），只有 level="clear"
@@ -250,8 +250,8 @@ async def run_maka(
     maka_timeout = max(30, int(wall_limit) - _GRACE_SEC)
 
     async def _run_once(
-        active_session_id: Optional[str],
-    ) -> tuple[str, Optional[str], Optional[int], str]:
+        active_session_id: str | None,
+    ) -> tuple[str, str | None, int | None, str]:
         cmd = [
             resolve_maka_bin(maka_bin),
             "run",
@@ -302,12 +302,12 @@ async def run_maka(
             stdout_data, stderr_data = await asyncio.wait_for(
                 proc.communicate(prompt.encode("utf-8")), timeout=wall_limit
             )
-        except asyncio.TimeoutError:
+        except TimeoutError:
             proc.kill()
             await proc.wait()
             raise RuntimeError(
                 f"Maka 单轮执行超过 wall-clock 上限（{int(wall_limit)}秒），已终止进程。"
-            )
+            ) from None
 
         stdout_text = stdout_data.decode("utf-8", errors="replace")
         stderr_text = stderr_data.decode("utf-8", errors="replace").strip()

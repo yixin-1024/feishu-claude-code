@@ -1,7 +1,6 @@
 """Routing regressions: real session stores, locks and MCP -> HTTP -> dispatcher."""
 import asyncio
 import importlib
-import json
 from pathlib import Path
 from types import SimpleNamespace as NS
 from unittest.mock import AsyncMock
@@ -166,7 +165,7 @@ async def test_stop_failure_does_not_execute_followup(setup, monkeypatch):
 
 
 async def test_legacy_root_wins_over_polluted_caller_session(setup):
-    caller, target, execute, _ = setup
+    caller, _target, execute, _ = setup
     await caller.store.get_current('ou_spx', KEY)
     (await caller.store.get_current_raw('ou_spx', KEY))['session_id'] = 'wrong-claude'
     result = await append(caller)
@@ -213,7 +212,7 @@ async def test_unresolved_ownership_fails_without_post_stop_or_session_creation(
 
 
 async def test_cross_group_binding_cannot_be_reused(setup):
-    caller, target, execute, _ = setup
+    caller, _target, execute, _ = setup
     bind()
     result = await append(caller, chat='oc_other')
     assert not result['ok']
@@ -222,7 +221,7 @@ async def test_cross_group_binding_cannot_be_reused(setup):
 
 @pytest.mark.parametrize('persisted', [False, True])
 async def test_message_alias_resolves_canonical_thread(setup, persisted):
-    caller, target, execute, _ = setup
+    caller, _target, execute, _ = setup
     if persisted:
         bind()
     result = await append(caller, thread='om_root')
@@ -232,7 +231,7 @@ async def test_message_alias_resolves_canonical_thread(setup, persisted):
 
 
 async def test_delayed_thread_id_is_canonicalized(setup):
-    caller, target, execute, _ = setup
+    caller, _target, _execute, _ = setup
     task_routes.bind(chat_id=CHAT, thread_id='om_root', profile='agy',
                      user_id='ou_agy', anchor='om_root')
     result = await append(caller, thread='om_root')
@@ -266,7 +265,7 @@ async def test_ambiguous_unshared_users_never_fall_back_to_primary(setup):
 
 
 async def test_ambiguous_human_thread_is_rejected(setup):
-    caller, target, execute, root = setup
+    caller, _target, execute, root = setup
     root.sender.sender_type = 'user'
     await caller.store.get_current('ou_spx', KEY)
     assert not (await append(caller))['ok']
@@ -274,7 +273,7 @@ async def test_ambiguous_human_thread_is_rejected(setup):
 
 
 async def test_same_bot_legacy_thread_keeps_session(setup):
-    caller, target, execute, root = setup
+    caller, _target, execute, root = setup
     root.sender.id = 'app_spx'
     await caller.store.get_current('ou_spx', KEY)
     result = await append(caller)

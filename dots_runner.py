@@ -41,7 +41,6 @@ import re
 import signal
 import tempfile
 import time
-from typing import Callable, Optional
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _DRIVER_PATH = os.path.join(_HERE, "dots_driver.py")
@@ -260,7 +259,7 @@ def _kill(proc) -> None:
             pass
 
 
-def _parse_event(line: bytes) -> Optional[dict]:
+def _parse_event(line: bytes) -> dict | None:
     s = line.decode("utf-8", "replace").strip()
     if not s.startswith("{"):
         return None
@@ -284,9 +283,9 @@ async def run_driver_oneshot(profile_name: str, action: str, **extra_env) -> dic
     proc = await _spawn_driver(profile_name, _driver_env(profile_name, action, **extra_env))
     try:
         out, err = await asyncio.wait_for(proc.communicate(), timeout=_ONESHOT_TIMEOUT_SEC)
-    except asyncio.TimeoutError:
+    except TimeoutError:
         _kill(proc)
-        raise DotsError("timeout", f"browser-harness {action} 超过 {_ONESHOT_TIMEOUT_SEC}s 没返回")
+        raise DotsError("timeout", f"browser-harness {action} 超过 {_ONESHOT_TIMEOUT_SEC}s 没返回") from None
     result: dict = {}
     for line in out.splitlines():
         ev = _parse_event(line)
@@ -344,11 +343,11 @@ async def forward(bot, prepare, *, user_id: str = "") -> str:
 
 async def run_dots(
     message: str,
-    session_id: Optional[str] = None,
+    session_id: str | None = None,
     profile_name: str = "",
-    wake_context: Optional[dict] = None,
+    wake_context: dict | None = None,
     **_ignored,
-) -> tuple[str, Optional[str], bool]:
+) -> tuple[str, str | None, bool]:
     """程序化入口（cron / 派活 / 话题里的老路径）：只把话递给豆包，回复由转发器发到私聊。
 
     其余 runner 通用参数（model / effort / cwd / append_system_prompt / 各种回调）对 Dot 都
@@ -372,7 +371,7 @@ async def run_dots(
 _RELAYS: dict[str, asyncio.Task] = {}
 
 
-def start_relay(bot) -> Optional[asyncio.Task]:
+def start_relay(bot) -> asyncio.Task | None:
     """在 bot 的事件循环里调用（main.py 用 run_coroutine_threadsafe 包一层）。幂等。"""
     name = bot.profile.name
     task = _RELAYS.get(name)
@@ -451,7 +450,7 @@ async def _send_file(bot, open_id: str, path: str, name: str) -> None:
     await _send_msg(bot, open_id, "file", {"file_key": resp.data.file_key})
 
 
-async def deliver(bot, ev: dict, progress: Optional[dict] = None) -> None:
+async def deliver(bot, ev: dict, progress: dict | None = None) -> None:
     """把豆包的一条消息发到私聊：正文一张卡片，附件逐个发成图片 / 文件。失败抛异常（不推水位线）。
 
     progress：同一条消息重试时记着哪些部分已经发出去了（正文 / 第几个附件），
@@ -512,7 +511,7 @@ async def relay_once(bot) -> None:
                         try:
                             await deliver(bot, ev, progress)
                             break
-                        except Exception as e:  # noqa: BLE001
+                        except Exception as e:
                             if attempt == 2:
                                 raise DotsError("deliver", f"转发豆包消息失败：{e}") from e
                             await asyncio.sleep(2 * (attempt + 1))
@@ -529,7 +528,7 @@ async def relay_once(bot) -> None:
         _kill(proc)
         try:
             await asyncio.wait_for(proc.wait(), timeout=10)
-        except asyncio.TimeoutError:
+        except TimeoutError:
             pass
     if error:
         raise DotsError(error.get("code") or "error", error.get("msg") or "unknown")
@@ -545,7 +544,7 @@ async def _relay_loop(bot) -> None:
             await relay_once(bot)
         except asyncio.CancelledError:
             raise
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             code = getattr(e, "code", type(e).__name__)
             print(f"[dots] 转发器 {name}: {code} {e}", flush=True)
         # 跑了挺久才断的（正常重连）马上重来；一起来就挂的（标签页没开 / 登录失效）退避

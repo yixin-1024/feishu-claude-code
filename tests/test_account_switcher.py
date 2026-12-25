@@ -7,8 +7,7 @@ import json
 import os
 import sys
 import time
-import tempfile
-from unittest.mock import patch, MagicMock
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -17,14 +16,13 @@ os.environ.setdefault("FEISHU_APP_SECRET", "test_app_secret")
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import account_switcher as accs  # noqa: E402
-from account_switcher import (  # noqa: E402
+import account_switcher as accs
+from account_switcher import (
     Account,
     AccountSwitcher,
     decide,
     evaluate,
 )
-
 
 # ────────────────── helpers ──────────────────
 
@@ -691,7 +689,7 @@ def test_get_usage_multi_account(monkeypatch):
 def test_get_usage_falls_back_when_no_accounts(monkeypatch):
     """没保存账户时退回老视图（只有当前 keychain 单账户）。"""
     import commands
-    monkeypatch.setattr(accs, "probe_all", lambda: {})
+    monkeypatch.setattr(accs, "probe_all", dict)
     monkeypatch.setattr(
         commands, "fetch_quota_headers",
         lambda: {"ok": True, "u5h": 0.4, "u7d": 0.2,
@@ -775,7 +773,7 @@ def test_get_usage_single_account_only_refresh_button(monkeypatch):
 def test_get_usage_no_accounts_appends_refresh_button_when_chat_id(monkeypatch):
     """没保存账户（退回老路径）且传了 chat_id 时：返回 dict 并附带刷新按钮。"""
     import commands
-    monkeypatch.setattr(accs, "probe_all", lambda: {})
+    monkeypatch.setattr(accs, "probe_all", dict)
     monkeypatch.setattr(
         commands, "fetch_quota_headers",
         lambda: {"ok": True, "u5h": 0.4, "u7d": 0.2,
@@ -1106,7 +1104,7 @@ def test_ensure_keychain_intact_strips_meta_before_writing_keychain(monkeypatch,
     monkeypatch.setattr(accs, "_patch_identity",
                         lambda ident: (patched.setdefault("ident", ident), (True, "ok"))[1])
 
-    status, name = accs.ensure_keychain_intact()
+    status, _name = accs.ensure_keychain_intact()
     assert status == "restored"
     # 写到 keychain 的 blob 不应含 _meta
     parsed = json.loads(written["blob"])

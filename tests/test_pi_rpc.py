@@ -20,11 +20,12 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-import fake_openai  # noqa: E402
-import pi_rpc  # noqa: E402
-import pi_runner  # noqa: E402
-import run_host  # noqa: E402
-from auto_continue import IncompleteTaskError  # noqa: E402
+import fake_openai
+
+import pi_rpc
+import pi_runner
+import run_host
+from auto_continue import IncompleteTaskError
 
 PI_BIN = os.getenv("PI_BIN") or shutil.which("pi")
 needs_pi = pytest.mark.skipif(not PI_BIN, reason="没装 pi")
@@ -154,7 +155,7 @@ async def test_interrupt_switches_to_the_new_instruction(real, hosted):
     first = await r.input.send("先排着的")
     t0 = time.monotonic()
     second = await r.input.steer("改做这个")
-    text, sid, _ = await r.done()
+    text, _sid, _ = await r.done()
     assert time.monotonic() - t0 < 8 and not _alive(marker)
     assert sorted(r.started) == sorted([first, second])  # 先排着的那条没丢，跟在新指令后面
     assert r.started[0] == second

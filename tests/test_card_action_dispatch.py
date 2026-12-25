@@ -1,9 +1,10 @@
 import asyncio
 from types import SimpleNamespace
 
+from lark_oapi.event.callback.model.p2_card_action_trigger import P2CardActionTrigger
+
 import dispatcher
 from card_security import sign_action_value
-from lark_oapi.event.callback.model.p2_card_action_trigger import P2CardActionTrigger
 
 
 def _bot():

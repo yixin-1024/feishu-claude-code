@@ -20,9 +20,9 @@ import re
 import tempfile
 import time
 import uuid
-from typing import Optional
 
 import lark_oapi as lark
+from lark_oapi.api.contact.v3 import BatchUserRequest
 from lark_oapi.api.im.v1.model import (
     CreateMessageRequest,
     CreateMessageRequestBody,
@@ -33,7 +33,6 @@ from lark_oapi.api.im.v1.model import (
     ReplyMessageRequest,
     ReplyMessageRequestBody,
 )
-from lark_oapi.api.contact.v3 import BatchUserRequest
 
 import outbox
 from card_security import sign_action_value
@@ -70,7 +69,7 @@ def _at_ids(attrs: str) -> list[str]:
     return [i for i in got.group(1).split(",") if i] if got else []
 
 
-def literal_at_text(text: str, only_ids: Optional[set] = None) -> str:
+def literal_at_text(text: str, only_ids: set | None = None) -> str:
     """把文本里的 <at> 标签换成纯文字「@名字」，发出去不会 @ 到任何人。
 
     成对的标签取里面的名字，没写名字就用 id；落单的开标签同样处理；落单的 `</at>`、
@@ -122,7 +121,7 @@ def _invalid_at_value(err: BaseException) -> str:
     return m.group(1).strip() if m else ""
 
 
-def defuse_card_ats(card: dict, only_ids: Optional[set] = None) -> dict:
+def defuse_card_ats(card: dict, only_ids: set | None = None) -> dict:
     """整张卡 markdown 里的 @ 降成纯文字（返回新卡，不动原卡）。only_ids 同 literal_at_text。"""
     import card_ui
     card = copy.deepcopy(card)
@@ -444,7 +443,7 @@ def _corner_title_row(title: str, corner: str) -> dict:
     }
 
 
-def _select_from_buttons(buttons: list[dict], spec: dict) -> tuple[Optional[dict], list[dict]]:
+def _select_from_buttons(buttons: list[dict], spec: dict) -> tuple[dict | None, list[dict]]:
     """把一组「run_cmd 同前缀」的按钮收成一个下拉框，剩下的按钮照旧。
 
     spec = {"prefix": "/model ", "placeholder": "切换模型", "initial": "/model opus",
@@ -492,7 +491,7 @@ class FeishuClient:
         self._domain = domain.rstrip("/")
         # bot/profile 标识，用于发送彻底失败时落 outbox 文件名
         self.label = label or (app_id[-6:] if app_id else "bot")
-        self._bot_open_id: Optional[str] = None
+        self._bot_open_id: str | None = None
         # CardKit 流式卡登记表：message_id → {"card_id", "seq", "element_id"}。
         # 仅 LARK_CARD_MODE=cardkit 且 loading 占位卡才会登记；update_card 等据此
         # 决定走 CardKit 还是 PATCH。重启即丢，只服务进行中的 run。
@@ -508,7 +507,7 @@ class FeishuClient:
         self._table_capped: dict[str, None] = {}
         self._TABLE_CAPPED_MAX = 256
         # 被 Lark 以「卡片里有无效的 @」拒收过的卡片：message_id → 要降成纯文字的 id（None = 全部）
-        self._at_defused: dict[str, Optional[set]] = {}
+        self._at_defused: dict[str, set | None] = {}
         # open_id → 真实姓名 缓存（contact.v3.user.batch 解析结果）。
         # 命中缺失（外部用户 / 离职 / 缺权限）也写入空串，避免同一 id 反复打接口。
         # 仅内存，重启即丢；名字变更极低频，够用。thread_context 渲染话题历史时
@@ -586,7 +585,7 @@ class FeishuClient:
         return self._card_text_cache.get(message_id, "")
 
     def save_outbox(self, content: str, *, kind: str = "result", error: str = "",
-                    meta: Optional[dict] = None) -> Optional[str]:
+                    meta: dict | None = None) -> str | None:
         """发送彻底失败时，把内容落到本 bot 的 outbox 文件，避免结果丢失。永不抛异常。"""
         return outbox.record(self.label, content, kind=kind, error=error, meta=meta)
 
@@ -599,7 +598,7 @@ class FeishuClient:
                 self._streaming_cards.pop(k, None)
         self._streaming_cards[message_id] = {"card_id": card_id, "seq": 0, "element_id": element_id}
 
-    def _next_seq(self, message_id: str) -> Optional[tuple[str, str, int]]:
+    def _next_seq(self, message_id: str) -> tuple[str, str, int] | None:
         """取流式卡 (card_id, element_id, 递增后的 sequence)；非流式卡返回 None。"""
         st = self._streaming_cards.get(message_id)
         if not st:
@@ -607,12 +606,12 @@ class FeishuClient:
         st["seq"] += 1
         return st["card_id"], st["element_id"], st["seq"]
 
-    async def get_bot_open_id(self) -> Optional[str]:
+    async def get_bot_open_id(self) -> str | None:
         """查询机器人自己的 open_id（首次调用时请求 /bot/v3/info 并缓存）。"""
         if self._bot_open_id:
             return self._bot_open_id
 
-        def _fetch() -> Optional[str]:
+        def _fetch() -> str | None:
             import ssl
             import urllib.request
             ctx = ssl.create_default_context()
@@ -833,7 +832,7 @@ class FeishuClient:
             self._remember_card_text(mid, content)
         return mid
 
-    async def update_card(self, message_id: str, content: str, *, card: Optional[dict] = None):
+    async def update_card(self, message_id: str, content: str, *, card: dict | None = None):
         """更新已发送的卡片内容（带重试）。流式卡走 CardKit 增量推送，否则 PATCH。
 
         card：同内容的富卡片（card_ui.card 拼的，带标题栏 / 折叠面板 / 停止按钮）。
@@ -873,7 +872,7 @@ class FeishuClient:
             await self._retry_with_backoff(_update, max_retries=3)
         self._remember_card_text(message_id, content)
 
-    async def update_card_final(self, message_id: str, content: str, *, card: Optional[dict] = None):
+    async def update_card_final(self, message_id: str, content: str, *, card: dict | None = None):
         """卡片收尾：把内容钉成终态（完成/报错），抗飞书 patch 乱序。
 
         背景：v2 静态卡每次更新都是整卡 `apatch`，飞书对同一条消息「紧邻的两次
@@ -1046,7 +1045,8 @@ class FeishuClient:
     async def _stream_update_text(self, message_id: str, content: str):
         """流式更新文本（全量内容 + 递增 sequence）。"""
         from lark_oapi.api.cardkit.v1.model import (
-            ContentCardElementRequest, ContentCardElementRequestBody,
+            ContentCardElementRequest,
+            ContentCardElementRequestBody,
         )
         nxt = self._next_seq(message_id)
         if not nxt:
@@ -1070,7 +1070,7 @@ class FeishuClient:
 
         await self._retry_with_backoff(_update, max_retries=1)
 
-    async def finalize_streaming_card(self, message_id: str, buttons: Optional[list[dict]] = None,
+    async def finalize_streaming_card(self, message_id: str, buttons: list[dict] | None = None,
                                       flow: bool = False):
         """关闭流式模式（恢复交互/转发），可选追加按钮，然后注销登记。
 
@@ -1117,7 +1117,8 @@ class FeishuClient:
                                      sequence: int = 1, message_id: str = ""):
         """流式结束后给卡片追加按钮元素。sequence 为必填（缺则 99992402 校验失败）。"""
         from lark_oapi.api.cardkit.v1.model import (
-            CreateCardElementRequest, CreateCardElementRequestBody,
+            CreateCardElementRequest,
+            CreateCardElementRequestBody,
         )
         btn_elements = []
         for i, btn in enumerate(buttons):
@@ -1267,7 +1268,7 @@ class FeishuClient:
         proc = subprocess.run(
             [self._find_ffmpeg(), "-y", "-loglevel", "error",
              "-i", audio_path, "-f", "s16le", "-ar", "16000", "-ac", "1", "-"],
-            capture_output=True, timeout=30,
+            capture_output=True, timeout=30, check=False,
         )
         if proc.returncode != 0 or not proc.stdout:
             raise RuntimeError(f"ffmpeg 解码失败: {proc.stderr.decode(errors='replace')[:200]}")
@@ -1382,7 +1383,7 @@ class FeishuClient:
                 try:
                     data = json.loads(e.read())
                 except Exception:
-                    raise e
+                    raise e from None
             if data.get("code") != 0:
                 return False, f"lark code={data.get('code')} msg={str(data.get('msg') or '')[:200]}"
             in_chat = bool((data.get("data") or {}).get("is_in_chat"))
@@ -1514,11 +1515,11 @@ class FeishuClient:
 
     async def update_card_with_buttons(self, message_id: str, content: str, buttons: list[dict],
                                       flow: bool = False, corner: str = "", after: str = "",
-                                      *, head: Optional[dict] = None, summary: str = "",
-                                      body: Optional[list[dict]] = None,
-                                      select: Optional[dict] = None,
-                                      lead: Optional[list[dict]] = None,
-                                      trail: Optional[list[dict]] = None):
+                                      *, head: dict | None = None, summary: str = "",
+                                      body: list[dict] | None = None,
+                                      select: dict | None = None,
+                                      lead: list[dict] | None = None,
+                                      trail: list[dict] | None = None):
         """更新卡片内容并附加操作按钮。flow=True 时横排自动换行，False 时竖排。
 
         corner：非空时把 content 第一行当标题，标题右边放这行灰色小字（/all 的刷新时间）。
@@ -1582,7 +1583,7 @@ class FeishuClient:
         # 按钮可带 `group`（一行 markdown 小标题）：相邻同组的排在一起，换组时另起一段、
         # 先写小标题（/all 的「全局默认模型」那排）。不带 group 的就是老样子。
         groups: list[tuple[str, list[dict]]] = []
-        for btn, el in zip(buttons, btn_elements):
+        for btn, el in zip(buttons, btn_elements, strict=False):
             label = btn.get("group") or ""
             if not groups or groups[-1][0] != label:
                 groups.append((label, []))

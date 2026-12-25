@@ -33,17 +33,16 @@ import os
 import re
 import time
 import traceback
-from dataclasses import dataclass, field, asdict
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Optional
 
 import yaml
 
+from bg_tasks import spawn
 from bot_config import DEFAULT_MODEL
 from bot_instance import BotInstance
 from feishu_post import extract_post_image_keys, parse_post_content
 from log_util import log
-
 
 # ── 配置 dataclass ────────────────────────────────────────────
 
@@ -108,8 +107,8 @@ class InboxConfig:
     source_inline_min_confidence: float = 0.85
 
     @classmethod
-    def load(cls, path: str) -> "InboxConfig":
-        with open(path, "r", encoding="utf-8") as f:
+    def load(cls, path: str) -> InboxConfig:
+        with open(path, encoding="utf-8") as f:
             raw_text = f.read()
         raw_text = os.path.expandvars(raw_text)
         raw = yaml.safe_load(raw_text) or {}
@@ -229,18 +228,18 @@ class CaseThread:
 
 # ── 全局状态 ─────────────────────────────────────────────────
 
-_config: Optional[InboxConfig] = None
-_bot: Optional[BotInstance] = None
-_bot_loop: Optional[asyncio.AbstractEventLoop] = None
-_state_lock: Optional[asyncio.Lock] = None
+_config: InboxConfig | None = None
+_bot: BotInstance | None = None
+_bot_loop: asyncio.AbstractEventLoop | None = None
+_state_lock: asyncio.Lock | None = None
 _clusters: dict[str, Cluster] = {}
 _dm_cursor: dict[str, float] = {}
 _case_threads: dict[str, CaseThread] = {}     # case_key → CaseThread
 _auto_exec_log: list[float] = []              # 自动执行的 timestamp 列表（quota 用）
 _feedback_done: set[str] = set()              # 已标注的 dispatched_msg_id
-_tick_task: Optional[asyncio.Task] = None
-_dm_poll_task: Optional[asyncio.Task] = None
-_feedback_task: Optional[asyncio.Task] = None
+_tick_task: asyncio.Task | None = None
+_dm_poll_task: asyncio.Task | None = None
+_feedback_task: asyncio.Task | None = None
 
 
 def _memory_path(filename: str) -> Path:
@@ -349,7 +348,7 @@ async def _observe_event_async(event) -> None:
         chat_type = getattr(msg, "chat_type", "") or ""
 
         # ─── 过滤：必须命中某个 source ─────────────────────
-        matched_src: Optional[SourceConfig] = None
+        matched_src: SourceConfig | None = None
         for src in _config.sources:
             if src.kind == "group" and src.chat_id == raw_chat_id:
                 matched_src = src
@@ -482,7 +481,7 @@ _USER_ID_RE = re.compile(r"\buser[_-]?id[\s=:]*?(\d{5,})", re.I)
 _CARD_LAST4_RE = re.compile(r"卡[尾末后]四位[\s:：]*?(\d{4})|末四位[\s:：]*?(\d{4})|卡号[尾末后]?[\s:：]*?\*+(\d{4})")
 
 
-def _case_key_from_messages(messages: list["Message"]) -> str:
+def _case_key_from_messages(messages: list[Message]) -> str:
     """硬规则抽取 case_key（未命中返回 ""，留给 judge 自己抽）。
 
     优先级：邮箱集合 > 工单号 > user_id > 卡号末四位
@@ -526,7 +525,7 @@ def _normalize_case_key(raw: str) -> str:
 
 # ── Case Thread 表（LRU + TTL）────────────────────────────
 
-def _case_thread_get(case_key: str) -> Optional[CaseThread]:
+def _case_thread_get(case_key: str) -> CaseThread | None:
     if not case_key or not _config.case_session_enabled:
         return None
     ct = _case_threads.get(case_key)
@@ -643,10 +642,10 @@ async def _send_trigger_as_owner(
         stderr=asyncio.subprocess.PIPE,
     )
     try:
-        stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=20)
-    except asyncio.TimeoutError:
+        _stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=20)
+    except TimeoutError:
         proc.kill()
-        raise RuntimeError("lark-cli messages-reply 超时")
+        raise RuntimeError("lark-cli messages-reply 超时") from None
     if proc.returncode != 0:
         raise RuntimeError(
             f"lark-cli rc={proc.returncode} err={stderr.decode('utf-8', errors='replace')[:300]}"
@@ -825,7 +824,7 @@ async def _poll_dm_once(src: SourceConfig):
     )
     try:
         stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=30)
-    except asyncio.TimeoutError:
+    except TimeoutError:
         proc.kill()
         raise
 
@@ -921,7 +920,7 @@ async def _schedule_judge(c: Cluster, reason: str):
         if c.inflight or c.last_dispatched_at:
             return
         c.inflight = True
-    asyncio.create_task(_judge_and_dispatch(c, reason))
+    spawn(_judge_and_dispatch(c, reason), name="inbox-judge")
 
 
 async def _judge_and_dispatch(c: Cluster, reason: str):
@@ -1066,7 +1065,7 @@ async def _judge_and_dispatch(c: Cluster, reason: str):
         result["_case_key_used"] = case_key
         result["_dispatch_mode"] = dispatch_mode
         await _record_decision(c, result, dispatched=True)
-    except asyncio.TimeoutError:
+    except TimeoutError:
         log("global", "inbox", "warn", f"judge 超时 cluster={c.key[:32]}")
     except Exception as e:
         log("global", "inbox", "error",
@@ -1085,7 +1084,7 @@ async def _claude_judge(c: Cluster, reason: str) -> dict:
     )
     if not os.path.exists(prompt_path):
         return {"dispatch": False, "reasoning": f"prompt 文件不存在: {prompt_path}"}
-    with open(prompt_path, "r", encoding="utf-8") as f:
+    with open(prompt_path, encoding="utf-8") as f:
         tpl = f.read()
 
     # 输入：对话清单（时间序）
@@ -1166,7 +1165,7 @@ async def _claude_judge(c: Cluster, reason: str) -> dict:
         stdout, stderr = await asyncio.wait_for(
             proc.communicate(), timeout=_config.judge_timeout_seconds,
         )
-    except asyncio.TimeoutError:
+    except TimeoutError:
         proc.kill()
         return {"dispatch": False, "reasoning": "claude judge 超时"}
 
@@ -1231,7 +1230,7 @@ def _load_state():
     if not p.exists():
         return
     try:
-        with open(p, "r", encoding="utf-8") as f:
+        with open(p, encoding="utf-8") as f:
             data = json.load(f)
         for k, v in (data.get("dm_cursor") or {}).items():
             try:
@@ -1441,7 +1440,6 @@ async def _classify_feedback(entry: dict) -> str:
         return label
 
     msgs = await _bot.feishu.list_thread_messages(thread_id, limit=100)
-    bot_open_id = await _bot.feishu.get_bot_open_id() or ""
 
     owner_real_msgs = 0      # owner 真人进来的消息
     auto_trigger_msgs = 0    # owner 身份发的"@bot <action_prompt>"（auto_execute 触发器）

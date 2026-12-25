@@ -10,6 +10,7 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import bot_config
+import qoder_runner
 import session_store as session_store_module
 from agent_alias import AGENT_RUNNER_ALIASES, alias_doc
 from agent_runner import run_agent
@@ -18,7 +19,6 @@ from commands import _format_context_line, handle_command
 from dispatcher import _format_usage_footer
 from lark_prompts import render_lark_prompt
 from session_store import SessionStore
-import qoder_runner
 
 
 def _profile(runner="qoder"):

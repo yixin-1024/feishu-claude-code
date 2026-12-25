@@ -3,19 +3,26 @@ import copy
 import glob
 import json
 import os
-import subprocess
-import sys
+import re
 import ssl
+import sys
 import threading
 import time
-import urllib.request
 import urllib.error
+import urllib.request
+from collections.abc import Callable
 from datetime import datetime, timedelta
-from typing import Callable, Optional
 
+from bg_tasks import spawn
 from bot_config import (
-    SESSIONS_DIR, DEFAULT_MODEL, DEFAULT_CWD, PERMISSION_MODE, DEFAULT_RUNNER,
-    THREAD_SHARED_SESSION, RUNNERS, SWITCHABLE_RUNNERS,
+    DEFAULT_CWD,
+    DEFAULT_MODEL,
+    DEFAULT_RUNNER,
+    PERMISSION_MODE,
+    RUNNERS,
+    SESSIONS_DIR,
+    SWITCHABLE_RUNNERS,
+    THREAD_SHARED_SESSION,
 )
 
 # 话题群共享 session 的哨兵用户桶：thread 复合 chat_id（"oc_xxx:omt_yyy"）
@@ -33,7 +40,7 @@ _MIRROR_THREADS_DIR = os.path.expanduser("~/.claude/session_mirror/threads")
 _MIRROR_ACTIVE_DIR = os.path.expanduser("~/.claude/session_mirror/active")
 
 
-def _lookup_mirror_thread(thread_id: str) -> Optional[dict]:
+def _lookup_mirror_thread(thread_id: str) -> dict | None:
     """查 thread_id 是否对应一个被镜像的本机终端 session。返回 {session_id,cwd,...}
     或 None。任何异常都吞掉，回落到原有行为。"""
     if not thread_id:
@@ -93,7 +100,6 @@ def scan_cli_sessions(limit: int = 30) -> list[dict]:
     return sessions
 
 
-import re
 
 def _clean_preview(text: str) -> str:
     """清洗 preview 文本，去掉系统注入内容"""
@@ -162,7 +168,7 @@ def _parse_session_file(fpath: str, session_id: str, mtime: float) -> dict:
 QODER_PROJECTS_DIR = os.path.expanduser("~/.qoder/projects")
 
 
-def _find_session_file(session_id: str) -> Optional[str]:
+def _find_session_file(session_id: str) -> str | None:
     """在 ~/.claude/projects/（以及 qoder 的 ~/.qoder/projects/）下找到 session 对应的 .jsonl 文件"""
     for root in (CLAUDE_PROJECTS_DIR, QODER_PROJECTS_DIR):
         if not os.path.isdir(root):
@@ -220,7 +226,7 @@ def _extract_conversation_context(fpath: str, max_chars: int = 2000) -> str:
     return "\n".join(parts)
 
 
-def _token_if_valid(creds: dict) -> Optional[str]:
+def _token_if_valid(creds: dict) -> str | None:
     """从 credentials dict 取未过期的 accessToken；过期或缺失返回 None"""
     oauth = creds.get("claudeAiOauth", {})
     token = oauth.get("accessToken")
@@ -233,7 +239,7 @@ def _token_if_valid(creds: dict) -> Optional[str]:
     return token
 
 
-def _get_api_token() -> Optional[str]:
+def _get_api_token() -> str | None:
     """获取 Claude API token：未过期的凭证文件 → env token 池 / CLAUDE_CODE_OAUTH_TOKEN → Mac keychain"""
     # 1) credentials 文件（可能是过期的陈旧残留，需校验 expiresAt）
     try:
@@ -277,7 +283,7 @@ def _get_api_token() -> Optional[str]:
         return None
 
 
-def generate_summary(session_id: str, token: Optional[str] = None) -> str:
+def generate_summary(session_id: str, token: str | None = None) -> str:
     """为指定 session 调用 haiku 生成一句话摘要"""
     fpath = _find_session_file(session_id)
     if not fpath:
@@ -425,7 +431,7 @@ class _ArchivedThreadBucket(dict):
     def __init__(self, *args, archive_path: str = "", **kwargs):
         super().__init__(*args, **kwargs)
         self._archive_path = archive_path
-        self._archive: Optional[dict] = None
+        self._archive: dict | None = None
 
     def _archived(self) -> dict:
         if self._archive is None:
@@ -490,13 +496,13 @@ def _thread_last_active(entry: dict) -> str:
 class Session:
     def __init__(
         self,
-        session_id: Optional[str],
+        session_id: str | None,
         model: str,
         cwd: str,
         permission_mode: str,
         workspace: str = "",
         runner: str = "claude",
-        effort: Optional[str] = None,
+        effort: str | None = None,
     ):
         self.session_id = session_id
         self.model = model
@@ -511,15 +517,15 @@ class SessionStore:
     def __init__(
         self,
         profile: str = "default",
-        default_cwd: Optional[str] = None,
-        chat_default_cwd: Optional[dict[str, str]] = None,
-        user_default_cwd: Optional[dict[str, str]] = None,
-        default_runner: Optional[str] = None,
-        default_model: Optional[str] = None,
-        shared_thread_sessions: Optional[bool] = None,
-        chat_default_model: Optional[dict[str, str]] = None,
-        chat_default_effort: Optional[dict[str, str]] = None,
-        env_refresh: Optional[Callable[[], None]] = None,
+        default_cwd: str | None = None,
+        chat_default_cwd: dict[str, str] | None = None,
+        user_default_cwd: dict[str, str] | None = None,
+        default_runner: str | None = None,
+        default_model: str | None = None,
+        shared_thread_sessions: bool | None = None,
+        chat_default_model: dict[str, str] | None = None,
+        chat_default_effort: dict[str, str] | None = None,
+        env_refresh: Callable[[], None] | None = None,
     ):
         """
         每个 profile 独占一个 SessionStore 实例和一份 json 文件。
@@ -558,7 +564,7 @@ class SessionStore:
         self._archive_file = _archive_file_for(self._sessions_file)
         self._save_lock = asyncio.Lock()  # 保护 _save() 的全局锁
         # 跑 _save_async 的那个事件循环，别的线程要保存时排到它上面去（save_threadsafe）
-        self._loop: Optional[asyncio.AbstractEventLoop] = None
+        self._loop: asyncio.AbstractEventLoop | None = None
         for _f in (self._sessions_file, self._archive_file):
             _sweep_stale_tmp(_f)
         self._data: dict = self._load()
@@ -568,7 +574,7 @@ class SessionStore:
         self._dedup_all_histories()
         try:
             self.archive_stale_threads()
-        except Exception as e:  # noqa: BLE001 — 归档失败不能挡启动
+        except Exception as e:
             print(f"[session] {profile} 话题归档失败（不影响运行）: {e}", flush=True)
 
     def _load(self) -> dict:
@@ -594,8 +600,8 @@ class SessionStore:
         return _ArchivedThreadBucket(bucket if isinstance(bucket, dict) else {},
                                      archive_path=self._archive_file)
 
-    def archive_stale_threads(self, days: Optional[int] = None,
-                              now: Optional[datetime] = None) -> int:
+    def archive_stale_threads(self, days: int | None = None,
+                              now: datetime | None = None) -> int:
         """把超过 days 天没活跃的话题挪进归档文件，返回挪了几个。先写归档再删主文件
         里的，中途崩了最多两边都有（主文件优先），不会丢。"""
         days = THREAD_ARCHIVE_DAYS if days is None else days
@@ -693,7 +699,7 @@ class SessionStore:
             self._data[user_id] = self._wrap_thread_bucket({})
         return self._data.setdefault(user_id, {})
 
-    def _effective_uid(self, user_id: str, chat_id: Optional[str]) -> str:
+    def _effective_uid(self, user_id: str, chat_id: str | None) -> str:
         """话题群共享模式下，thread 复合 chat_id（"oc_xxx:omt_yyy"）统一归到
         哨兵桶 SHARED_THREAD_UID —— 同一话题里所有人共享同一个 session。
         私聊（chat_id == user_id）和非话题群聊（无 ":"）保持按发送人分桶。
@@ -702,7 +708,7 @@ class SessionStore:
             return SHARED_THREAD_UID
         return user_id
 
-    def _adopt_thread_data(self, chat_key: str) -> Optional[dict]:
+    def _adopt_thread_data(self, chat_key: str) -> dict | None:
         """共享模式下首次访问某话题时，从旧的按用户分桶数据里收养最近的会话，
         让开启共享前已有的话题能无缝续上原 session。取 started_at 最新的一份，
         连带把相关摘要复制到哨兵桶（/resume 列表显示标题用）。"""
@@ -733,7 +739,7 @@ class SessionStore:
         return adopted
 
     def _default_current(
-        self, chat_key: Optional[str] = None, user_id: Optional[str] = None
+        self, chat_key: str | None = None, user_id: str | None = None
     ) -> dict:
         # cwd 优先级：按人（USER_CWD）> 按群（CHAT_CWD）> default_cwd。
         # 按人隔离（user_id 命中 _user_default_cwd）优先：私聊 / 非话题群里 user_id 是真实
@@ -774,7 +780,7 @@ class SessionStore:
         return "private" if chat_id == user_id else chat_id
 
     def _ensure_current_defaults(
-        self, current: dict, chat_key: Optional[str] = None, user_id: Optional[str] = None
+        self, current: dict, chat_key: str | None = None, user_id: str | None = None
     ) -> bool:
         changed = False
         defaults = self._default_current(chat_key=chat_key, user_id=user_id)
@@ -933,7 +939,7 @@ class SessionStore:
 
         return chat_data
 
-    def thread_owner(self, chat_id: str) -> Optional[str]:
+    def thread_owner(self, chat_id: str) -> str | None:
         """Read-only legacy ownership lookup, including sessions still awaiting an ID.
 
         Never adopt another user's bucket or create a default session during routing.
@@ -984,7 +990,7 @@ class SessionStore:
         results = []
         for user_id, user_data in self._data.items():
             summaries = user_data.get("summaries", {})
-            for chat_key, chat_data in user_data.items():
+            for _chat_key, chat_data in user_data.items():
                 if not isinstance(chat_data, dict) or "history" not in chat_data:
                     continue
                 cur_sid = chat_data.get("current", {}).get("session_id")
@@ -1008,7 +1014,7 @@ class SessionStore:
             return
         try:
             fn()
-        except Exception as e:  # noqa: BLE001 — 重读失败就用旧配置，不能挡住取模型
+        except Exception as e:
             print(f"[env] {self.profile} 重读 .env 失败，沿用旧配置: {e}", flush=True)
 
     @property
@@ -1027,7 +1033,7 @@ class SessionStore:
         if model:
             self._default_model = model
 
-    def default_model_for(self, chat_id: Optional[str] = None, runner: Optional[str] = None) -> str:
+    def default_model_for(self, chat_id: str | None = None, runner: str | None = None) -> str:
         """这个会话没有 /model 覆盖时该用的模型：群级默认优先，否则 profile 默认。
 
         chat_id 在话题群里是 "oc_xxx:omt_yyy" 复合形式，配置里写的是裸 chat_id，
@@ -1048,7 +1054,7 @@ class SessionStore:
         return self._default_model
 
     @staticmethod
-    def _chat_value(mapping: dict, chat_id: Optional[str]) -> Optional[str]:
+    def _chat_value(mapping: dict, chat_id: str | None) -> str | None:
         """群级配置按完整 key 查，未命中再剥掉话题后缀（oc_xxx:omt_yyy → oc_xxx）查。"""
         if not chat_id:
             return None
@@ -1057,7 +1063,7 @@ class SessionStore:
             value = mapping.get(chat_id.split(":", 1)[0])
         return value
 
-    def default_effort_for(self, chat_id: Optional[str] = None, runner: Optional[str] = None) -> Optional[str]:
+    def default_effort_for(self, chat_id: str | None = None, runner: str | None = None) -> str | None:
         """这个会话没有 /effort 覆盖时的群级默认推理强度；没配 / 不适用返回 None
         （由 runner 再落到 profile env 文件 / 全局 CLAUDE_EFFORT / CLI 默认）。
 
@@ -1114,7 +1120,7 @@ class SessionStore:
         chat_id: str,
         new_session_id: str,
         first_message: str,
-        usage: Optional[dict] = None,
+        usage: dict | None = None,
     ):
         """Claude 回复后用返回的 session_id 更新状态"""
         user_id = self._effective_uid(user_id, chat_id)
@@ -1137,7 +1143,7 @@ class SessionStore:
             # 异步生成摘要，不阻塞消息流
             summaries = self._data[user_id].get("summaries", {})
             if not summaries.get(old_id):
-                asyncio.create_task(self._bg_generate_summary(user_id, old_id))
+                spawn(self._bg_generate_summary(user_id, old_id), name="session-summary")
 
         cur["session_id"] = new_session_id
         if usage:
@@ -1152,7 +1158,7 @@ class SessionStore:
         chat_id: str,
         new_session_id: str,
         first_message: str,
-        usage: Optional[dict] = None,
+        usage: dict | None = None,
     ):
         """Agent 回复后用返回的 session/thread id 更新状态。"""
         await self.on_claude_response(user_id, chat_id, new_session_id, first_message, usage=usage)
@@ -1180,7 +1186,7 @@ class SessionStore:
             summaries = self._data[user_id].get("summaries", {})
             old_title = summaries.get(old_id, "")
             if not old_title:
-                asyncio.create_task(self._bg_generate_summary(user_id, old_id))
+                spawn(self._bg_generate_summary(user_id, old_id), name="session-summary")
 
         # Create new session
         chat_data["current"] = {
@@ -1225,7 +1231,7 @@ class SessionStore:
             summaries = self._data[user_id].get("summaries", {})
             old_title = summaries.get(old_id, "")
             if not old_title:
-                asyncio.create_task(self._bg_generate_summary(user_id, old_id))
+                spawn(self._bg_generate_summary(user_id, old_id), name="session-summary")
 
         chat_key = self._normalize_chat_key(user_id, chat_id)
         chat_data["current"] = self._default_current(chat_key=chat_key, user_id=user_id)
@@ -1333,7 +1339,7 @@ class SessionStore:
         cur["started_at"] = datetime.now().isoformat()
         await self._save_async()
 
-    async def set_cwd(self, user_id: str, chat_id: str, cwd: str, workspace_name: Optional[str] = None):
+    async def set_cwd(self, user_id: str, chat_id: str, cwd: str, workspace_name: str | None = None):
         """Set working directory for a specific chat"""
         chat_data = await self._ensure_chat_data(user_id, chat_id)
         chat_data["current"]["cwd"] = cwd
@@ -1346,7 +1352,7 @@ class SessionStore:
         chat_data["current"]["permission_mode"] = mode
         await self._save_async()
 
-    async def resume_session(self, user_id: str, chat_id: str, index_or_id: str) -> tuple[Optional[str], str]:
+    async def resume_session(self, user_id: str, chat_id: str, index_or_id: str) -> tuple[str | None, str]:
         """按序号（1-based）或 session_id 恢复 session，返回 (session_id, old_title)"""
         user_id = self._effective_uid(user_id, chat_id)
         if user_id not in self._data:
@@ -1385,7 +1391,7 @@ class SessionStore:
             summaries = self._data[user_id].get("summaries", {})
             old_title = summaries.get(old_id, "")
             if not old_title:
-                asyncio.create_task(self._bg_generate_summary(user_id, old_id))
+                spawn(self._bg_generate_summary(user_id, old_id), name="session-summary")
 
         # 从 history 中找回原始 preview 和 started_at
         original_preview = ""
@@ -1445,7 +1451,7 @@ class SessionStore:
         await self._save_async()
         return True
 
-    async def bind_workspace(self, user_id: str, chat_id: str, name: str) -> Optional[str]:
+    async def bind_workspace(self, user_id: str, chat_id: str, name: str) -> str | None:
         """Bind a saved workspace to the current chat"""
         path = self._user(user_id).get("workspaces", {}).get(name)
         if not path:
@@ -1478,7 +1484,7 @@ class SessionStore:
             summaries = self._data[user_id].get("summaries", {})
             old_summary = summaries.get(old_sid, "")
             if not old_summary:
-                asyncio.create_task(self._bg_generate_summary(user_id, old_sid))
+                spawn(self._bg_generate_summary(user_id, old_sid), name="session-summary")
 
         cur["session_id"] = session_id
         cur["started_at"] = datetime.now().isoformat()
@@ -1491,7 +1497,7 @@ class SessionStore:
         await self._save_async()
         return {"old_session_id": old_sid or "", "old_summary": old_summary}
 
-    def find_primary_user(self) -> Optional[str]:
+    def find_primary_user(self) -> str | None:
         """找到主用户（第一个有 private chat 的真实用户）。
 
         Lark 的 open_id 是 `ou_` 前缀，Telegram 的 user id 是纯数字 —— 两种都要认，
@@ -1517,7 +1523,7 @@ class SessionStore:
         self._touch_thread(chat_data)
         await self._save_async()
 
-    async def get_current_raw(self, user_id: str, chat_id: str = None) -> dict:
+    async def get_current_raw(self, user_id: str, chat_id: str | None = None) -> dict:
         """Get raw current session data for a specific chat"""
         if chat_id is None:
             chat_id = user_id

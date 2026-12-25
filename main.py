@@ -46,11 +46,15 @@ import http_server
 import inbox_watcher
 import runtime
 from bot_instance import BotInstance
-from log_util import log
 from scheduler import (
-    fire_task_now, list_tasks, reload_tasks, schedule_wake, cancel_wake, schedule_cron, list_crons,
+    cancel_wake,
+    fire_task_now,
+    list_crons,
+    list_tasks,
+    reload_tasks,
+    schedule_cron,
+    schedule_wake,
 )
-
 
 # profile_name → BotInstance（跨进程共享，dispatcher / http_server / runtime 都依赖）
 _bots: dict[str, BotInstance] = {}
@@ -103,7 +107,7 @@ def _make_reload_all(ext_cfg_path: str):
     return _reload_all
 
 
-def main():
+def main():  # noqa: C901
     # 没走 log() 的 print 行（[scheduler/wake] [thread] [retry] …）补上时间戳
     import log_util
     log_util.install_stdout_timestamps()
@@ -278,7 +282,7 @@ def main():
             dispatcher.adopt_handoff(hot_handoff), bot_loop).result(timeout=60)
         if hot_handoff:
             print(f"♻️ 热重启：接回 {len(adopted)} 个任务")
-    except Exception as e:  # noqa: BLE001 — 接不上的交给续跑记录兜底
+    except Exception as e:
         print(f"⚠️ 热重启接管失败（交给自动续跑）: {type(e).__name__}: {e}")
 
     # 7) 每个 profile 起入站通道（Lark=WS 长连接 / Telegram=getUpdates 长轮询）

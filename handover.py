@@ -58,12 +58,12 @@ def _find_session(fingerprint: str) -> tuple[str, str] | None:
     try:
         result = subprocess.run(
             ["grep", "-rl", "--include=*.jsonl", fingerprint, CLAUDE_PROJECTS_DIR],
-            capture_output=True, text=True, timeout=15,
+            capture_output=True, text=True, timeout=15, check=False,
         )
     except Exception:
         return None
 
-    matches = [l.strip() for l in result.stdout.strip().splitlines() if l.strip().endswith(".jsonl")]
+    matches = [line.strip() for line in result.stdout.strip().splitlines() if line.strip().endswith(".jsonl")]
     if not matches:
         return None
 

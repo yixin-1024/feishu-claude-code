@@ -32,7 +32,6 @@ import json
 import os
 import re
 from dataclasses import dataclass, field
-from typing import Optional
 
 CONFIG_FILENAME = "workspaces.json"
 
@@ -140,7 +139,7 @@ def _norm(s: str) -> str:
     return re.sub(r"[\s\-_.·]+", "", (s or "").strip().lower())
 
 
-def resolve(spec: str, path: str = "") -> tuple[Optional[Workspace], str]:
+def resolve(spec: str, path: str = "") -> tuple[Workspace | None, str]:
     """把 `workspace` 参数解析成工作域。返回 (ws, err)，两者必有其一。
 
     匹配顺序：名字 → 别名 → chat_id 原文 → 工作目录（全路径或最后一段）。

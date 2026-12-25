@@ -110,7 +110,7 @@ def _host_main(run_dir: str) -> int:
     try:
         os.setsid()
         _serve(run_dir, spec, w)
-    except BaseException as e:  # noqa: BLE001
+    except BaseException as e:
         try:
             os.write(w, f"err {type(e).__name__}: {e}\n".encode())
         except OSError:
@@ -119,7 +119,7 @@ def _host_main(run_dir: str) -> int:
     os._exit(0)
 
 
-def _serve(run_dir: str, spec: dict, ready_fd: int) -> None:
+def _serve(run_dir: str, spec: dict, ready_fd: int) -> None:  # noqa: C901
     import socket
     import subprocess
     import threading
@@ -138,7 +138,7 @@ def _serve(run_dir: str, spec: dict, ready_fd: int) -> None:
         try:
             sys.stderr.write(f"[{time.strftime('%Y-%m-%dT%H:%M:%S')}] {msg}\n")
             sys.stderr.flush()
-        except Exception:  # noqa: BLE001
+        except Exception:
             pass
 
     want_stdin = bool(spec.get("stdin", True))
@@ -192,7 +192,7 @@ def _serve(run_dir: str, spec: dict, ready_fd: int) -> None:
             state["stdin_closed"] = True
             try:
                 proc.stdin.close()
-            except Exception:  # noqa: BLE001
+            except Exception:
                 pass
         _log_in({"op": "close", "why": why})
 
@@ -240,14 +240,14 @@ def _serve(run_dir: str, spec: dict, ready_fd: int) -> None:
                     _write_stdin(op["data"])
                 elif kind == "close":
                     _close_stdin(str(op.get("why") or "client"))
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             hlog(f"client error: {type(e).__name__}: {e}")
         finally:
             state["clients"] -= 1
             state["last_client"] = time.time()
             try:
                 conn.close()
-            except Exception:  # noqa: BLE001
+            except Exception:
                 pass
 
     def _accept() -> None:
@@ -341,7 +341,7 @@ class _SpoolReader:
     _POLL_FAST = 0.05
     _POLL_SLOW = 0.2
 
-    def __init__(self, hp: "HostedProcess", path: str, offset: int = 0):
+    def __init__(self, hp: HostedProcess, path: str, offset: int = 0):
         self._hp = hp
         self._path = path
         self._f = None
@@ -353,7 +353,7 @@ class _SpoolReader:
     def _fill(self) -> bool:
         if self._f is None:
             try:
-                self._f = open(self._path, "rb")
+                self._f = open(self._path, "rb")  # noqa: SIM115 — 跟着读取器的寿命走，close() 里关
             except FileNotFoundError:
                 return False
             self._f.seek(self._read_pos)
@@ -427,7 +427,7 @@ class _SpoolReader:
 class _TailReader:
     """err.log：read(n) 跟着文件尾读（codex 的 _drain_stderr 一直读到 b""），read() 等进程退出后读全。"""
 
-    def __init__(self, hp: "HostedProcess", path: str):
+    def __init__(self, hp: HostedProcess, path: str):
         self._hp = hp
         self._path = path
         self._pos = 0
@@ -461,7 +461,7 @@ class _TailReader:
 class _HostStdin:
     """写端：每一行打包成 {"op":"write"} 发给壳；close() 发 {"op":"close"}（不是断开 socket）。"""
 
-    def __init__(self, hp: "HostedProcess"):
+    def __init__(self, hp: HostedProcess):
         self._hp = hp
         self._writer = None
         self._pending = b""
@@ -496,7 +496,7 @@ class _HostStdin:
                 self._send({"op": "write", "data": self._pending.decode("utf-8", errors="replace")})
                 self._pending = b""
             self._send({"op": "close"})
-        except Exception:  # noqa: BLE001
+        except Exception:
             pass
 
     def is_closing(self) -> bool:
@@ -580,7 +580,7 @@ class HostedProcess:
         try:
             _r, w = await asyncio.wait_for(
                 asyncio.open_unix_connection(os.path.join(self.dir, _SOCK)), timeout=5)
-        except (OSError, asyncio.TimeoutError):
+        except (TimeoutError, OSError):
             return False
         self.stdin._writer = w
         return True
@@ -592,7 +592,7 @@ class HostedProcess:
         if w is not None:
             try:
                 w.close()
-            except Exception:  # noqa: BLE001
+            except Exception:
                 pass
         self.stdout.close()
 
@@ -610,7 +610,7 @@ class HostedProcess:
         shutil.rmtree(self.dir, ignore_errors=True)
 
 
-def cleanup_later(hp: "HostedProcess", grace: float = 30.0) -> None:
+def cleanup_later(hp: HostedProcess, grace: float = 30.0) -> None:
     """报错退出读流循环时：子进程多半马上会自己退（stdin 已关），等它 grace 秒再删目录，
     还不退就 SIGTERM。必须在事件循环里调用。"""
     import asyncio
@@ -618,7 +618,7 @@ def cleanup_later(hp: "HostedProcess", grace: float = 30.0) -> None:
     async def _reap():
         try:
             await asyncio.wait_for(hp.wait(), timeout=grace)
-        except Exception:  # noqa: BLE001
+        except Exception:
             pass
         hp.cleanup()
 
@@ -652,9 +652,9 @@ async def spawn(cmd: list[str], *, cwd: str | None, env: dict | None, kind: str,
     )
     try:
         _out, err = await asyncio.wait_for(launcher.communicate(), timeout=20)
-    except asyncio.TimeoutError:
+    except TimeoutError:
         launcher.kill()
-        raise RuntimeError("run host 20 秒内没起来")
+        raise RuntimeError("run host 20 秒内没起来") from None
     info = _read_json(os.path.join(run_dir, _HOST))
     if launcher.returncode != 0 or not info:
         import shutil

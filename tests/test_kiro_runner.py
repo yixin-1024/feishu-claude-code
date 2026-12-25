@@ -152,7 +152,7 @@ def test_streams_text_tools_usage_and_cleans_up_agent(monkeypatch, agents_dir):
     u = usages[-1]
     assert u["_turn_credits"] == pytest.approx(0.0387)
     assert u["_context_window"] == 200_000
-    assert u["_context_tokens"] == int(round(0.0888 * 200_000))
+    assert u["_context_tokens"] == round(0.0888 * 200_000)
     assert captured["procs"][0].stdin.data == b"hello" and captured["procs"][0].stdin.closed
     assert agent_seen["cfg"]["prompt"] == "SYS PROMPT"
     assert agent_seen["cfg"]["tools"] == ["*"] and agent_seen["cfg"]["allowedTools"] == ["*"]
@@ -312,7 +312,7 @@ def test_stale_temp_agents_are_cleaned(tmp_path):
     keep = d / "my-agent.json"
     keep.write_text("{}")
     os.utime(old, (1, 1))
-    name, path = kiro_runner.write_temp_agent("p", None, str(d))
+    _name, path = kiro_runner.write_temp_agent("p", None, str(d))
     assert not old.exists() and keep.exists() and os.path.exists(path)
     assert oct(os.stat(path).st_mode & 0o777) == "0o600"
 

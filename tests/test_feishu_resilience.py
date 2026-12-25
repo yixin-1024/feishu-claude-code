@@ -11,8 +11,8 @@ import importlib
 import lark_oapi as lark
 import pytest
 
-import outbox
 import feishu_client as fc
+import outbox
 from feishu_client import FeishuApiError, FeishuClient
 
 

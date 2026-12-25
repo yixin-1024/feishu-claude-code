@@ -16,7 +16,6 @@ from __future__ import annotations
 import os
 import threading
 from datetime import datetime
-from typing import Optional
 
 # logs 目录相对本文件（仓库根），与 dispatcher / launchd 日志同处一地
 _LOG_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "logs")
@@ -41,8 +40,8 @@ def record(
     *,
     kind: str = "result",
     error: str = "",
-    meta: Optional[dict] = None,
-) -> Optional[str]:
+    meta: dict | None = None,
+) -> str | None:
     """
     把一条发不出去的内容追加到 outbox 文件。返回写入的文件路径；失败返回 None。
 
@@ -66,9 +65,8 @@ def record(
             if v:
                 header.append(f"- {k}: {v}")
         block = "\n".join(header) + "\n\n" + content.rstrip() + "\n\n---\n\n"
-        with _lock:
-            with open(path, "a", encoding="utf-8") as f:
-                f.write(block)
+        with _lock, open(path, "a", encoding="utf-8") as f:
+            f.write(block)
         return path
     except Exception as e:  # 兜底逻辑绝不能再抛
         print(f"[outbox] 落盘失败 label={label}: {e}", flush=True)

@@ -231,7 +231,7 @@ async def test_codex_usage_command_with_chat_id_appends_refresh_button(monkeypat
     但多一个「👤 账号」入口（去 /accounts 看全景 / 加号）。
     """
     monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex"))  # 别读真 ~/.codex
-    monkeypatch.setattr(commands, "_get_codex_rate_limits", lambda: {})
+    monkeypatch.setattr(commands, "_get_codex_rate_limits", dict)
     monkeypatch.setattr(commands, "_format_context_line", lambda *a, **k: "上下文：5k/1M")
     store = _DummyStore(runner="codex", model="gpt-5.5")
     reply = await commands.handle_command("usage", "", "ou_user", "oc_test_chat", store)
@@ -247,7 +247,7 @@ async def test_codex_usage_command_with_chat_id_appends_refresh_button(monkeypat
 
 
 # ── per-profile agy HOME（2026-11-03）：/usage 要查这个 bot 自己那个号 ─────────
-from types import SimpleNamespace  # noqa: E402
+from types import SimpleNamespace
 
 
 def _write_linux_token(home, email):

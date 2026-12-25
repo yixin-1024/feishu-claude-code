@@ -50,7 +50,7 @@ def test_two_writers_at_once_do_not_share_a_temp_file(tmp_path, monkeypatch):
     def write(p):
         try:
             session_store._write_atomic(target, p)
-        except BaseException as e:  # noqa: BLE001
+        except BaseException as e:
             errors.append(e)
 
     threads = [threading.Thread(target=write, args=(p,)) for p in payloads]

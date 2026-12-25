@@ -16,8 +16,7 @@ os.environ.setdefault("FEISHU_APP_SECRET", "test_app_secret")
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import scheduler  # noqa: E402
-
+import scheduler
 
 # ────────────────── _fire 集成：耗尽时不调 spawn ──────────────────
 

@@ -26,9 +26,10 @@ import json
 import os
 import sys
 import time
-import urllib.request
 import urllib.error
+import urllib.request
 from datetime import datetime
+from typing import ClassVar
 
 HOME = os.path.expanduser("~")
 DEFAULT_CONFIG = os.path.join(HOME, ".claude", "session_mirror.json")
@@ -187,7 +188,7 @@ class Lark:
             items = (out.get("data") or {}).get("items") or []
             if items:
                 return items[0].get("thread_id", "") or ""
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             log(f"get_thread_id failed: {e}")
         return ""
 
@@ -203,7 +204,7 @@ class Lark:
             raise RuntimeError(f"patch_card failed: {out}")
 
     # multipart/form-data 上传图片，拿 image_key 给卡片 img 元素用（纯 stdlib）。
-    _IMG_EXT = {"image/png": "png", "image/jpeg": "jpg", "image/jpg": "jpg",
+    _IMG_EXT: ClassVar[dict[str, str]] = {"image/png": "png", "image/jpeg": "jpg", "image/jpg": "jpg",
                 "image/gif": "gif", "image/webp": "webp", "image/bmp": "bmp"}
 
     def upload_image(self, raw: bytes, content_type: str = "image/png") -> str:
@@ -244,12 +245,14 @@ def _chunk_markdown(text: str, size: int = 2700) -> list[str]:
     for line in text.split("\n"):
         if len(line) > size:
             if cur:
-                chunks.append(cur); cur = ""
+                chunks.append(cur)
+                cur = ""
             for i in range(0, len(line), size):
                 chunks.append(line[i:i + size])
             continue
         if len(cur) + len(line) + 1 > size:
-            chunks.append(cur); cur = line
+            chunks.append(cur)
+            cur = line
         else:
             cur = (cur + "\n" + line) if cur else line
     if cur:
@@ -365,11 +368,9 @@ def _is_command_or_meta(text: str) -> bool:
     if not text:
         return True
     t = text.lstrip()
-    if t.startswith("<command-") or t.startswith("<local-command"):
+    if t.startswith(("<command-", "<local-command")):
         return True
-    if t.startswith("Caveat:") or t.startswith("<system-reminder"):
-        return True
-    return False
+    return bool(t.startswith(("Caveat:", "<system-reminder")))
 
 
 def _assistant_blocks(ev: dict):
@@ -398,7 +399,7 @@ class Mirror:
         for im in imgs or []:
             try:
                 raw = base64.b64decode(im.get("data", ""))
-            except Exception:  # noqa: BLE001
+            except Exception:
                 continue
             if not raw:
                 continue
@@ -407,7 +408,7 @@ class Mirror:
             if not key:
                 try:
                     key = self.lark.upload_image(raw, im.get("media_type", "image/png"))
-                except Exception as e:  # noqa: BLE001
+                except Exception as e:
                     log(f"upload_image failed: {e}")
                     continue
                 self._img_cache[h] = key
@@ -462,7 +463,7 @@ class Mirror:
                 json.dump(link, f, ensure_ascii=False)
             os.replace(tmp, os.path.join(THREADS_DIR, f"{thread_id}.json"))
             log(f"thread link {thread_id[:12]} -> session {session_id[:8]} ({os.path.basename(cwd)})")
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             log(f"write_thread_link failed: {e}")
 
     def _parse_all_turns(self, tpath: str):
@@ -538,7 +539,7 @@ class Mirror:
         ]}}
         try:
             root = self.lark.send_card(chat_id, banner)
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             log(f"backfill banner failed: {e}")
             return
         st["root_message_id"] = root
@@ -556,7 +557,7 @@ class Mirror:
                     "finalized": True}
             try:
                 self.lark.reply_card(root, render_card(turn, self.cfg), in_thread=True)
-            except Exception as e:  # noqa: BLE001
+            except Exception as e:
                 log(f"backfill turn failed: {e}")
             seen.extend(u for u in t["uuids"] if u)
             if interval:
@@ -567,7 +568,7 @@ class Mirror:
         log(f"backfilled session={sid[:8]} {len(hist)} turns (omitted {omitted}) -> {root}")
 
     # ---- 单个会话处理 ----
-    def process_session(self, marker: dict) -> None:
+    def process_session(self, marker: dict) -> None:  # noqa: C901
         sid = marker.get("session_id")
         tpath = marker.get("transcript_path")
         chat_id = marker.get("chat_id")
@@ -592,7 +593,7 @@ class Mirror:
             if self.cfg.get("backfill"):
                 try:
                     self._backfill(sid, marker, chat_id, st, tpath)
-                except Exception as e:  # noqa: BLE001
+                except Exception as e:
                     log(f"backfill error: {e}")
         seen = set(st.get("seen_uuids", []))
         turn = st.get("turn")
@@ -744,7 +745,7 @@ class Mirror:
                 mid = self.lark.reply_card(root, card, in_thread=True)
             turn["card_message_id"] = mid
             log(f"new turn session={sid[:8]} prompt={prompt_text[:40]!r} -> {mid}")
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             log(f"send card failed: {e}")
         turn["last_patch_ts"] = time.time()
         return turn
@@ -755,7 +756,7 @@ class Mirror:
             return
         try:
             self.lark.patch_card(mid, render_card(turn, self.cfg))
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             log(f"patch failed: {e}")
 
     def _finalize(self, turn: dict) -> None:
@@ -785,7 +786,7 @@ class Mirror:
         for marker in self.list_markers():
             try:
                 self.process_session(marker)
-            except Exception as e:  # noqa: BLE001
+            except Exception as e:
                 log(f"process_session error: {e}")
 
 

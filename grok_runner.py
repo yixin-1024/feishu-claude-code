@@ -32,7 +32,7 @@ import shutil
 import sys
 import tempfile
 import uuid
-from typing import Callable, Optional
+from collections.abc import Callable
 
 from bot_config import PERMISSION_MODE, resolve_claude_wall_clock_limit
 from claude_runner import (
@@ -61,7 +61,7 @@ GROK_PERMISSION_MODES = (
 )
 
 
-def resolve_grok_bin(configured: Optional[str] = None) -> str:
+def resolve_grok_bin(configured: str | None = None) -> str:
     if configured:
         return configured
     found = shutil.which("grok")
@@ -87,7 +87,7 @@ def ensure_cc_lark_mcp(config_path: str = GROK_CONFIG_PATH) -> bool:
     existing = ""
     if os.path.exists(config_path):
         try:
-            with open(config_path, "r", encoding="utf-8") as fh:
+            with open(config_path, encoding="utf-8") as fh:
                 existing = fh.read()
         except OSError:
             return False
@@ -111,7 +111,7 @@ def ensure_cc_lark_mcp(config_path: str = GROK_CONFIG_PATH) -> bool:
     return True
 
 
-def _normalize_permission_mode(mode: Optional[str], dangerous_skip: bool) -> str:
+def _normalize_permission_mode(mode: str | None, dangerous_skip: bool) -> str:
     m = (mode or "").strip()
     if m in GROK_PERMISSION_MODES:
         return m
@@ -121,7 +121,7 @@ def _normalize_permission_mode(mode: Optional[str], dangerous_skip: bool) -> str
     return fallback if fallback in GROK_PERMISSION_MODES else "default"
 
 
-def _normalize_effort(effort: Optional[str]) -> Optional[str]:
+def _normalize_effort(effort: str | None) -> str | None:
     e = (effort or "").strip().lower()
     if not e:
         return None
@@ -144,28 +144,28 @@ def _usage_from_result(data: dict) -> dict:
     return {k: v for k, v in usage.items() if isinstance(v, (int, float))}
 
 
-async def run_grok(
+async def run_grok(  # noqa: C901
     message: str,
-    session_id: Optional[str] = None,
-    model: Optional[str] = None,
-    cwd: Optional[str] = None,
-    permission_mode: Optional[str] = None,
-    on_text_chunk: Optional[Callable[[str], None]] = None,
-    on_tool_use: Optional[Callable[[str, dict], None]] = None,
-    on_process_start: Optional[Callable[[asyncio.subprocess.Process], None]] = None,
-    on_usage: Optional[Callable[[dict], None]] = None,
-    on_status: Optional[Callable[[str, str], None]] = None,
-    append_system_prompt: Optional[str] = None,
-    extra_env: Optional[dict] = None,
-    effort: Optional[str] = None,
-    grok_bin: Optional[str] = None,
-    grok_home: Optional[str] = None,
-    api_key: Optional[str] = None,
-    api_key_env: Optional[str] = None,
+    session_id: str | None = None,
+    model: str | None = None,
+    cwd: str | None = None,
+    permission_mode: str | None = None,
+    on_text_chunk: Callable[[str], None] | None = None,
+    on_tool_use: Callable[[str, dict], None] | None = None,
+    on_process_start: Callable[[asyncio.subprocess.Process], None] | None = None,
+    on_usage: Callable[[dict], None] | None = None,
+    on_status: Callable[[str, str], None] | None = None,
+    append_system_prompt: str | None = None,
+    extra_env: dict | None = None,
+    effort: str | None = None,
+    grok_bin: str | None = None,
+    grok_home: str | None = None,
+    api_key: str | None = None,
+    api_key_env: str | None = None,
     max_turns: int = 0,
     dangerously_skip_permissions: bool = True,
     idle_timeout_sec: int = IDLE_TIMEOUT,
-) -> tuple[str, Optional[str], bool]:
+) -> tuple[str, str | None, bool]:
     """返回 (full_text, session_id, used_fresh_session_fallback)。"""
     del on_status  # grok 没有独立的状态事件通道，正文/工具事件已够用
 
@@ -185,9 +185,9 @@ async def run_grok(
     )
     idle_limit = idle_timeout_sec if idle_timeout_sec > 0 else IDLE_TIMEOUT
 
-    async def _run_once(
-        active_session_id: Optional[str],
-    ) -> tuple[str, Optional[str], Optional[int], str]:
+    async def _run_once(  # noqa: C901
+        active_session_id: str | None,
+    ) -> tuple[str, str | None, int | None, str]:
         # 长 prompt 走文件，避开 argv 长度上限
         fd, prompt_path = tempfile.mkstemp(prefix="cc_lark_grok_", suffix=".txt")
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
@@ -266,7 +266,7 @@ async def run_grok(
                         proc.stdout.readline(), timeout=_CHECK_INTERVAL
                     )
                     idle_seconds = 0
-                except asyncio.TimeoutError:
+                except TimeoutError:
                     idle_seconds += _CHECK_INTERVAL
                     has_kids = _has_children(proc.pid)
                     threshold = STUCK_CHILD_TIMEOUT if has_kids else idle_limit
@@ -277,10 +277,10 @@ async def run_grok(
                             raise RuntimeError(
                                 f"Grok 执行超时（{threshold}秒有子进程但 Grok 端无任何新输出），已终止进程。"
                                 f"常见原因：tail -f / watch / npm run dev 等永不退出的阻塞命令。"
-                            )
+                            ) from None
                         raise RuntimeError(
                             f"Grok 执行超时（{threshold}秒无输出且无活跃子进程），已终止进程"
-                        )
+                        ) from None
                     continue
 
                 if not raw_line:  # EOF

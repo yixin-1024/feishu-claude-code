@@ -9,7 +9,6 @@
 import json
 import os
 import sys
-import threading
 import time
 import urllib.error
 import urllib.request
@@ -23,7 +22,6 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import external_api
 import http_server
-
 
 SECRET = "0123456789abcdef0123456789abcdef"
 
@@ -212,7 +210,7 @@ def test_signature_required_mode(tmp_path, monkeypatch, api):
     body = json.dumps({"route": "doc-extract", "prompt": "hi"}).encode()
 
     code, payload = _post(None, raw=body)
-    assert code == 401 and "Signature" in payload["error"] or "signature" in payload["error"]
+    assert (code == 401 and "Signature" in payload["error"]) or "signature" in payload["error"]
 
     import hashlib
     import hmac as _hmac

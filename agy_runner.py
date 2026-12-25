@@ -61,8 +61,9 @@ import shlex
 import shutil
 import sys
 import time
-from typing import Any, Callable, Optional
 import uuid
+from collections.abc import Callable
+from typing import Any
 
 from auto_continue import (
     CONTINUE_NUDGE,
@@ -107,7 +108,7 @@ _MODELS_WITHOUT_EFFORT = frozenset({
     "gpt-oss-120b-medium",
 })
 
-def model_ignores_effort(model: Optional[str]) -> bool:
+def model_ignores_effort(model: str | None) -> bool:
     """该模型是否不接受 `--effort`（传了会被 agy 判成 invalid model selection）。
 
     接受别名（agy-opus）与 google/ 前缀，统一解析后再判定，好让 commands 的
@@ -177,7 +178,7 @@ _MODEL_CONTEXT_WINDOWS = {
 }
 
 
-def _context_window_for(model: Optional[str]) -> int:
+def _context_window_for(model: str | None) -> int:
     return _MODEL_CONTEXT_WINDOWS.get(
         (model or "").strip().lower(), _GEMINI_CONTEXT_WINDOW
     )
@@ -209,7 +210,7 @@ def profile_home_paths(home: str) -> tuple[str, str, str]:
     )
 
 
-def ensure_profile_home(home: str, real_home: Optional[str] = None) -> str:
+def ensure_profile_home(home: str, real_home: str | None = None) -> str:
     """幂等地备好 per-profile HOME：目录、skills 软链、还原 HOME 的 BASH_ENV 脚本。
 
     返回脚本路径。只建缺的东西；凭证要另外在这个 HOME 下用 `agy` 走 OAuth 登录。
@@ -233,7 +234,7 @@ def ensure_profile_home(home: str, real_home: Optional[str] = None) -> str:
         "unset BASH_ENV\n"
     )
     try:
-        with open(script, "r", encoding="utf-8") as fh:
+        with open(script, encoding="utf-8") as fh:
             current = fh.read()
     except OSError:
         current = None
@@ -245,7 +246,7 @@ def ensure_profile_home(home: str, real_home: Optional[str] = None) -> str:
     return script
 
 
-def resolve_agy_bin(configured: Optional[str] = None) -> str:
+def resolve_agy_bin(configured: str | None = None) -> str:
     if configured:
         return os.path.expanduser(configured)
     found = shutil.which("agy")
@@ -301,9 +302,9 @@ def parse_agy_models(text: str) -> tuple[tuple[str, str], ...]:
 
 
 def agy_model_choices(
-    agy_bin: Optional[str] = None,
-    home: Optional[str] = None,
-    proxy: Optional[str] = None,
+    agy_bin: str | None = None,
+    home: str | None = None,
+    proxy: str | None = None,
     *,
     timeout: float = 20.0,
 ) -> tuple[tuple[str, str], ...]:
@@ -333,7 +334,7 @@ def agy_model_choices(
         r = subprocess.run(
             [resolve_agy_bin(agy_bin), "models"],
             capture_output=True, text=True, timeout=timeout, env=env,
-            stdin=subprocess.DEVNULL, cwd=home or None,
+            stdin=subprocess.DEVNULL, cwd=home or None, check=False,
         )
         if r.returncode == 0:
             choices = parse_agy_models(r.stdout)
@@ -386,7 +387,7 @@ def ensure_model_provider(
     data: dict = {}
     if os.path.exists(path):
         try:
-            with open(path, "r", encoding="utf-8") as fh:
+            with open(path, encoding="utf-8") as fh:
                 data = json.load(fh) or {}
         except (OSError, json.JSONDecodeError):
             if not provider:
@@ -424,7 +425,7 @@ def ensure_cc_lark_mcp(path: str = AGY_MCP_CONFIG_PATH) -> bool:
     data: dict = {}
     if os.path.exists(path):
         try:
-            with open(path, "r", encoding="utf-8") as fh:
+            with open(path, encoding="utf-8") as fh:
                 data = json.load(fh) or {}
         except (OSError, json.JSONDecodeError):
             data = {}
@@ -446,7 +447,7 @@ def ensure_cc_lark_mcp(path: str = AGY_MCP_CONFIG_PATH) -> bool:
     return True
 
 
-def _bare_model(model: Optional[str]) -> str:
+def _bare_model(model: str | None) -> str:
     """去掉 google/ 前缀、解析 cc-lark 别名后的小写模型名（不去档位后缀）。"""
     m = (model or "").strip().lower()
     if m.startswith("google/"):
@@ -461,12 +462,12 @@ def _bare_model(model: Optional[str]) -> str:
     return m
 
 
-def effort_levels_for_model(model: Optional[str]) -> tuple[str, ...]:
+def effort_levels_for_model(model: str | None) -> tuple[str, ...]:
     """该 agy 模型可用的 `--effort` 档位（Hydrogen / Neon 多一档 xhigh）。"""
     return AGY_EFFORT_LEVELS + _MODEL_EXTRA_EFFORTS.get(_bare_model(model), ())
 
 
-def _normalize_effort(effort: Optional[str], model: Optional[str] = None) -> Optional[str]:
+def _normalize_effort(effort: str | None, model: str | None = None) -> str | None:
     """把 cc-lark 的七档 effort 收敛到该模型支持的档位；空值返回 None。
 
     一般模型只有 low/medium/high（xhigh/max → high）；有 xhigh 的模型
@@ -488,8 +489,8 @@ def _normalize_effort(effort: Optional[str], model: Optional[str] = None) -> Opt
 
 
 def _resolve_model_effort(
-    model: Optional[str], effort: Optional[str]
-) -> tuple[Optional[str], Optional[str]]:
+    model: str | None, effort: str | None
+) -> tuple[str | None, str | None]:
     """归一 (model, effort)。
 
     - `gemini-3.8-flash-high` 这种带档位后缀的 id：原样传，不再给 --effort
@@ -544,7 +545,7 @@ def _resolve_model_effort(
 
 
 def _build_permission_args(
-    permission_mode: Optional[str], dangerous_skip: bool
+    permission_mode: str | None, dangerous_skip: bool
 ) -> list[str]:
     """cc-lark 的权限模式 → agy 的 --mode / --dangerously-skip-permissions。"""
     mode = (permission_mode or PERMISSION_MODE or "").strip()
@@ -570,7 +571,7 @@ def _truncate_prompt(prompt: str) -> str:
     return f"{head}\n\n…（中间省略 {dropped} 字节，超出 agy argv 上限）…\n\n{tail}"
 
 
-def _find_recent_agy_log(after_timestamp: float) -> Optional[str]:
+def _find_recent_agy_log(after_timestamp: float) -> str | None:
     """兜底寻找在 after_timestamp 之后最近更新的 agy 运行日志。"""
     log_dir = os.path.join(AGY_HOME, "log")
     if not os.path.isdir(log_dir):
@@ -634,7 +635,7 @@ def _is_agy_startup_noise(line: str) -> bool:
 
 
 def _read_agy_log_text(
-    log_file: Optional[str] = None,
+    log_file: str | None = None,
     after_ts: float = 0.0,
     stderr_text: str = "",
 ) -> str:
@@ -646,7 +647,7 @@ def _read_agy_log_text(
     log_content = ""
     if target_file:
         try:
-            with open(target_file, "r", encoding="utf-8", errors="replace") as f:
+            with open(target_file, encoding="utf-8", errors="replace") as f:
                 f.seek(0, os.SEEK_END)
                 size = f.tell()
                 f.seek(max(0, size - 200 * 1024), os.SEEK_SET)
@@ -658,7 +659,7 @@ def _read_agy_log_text(
 
 
 def _extract_agy_log_error(
-    log_file: Optional[str] = None,
+    log_file: str | None = None,
     after_ts: float = 0.0,
     stderr_text: str = "",
 ) -> str:
@@ -726,9 +727,9 @@ def _extract_agy_log_error(
     # 5. 从 stderr_text 中筛选有效行兜底
     if stderr_text and stderr_text.strip():
         lines = [
-            l.strip()
-            for l in stderr_text.strip().splitlines()
-            if l.strip() and not l.lower().startswith("warning:")
+            line.strip()
+            for line in stderr_text.strip().splitlines()
+            if line.strip() and not line.lower().startswith("warning:")
         ]
         if lines:
             return lines[-1]
@@ -834,7 +835,7 @@ def _looks_like_terminal_log(para: str) -> bool:
     if _LOG_RULE_RE.search(para):
         return True
 
-    lines = [l.strip() for l in s.splitlines() if l.strip()]
+    lines = [line.strip() for line in s.splitlines() if line.strip()]
     natural = 0
     for line in lines:
         if re.search(r"[\u4e00-\u9fff]", line):  # 含中文 → 当人话
@@ -892,7 +893,7 @@ def clean_leaked_system_output(text: str) -> str:
 
 
 def _usage_from_result(
-    data: dict, last_step: Optional[dict] = None, model: Optional[str] = None
+    data: dict, last_step: dict | None = None, model: str | None = None
 ) -> dict:
     """agy 的 usage → footer 认的字段名（cache_read_tokens → cache_read_input_tokens）。
 
@@ -926,33 +927,33 @@ def _usage_from_result(
     return {k: v for k, v in usage.items() if isinstance(v, (int, float))}
 
 
-async def _run_agy_once(
+async def _run_agy_once(  # noqa: C901
     message: str,
-    session_id: Optional[str] = None,
-    model: Optional[str] = None,
-    effort: Optional[str] = None,
-    cwd: Optional[str] = None,
-    permission_mode: Optional[str] = None,
-    on_text_chunk: Optional[Callable[[str], None]] = None,
-    on_tool_use: Optional[Callable[[str, dict], None]] = None,
-    on_process_start: Optional[Callable[[asyncio.subprocess.Process], None]] = None,
-    on_usage: Optional[Callable[[dict], None]] = None,
-    on_status: Optional[Callable[[str, str], None]] = None,
-    append_system_prompt: Optional[str] = None,
-    extra_env: Optional[dict] = None,
-    agy_bin: Optional[str] = None,
+    session_id: str | None = None,
+    model: str | None = None,
+    effort: str | None = None,
+    cwd: str | None = None,
+    permission_mode: str | None = None,
+    on_text_chunk: Callable[[str], None] | None = None,
+    on_tool_use: Callable[[str, dict], None] | None = None,
+    on_process_start: Callable[[asyncio.subprocess.Process], None] | None = None,
+    on_usage: Callable[[dict], None] | None = None,
+    on_status: Callable[[str, str], None] | None = None,
+    append_system_prompt: str | None = None,
+    extra_env: dict | None = None,
+    agy_bin: str | None = None,
     model_provider: str = "gemini",
-    api_key: Optional[str] = None,
-    api_key_env: Optional[str] = None,
-    proxy: Optional[str] = None,
+    api_key: str | None = None,
+    api_key_env: str | None = None,
+    proxy: str | None = None,
     print_timeout: str = DEFAULT_PRINT_TIMEOUT,
     dangerously_skip_permissions: bool = True,
     idle_timeout_sec: int = IDLE_TIMEOUT,
     sentinel: str = "",
-    home: Optional[str] = None,
-    adopt: Optional[dict] = None,
-    hot_extra: Optional[Callable[[], dict]] = None,
-) -> tuple[str, Optional[str], bool]:
+    home: str | None = None,
+    adopt: dict | None = None,
+    hot_extra: Callable[[], dict] | None = None,
+) -> tuple[str, str | None, bool]:
     """跑一次 agy pass。返回 (full_text, conversation_id, saw_sentinel)。
 
     adopt：热重启接管（hot_restart.py）——挂回交接时那个托管中的 agy 进程，输出从头
@@ -1108,7 +1109,7 @@ async def _run_agy_once(
     resp_str = ""
     result_seen = False
     err_str = ""
-    current_step_index: Optional[int] = None
+    current_step_index: int | None = None
     current_step_text: str = ""
     current_step_is_leaked: bool = False
     saw_sentinel = False
@@ -1130,7 +1131,7 @@ async def _run_agy_once(
     # 读流循环停在 readline 上（上一行的回调都做完了）才是交接安全点，见 claude_runner
     at_rest = [False]
 
-    def _hot_snapshot() -> Optional[dict]:
+    def _hot_snapshot() -> dict | None:
         if not at_rest[0] or proc.stdout.offset < mute_until:
             return None  # 正在处理某一行 / 接管后还在重放旧输出
         snap = {
@@ -1162,7 +1163,7 @@ async def _run_agy_once(
               finally:
                   at_rest[0] = False
               idle_seconds = 0
-          except asyncio.TimeoutError:
+          except TimeoutError:
               idle_seconds += _CHECK_INTERVAL
               has_kids = _has_children(proc.pid)
               threshold = STUCK_CHILD_TIMEOUT if has_kids else idle_limit
@@ -1173,10 +1174,10 @@ async def _run_agy_once(
                       raise RuntimeError(
                           f"agy 执行超时（{threshold}秒有子进程但 agy 端无任何新输出），已终止进程。"
                           f"常见原因：tail -f / watch / npm run dev 等永不退出的阻塞命令。"
-                      )
+                      ) from None
                   raise RuntimeError(
                       f"agy 执行超时（{threshold}秒无输出且无活跃子进程），已终止进程"
-                  )
+                  ) from None
               continue
 
           if not raw_line:  # EOF
@@ -1475,7 +1476,7 @@ async def _spawn_agy_proc(cmd: list, work_dir: str, env: dict):
     if run_host.enabled("agy"):
         try:
             return await run_host.spawn(cmd, cwd=work_dir, env=env, kind="agy", stdin=False)
-        except Exception as e:  # noqa: BLE001 — 托管是增强，失败退回老路
+        except Exception as e:
             print(f"[run_agy] 托管壳没起来，直接起进程: {type(e).__name__}: {e}", flush=True)
     return await asyncio.create_subprocess_exec(
         *cmd,
@@ -1540,7 +1541,7 @@ _AGY_MAX_CONTINUE_DEFAULT = 6
 _AGY_CONTINUE_BUDGET_SEC_DEFAULT = 2400.0
 
 
-def _auto_continue_enabled(extra_env: Optional[dict]) -> bool:
+def _auto_continue_enabled(extra_env: dict | None) -> bool:
     """全局 AGY_AUTO_CONTINUE（默认开）；<PROFILE>_AGY_AUTO_CONTINUE 可 per-profile 覆盖。"""
     def _truthy(v: str) -> bool:
         return (v or "").strip().lower() not in ("0", "false", "no", "off")
@@ -1624,7 +1625,7 @@ async def run_agy(**kwargs):
     budget = _continue_budget_sec()
     max_passes = _max_continue_passes()
     final_text = ""
-    session_out: Optional[str] = None
+    session_out: str | None = None
     first_idx = 0
     if adopt:
         first_idx = max(0, int(adopt.get("pass_idx") or 0))
@@ -1660,7 +1661,7 @@ async def run_agy(**kwargs):
         final_text, sid, done = await _run_agy_pass(
             message=prompt, session_id=sess, append_system_prompt=sysp,
             sentinel=sentinel,
-            hot_extra=lambda: {"pass_idx": pass_idx, "sess": sess or "",
+            hot_extra=lambda: {"pass_idx": pass_idx, "sess": sess or "",  # noqa: B023 — 只在这一圈里被调用
                                "pass_elapsed": time.monotonic() - started},
             **pass_kwargs,
         )

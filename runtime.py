@@ -12,8 +12,8 @@ import sys
 import threading
 import time
 import traceback
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import Awaitable, Callable, Optional
 
 import lark_oapi as lark
 import lark_oapi.ws.client as _lark_ws_mod
@@ -21,8 +21,7 @@ import lark_oapi.ws.client as _lark_ws_mod
 from bot_instance import BotInstance
 from log_util import log
 from scheduler import start_scheduler
-from session_store import generate_summary, _write_custom_title
-
+from session_store import _write_custom_title, generate_summary
 
 # ── lark_oapi 的模块级 loop 替换为 per-thread 代理 ────────────
 #
@@ -53,12 +52,12 @@ class RuntimeBindings:
     # /spawn 派单 handler（给 scheduler 用）
     spawn_fn: Callable[..., Awaitable[None]]
     # 用户撤回了一条消息（im.message.recalled_v1），签名 (bot, event) -> Awaitable[None]
-    on_lark_recall: Optional[Callable[..., Awaitable[None]]] = None
+    on_lark_recall: Callable[..., Awaitable[None]] | None = None
 
 
-_bindings: Optional[RuntimeBindings] = None
+_bindings: RuntimeBindings | None = None
 _bots: dict[str, BotInstance] = {}
-_bot_loop: Optional[asyncio.AbstractEventLoop] = None
+_bot_loop: asyncio.AbstractEventLoop | None = None
 
 
 def configure(
@@ -153,7 +152,7 @@ def _summary_pass(
     for bot in bots.values():
         try:
             unsummarized = bot.store.get_all_unsummarized()
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             log(bot.profile.name, "summary", "warn", f"扫描未摘要会话失败: {e}")
             continue
         if not unsummarized:
@@ -195,14 +194,14 @@ def _summary_pass(
             api_done += 1
             try:
                 summary = generate_summary(sid, token)
-            except Exception as e:  # noqa: BLE001
+            except Exception as e:
                 log(bot.profile.name, "summary", "warn", f"#{sid[:8]} 失败: {e}")
                 summary = ""
             if summary:
                 summaries[sid] = summary
                 try:
                     _write_custom_title(sid, summary)
-                except Exception:  # noqa: BLE001
+                except Exception:
                     pass
                 changed = True
                 log(bot.profile.name, "summary", "info", f"#{sid[:8]} → {summary}")
@@ -211,7 +210,7 @@ def _summary_pass(
             try:
                 # 这里是后台线程：保存要排到事件循环上做，不能直接 _save()（见该方法说明）
                 bot.store.save_threadsafe()
-            except Exception as e:  # noqa: BLE001
+            except Exception as e:
                 log(bot.profile.name, "summary", "warn",
                     f"保存摘要失败（下次保存会带上）: {type(e).__name__}: {e}")
         if missing_done:
@@ -227,7 +226,7 @@ def _bg_summary_loop():
     while True:
         try:
             _summary_pass(_bots)
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             log("global", "summary", "error", f"定时任务异常: {e}")
         time.sleep(_SUMMARY_INTERVAL_SEC)
 
@@ -310,7 +309,7 @@ def _log_rotate_loop(path: str, max_bytes: int, keep: int) -> None:
             if rotate_log_if_needed(path, max_bytes, keep):
                 log("global", "log", "info",
                     f"日志已轮转：{path} 超过 {max_bytes // (1024 * 1024)}MB，旧内容移到 {path}.1")
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             log("global", "log", "warn", f"日志轮转失败: {e}")
         time.sleep(600)
 
@@ -347,8 +346,8 @@ def _attachment_ttl_days() -> float:
         return 7.0
 
 
-def sweep_attachments(ttl_days: float, *, tmp_dir: Optional[str] = None,
-                      now: Optional[float] = None) -> tuple[int, int]:
+def sweep_attachments(ttl_days: float, *, tmp_dir: str | None = None,
+                      now: float | None = None) -> tuple[int, int]:
     """删掉临时目录里超过 ttl_days 天没动过的附件，返回（删了几个，共多少字节）。"""
     import os
     import tempfile
@@ -387,7 +386,7 @@ def _attachment_sweep_loop(ttl_days: float) -> None:
                 log("global", "tmp", "info",
                     f"清掉 {removed} 个超过 {ttl_days:g} 天的附件临时文件，"
                     f"腾出 {freed / 1024 / 1024:.0f}MB")
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             log("global", "tmp", "warn", f"附件临时文件清理失败: {e}")
         time.sleep(6 * 3600)
 
@@ -430,7 +429,7 @@ def _disk_paths() -> list[str]:
     return out
 
 
-def disk_alerts(threshold_pct: float, *, now: Optional[float] = None,
+def disk_alerts(threshold_pct: float, *, now: float | None = None,
                 usage_fn=None) -> list[str]:
     """返回这一轮该发的告警文本（已按盘一天一次去重）。usage_fn 便于测试。"""
     import shutil
@@ -474,7 +473,7 @@ def start_disk_watcher(notify_profile: str, notify_open_id: str) -> None:
                     log("global", "disk", "warn", text)
                     asyncio.run_coroutine_threadsafe(
                         bot.feishu.send_text_to_user(notify_open_id, text), _bot_loop)
-            except Exception as e:  # noqa: BLE001
+            except Exception as e:
                 log("global", "disk", "warn", f"磁盘检查失败: {e}")
             time.sleep(600)
 
@@ -513,7 +512,7 @@ def start_quota_watcher(
         return
     if not notify_open_id:
         log("global", "quota", "warn",
-            f"quota_watcher: notify_open_id 为空，跳过启动")
+            "quota_watcher: notify_open_id 为空，跳过启动")
         return
 
     from quota_watcher import start_watcher_thread
@@ -557,8 +556,9 @@ def start_quota_watcher(
     # ~/.claude/.credentials.json），文案里用 store 变量说清是哪个。
     try:
         from account_switcher import (
-            ensure_keychain_intact, auto_stash_identity_for_current,
+            auto_stash_identity_for_current,
             credentials_store_label,
+            ensure_keychain_intact,
         )
         store = credentials_store_label()
         status, name = ensure_keychain_intact()
@@ -768,7 +768,7 @@ def start_profile_ws(bot: BotInstance) -> None:
                 asyncio.set_event_loop(asyncio.new_event_loop())
                 _build_client().start()
                 reason = "start() 正常返回（SDK 已放弃内部重连）"
-            except Exception as e:  # noqa: BLE001 — 任何异常都不能让监督线程退出
+            except Exception as e:
                 reason = f"{type(e).__name__}: {e}"
             lived = int(time.time() - started)
             # 连得久（>2min）说明是新一次断线，退避重置；短时间反复失败才指数退避。

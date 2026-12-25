@@ -73,7 +73,7 @@ class _Server:
                                                       self.close_idle_after)
                     else:
                         head = await reader.readuntil(b"\r\n\r\n")
-                except (asyncio.IncompleteReadError, asyncio.TimeoutError, ConnectionError):
+                except (TimeoutError, asyncio.IncompleteReadError, ConnectionError):
                     return
                 lines = head.decode("latin-1").split("\r\n")
                 method, path, _ = lines[0].split(" ", 2)
@@ -123,7 +123,7 @@ async def ka(monkeypatch):
     monkeypatch.setattr(lark_keepalive, "_client", None)
     monkeypatch.setattr(lark_keepalive, "_loop", asyncio.get_running_loop())
     monkeypatch.setattr(lark_keepalive, "_last_log", 0.0)
-    monkeypatch.setattr(lark_keepalive, "stats", {k: 0 for k in lark_keepalive.stats})
+    monkeypatch.setattr(lark_keepalive, "stats", dict.fromkeys(lark_keepalive.stats, 0))
     yield lark_keepalive
     client = lark_keepalive._client
     if client is not None:

@@ -6,7 +6,6 @@ agent（run_agent）。跑通说明队列 / 卡片 / session / 上下文注入 /
 在新渠道上和 Lark 走的是同一条代码路径。
 """
 
-import json
 import os
 import sys
 from unittest import mock

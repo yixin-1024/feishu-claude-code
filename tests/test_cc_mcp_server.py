@@ -416,5 +416,5 @@ def test_list_crons_marks_one_off_tasks(monkeypatch):
 
     lines = cc_mcp_server._tool_list_crons({})["content"][0]["text"].splitlines()
 
-    assert "runs once" in [ln for ln in lines if "agent_cron_1" in ln][0]
-    assert "runs once" not in [ln for ln in lines if "agent_cron_2" in ln][0]
+    assert "runs once" in next(ln for ln in lines if "agent_cron_1" in ln)
+    assert "runs once" not in next(ln for ln in lines if "agent_cron_2" in ln)

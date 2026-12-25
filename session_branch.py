@@ -15,7 +15,6 @@ from __future__ import annotations
 import json
 import os
 import threading
-from typing import Optional
 
 # CLI 不接受参数、一个 system 事件都没吐就退出时，最多再试这么多次，免得每轮都带着坏参数挂掉
 _MAX_FAILED_STARTS = 2
@@ -50,7 +49,7 @@ def _save(data: dict[str, dict]) -> None:
     os.replace(tmp, path)
 
 
-def get_option(session_id: str) -> Optional[dict]:
+def get_option(session_id: str) -> dict | None:
     if not session_id:
         return None
     with _lock:
@@ -95,7 +94,7 @@ def note_failed_start(session_id: str) -> None:
         _save(data)
 
 
-def cli_args(session_id: str, opt: Optional[dict]) -> list[str]:
+def cli_args(session_id: str, opt: dict | None) -> list[str]:
     """claude 的 --resume 那几个参数。opt 为空 = 普通 resume。"""
     if not session_id:
         return []

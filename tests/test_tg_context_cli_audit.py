@@ -374,7 +374,7 @@ def test_concurrent_update_text_is_thread_safe(monkeypatch):
         try:
             for i in range(lo, hi):
                 buf.update_text(f"-100:{i}", f"终稿{i}")
-        except BaseException as e:       # noqa: BLE001
+        except BaseException as e:
             errors.append(e)
 
     half = n // 2
@@ -659,7 +659,7 @@ def cli(tmp_path, fake_tg, monkeypatch):
         if profile:
             cmd += ["--profile", profile]
         return subprocess.run(cmd + list(args), input=stdin, capture_output=True,
-                              text=True, timeout=60, env=e)
+                              text=True, timeout=60, env=e, check=False)
 
     run.home = home
     return run

@@ -305,7 +305,7 @@ async def test_soft_stop_never_respawns(monkeypatch):
         return line
 
     spawned[0].stdout.readline = readline_exit1
-    text, sid, fresh = await asyncio.wait_for(task, 2)
+    _text, _sid, fresh = await asyncio.wait_for(task, 2)
     assert len(spawned) == 1, "软停后又拉了新进程"
     assert fresh is False
 
@@ -348,7 +348,7 @@ async def test_side_question_answers_without_touching_the_turn(fake_proc):
     # 旁路提问不算一条用户消息，主轮照常收尾
     assert [l for l in fake_proc.stdin.lines if l.get("type") == "user"] == [fake_proc.stdin.lines[0]]
     fake_proc.stdout.feed(_result("完成", [first_uid]))
-    text, sid, _ = await asyncio.wait_for(task, 2)
+    text, _sid, _ = await asyncio.wait_for(task, 2)
     assert text == "完成" and fake_proc.stdin.closed
 
 

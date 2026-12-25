@@ -22,9 +22,9 @@ os.environ.setdefault("FEISHU_APP_SECRET", "test_app_secret")
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO)
 
-import hot_restart  # noqa: E402
-import resume_store  # noqa: E402
-import run_host  # noqa: E402
+import hot_restart
+import resume_store
+import run_host
 
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="POSIX only")
 
@@ -351,7 +351,7 @@ def e2e(tmp_path, monkeypatch):
         env = dict(os.environ, FAKE_BIN=fake_bin)
         r = subprocess.run([sys.executable, str(driver), kind, str(snap), str(min_chunks)],
                            env=env, cwd=str(tmp_path), capture_output=True, text=True,
-                           timeout=60)
+                           timeout=60, check=False)
         assert r.returncode == 0, f"旧 bot 没交接成功 rc={r.returncode}\\n{r.stdout}\\n{r.stderr}"
         return json.loads(snap.read_text())
 
@@ -569,7 +569,7 @@ async def test_agy_auto_continue_resumes_at_the_adopted_pass(e2e, monkeypatch):
     assert runner["pass_idx"] == 0
 
     after = []
-    text, sid, _ = await asyncio.wait_for(agy_runner.run_agy(
+    text, _sid, _ = await asyncio.wait_for(agy_runner.run_agy(
         message="go", cwd=e2e.work, agy_bin=fake, on_text_chunk=after.append,
         adopt=runner), 30)
 
@@ -591,7 +591,7 @@ class _Run:
         self.card_msg_id = card
         self.resume_key = resume_key
         self.stop_requested = stop
-        self.hot_display = lambda: {}
+        self.hot_display = dict
 
 
 def _hosted(snapshot):
@@ -609,8 +609,8 @@ def test_hot_classify():
     # 不在安全点（正在处理一行 / codex 两个 turn 之间）：等一下再看
     assert dispatcher._hot_classify(b, _Run(_hosted(lambda: None))) == "wait"
     assert dispatcher._hot_classify(b, _Run(_hosted(None))) == "cold"
-    assert dispatcher._hot_classify(b, _Run(_hosted(lambda: {}), stop=True)) == "cold"
-    assert dispatcher._hot_classify(b, _Run(_hosted(lambda: {}), card="")) == "cold"
+    assert dispatcher._hot_classify(b, _Run(_hosted(dict), stop=True)) == "cold"
+    assert dispatcher._hot_classify(b, _Run(_hosted(dict), card="")) == "cold"
     # 还没起进程：已经进了执行（有续跑记录）就等，还在排队就中断
     assert dispatcher._hot_classify(b, _Run(None, resume_key="k")) == "wait"
     assert dispatcher._hot_classify(b, _Run(None)) == "cold"
@@ -758,7 +758,7 @@ async def test_adopt_handoff_reattaches_running_tasks(tmp_path, monkeypatch):
         assert adopted == {"rk_1"}
         assert resume_store.is_adopted("rk_1") and not resume_store.is_adopted("rk_gone")
         await _until(lambda: seen, 5)
-        b, user_id, chat_id, is_group, prompt, card, anchor, kw = seen[0]
+        _b, user_id, chat_id, is_group, prompt, card, anchor, kw = seen[0]
         assert (user_id, chat_id, is_group, prompt, card, anchor) == (
             "ou_a", "oc_1:omt_1", True, "干活", "om_card", "om_a")
         assert kw["adopt"] == rec and kw["append_system_prompt"] == "SYS"

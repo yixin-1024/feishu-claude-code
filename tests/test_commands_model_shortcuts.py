@@ -11,7 +11,6 @@ import pytest
 
 import commands
 from commands import (
-    MODEL_ALIASES,
     MODEL_SHORTCUT_TARGETS,
     MODEL_SHORTCUTS,
     ModelShortcutUnavailable,
@@ -19,7 +18,6 @@ from commands import (
     parse_command,
 )
 from session_store import SessionStore
-
 
 _DEFAULT_MODELS = {"claude": "claude-sonnet-4-6", "agy": "gemini-4-neon"}
 
@@ -43,7 +41,7 @@ AGY_SHORTCUTS = {
 
 
 def test_shortcuts_registered_aliased_and_documented():
-    assert MODEL_SHORTCUTS == ("fable", "opus", "sonnet", "haiku", *AGY_SHORTCUTS)
+    assert ("fable", "opus", "sonnet", "haiku", *AGY_SHORTCUTS) == MODEL_SHORTCUTS
     for cmd in MODEL_SHORTCUTS:
         assert cmd in commands.BOT_COMMANDS, cmd
         # 切模型要写 session，不能被当成免排队的只读命令
@@ -349,6 +347,7 @@ def test_parse_agy_models_folds_gemini_levels_keeps_fixed_ones():
 def test_agy_model_choices_uses_bot_home_and_caches(monkeypatch):
     import subprocess
     from types import SimpleNamespace
+
     import agy_runner
 
     calls = []
@@ -368,6 +367,7 @@ def test_agy_model_choices_uses_bot_home_and_caches(monkeypatch):
 
 def test_agy_model_choices_failure_is_empty(monkeypatch):
     import subprocess
+
     import agy_runner
 
     def boom(cmd, **kw):
@@ -381,6 +381,7 @@ def test_agy_model_choices_failure_is_empty(monkeypatch):
 async def test_agy_oauth_model_card_follows_live_models(tmp_path, monkeypatch):
     """付费订阅号：菜单按 `agy models` 出，Gemini 4 用短名，每个按钮都能切成功。"""
     from types import SimpleNamespace
+
     import agy_runner
 
     async def live(bot):
@@ -438,6 +439,7 @@ gpt-oss-120b-medium\tGPT-OSS 120B (Medium)
 async def test_agy_ultra_model_card_every_button_switches(tmp_path, monkeypatch):
     """Ultra 号：Gemini 4 四款 + Orchestrator + Claude 5.5（多档并成一条）+ GPT-OSS，每个按钮都能切。"""
     from types import SimpleNamespace
+
     import agy_runner
 
     choices = agy_runner.parse_agy_models(AGY_MODELS_ULTRA)

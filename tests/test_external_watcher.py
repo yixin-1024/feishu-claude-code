@@ -473,7 +473,7 @@ async def test_build_thread_context_reports_error(tmp_path):
 
 async def test_build_thread_context_no_thread_id(tmp_path):
     api = FakeLarkUserApi(thread_messages=[msg("m0")])
-    ctx, paths, err = await build_thread_context(
+    ctx, _paths, err = await build_thread_context(
         api, "oc_g", "", last_seen="", current_message_id="m1",
         owner_open_id=OWNER, download_dir=str(tmp_path),
     )

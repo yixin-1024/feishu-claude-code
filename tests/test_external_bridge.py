@@ -15,7 +15,7 @@ from external_watcher.config import ExternalWatcherConfig, GroupConfig
 from external_watcher.lark_user_api import LarkCliError
 from external_watcher.state import WatcherState
 from tests.fake_lark_user_api import FakeLarkUserApi
-from tests.test_external_watcher import OWNER, OTHER, mention, msg
+from tests.test_external_watcher import OTHER, OWNER, mention, msg
 
 GROUP = GroupConfig(chat_id="oc_g", name="外部群", runner="agy", cwd="/tmp")
 

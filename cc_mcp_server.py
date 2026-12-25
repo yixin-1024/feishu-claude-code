@@ -38,6 +38,7 @@ import os
 import sys
 import urllib.error
 import urllib.request
+
 # 置 1 = 派出去的子任务不回报、批次跑完也不唤醒发起方（语音对讲用）。
 _NO_REPORT_BACK = (os.environ.get("CC_LARK_NO_REPORT_BACK") or "").strip() in ("1", "true", "yes")
 
@@ -45,14 +46,14 @@ try:
     # 定时任务的删/停/改：纯 stdlib、跟本文件同目录。缺失时只是少 4 个工具，
     # 不能让整个 MCP server 起不来（那会连 wake/dispatch 一起赔进去）。
     import cron_store
-except Exception:  # noqa: BLE001
+except Exception:
     cron_store = None
 
 try:
     # 工作域路由表（「派到哪个群」）：同样纯 stdlib、同目录。没有它就只是少了
     # workspace 参数（派发退回"当前群"的原行为），不能拖垮整个 server。
     import workspaces as _workspaces
-except Exception:  # noqa: BLE001
+except Exception:
     _workspaces = None
 
 
@@ -62,7 +63,7 @@ def _workspace_catalog() -> str:
         return ""
     try:
         return _workspaces.catalog_doc()
-    except Exception:  # noqa: BLE001
+    except Exception:
         return ""
 
 
@@ -175,7 +176,7 @@ def _read_body(resp_or_err) -> str:
     """把响应体读成文本；读挂了也不抛（拿不到就当空 body）。"""
     try:
         return (resp_or_err.read() or b"").decode("utf-8", "replace")
-    except Exception:  # noqa: BLE001
+    except Exception:
         return ""
 
 
@@ -190,7 +191,7 @@ def _decode_body(where: str, raw: str, status: int = 0) -> dict:
     状态码 + body 片段的可读 error。"""
     try:
         data = json.loads(raw or "{}")
-    except Exception:  # noqa: BLE001
+    except Exception:
         data = None
     snippet = (raw or "").strip()[:400] or "(empty body)"
     if not isinstance(data, dict):
@@ -889,7 +890,7 @@ def _tool_wake_me_in(args: dict) -> dict:
     }
     try:
         body = _post_json("/wake", payload, timeout=10)
-    except Exception as e:  # noqa: BLE001 — 任何失败都回成可见的工具错误，绝不抛进协议层
+    except Exception as e:
         _log(f"/wake POST failed: {type(e).__name__}: {e}")
         return _err(f"Failed to reach cc-lark scheduler: {type(e).__name__}: {e}")
 
@@ -974,7 +975,7 @@ def _resolve_workspace(args: dict) -> tuple[str, dict | None]:
         return "", _err("本机没有工作域路由表，无法按项目分流；去掉 workspace 参数即派在当前群。")
     try:
         ws, err = _workspaces.resolve(spec)
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         return "", _err(f"工作域解析失败: {type(e).__name__}: {e}")
     if ws is None:
         return "", _err(err)
@@ -1040,7 +1041,7 @@ def _tool_dispatch_task(args: dict) -> dict:
     }
     try:
         body = _post_json("/dispatch", payload)
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         _log(f"/dispatch POST failed: {type(e).__name__}: {e}")
         return _err(f"Failed to reach cc-lark dispatcher: {type(e).__name__}: {e}")
     if not body.get("ok"):
@@ -1137,7 +1138,7 @@ def _tool_handover(args: dict) -> dict:
     }
     try:
         body = _post_json("/handover_task", payload)
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         _log(f"/handover_task POST failed: {type(e).__name__}: {e}")
         return _err(f"Failed to reach cc-lark dispatcher: {type(e).__name__}: {e}")
     if not body.get("ok"):
@@ -1170,7 +1171,7 @@ def _tool_read_thread(args: dict) -> dict:
     profile = (os.environ.get("CC_LARK_PROFILE") or "").strip()
     try:
         body = _post_json("/read_thread", {"profile": profile, "thread_id": thread_id, "limit": limit})
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         _log(f"/read_thread POST failed: {type(e).__name__}: {e}")
         return _err(f"Failed to reach cc-lark: {type(e).__name__}: {e}")
     if not body.get("ok"):
@@ -1198,7 +1199,7 @@ def _post_steer(args: dict, *, stop_first: bool, verb: str) -> dict:
     }
     try:
         body = _post_json("/steer", payload)
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         _log(f"/steer POST failed: {type(e).__name__}: {e}")
         return _err(f"Failed to reach cc-lark: {type(e).__name__}: {e}")
     if not body.get("ok"):
@@ -1265,7 +1266,7 @@ def _tool_set_model_effort(args: dict) -> dict:
     }
     try:
         body = _post_json("/set_model_effort", payload, timeout=35)
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         _log(f"/set_model_effort POST failed: {type(e).__name__}: {e}")
         return _err(f"Failed to reach cc-lark bot: {type(e).__name__}: {e}")
     if not body.get("ok"):
@@ -1327,7 +1328,7 @@ def _tool_schedule_cron(args: dict) -> dict:
         payload["once"] = True
     try:
         body = _post_json("/schedule_cron", payload)
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         _log(f"/schedule_cron POST failed: {type(e).__name__}: {e}")
         return _err(f"Failed to reach cc-lark scheduler: {type(e).__name__}: {e}")
     if not body.get("ok"):
@@ -1366,7 +1367,7 @@ def _tool_list_crons(args: dict) -> dict:
     chat_id = (os.environ.get("CC_LARK_CHAT_ID") or "").strip()
     try:
         body = _post_json("/list_crons", {"chat_id": chat_id})
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         _log(f"/list_crons POST failed: {type(e).__name__}: {e}")
         return _err(f"Failed to reach cc-lark: {type(e).__name__}: {e}")
     if not body.get("ok"):
@@ -1385,7 +1386,7 @@ def _tool_list_crons(args: dict) -> dict:
     if cron_store is not None:
         try:
             paused = cron_store.list_paused(chat_id)
-        except Exception as e:  # noqa: BLE001 —— 列不出来也不该让 list_crons 整个失败
+        except Exception as e:
             _log(f"list_paused failed: {type(e).__name__}: {e}")
     if paused:
         sections.append("Paused (not firing — resume_cron to re-activate):\n" + "\n".join(
@@ -1416,7 +1417,7 @@ def _cron_mutate(op, name: str, **kwargs) -> dict:
         return _err("No Lark group context — cron management only works inside a cc-lark group session.")
     try:
         res = op(name.strip(), chat_id=chat_id, reload_fn=_reload_tasks, **kwargs)
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         _log(f"cron mutate {op.__name__} failed: {type(e).__name__}: {e}")
         return _err(f"{op.__name__} failed: {type(e).__name__}: {e}")
     if not res.get("ok"):
@@ -1524,7 +1525,7 @@ def _handle(msg: dict):
             return _error(mid, -32602, f"Unknown tool: {name}")
         try:
             return _result(mid, fn(args))
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             _log(f"tool {name} raised: {type(e).__name__}: {e}")
             return _result(mid, _err(f"Internal error in {name}: {type(e).__name__}: {e}"))
 
@@ -1566,7 +1567,7 @@ def _read_framed_message():
     try:
         length = int(headers.get("content-length", "0"))
     except ValueError:
-        raise ValueError("bad Content-Length")
+        raise ValueError("bad Content-Length") from None
     if length <= 0:
         raise ValueError("missing Content-Length")
     body = sys.stdin.buffer.read(length)
@@ -1590,14 +1591,14 @@ def main() -> None:
     while True:
         try:
             msg = _read_framed_message()
-        except Exception as e:  # noqa: BLE001 — 协议循环绝不能崩
+        except Exception as e:
             _log(f"bad MCP frame: {type(e).__name__}: {e}")
             continue
         if msg is None:
             break
         try:
             out = _handle(msg)
-        except Exception as e:  # noqa: BLE001 — 协议循环绝不能崩
+        except Exception as e:
             _log(f"handler crashed: {type(e).__name__}: {e}")
             out = _error(msg.get("id"), -32603, "internal error") if msg.get("id") is not None else None
         if out is not None:

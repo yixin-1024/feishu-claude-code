@@ -19,9 +19,9 @@ os.environ.setdefault("FEISHU_APP_SECRET", "test-app-secret")
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import account_switcher as accs  # noqa: E402
-import commands  # noqa: E402
-import dispatcher  # noqa: E402
+import account_switcher as accs
+import commands
+import dispatcher
 
 TOK_A = "sk-ant-oat01-aaaa"
 TOK_B = "sk-ant-oat01-bbbb"

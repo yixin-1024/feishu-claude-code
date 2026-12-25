@@ -19,7 +19,6 @@ agent_runner 换算成窗口、用环境变量传给 CLI，盖过 settings.json�
 import json
 import os
 import re
-from typing import Optional
 
 from bot_config import _profile_env_prefix
 
@@ -56,7 +55,7 @@ def _model_key(name: str) -> str:
     return re.sub(r"-\d{8}$", "", re.sub(r"\[[^\]]*\]$", "", (name or "").strip().lower()))
 
 
-def configured_size(model: str = "", extra_env: Optional[dict] = None) -> int:
+def configured_size(model: str = "", extra_env: dict | None = None) -> int:
     """设置里写的自动压缩窗口，没设返回 0。extra_env = 这一轮子进程的额外环境变量。"""
     env = {**os.environ, **(extra_env or {})}
     size = parse_size(env.get(ENV_KEY))
@@ -79,7 +78,7 @@ def configured_size(model: str = "", extra_env: Optional[dict] = None) -> int:
     return parse_size(settings.get("autoCompactWindow"))
 
 
-def effective_window(window: int, model: str = "", extra_env: Optional[dict] = None) -> int:
+def effective_window(window: int, model: str = "", extra_env: dict | None = None) -> int:
     """卡片该显示的分母：设了压缩窗口就是压缩线，没设就是模型窗口。"""
     size = configured_size(model, extra_env)
     return min(window, size) - RESERVE if size else window

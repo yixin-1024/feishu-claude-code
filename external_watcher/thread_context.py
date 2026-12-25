@@ -13,9 +13,7 @@ from __future__ import annotations
 import asyncio
 import os
 from datetime import datetime
-from typing import Optional
 
-from log_util import log
 from external_watcher.lark_user_api import (
     LarkUserApi,
     extract_file_keys,
@@ -23,6 +21,7 @@ from external_watcher.lark_user_api import (
     strip_resource_markup,
     unwrap_card,
 )
+from log_util import log
 
 TAG = "ext-web"
 
@@ -122,7 +121,7 @@ async def build_thread_context(
     current_message_id: str,
     owner_open_id: str,
     download_dir: str,
-) -> tuple[str, list[str], Optional[str]]:
+) -> tuple[str, list[str], str | None]:
     """构建话题上下文块并下载历史附件。
 
     Returns:

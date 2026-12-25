@@ -5,6 +5,7 @@
   2. run_claude(extra_env=...) 真把 env 注入 spawn 子进程，且 ANTHROPIC_MODEL
      覆盖命令行 --model（否则 claude-opus-4-x 发去 deepseek 会 404）
 """
+
 import asyncio
 import os
 import sys
@@ -18,7 +19,6 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import bot_config
 from bot_config import _parse_claude_env_text
 from claude_runner import run_claude
-
 
 DEEPSEEK = {
     "ANTHROPIC_AUTH_TOKEN": "sk-test",
@@ -54,15 +54,23 @@ def test_parse_empty():
 # ── loader: 缺失文件不抛 ───────────────────────────────────────
 def test_load_missing_file_returns_empty():
     from bot_config import Profile
-    p = Profile(name="x", app_id="a", app_secret="b", platform="lark",
-                domain="d", default_cwd="/tmp", claude_env_file="/no/such/file.env")
+
+    p = Profile(
+        name="x",
+        app_id="a",
+        app_secret="b",
+        platform="lark",
+        domain="d",
+        default_cwd="/tmp",
+        claude_env_file="/no/such/file.env",
+    )
     assert bot_config.load_claude_extra_env(p) == {}
 
 
 def test_load_no_override_returns_empty():
     from bot_config import Profile
-    p = Profile(name="x", app_id="a", app_secret="b", platform="lark",
-                domain="d", default_cwd="/tmp")
+
+    p = Profile(name="x", app_id="a", app_secret="b", platform="lark", domain="d", default_cwd="/tmp")
     assert bot_config.load_claude_extra_env(p) == {}
 
 
@@ -80,29 +88,50 @@ def test_load_profile_claude_runner(monkeypatch):
 
 # ── 注入 spawn ────────────────────────────────────────────────
 class _FakeStdin:
-    def __init__(self): self.buffer = b""; self.closed = False
-    def write(self, d): self.buffer += d
-    async def drain(self): return None
-    def close(self): self.closed = True
+    def __init__(self):
+        self.buffer = b""
+        self.closed = False
+
+    def write(self, d):
+        self.buffer += d
+
+    async def drain(self):
+        return None
+
+    def close(self):
+        self.closed = True
 
 
 class _FakeStdout:
-    def __init__(self, lines): self._lines = list(lines); self._i = 0
+    def __init__(self, lines):
+        self._lines = list(lines)
+        self._i = 0
+
     async def readline(self):
-        if self._i >= len(self._lines): return b""
-        line = self._lines[self._i]; self._i += 1; return line
+        if self._i >= len(self._lines):
+            return b""
+        line = self._lines[self._i]
+        self._i += 1
+        return line
 
 
 class _FakeStderr:
-    async def read(self): return b""
+    async def read(self):
+        return b""
 
 
 class _FakeProc:
     def __init__(self, lines):
-        self.stdin = _FakeStdin(); self.stdout = _FakeStdout(lines)
-        self.stderr = _FakeStderr(); self.returncode = 0
-    async def wait(self): return 0
-    def kill(self): pass
+        self.stdin = _FakeStdin()
+        self.stdout = _FakeStdout(lines)
+        self.stderr = _FakeStderr()
+        self.returncode = 0
+
+    async def wait(self):
+        return 0
+
+    def kill(self):
+        pass
 
 
 def test_extra_env_injected_and_model_overridden(monkeypatch):
@@ -111,15 +140,16 @@ def test_extra_env_injected_and_model_overridden(monkeypatch):
     async def fake_exec(*args, **kwargs):
         captured["cmd"] = list(args)
         captured["env"] = kwargs.get("env")
-        return _FakeProc([
-            b'{"type":"system","session_id":"sid_1"}\n',
-            b'{"type":"result","session_id":"sid_1","result":"ok"}\n',
-        ])
+        return _FakeProc(
+            [
+                b'{"type":"system","session_id":"sid_1"}\n',
+                b'{"type":"result","session_id":"sid_1","result":"ok"}\n',
+            ]
+        )
 
     monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec)
 
-    text, sid, _ = asyncio.run(run_claude(
-        "hi", model="claude-opus-4-6", extra_env=DEEPSEEK))
+    text, _sid, _ = asyncio.run(run_claude("hi", model="claude-opus-4-6", extra_env=DEEPSEEK))
 
     assert text == "ok"
     env = captured["env"]
@@ -140,10 +170,13 @@ def test_no_extra_env_keeps_original_model(monkeypatch):
     captured = {}
 
     async def fake_exec(*args, **kwargs):
-        captured["cmd"] = list(args); captured["env"] = kwargs.get("env")
-        return _FakeProc([
-            b'{"type":"result","session_id":"s","result":"ok"}\n',
-        ])
+        captured["cmd"] = list(args)
+        captured["env"] = kwargs.get("env")
+        return _FakeProc(
+            [
+                b'{"type":"result","session_id":"s","result":"ok"}\n',
+            ]
+        )
 
     monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec)
     asyncio.run(run_claude("hi", model="claude-opus-4-6"))

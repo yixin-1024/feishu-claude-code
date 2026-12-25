@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass, field
-from typing import Optional
 
 import yaml
 
@@ -52,7 +51,7 @@ class ExternalWatcherConfig:
         return os.path.join(os.path.expanduser(self.session_dir), "watcher_state.json")
 
     @classmethod
-    def load(cls, path: str) -> "ExternalWatcherConfig":
+    def load(cls, path: str) -> ExternalWatcherConfig:
         p = os.path.expanduser(path)
         if not os.path.exists(p):
             return cls(enabled=False)

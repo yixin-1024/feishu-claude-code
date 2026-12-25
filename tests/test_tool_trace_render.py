@@ -14,8 +14,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from dispatcher import (
     _TOOL_HISTORY_SHOWN,
-    _format_usage_footer,
     _format_tool,
+    _format_usage_footer,
     _short_arg,
     _tool_identity,
     _tool_primary_arg,

@@ -15,7 +15,6 @@ import pytest
 
 import dots_runner as dr
 
-
 FAKE_HARNESS = textwrap.dedent("""\
     #!{python}
     import json, os, sys, time
@@ -422,7 +421,6 @@ def test_dm_commands_and_other_runners_fall_through(monkeypatch):
 
 
 def test_dm_image_is_downloaded_and_sent(monkeypatch):
-    import dispatcher
 
     async def dl(mid, key):
         return f"/tmp/{key}.png"
@@ -441,7 +439,7 @@ def test_dm_image_is_downloaded_and_sent(monkeypatch):
 
 
 def test_dm_forward_failure_is_reported(monkeypatch):
-    handled, got, acks, replies = _handle(monkeypatch, _Msg({"text": "hi"}), fail="网页输入框里有草稿")
+    handled, _got, acks, replies = _handle(monkeypatch, _Msg({"text": "hi"}), fail="网页输入框里有草稿")
     assert handled and not acks
     assert replies and "草稿" in replies[0]
 

@@ -160,7 +160,7 @@ def test_run_claude_returns_partial_output_on_nonzero_exit_with_stderr(monkeypat
 
     monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_create_subprocess_exec)
 
-    text, session_id, used_fallback = asyncio.run(run_claude("hi"))
+    text, _session_id, used_fallback = asyncio.run(run_claude("hi"))
     assert text == "partial"
     assert used_fallback is False
 
@@ -219,7 +219,7 @@ def test_run_claude_streams_text_chunks_via_callback(monkeypatch):
     async def collect_chunk(chunk):
         chunks.append(chunk)
 
-    text, session_id, _ = asyncio.run(
+    text, _session_id, _ = asyncio.run(
         run_claude("hi", on_text_chunk=collect_chunk)
     )
 
@@ -247,7 +247,7 @@ def test_run_claude_fires_tool_use_callback(monkeypatch):
     async def collect_tool(name, inp):
         tool_calls.append((name, inp))
 
-    text, _, _ = asyncio.run(
+    _text, _, _ = asyncio.run(
         run_claude("hi", on_tool_use=collect_tool)
     )
 

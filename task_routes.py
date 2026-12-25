@@ -41,8 +41,8 @@ def get(chat_id: str, thread_id: str) -> dict | None:
 
 
 def bind(*, chat_id: str, thread_id: str, profile: str, user_id: str, anchor: str) -> dict:
-    record = dict(chat_id=chat_id, thread_id=thread_id, profile=profile,
-                  user_id=user_id, anchor=anchor)
+    record = {"chat_id": chat_id, "thread_id": thread_id, "profile": profile,
+                  "user_id": user_id, "anchor": anchor}
     if any(not isinstance(v, str) or not v for v in record.values()):
         raise ValueError("incomplete task ownership")
     with _LOCK:

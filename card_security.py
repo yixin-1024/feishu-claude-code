@@ -19,7 +19,6 @@ from typing import Any
 
 import user_acl
 
-
 _VERSION = 1
 _SIGNATURE_FIELD = "_cc_sig"
 _USER_FIELD = "_cc_uid"

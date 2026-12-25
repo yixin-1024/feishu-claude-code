@@ -12,8 +12,8 @@ import pytest
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO)
 
-import isolation_guard as g  # noqa: E402
-import workspace_isolation as wi  # noqa: E402
+import isolation_guard as g
+import workspace_isolation as wi
 
 GUARD = os.path.join(REPO, "isolation_guard.py")
 CHAT = "oc_0123456789abcdef0123456789abcdef"
@@ -40,7 +40,7 @@ def run_guard(payload: dict, root: str = "", profile: str = "fscodex", chat: str
         args += ["--chat", chat]
     e = {k: v for k, v in os.environ.items() if not k.startswith("CC_LARK_")}
     e.update(env or {})
-    return subprocess.run(args, input=json.dumps(payload), capture_output=True, text=True, env=e, timeout=20)
+    return subprocess.run(args, input=json.dumps(payload), capture_output=True, text=True, env=e, timeout=20, check=False)
 
 
 def policy(root, profile="fscodex"):
@@ -122,7 +122,7 @@ def test_claude_project_dir_rw(ws):
     "python3 -c 'print(1/2)'", "cat <<'EOF' > doc.md\ncustomer service and top results\nEOF",
     "ls /usr/bin | head", "node -e \"console.log(2)\" 2>/dev/null",
     "kill %1",
-    f"lark-cli --profile fscodex im +messages-reply --as bot --message-id om_x --text hi",
+    "lark-cli --profile fscodex im +messages-reply --as bot --message-id om_x --text hi",
     f"lark-cli --profile fscodex im +chat-messages-list --chat-id {CHAT}",
 ])
 def test_bash_allowed(ws, cmd):
@@ -237,7 +237,7 @@ def test_script_agy_deny_json(ws):
 
 def test_script_bad_json_fails_closed(ws):
     r = subprocess.run([sys.executable, "-I", GUARD, "--root", ws], input="not json",
-                       capture_output=True, text=True, timeout=20)
+                       capture_output=True, text=True, timeout=20, check=False)
     assert r.returncode == 2
 
 

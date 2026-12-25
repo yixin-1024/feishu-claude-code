@@ -10,7 +10,13 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import dispatcher
 from auto_continue import IncompleteTaskError
 from tests.test_dispatcher_limit_and_codex_fallback import (  # noqa: F401  (autouse fixture)
-    _bot, _final_body, _notices, _owner_dms, _owner_env, _run, _session,
+    _bot,
+    _final_body,
+    _notices,
+    _owner_dms,
+    _owner_env,
+    _run,
+    _session,
 )
 
 pytestmark = pytest.mark.asyncio

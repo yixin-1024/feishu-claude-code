@@ -76,7 +76,7 @@ async def test_adopted_child_finishing_after_restart_wakes_parent(env):
 
 
 async def test_child_stopped_by_restart_is_left_for_next_process(env, monkeypatch):
-    bot, woke, _ = env
+    bot, _woke, _ = env
     dispatcher._DISPATCH_PARENTS["omt_parent"] = {
         "bot": bot, "thread": "omt_parent", "anchor": "om_anchor", "chat": "oc_p",
         "user": "ou_u", "pending": 1, "results": [], "created_at": 0,

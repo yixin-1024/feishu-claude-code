@@ -29,6 +29,6 @@ def is_builtin_passthrough(message: str) -> bool:
         return False
     stripped = message.lstrip()
     for cmd in CLAUDE_BUILTIN_PASSTHROUGH:
-        if stripped == cmd or stripped.startswith(cmd + " ") or stripped.startswith(cmd + "\n"):
+        if stripped == cmd or stripped.startswith((cmd + " ", cmd + "\n")):
             return True
     return False

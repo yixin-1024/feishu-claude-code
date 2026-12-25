@@ -35,12 +35,12 @@ import os
 import re
 import threading
 import time
-from typing import Callable, Optional
+from collections.abc import Callable
 
+import user_acl
 from bot_instance import BotInstance
 from log_util import log
-from telegram_client import TelegramApiError, make_key, new_thread_id, split_key
-import user_acl
+from telegram_client import TelegramApiError, make_key, new_thread_id
 
 # 启动时 Telegram 可能还压着一堆离线期间的 update。比这个时间更老的一律丢掉
 # （只推进 offset），否则 /restart 之后会把几小时前的老消息当新任务重跑一遍。
@@ -68,7 +68,7 @@ _RECLAIM_AFTER = int(os.getenv("CC_TG_RECLAIM_AFTER", "3") or "3")
 # ── Lark 事件形状的轻替身 ────────────────────────────────────
 
 class _MentionId:
-    __slots__ = ("open_id", "user_id", "union_id")
+    __slots__ = ("open_id", "union_id", "user_id")
 
     def __init__(self, open_id: str):
         self.open_id = open_id
@@ -89,7 +89,7 @@ class _Mention:
 
 
 class _SenderId:
-    __slots__ = ("open_id", "user_id", "union_id")
+    __slots__ = ("open_id", "union_id", "user_id")
 
     def __init__(self, open_id: str):
         self.open_id = open_id
@@ -108,9 +108,20 @@ class _Sender:
 
 class TgEventMessage:
     __slots__ = (
-        "message_id", "root_id", "parent_id", "chat_id", "chat_type", "thread_id",
-        "message_type", "content", "mentions", "create_time", "update_time",
-        "sender_name", "tg_chat_id", "tg_message_id",
+        "chat_id",
+        "chat_type",
+        "content",
+        "create_time",
+        "mentions",
+        "message_id",
+        "message_type",
+        "parent_id",
+        "root_id",
+        "sender_name",
+        "tg_chat_id",
+        "tg_message_id",
+        "thread_id",
+        "update_time",
     )
 
     def __init__(self, **kw):
@@ -266,7 +277,7 @@ def _resolve_thread(bot: BotInstance, msg: dict, chat_id: str, is_group: bool) -
     if reply_mid:
         inherited = buffer.thread_of(make_key(chat_id, reply_mid))
         # 只继承 dispatch 子会话（t*）与论坛话题（f*），普通群主线回复不设子会话
-        if inherited.startswith("t") or inherited.startswith(f"f{chat_id}#"):
+        if inherited.startswith(("t", f"f{chat_id}#")):
             return inherited
         # 锚点那条记录可能已被 MAX_PER_THREAD 裁掉 / 回放窗口截掉。桶本身只要还有
         # 消息就在，所以直接问"有没有这条子会话"，别只依赖单条锚点记录 ——
@@ -285,7 +296,7 @@ def _resolve_thread(bot: BotInstance, msg: dict, chat_id: str, is_group: bool) -
     return f"c{chat_id}"
 
 
-def build_event(bot: BotInstance, msg: dict) -> Optional[TgEvent]:
+def build_event(bot: BotInstance, msg: dict) -> TgEvent | None:
     """把一条 Telegram message 翻成 Lark 形状的事件；记进上下文缓冲。
 
     返回 None = 这条消息不进业务流程（频道贴 / 纯服务消息 / 贴纸等）。
@@ -551,13 +562,13 @@ class TgPoller:
     """
 
     def __init__(self, bot: BotInstance, *, submit: Callable, on_message: Callable,
-                 touch: Callable[[], None], started_at: Optional[float] = None):
+                 touch: Callable[[], None], started_at: float | None = None):
         self.bot = bot
         self.submit = submit
         self.on_message = on_message
         self.touch = touch
         self.started_at = time.time() if started_at is None else started_at
-        self.offset: Optional[int] = None
+        self.offset: int | None = None
         # 生产里轮询线程跟进程同生共死，但"能停"是可测性的前提：多个 poller 抢同一个
         # bot token 会互相吃 update（真机上是 409，测试里是静默丢消息）。
         self._stopped = threading.Event()
@@ -618,7 +629,7 @@ class TgPoller:
 
         try:
             event = build_event(self.bot, msg)
-        except Exception as e:  # noqa: BLE001 — 一条消息解析失败不能掀翻轮询
+        except Exception as e:
             log(tag, "tg", "warn", f"事件解析失败（已忽略）: {type(e).__name__}: {e}")
             return False
         if event is None:
@@ -704,7 +715,7 @@ class TgPoller:
             merged["_album_merged"] = True
             try:
                 self.deliver(merged)
-            except Exception as e:  # noqa: BLE001
+            except Exception as e:
                 log(self.bot.profile.name, "tg", "warn",
                     f"相册合并投递失败（已忽略）: {type(e).__name__}: {e}")
         return len(ready)
@@ -729,7 +740,7 @@ class TgPoller:
             # 但那是运气不是契约（poll_once 直接调 _post_sync 拿自己的长轮询超时，
             # 绕过了 call() 的 None 过滤）。
             payload["offset"] = self.offset
-        updates = self.bot.feishu._post_sync(  # noqa: SLF001 — 长轮询要自己的超时
+        updates = self.bot.feishu._post_sync(
             "getUpdates", payload, _POLL_TIMEOUT + 15, fresh=True,
         ) or []
         handled = 0
@@ -758,7 +769,7 @@ class TgPoller:
                     self.touch()
                     handle_callback(self.bot, update["callback_query"], self.submit)
                     handled += 1
-            except Exception as e:  # noqa: BLE001
+            except Exception as e:
                 log(tag, "tg", "error", f"处理 update 失败: {type(e).__name__}: {e}")
         # 相册收口：同组消息就在这一批或紧接着的下一批里，等满窗口再合并投递。
         # 只有真的攒着东西时才等，正常消息完全不受影响。
@@ -841,7 +852,7 @@ def start_polling(
                     log(tag, "tg", "warn", f"getUpdates 失败: {e}；{backoff}s 后重试")
                 time.sleep(backoff)
                 backoff = min(backoff * 2, 60)
-            except Exception as e:  # noqa: BLE001 — 监督线程绝不能退出
+            except Exception as e:
                 log(tag, "tg", "warn",
                     f"轮询异常: {type(e).__name__}: {e}；{backoff}s 后重试")
                 time.sleep(backoff)

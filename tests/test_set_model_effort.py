@@ -200,7 +200,7 @@ async def test_change_posts_notice_and_continues_after_current_turn(bot, monkeyp
 
     lock.release()                # 上一轮收尾
     await _drain()
-    args, kwargs = bot.execute.await_args
+    args, _kwargs = bot.execute.await_args
     session = args[6]
     assert session.effort == "max" and session.session_id == "sid-1", "同一个会话、新档位"
     assert args[4] == dispatcher._RETUNE_PROMPT

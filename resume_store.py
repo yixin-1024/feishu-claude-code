@@ -23,7 +23,7 @@ import os
 import threading
 import time
 import uuid
-from typing import Any, Optional
+from typing import Any
 
 _LOCK = threading.RLock()
 
@@ -102,7 +102,7 @@ def _load() -> dict[str, dict]:
         return data if isinstance(data, dict) else {}
     except FileNotFoundError:
         return {}
-    except Exception as e:  # noqa: BLE001 — 坏文件不能把 run 拖死
+    except Exception as e:
         print(f"[resume] ⚠️ 读取 {store_path()} 失败: {type(e).__name__}: {e}", flush=True)
         return {}
 
@@ -124,7 +124,7 @@ def _write(mutate) -> None:
             if mutate(data) is False:
                 return
             _save(data)
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             print(f"[resume] ⚠️ 写 {store_path()} 失败: {type(e).__name__}: {e}", flush=True)
 
 
@@ -298,7 +298,7 @@ def interrupted_at(rec: dict) -> float:
     return 0.0
 
 
-def age_minutes(rec: dict, now: Optional[float] = None) -> float:
+def age_minutes(rec: dict, now: float | None = None) -> float:
     ts = interrupted_at(rec)
     if ts <= 0:
         return 0.0

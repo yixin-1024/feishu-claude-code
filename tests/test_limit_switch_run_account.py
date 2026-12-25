@@ -6,11 +6,9 @@
 12-01 20:03 token1↔token2 连切 6 次也是同一个原因。
 """
 
-import asyncio
 import os
 import sys
 import time
-from unittest import mock
 
 import pytest
 
@@ -19,10 +17,10 @@ os.environ.setdefault("FEISHU_APP_SECRET", "test-app-secret")
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import account_switcher as accs  # noqa: E402
-import claude_runner  # noqa: E402
-import dispatcher  # noqa: E402
-from account_switcher import Account  # noqa: E402
+import account_switcher as accs
+import claude_runner
+import dispatcher
+from account_switcher import Account
 
 KEY = "CLAUDE_CODE_OAUTH_TOKEN"
 TOK = {n: f"sk-ant-oat01-{n}" for n in ("token4", "token5", "token6")}
@@ -200,8 +198,15 @@ async def test_run_claude_tags_exception_with_spawn_account(monkeypatch):
 
 # ── dispatcher：把 cc_account 传下去、kept 时的提示、来回切的闸 ──────────
 
-from tests.test_dispatcher_limit_and_codex_fallback import (  # noqa: E402
-    _bot, _final_body, _limit_exc, _notices, _owner_dms, _owner_env, _run, _session,
+from tests.test_dispatcher_limit_and_codex_fallback import (
+    _bot,
+    _final_body,
+    _limit_exc,
+    _notices,
+    _owner_dms,
+    _owner_env,  # noqa: F401 — autouse fixture，删了收件人就变成本机 .env 里的
+    _run,
+    _session,
 )
 
 

@@ -1,11 +1,11 @@
-import asyncio
 import json
+
 import pytest
 
-from bot_config import is_model_compatible_with_runner, normalize_model_for_runner
-import session_store
-from session_store import SessionStore
 import commands
+import session_store
+from bot_config import is_model_compatible_with_runner, normalize_model_for_runner
+from session_store import SessionStore
 
 
 def test_is_model_compatible_with_runner():

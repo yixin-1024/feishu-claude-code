@@ -25,7 +25,6 @@ from __future__ import annotations
 import os
 import re
 import shutil
-from typing import Optional
 
 ENV_KEY = "CC_LARK_CWD_MOVES"
 _SID_RE = re.compile(r"[A-Za-z0-9._-]+")
@@ -35,7 +34,7 @@ def _norm(path: str) -> str:
     return os.path.abspath(os.path.expanduser((path or "").strip()))
 
 
-def moves(raw: Optional[str] = None) -> list[tuple[str, str]]:
+def moves(raw: str | None = None) -> list[tuple[str, str]]:
     """登记的搬家记录 [(旧, 新), ...]。写法不对的项直接跳过。"""
     raw = os.getenv(ENV_KEY, "") if raw is None else raw
     out: list[tuple[str, str]] = []
@@ -64,7 +63,7 @@ def old_cwds_for(new_cwd: str) -> list[str]:
     return [old for old, new in moves() if new == target]
 
 
-def claude_project_dir(cwd: str, claude_home: Optional[str] = None) -> str:
+def claude_project_dir(cwd: str, claude_home: str | None = None) -> str:
     """Claude Code 存这个 cwd 的会话记录的目录。"""
     from claude_context import claude_project_slug
 
@@ -98,7 +97,7 @@ def _copy_if_newer(src: str, dst: str) -> bool:
     return True
 
 
-def sync_claude_session(session_id: str, cwd: str, claude_home: Optional[str] = None) -> str:
+def sync_claude_session(session_id: str, cwd: str, claude_home: str | None = None) -> str:
     """在 cwd 下 --resume 之前：会话记录还在旧项目目录里就同步过来。
 
     返回同步自哪个旧目录；没登记搬家 / 旧目录里没有这条会话 / 新的已经不比旧的旧，返回空串。

@@ -21,7 +21,6 @@ from __future__ import annotations
 import json
 import os
 import threading
-from typing import Optional
 
 _DEFAULT_DIR = os.path.expanduser("~/.feishu-claude/tg")
 
@@ -53,7 +52,7 @@ class _Sender:
 
 
 class _Mention:
-    __slots__ = ("id", "name", "key")
+    __slots__ = ("id", "key", "name")
 
     def __init__(self, mention_id: str, name: str):
         self.id = mention_id
@@ -65,9 +64,18 @@ class TgMessage:
     """Lark `ListMessage` 的鸭子类型替身（thread_context / read_thread 直接吃）。"""
 
     __slots__ = (
-        "message_id", "msg_type", "body", "mentions", "sender",
-        "create_time", "update_time", "thread_id", "parent_id", "chat_id",
-        "sender_name", "upsert_key",
+        "body",
+        "chat_id",
+        "create_time",
+        "mentions",
+        "message_id",
+        "msg_type",
+        "parent_id",
+        "sender",
+        "sender_name",
+        "thread_id",
+        "update_time",
+        "upsert_key",
     )
 
     def __init__(self, rec: dict):
@@ -95,7 +103,7 @@ class TgBuffer:
     都会因为 last_seen 指向一条"已经不在缓冲里"的消息而拿不到任何历史。
     """
 
-    def __init__(self, profile: str, path: Optional[str] = None):
+    def __init__(self, profile: str, path: str | None = None):
         self.profile = profile
         self.path = path or os.path.join(buffer_dir(), f"{profile}.jsonl")
         self._lock = threading.RLock()
@@ -141,7 +149,7 @@ class TgBuffer:
                 continue
             try:
                 obj = json.loads(line)
-            except Exception:  # noqa: BLE001 — 坏行只能跳过，不能让 bot 开不了机
+            except Exception:
                 continue
             if not isinstance(obj, dict):
                 # 合法 JSON 但不是 object（`[]` / `null` / `123` / `"str"`）：
@@ -212,7 +220,7 @@ class TgBuffer:
         content: str = "",
         ts_ms: int = 0,
         reply_to: str = "",
-        mentions: Optional[list[dict]] = None,
+        mentions: list[dict] | None = None,
     ) -> None:
         """记一条消息。content 是 **Lark 口径的 JSON 串**（如 {"text": "..."}）。"""
         self._insert({

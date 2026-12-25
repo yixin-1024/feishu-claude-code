@@ -34,7 +34,6 @@ import hmac
 import json
 import os
 import re
-import secrets
 import shutil
 import signal
 import sys
@@ -42,10 +41,11 @@ import threading
 import time
 import uuid
 from dataclasses import dataclass, field
-from typing import Any, Optional
+from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
-from log_util import log
+from bot_config import CLAUDE_CLI as _BOT_CLAUDE_CLI
+from bot_config import CLAUDE_EFFORT_LEVELS
 
 # 复用 cc-lark runner 的纯函数：错误分类（和 bot 同一套判定）、子进程探测、凭证读取。
 from claude_runner import (
@@ -55,7 +55,7 @@ from claude_runner import (
     _has_children,
     is_session_missing_error_text,
 )
-from bot_config import CLAUDE_CLI as _BOT_CLAUDE_CLI, CLAUDE_EFFORT_LEVELS
+from log_util import log
 
 PROFILE_TAG = "web"
 VERSION = "1"
@@ -223,7 +223,7 @@ def _app_prefix(name: str) -> str:
     return "CC_WEB_APP_" + re.sub(r"[^A-Z0-9]", "_", name.upper()) + "_"
 
 
-def load_config(env: Optional[dict] = None) -> GatewayConfig:
+def load_config(env: dict | None = None) -> GatewayConfig:
     env = dict(os.environ if env is None else env)
     host = (env.get("CC_WEB_GATEWAY_HOST") or "127.0.0.1").strip()
     if host not in ("127.0.0.1", "::1", "localhost"):
@@ -296,7 +296,7 @@ def load_config(env: Optional[dict] = None) -> GatewayConfig:
 def read_env_file(path: str) -> dict[str, str]:
     """极简 KEY=VALUE 解析（systemd EnvironmentFile 同款子集），手动起服务时用。"""
     out: dict[str, str] = {}
-    with open(path, "r", encoding="utf-8") as f:
+    with open(path, encoding="utf-8") as f:
         for line in f:
             line = line.strip()
             if not line or line.startswith("#") or "=" not in line:
@@ -322,7 +322,7 @@ def claude_credential_env() -> dict[str, str]:
         key, tok = pinned_env_credential()
         if key and tok:
             return {key: tok}
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         log(PROFILE_TAG, "gateway", "warn", f"读凭证失败：{type(exc).__name__}")
     return {}
 
@@ -333,12 +333,12 @@ def load_claude_env_file(path: str) -> dict[str, str]:
         st = os.stat(path)
         if st.st_mode & 0o077:
             raise RunFailure("claude_env_unavailable", "claude env file must not be group/world accessible")
-        with open(path, "r", encoding="utf-8") as f:
+        with open(path, encoding="utf-8") as f:
             data = json.load(f)
     except RunFailure:
         raise
     except (OSError, ValueError) as exc:
-        raise RunFailure("claude_env_unavailable", f"claude env file unreadable ({type(exc).__name__})")
+        raise RunFailure("claude_env_unavailable", f"claude env file unreadable ({type(exc).__name__})") from exc
     if isinstance(data, dict) and isinstance(data.get("env"), dict):
         data = data["env"]
     if not isinstance(data, dict):
@@ -426,7 +426,7 @@ def _atomic_write_json(path: str, data: Any) -> None:
 
 def _read_json(path: str, default: Any) -> Any:
     try:
-        with open(path, "r", encoding="utf-8") as f:
+        with open(path, encoding="utf-8") as f:
             return json.load(f)
     except (OSError, ValueError):
         return default
@@ -436,7 +436,7 @@ def _now() -> float:
     return time.time()
 
 
-def _iso(ts: Optional[float]) -> Optional[str]:
+def _iso(ts: float | None) -> str | None:
     if not ts:
         return None
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(ts))
@@ -453,32 +453,32 @@ class Run:
         "started_at", "ended_at", "pid", "prompt_chars", "idempotency_key", "agent_version",
     )
 
-    def __init__(self, gw: "Gateway", run_id: str, app: str, conversation_id: str):
+    def __init__(self, gw: Gateway, run_id: str, app: str, conversation_id: str):
         self.gw = gw
         self.run_id = run_id
         self.app = app
         self.conversation_id = conversation_id
         self.status = "queued"
-        self.session_id: Optional[str] = None
-        self.resume_session_id: Optional[str] = None
+        self.session_id: str | None = None
+        self.resume_session_id: str | None = None
         self.session_reset = False
         self.text = ""
-        self.usage: Optional[dict] = None
-        self.error: Optional[dict] = None
+        self.usage: dict | None = None
+        self.error: dict | None = None
         self.model = ""
         self.effort = ""
         self.created_at = _now()
-        self.started_at: Optional[float] = None
-        self.ended_at: Optional[float] = None
-        self.pid: Optional[int] = None
+        self.started_at: float | None = None
+        self.ended_at: float | None = None
+        self.pid: int | None = None
         self.prompt_chars = 0
         self.idempotency_key = ""
-        self.agent_version: Optional[str] = None  # 起 Claude 进程那一刻的 agent 规则版本
+        self.agent_version: str | None = None  # 起 Claude 进程那一刻的 agent 规则版本
         self.events: list[dict] = []
         self.cond = asyncio.Condition()
         self.cancel_requested = False
-        self.proc: Optional[asyncio.subprocess.Process] = None
-        self.task: Optional[asyncio.Task] = None
+        self.proc: asyncio.subprocess.Process | None = None
+        self.task: asyncio.Task | None = None
         self.redact = Redactor([])
 
     # 路径
@@ -537,13 +537,13 @@ class Run:
         return evt
 
     @classmethod
-    def from_disk(cls, gw: "Gateway", meta: dict) -> "Run":
+    def from_disk(cls, gw: Gateway, meta: dict) -> Run:
         r = cls(gw, meta["run_id"], meta.get("app", ""), meta.get("conversation_id", ""))
         for k in cls._META_FIELDS:
             if k in meta:
                 setattr(r, k, meta[k])
         try:
-            with open(r.events_path, "r", encoding="utf-8") as f:
+            with open(r.events_path, encoding="utf-8") as f:
                 for line in f:
                     line = line.strip()
                     if not line:
@@ -572,16 +572,16 @@ def _slim_meta(meta: dict) -> dict:
     return {k: meta.get(k) for k in _LIST_META_FIELDS}
 
 
-def _ts(v: Any) -> Optional[float]:
+def _ts(v: Any) -> float | None:
     if isinstance(v, bool) or not isinstance(v, (int, float)) or v <= 0:
         return None
     return float(v)
 
 
-def _span_ms(start: Optional[float], end: Optional[float]) -> Optional[int]:
+def _span_ms(start: float | None, end: float | None) -> int | None:
     if start is None or end is None:
         return None
-    return max(0, int(round((end - start) * 1000)))
+    return max(0, round((end - start) * 1000))
 
 
 def run_brief(meta: dict, now: float) -> dict:
@@ -660,7 +660,7 @@ class Gateway:
         self.idempotency: dict = _read_json(self.idem_path, {})
         # 运维列表的盘上元数据缓存：文件名 → ((ino, mtime_ns, size), slim meta | None)。
         # 只在工作线程里读写，_list_lock 串行化（同一时刻只有一次扫盘）。
-        self._list_cache: dict[str, tuple[tuple[int, int, int], Optional[dict]]] = {}
+        self._list_cache: dict[str, tuple[tuple[int, int, int], dict | None]] = {}
         self._list_lock = threading.Lock()
         # agent 规则版本：app → (文件 stat 签名, info)；版本变了才重算哈希、才改 since
         self._agent_cache: dict[str, tuple[tuple, dict]] = {}
@@ -748,7 +748,7 @@ class Gateway:
         _atomic_write_json(self.idem_path, self.idempotency)
         return {"interrupted": interrupted, "pruned": pruned}
 
-    def load_run(self, run_id: str) -> Optional[Run]:
+    def load_run(self, run_id: str) -> Run | None:
         if not _RUN_ID_RE.match(run_id or ""):
             return None
         run = self.runs.get(run_id)
@@ -823,7 +823,7 @@ class Gateway:
             return cached[1]
         h = hashlib.sha256(b"cc-web-agent-v1\n")
         listing, newest = [], 0.0
-        for (name, path), (_, ino, mtime_ns, size) in zip(files, sig):
+        for (name, path), (_, ino, mtime_ns, size) in zip(files, sig, strict=True):
             if ino is None:
                 digest = "missing"
             elif size > _AGENT_MAX_FILE_BYTES:
@@ -1006,7 +1006,7 @@ class Gateway:
                 del self._list_cache[fn]
         return out
 
-    async def create_run(self, headers: dict, body: bytes) -> tuple[int, dict]:
+    async def create_run(self, headers: dict, body: bytes) -> tuple[int, dict]:  # noqa: C901
         try:
             req = json.loads(body.decode("utf-8") or "{}")
         except (UnicodeDecodeError, ValueError):
@@ -1165,7 +1165,7 @@ class Gateway:
             if run.cancel_requested and exc.code != "cancelled":
                 exc = RunFailure("cancelled", "cancelled by client", "cancelled")
             await self._fail(run, exc)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             log(PROFILE_TAG, "gateway", "error",
                 f"run {run.run_id} crashed: {type(exc).__name__}: {_clip(str(exc), 200)}")
             await self._fail(run, RunFailure("internal_error", f"{type(exc).__name__}"))
@@ -1194,7 +1194,7 @@ class Gateway:
             f"run {run.run_id} {exc.status}: {exc.code} {_clip(exc.message, 200)}")
 
     def build_cmd(self, app: AppConfig, model: str, effort: str,
-                  resume_sid: Optional[str]) -> list[str]:
+                  resume_sid: str | None) -> list[str]:
         cmd = [
             self.cfg.claude_cli,
             "--print",
@@ -1273,7 +1273,7 @@ class Gateway:
         return d
 
     async def _run_claude(self, run: Run, app: AppConfig, prompt: str, ctx: str,
-                          env_in: dict) -> tuple[Optional[str], str, Optional[dict], bool]:
+                          env_in: dict) -> tuple[str | None, str, dict | None, bool]:
         if not os.path.isdir(app.cwd):
             raise RunFailure("app_cwd_missing", "configured app cwd does not exist")
         message = self.build_message(prompt, ctx)
@@ -1292,13 +1292,13 @@ class Gateway:
         run.session_reset = True
         return (*await self._spawn_once(run, app, message, env, None), True)
 
-    async def _spawn_once(self, run: Run, app: AppConfig, message: str, env: dict,
-                          resume_sid: Optional[str]
-                          ) -> tuple[Optional[str], str, Optional[dict]]:
+    async def _spawn_once(self, run: Run, app: AppConfig, message: str, env: dict,  # noqa: C901
+                          resume_sid: str | None
+                          ) -> tuple[str | None, str, dict | None]:
         cmd = self.build_cmd(app, run.model, run.effort, resume_sid)
         try:
             run.agent_version = self.agent_brief(app)["version"]
-        except Exception:  # noqa: BLE001 — 版本号只是给调用方的提示，不能挡住 run
+        except Exception:
             run.agent_version = None
         proc = await asyncio.create_subprocess_exec(
             *cmd,
@@ -1334,13 +1334,13 @@ class Gateway:
         finally:
             try:
                 proc.stdin.close()
-            except Exception:  # noqa: BLE001
+            except Exception:
                 pass
 
-        session_id: Optional[str] = None
+        session_id: str | None = None
         full_text = ""
-        final: Optional[tuple[str, Optional[dict]]] = None
-        failure: Optional[RunFailure] = None
+        final: tuple[str, dict | None] | None = None
+        failure: RunFailure | None = None
         tool_names: dict[str, str] = {}
         aborted = False
         loop = asyncio.get_running_loop()
@@ -1359,7 +1359,7 @@ class Gateway:
                 try:
                     raw = await asyncio.wait_for(proc.stdout.readline(),
                                                  timeout=cfg.check_interval)
-                except asyncio.TimeoutError:
+                except TimeoutError:
                     idle = loop.time() - last_output
                     has_kids = await loop.run_in_executor(None, _has_children, proc.pid)
                     limit = cfg.stuck_child_timeout if has_kids else cfg.idle_timeout
@@ -1451,12 +1451,12 @@ class Gateway:
             if proc.returncode is None and not aborted:
                 try:
                     await asyncio.wait_for(proc.wait(), timeout=10)
-                except asyncio.TimeoutError:
+                except TimeoutError:
                     await _kill_group(proc)
             if not aborted:
                 try:
                     await asyncio.wait_for(stderr_task, timeout=5)
-                except (asyncio.TimeoutError, Exception):  # noqa: BLE001
+                except (TimeoutError, Exception):
                     stderr_task.cancel()
         stderr_text = stderr_buf.decode("utf-8", errors="replace").strip()
 
@@ -1476,7 +1476,7 @@ class Gateway:
                          f"{_clip(stderr_text, 300) or 'no stderr'}")
 
 
-def _usage_from_result(data: dict) -> Optional[dict]:
+def _usage_from_result(data: dict) -> dict | None:
     usage = data.get("usage")
     out: dict = {}
     if isinstance(usage, dict):
@@ -1515,14 +1515,14 @@ async def _kill_group(proc: asyncio.subprocess.Process, grace: float = 3.0) -> N
         return
     try:
         await asyncio.wait_for(proc.wait(), timeout=grace)
-    except asyncio.TimeoutError:
+    except TimeoutError:
         try:
             os.killpg(proc.pid, signal.SIGKILL)
         except (ProcessLookupError, PermissionError):
             pass
         try:
             await asyncio.wait_for(proc.wait(), timeout=grace)
-        except asyncio.TimeoutError:
+        except TimeoutError:
             pass
 
 
@@ -1576,18 +1576,18 @@ async def _write_json(writer: asyncio.StreamWriter, status: int, payload: dict) 
 
 def _sse_frame(evt: dict) -> bytes:
     payload = json.dumps(evt["data"], ensure_ascii=False)
-    return (f"id: {evt['seq']}\nevent: {evt['type']}\ndata: {payload}\n\n").encode("utf-8")
+    return (f"id: {evt['seq']}\nevent: {evt['type']}\ndata: {payload}\n\n").encode()
 
 
 async def _serve_sse(gw: Gateway, run: Run, after: int,
                      writer: asyncio.StreamWriter) -> None:
-    writer.write((
-        "HTTP/1.1 200 OK\r\n"
-        "Content-Type: text/event-stream; charset=utf-8\r\n"
-        "Cache-Control: no-store\r\n"
-        "X-Accel-Buffering: no\r\n"
-        "Connection: close\r\n\r\n"
-        "retry: 2000\n\n").encode())
+    writer.write(
+        b"HTTP/1.1 200 OK\r\n"
+        b"Content-Type: text/event-stream; charset=utf-8\r\n"
+        b"Cache-Control: no-store\r\n"
+        b"X-Accel-Buffering: no\r\n"
+        b"Connection: close\r\n\r\n"
+        b"retry: 2000\n\n")
     await writer.drain()
     sent = after
     terminal_sent = False
@@ -1607,9 +1607,9 @@ async def _serve_sse(gw: Gateway, run: Run, after: int,
         async with run.cond:
             try:
                 await asyncio.wait_for(
-                    run.cond.wait_for(lambda: run.last_seq > sent),
+                    run.cond.wait_for(lambda: run.last_seq > sent),  # noqa: B023 — 当场 await，不会留到下一圈
                     timeout=gw.cfg.heartbeat_sec)
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 writer.write(b": ping\n\n")
                 await writer.drain()
 
@@ -1619,8 +1619,7 @@ async def handle_connection(gw: Gateway, reader: asyncio.StreamReader,
     try:
         try:
             head = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), timeout=30)
-        except (asyncio.IncompleteReadError, asyncio.LimitOverrunError,
-                asyncio.TimeoutError):
+        except (TimeoutError, asyncio.IncompleteReadError, asyncio.LimitOverrunError):
             return
         lines = head.decode("latin-1").split("\r\n")
         try:
@@ -1644,7 +1643,7 @@ async def handle_connection(gw: Gateway, reader: asyncio.StreamReader,
         if length:
             try:
                 body = await asyncio.wait_for(reader.readexactly(length), timeout=30)
-            except (asyncio.IncompleteReadError, asyncio.TimeoutError):
+            except (TimeoutError, asyncio.IncompleteReadError):
                 return
         parts = urlsplit(target)
         path = parts.path.rstrip("/") or "/"
@@ -1676,22 +1675,22 @@ async def handle_connection(gw: Gateway, reader: asyncio.StreamReader,
         await _write_json(writer, status, payload)
     except (ConnectionResetError, BrokenPipeError):
         pass
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         log(PROFILE_TAG, "http", "error", f"handler crashed: {type(exc).__name__}: {exc}")
         try:
             await _write_json(writer, 500, _err("internal_error", type(exc).__name__))
-        except Exception:  # noqa: BLE001
+        except Exception:
             pass
     finally:
         try:
             writer.close()
             await writer.wait_closed()
-        except Exception:  # noqa: BLE001
+        except Exception:
             pass
 
 
-async def start_server(gw: Gateway, host: Optional[str] = None,
-                       port: Optional[int] = None) -> asyncio.base_events.Server:
+async def start_server(gw: Gateway, host: str | None = None,
+                       port: int | None = None) -> asyncio.base_events.Server:
     return await asyncio.start_server(
         lambda r, w: handle_connection(gw, r, w),
         host or gw.cfg.host, gw.cfg.port if port is None else port,
@@ -1733,12 +1732,12 @@ async def _amain(env_file: str) -> int:
         if run.task is not None:
             try:
                 await asyncio.wait_for(asyncio.shield(run.task), timeout=5)
-            except (asyncio.TimeoutError, asyncio.CancelledError, Exception):  # noqa: BLE001
+            except (TimeoutError, asyncio.CancelledError, Exception):
                 pass
     return 0
 
 
-def main(argv: Optional[list[str]] = None) -> int:
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="cc-lark web gateway")
     ap.add_argument("--env-file", default=os.getenv("CC_WEB_ENV_FILE", ""),
                     help="额外读一份 KEY=VALUE 配置（systemd 下用 EnvironmentFile，不需要）")

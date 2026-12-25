@@ -31,7 +31,6 @@ import asyncio
 import http.cookiejar
 import os
 import time
-from typing import Optional
 
 import httpx
 
@@ -39,8 +38,8 @@ import httpx
 # 超出的用完就关（和以前一样），不会让请求排队。
 _MAX_IDLE = 40
 
-_loop: Optional[asyncio.AbstractEventLoop] = None
-_client: Optional[httpx.AsyncClient] = None
+_loop: asyncio.AbstractEventLoop | None = None
+_client: httpx.AsyncClient | None = None
 _installed = False
 
 # 给日志 / 排障看的计数：requests 走共用客户端的请求数；clients 建过几个客户端；
@@ -100,7 +99,7 @@ def active() -> bool:
         return False
 
 
-def _shared_client() -> Optional[httpx.AsyncClient]:
+def _shared_client() -> httpx.AsyncClient | None:
     """当前该用的共用客户端；不该复用时返回 None。"""
     global _client
     if not active():
@@ -114,7 +113,7 @@ def _close_later(client: httpx.AsyncClient) -> None:
     async def _close():
         try:
             await client.aclose()
-        except Exception:  # noqa: BLE001 — 关不干净也只是多留一会儿连接
+        except Exception:
             pass
 
     try:
@@ -123,7 +122,7 @@ def _close_later(client: httpx.AsyncClient) -> None:
         pass
 
 
-def retire(client: Optional[httpx.AsyncClient] = None, *, broken: bool = True) -> bool:
+def retire(client: httpx.AsyncClient | None = None, *, broken: bool = True) -> bool:
     """让共用客户端退役：之后的请求用新的，它等手上的请求走完再关。
 
     传了 client 就只在它还是当前那个时才退役（并发的几个请求同时报错，只退一次）。
@@ -172,7 +171,7 @@ class _HttpxShim:
     def __getattr__(self, name):
         return getattr(self._real, name)
 
-    def AsyncClient(self, *args, **kwargs):  # noqa: N802 — 和 httpx 同名
+    def AsyncClient(self, *args, **kwargs):
         if not args and not kwargs:
             client = _shared_client()
             if client is not None:
@@ -207,7 +206,7 @@ def install() -> bool:
         return True
     try:
         from lark_oapi.core.http import transport as _transport
-    except Exception:  # noqa: BLE001
+    except Exception:
         return False
     real = getattr(_transport, "httpx", None)
     if real is None or isinstance(real, _HttpxShim):

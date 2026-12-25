@@ -15,7 +15,6 @@ import os
 import re
 import tempfile
 import threading
-from typing import Optional, Tuple
 
 REPO_ROOT = os.path.dirname(os.path.abspath(__file__))
 
@@ -30,8 +29,8 @@ def default_env_path() -> str:
 
 
 def persist_chat_to_env(
-    profile_name: str, chat_id: str, cwd: Optional[str], env_path: str = "",
-) -> Tuple[bool, str]:
+    profile_name: str, chat_id: str, cwd: str | None, env_path: str = "",
+) -> tuple[bool, str]:
     """把 chat_id 追加到 .env 的 <PREFIX>_ALLOWED_GROUP_CHAT_IDS；
     若 cwd 非空，再追加/覆盖 <PREFIX>_CHAT_CWD_<chat_id>=<cwd>。
     返回 (是否改动, .env 路径 或 ❌ 开头的错误说明)。
@@ -49,7 +48,7 @@ def persist_chat_to_env(
     cwd_key = f"{prefix}_CHAT_CWD_{chat_id}"
 
     with _ENV_LOCK:
-        with open(env_path, "r", encoding="utf-8") as f:
+        with open(env_path, encoding="utf-8") as f:
             lines = f.read().splitlines()
 
         changed = False
@@ -113,7 +112,7 @@ def _write_lines_atomic(env_path: str, out: list[str]) -> None:
 _ENV_KEY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,200}$")
 
 
-def set_env_line(key: str, value: str, env_path: str = "") -> Tuple[bool, str]:
+def set_env_line(key: str, value: str, env_path: str = "") -> tuple[bool, str]:
     """把 .env 里 `key=...` 那一行改成 `key=value`（没有就追加；重复的只留第一行）。
     返回 (是否改动, .env 路径 或 ❌ 开头的错误说明)。给 /acl 这类单键开关用。"""
     if not _ENV_KEY_RE.match(key or ""):
@@ -125,7 +124,7 @@ def set_env_line(key: str, value: str, env_path: str = "") -> Tuple[bool, str]:
         return False, f"❌ .env 不存在: {env_path}"
     new_ln = f"{key}={value}"
     with _ENV_LOCK:
-        with open(env_path, "r", encoding="utf-8") as f:
+        with open(env_path, encoding="utf-8") as f:
             lines = f.read().splitlines()
         out: list[str] = []
         seen = False
@@ -149,7 +148,7 @@ def set_env_line(key: str, value: str, env_path: str = "") -> Tuple[bool, str]:
     return changed, env_path
 
 
-def remove_env_line(key: str, env_path: str = "") -> Tuple[bool, str]:
+def remove_env_line(key: str, env_path: str = "") -> tuple[bool, str]:
     """删掉 .env 里所有 `key=...` 行（/all「本群默认」改回跟随全局时用）。
     返回 (是否改动, .env 路径 或 ❌ 开头的错误说明)。调用方要同时把 os.environ 里的
     这个键也删掉，否则靠 exec 重启的进程会把它继承回来。"""
@@ -159,7 +158,7 @@ def remove_env_line(key: str, env_path: str = "") -> Tuple[bool, str]:
     if not os.path.isfile(env_path):
         return False, f"❌ .env 不存在: {env_path}"
     with _ENV_LOCK:
-        with open(env_path, "r", encoding="utf-8") as f:
+        with open(env_path, encoding="utf-8") as f:
             lines = f.read().splitlines()
         out = [ln for ln in lines if not ln.lstrip().startswith(f"{key}=")]
         changed = len(out) != len(lines)
@@ -169,8 +168,8 @@ def remove_env_line(key: str, env_path: str = "") -> Tuple[bool, str]:
 
 
 def add_chat_to_profile(
-    profile, chat_id: str, cwd: Optional[str], env_path: str = "",
-) -> Tuple[bool, str]:
+    profile, chat_id: str, cwd: str | None, env_path: str = "",
+) -> tuple[bool, str]:
     """内存白名单 + 群 cwd 映射实时生效，再落 .env。返回 persist_chat_to_env 的结果。
 
     .env 落盘失败（文件不存在等）时内存改动仍保留——和 `/group add` 一贯的语义一致：

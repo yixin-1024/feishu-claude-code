@@ -21,15 +21,15 @@ def migrate_sessions(sessions_path: str):
 
     # Load old data
     print(f"📖 Loading {sessions_path}...")
-    with open(sessions_path, 'r', encoding='utf-8') as f:
+    with open(sessions_path, encoding='utf-8') as f:
         old_data = json.load(f)
 
     print(f"✅ Loaded {len(old_data)} users")
 
     # Check if already migrated
-    if old_data and isinstance(list(old_data.values())[0], dict):
-        first_user_data = list(old_data.values())[0]
-        if "private" in first_user_data or any(k.startswith("group_") or k.startswith("oc_") for k in first_user_data.keys() if k not in ["summaries"]):
+    if old_data and isinstance(next(iter(old_data.values())), dict):
+        first_user_data = next(iter(old_data.values()))
+        if "private" in first_user_data or any(k.startswith(("group_", "oc_")) for k in first_user_data if k not in ["summaries"]):
             print("⚠️  Data appears to be already migrated (has 'private' or 'group_' keys)")
             response = input("Continue anyway? (y/N): ")
             if response.lower() != 'y':
@@ -76,10 +76,10 @@ def migrate_sessions(sessions_path: str):
     with open(sessions_path, 'w', encoding='utf-8') as f:
         json.dump(new_data, f, ensure_ascii=False, indent=2)
 
-    print(f"✅ Migration complete!")
+    print("✅ Migration complete!")
     print(f"📊 Migrated {len(new_data)} users")
     print(f"💾 Backup saved to: {backup_path}")
-    print(f"\n⚠️  If you encounter issues, restore with:")
+    print("\n⚠️  If you encounter issues, restore with:")
     print(f"   cp {backup_path} {sessions_path}")
 
     return True

@@ -14,9 +14,6 @@ import asyncio
 import json
 import os
 import re
-from typing import Optional
-
-from log_util import log
 
 TAG = "ext-web"
 
@@ -140,12 +137,12 @@ class LarkUserApi:
 
         try:
             stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=timeout)
-        except asyncio.TimeoutError:
+        except TimeoutError:
             try:
                 proc.kill()
             except Exception:
                 pass
-            raise LarkCliError(f"lark-cli 超时（{timeout}s）: {' '.join(args[:3])}")
+            raise LarkCliError(f"lark-cli 超时（{timeout}s）: {' '.join(args[:3])}") from None
 
         out = (stdout or b"").decode("utf-8", errors="ignore").strip()
         err = (stderr or b"").decode("utf-8", errors="ignore").strip()
@@ -154,7 +151,7 @@ class LarkUserApi:
         # （实测 rc=3 时 stdout 0 字节 / stderr 817 字节）。只看 stdout 会把
         # 「230027 user_unauthorized」这种明确原因糊成一句「输出不是 JSON」，
         # 排查时完全看不出真因。所以两路都试。
-        data: Optional[dict] = None
+        data: dict | None = None
         for raw in (out, err):
             if not raw:
                 continue
@@ -193,7 +190,7 @@ class LarkUserApi:
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )
-        stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=DEFAULT_TIMEOUT)
+        stdout, _stderr = await asyncio.wait_for(proc.communicate(), timeout=DEFAULT_TIMEOUT)
         try:
             info = json.loads((stdout or b"").decode("utf-8", errors="ignore"))
         except Exception as e:

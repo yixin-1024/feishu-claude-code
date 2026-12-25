@@ -251,7 +251,7 @@ def _drive_resolve(payload, monkeypatch, bots, endpoint="dispatch"):
 
 
 def test_http_resolves_workspace_to_its_chat_and_cwd(monkeypatch, ws_file):
-    p, bot, target, responses = _drive_resolve(
+    p, _bot, _target, responses = _drive_resolve(
         {"profile": "spx", "chat_id": CALLER_CHAT, "workspace": "链上", "prompt": "x"},
         monkeypatch, {"spx": _Bot()},
     )
@@ -274,7 +274,7 @@ def test_http_ignores_a_client_supplied_cwd(monkeypatch, ws_file):
 
 
 def test_http_without_workspace_changes_nothing(monkeypatch, ws_file):
-    p, bot, target, responses = _drive_resolve(
+    p, _bot, _target, responses = _drive_resolve(
         {"profile": "spx", "chat_id": CALLER_CHAT, "prompt": "x"},
         monkeypatch, {"spx": _Bot()},
     )
@@ -283,7 +283,7 @@ def test_http_without_workspace_changes_nothing(monkeypatch, ws_file):
 
 
 def test_http_rejects_unknown_workspace(monkeypatch, ws_file):
-    p, bot, target, responses = _drive_resolve(
+    p, _bot, _target, responses = _drive_resolve(
         {"profile": "spx", "chat_id": CALLER_CHAT, "workspace": "nope", "prompt": "x"},
         monkeypatch, {"spx": _Bot()},
     )
@@ -293,7 +293,7 @@ def test_http_rejects_unknown_workspace(monkeypatch, ws_file):
 
 def test_http_rejects_when_the_bot_is_not_in_the_target_group(monkeypatch, ws_file):
     """bot 不在目标群就当场拒绝，别等 Lark 回 230002、更别静默派到别处。"""
-    p, bot, target, responses = _drive_resolve(
+    p, _bot, _target, responses = _drive_resolve(
         {"profile": "spx", "chat_id": CALLER_CHAT, "workspace": "kyt", "prompt": "x"},
         monkeypatch, {"spx": _Bot(groups=(CALLER_CHAT,))},
     )
@@ -305,7 +305,7 @@ def test_http_rejects_when_the_bot_is_not_in_the_target_group(monkeypatch, ws_fi
 def test_http_rejects_when_the_cross_agent_bot_is_not_in_the_target_group(monkeypatch, ws_file):
     """跨 agent + 跨群：校验的是**真正去建话题的那个 bot**，不是调用方。"""
     bots = {"spx": _Bot(), "gpt": _Bot("gpt", "codex", groups=(CALLER_CHAT,))}
-    p, bot, target, responses = _drive_resolve(
+    p, _bot, _target, responses = _drive_resolve(
         {"profile": "spx", "chat_id": CALLER_CHAT, "workspace": "kyt",
          "agent": "gpt", "prompt": "x"},
         monkeypatch, bots,
@@ -322,7 +322,7 @@ def test_http_rejects_workspace_whose_directory_is_gone(monkeypatch, tmp_path, w
     monkeypatch.setenv("CC_LARK_WORKSPACES_FILE", str(p))
     workspaces._CACHE.clear()
 
-    payload, bot, target, responses = _drive_resolve(
+    payload, _bot, _target, responses = _drive_resolve(
         {"profile": "spx", "chat_id": CALLER_CHAT, "workspace": "kyt", "prompt": "x"},
         monkeypatch, {"spx": _Bot()},
     )
@@ -469,7 +469,7 @@ def test_telegram_session_cannot_route_to_a_lark_workspace(monkeypatch, ws_file)
     """工作域是 Lark 群（oc_…）的概念：Telegram bot 往那儿建话题根本发不出去。"""
     tg = _Bot("tg", groups=("*",))
     tg.profile.is_telegram = True
-    p, bot, target, responses = _drive_resolve(
+    p, _bot, _target, responses = _drive_resolve(
         {"profile": "tg", "chat_id": "-100123", "workspace": "kyt", "prompt": "x"},
         monkeypatch, {"tg": tg},
     )

@@ -23,7 +23,8 @@ import json
 import os
 import threading
 import time
-from typing import Any, Callable, Optional
+from collections.abc import Callable
+from typing import Any
 
 # 默认阈值（utilization 比例，0..1）。跨过即发。
 THRESHOLDS: tuple[float, ...] = (0.25, 0.50, 0.75, 0.95)
@@ -55,7 +56,7 @@ def _load_state() -> dict:
     if not os.path.isfile(_STATE_FILE):
         return {}
     try:
-        with open(_STATE_FILE, "r", encoding="utf-8") as f:
+        with open(_STATE_FILE, encoding="utf-8") as f:
             data = json.load(f)
         if not isinstance(data, dict):
             return {}
@@ -76,7 +77,7 @@ def _save_state(state: dict) -> None:
 
 
 def _crossed_new_thresholds(
-    prev_util: Optional[float],
+    prev_util: float | None,
     cur_util: float,
     already_crossed: list[float],
 ) -> list[float]:
@@ -92,7 +93,7 @@ def _crossed_new_thresholds(
     return out
 
 
-def _detect_reset(prev_util: Optional[float], cur_util: float) -> bool:
+def _detect_reset(prev_util: float | None, cur_util: float) -> bool:
     """utilization 显著下降 → 窗口重置。prev 缺失视为冷启动，不算重置。"""
     if prev_util is None:
         return False
@@ -105,7 +106,7 @@ def _format_alert_lines(
     util: float,
     crossed: list[float],
     is_reset: bool,
-    reset_ts: Optional[int],
+    reset_ts: int | None,
 ) -> list[str]:
     """生成本次该发的消息行。空列表 = 无需通报。"""
     if not crossed and not is_reset:
@@ -134,7 +135,7 @@ def _format_alert_lines(
     return lines
 
 
-def poll_once(send_fn: Callable[[str], None], switcher: Optional[Any] = None) -> None:
+def poll_once(send_fn: Callable[[str], None], switcher: Any | None = None) -> None:
     """跑一次：拉 quota → 比对 state → 必要时调 send_fn。
 
     switcher：可选 AccountSwitcher 实例。poll 完后调 switcher.maybe_switch()——
@@ -225,7 +226,7 @@ def poll_once(send_fn: Callable[[str], None], switcher: Optional[Any] = None) ->
 def start_watcher_thread(
     send_fn: Callable[[str], None],
     interval: int = DEFAULT_INTERVAL_SEC,
-    switcher: Optional[Any] = None,
+    switcher: Any | None = None,
 ) -> threading.Thread:
     """起后台线程定期 poll。send_fn 同步签名，内部自己 schedule 到 bot_loop。
 
@@ -246,7 +247,7 @@ def start_watcher_thread(
     t.start()
     print(
         f"[quota_watcher] 已启动，每 {interval}s 拉一次 quota（阈值 {THRESHOLDS}）"
-        + (f"；账户智能切换：开" if switcher is not None else "")
+        + ("；账户智能切换：开" if switcher is not None else "")
         + ("；用量通报：已暂停（QUOTA_NOTIFY_PAUSED）" if notify_paused() else ""),
         flush=True,
     )

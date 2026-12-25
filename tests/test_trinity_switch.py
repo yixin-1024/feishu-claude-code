@@ -6,11 +6,8 @@
     3. 几种 falsy 值都视为 OFF
 """
 
-import importlib
-import os
 import sys
 from pathlib import Path
-
 
 PROJECT_ROOT = Path(__file__).parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))

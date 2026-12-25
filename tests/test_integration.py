@@ -27,13 +27,12 @@ os.environ.setdefault("FEISHU_APP_SECRET", "test_app_secret")
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import session_store as session_store_module
 import dispatcher
+import session_store as session_store_module
 from bot_config import Profile
 from bot_instance import BotInstance
 from dispatcher import handle_message_async
 from session_store import SessionStore
-
 
 # ── fixtures ─────────────────────────────────────────────────
 
@@ -49,8 +48,8 @@ def isolated_sessions(tmp_path, monkeypatch):
 def _make_bot(
     *,
     profile_name: str = "test",
-    allowed_groups: set = None,
-    allowed_users: set = None,
+    allowed_groups: set | None = None,
+    allowed_users: set | None = None,
     bot_open_id: str = "ou_bot_self",
 ) -> BotInstance:
     """构造不连真 Lark 的 BotInstance。feishu 字段 AsyncMock。"""
@@ -81,7 +80,7 @@ def _make_event(
     text: str = "hello",
     message_id: str = "om_msg_1",
     thread_id: str = "",
-    mentions: list = None,
+    mentions: list | None = None,
     message_type: str = "text",
 ):
     ev = MagicMock()
@@ -466,7 +465,7 @@ def test_extract_chat_info_thread_compound_key():
         chat_id="oc_court", chat_type="group", thread_id="omt_t1",
         mentions=[_make_mention()],
     )
-    user_id, chat_id, is_group, raw_chat_id, thread_id = extract_chat_info(ev)
+    _user_id, chat_id, is_group, raw_chat_id, thread_id = extract_chat_info(ev)
     assert chat_id == "oc_court:omt_t1"
     assert raw_chat_id == "oc_court"
     assert thread_id == "omt_t1"

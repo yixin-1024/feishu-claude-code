@@ -20,7 +20,7 @@ import uuid
 from contextlib import contextmanager
 from contextvars import ContextVar
 from types import SimpleNamespace
-from typing import Any, Optional
+from typing import Any
 
 _ENTRIES: dict[str, dict] = {}
 _CURRENT: ContextVar[str] = ContextVar("cc_lark_pending_start", default="")
@@ -49,7 +49,7 @@ def track(bot: Any, *, chat_id: str, **fields):
         _CURRENT.reset(token)
 
 
-def current() -> Optional[dict]:
+def current() -> dict | None:
     return _ENTRIES.get(_CURRENT.get())
 
 
@@ -67,12 +67,12 @@ def set_prompt(text: str) -> None:
         rec["prompt"] = text
 
 
-def done() -> Optional[dict]:
+def done() -> dict | None:
     """这条有人接手了，不用再保。返回登记内容，接手失败时可以 restore() 放回去。"""
     return _ENTRIES.pop(_CURRENT.get(), None)
 
 
-def restore(rec: Optional[dict]) -> None:
+def restore(rec: dict | None) -> None:
     if rec is not None and _CURRENT.get():
         _ENTRIES[_CURRENT.get()] = rec
 

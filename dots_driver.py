@@ -269,7 +269,7 @@ def _front_app():
     import subprocess as _sp
     try:
         out = _sp.run(["/bin/sh", "-c", 'lsappinfo info -only bundleid "$(lsappinfo front)"'],
-                      capture_output=True, text=True, timeout=5).stdout
+                      capture_output=True, text=True, timeout=5, check=False).stdout
     except Exception:
         return ""
     m = _re.search(r'bundleID="([^"]+)"', out or "")
@@ -317,7 +317,7 @@ def _open_with_profile(profile_dir):
     front = _front_app()
     try:
         _sp.run(["/usr/bin/open", "-g", "-na", "Google Chrome", "--args",
-                 "--profile-directory=" + profile_dir, _HOME_URL], capture_output=True, timeout=15)
+                 "--profile-directory=" + profile_dir, _HOME_URL], capture_output=True, timeout=15, check=False)
         deadline = _time.time() + 20
         while _time.time() < deadline:
             pages = _dots_pages()
@@ -332,7 +332,7 @@ def _open_with_profile(profile_dir):
     finally:
         if front and front != "com.google.Chrome":
             try:
-                _sp.run(["/usr/bin/open", "-b", front], capture_output=True, timeout=10)
+                _sp.run(["/usr/bin/open", "-b", front], capture_output=True, timeout=10, check=False)
             except Exception:
                 pass
 
@@ -374,7 +374,7 @@ def _learn_profile_dir():
     只能在默认上下文里开 chrome://version 读（CDP 只能在那里建标签），不在就算了。"""
     if _CHROME_PROFILE or _memo().get("profile_dir") or not _CTX:
         return
-    if _CTX != cdp("Target.getBrowserContexts").get("defaultBrowserContextId"):
+    if cdp("Target.getBrowserContexts").get("defaultBrowserContextId") != _CTX:
         return
     tid = cdp("Target.createTarget", url="chrome://version", background=True)["targetId"]
     sid = None
@@ -626,7 +626,7 @@ def _emit_msg(m):
     for att in c.get("attachments") or []:
         try:
             files.append(_download(att))
-        except Exception as e:  # noqa: BLE001 — 附件拉不下来也要把正文带回去
+        except Exception as e:
             files.append({"name": (att.get("file") or {}).get("name") or "附件", "error": str(e)[:200]})
     if c.get("elicitation"):
         text = "🔐 豆包发来登录授权请求：%s\n（网页上是一张要点的授权卡片，Lark 里点不了，下面附上它云电脑的当前画面）" % text
@@ -635,7 +635,7 @@ def _emit_msg(m):
     if _wants_screen(m):
         try:
             files.extend(_screen_files())
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             files.append({"name": "豆包云电脑画面", "error": str(e)[:200]})
     _emit("msg", id=m["id"], text=text, files=files, created_at=m.get("created_at") or "")
 
@@ -652,7 +652,7 @@ _SEND_BTN_JS = r"""(()=>{
 
 
 def _key(key, code, vk, modifiers=0, commands=None):
-    down = dict(type="keyDown", key=key, code=code, windowsVirtualKeyCode=vk, modifiers=modifiers)
+    down = {"type": "keyDown", "key": key, "code": code, "windowsVirtualKeyCode": vk, "modifiers": modifiers}
     if commands:
         down["commands"] = commands
     cdp("Input.dispatchKeyEvent", session_id=_SID, **down)
@@ -785,7 +785,7 @@ def _main():
         _remember(room=room)
         try:
             _learn_profile_dir()
-        except Exception:  # noqa: BLE001 — 只是给以后兜底用的，学不到不影响这次
+        except Exception:
             pass
         _emit("room", room=room, name=name)
         if _ACTION == "status":
@@ -799,7 +799,7 @@ def _main():
             _emit("cursor", id=cursor)
             try:
                 _ensure_panel()  # 用户要电脑面板默认开着（10-08）；截图前还会再确认一次
-            except Exception:  # noqa: BLE001
+            except Exception:
                 pass
             _stream(room, dot_ids, cursor)
         else:
@@ -811,7 +811,7 @@ def _main():
             _emit("done", reason="sent", last_id=mid, busy=False)
     except _DotsError as e:
         _emit("error", code=e.code, msg=str(e))
-    except Exception as e:  # noqa: BLE001 — 任何意外都要以事件形式交回 runner
+    except Exception as e:
         _emit("error", code="unexpected", msg="%s: %s" % (type(e).__name__, str(e)[:400]))
     finally:
         _detach()

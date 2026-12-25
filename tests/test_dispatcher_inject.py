@@ -17,7 +17,7 @@ import dispatcher
 import run_control
 from bot_config import Profile
 from bot_instance import BotInstance
-from run_control import ActiveRun, ActiveRunRegistry
+from run_control import ActiveRunRegistry
 
 CHAT = "oc_group:omt_thread"
 
