@@ -117,6 +117,25 @@ def is_session_missing_error_text(blob: str) -> bool:
     return any(p in low for p in _SESSION_MISSING_ERR_PATTERNS)
 
 
+class ClaudeConfigError(RuntimeError):
+    """CLI 启动失败时仍可能给出一个新 session_id，不能用它替换原话题的会话。"""
+
+    cc_session_id = None
+    cc_retryable_resume = False
+
+    def __init__(self):
+        super().__init__("Claude Code 无法解析本机配置文件的 JSON，本轮未能启动。请在配置修复后重发原消息。")
+
+
+def _is_config_json_error(blob: str) -> bool:
+    low = blob.lower()
+    return (
+        "configuration error in" in low
+        and ".claude.json" in low
+        and ("json parse error" in low or "unable to parse json" in low)
+    )
+
+
 # 重试无益的错误：认证 / 余额 / 请求本身不合法 / CLI 参数错。命中这些才不自动续跑；
 # 其余一律按「上游瞬时抖动」处理（流中断、5xx、overloaded、连接被掐、CLI 自己炸…），
 # 因为崩溃前的 session JSONL 是干净可 --resume 的，续跑基本能恢复。
@@ -146,7 +165,7 @@ def is_fatal_error_text(blob: str, status=None) -> bool:
     low = (blob or "").lower()
     if isinstance(status, int) and 400 <= status < 500 and status not in (408, 409, 425):
         return True
-    return any(p in low for p in _FATAL_ERR_PATTERNS)
+    return _is_config_json_error(low) or any(p in low for p in _FATAL_ERR_PATTERNS)
 
 
 def _extract_errors_text(data: dict) -> str:
@@ -1177,13 +1196,17 @@ async def _run_claude_print(  # noqa: C901
                     # 让 dispatcher 显示错误卡 + 自动续跑（瞬时错误）而不是伪装成回答。
                     err = _classify_result_error(data, final_text or full_text)
                     if err is not None:
+                        # 只查 CLI 的报错字段，避免把模型讨论过的报错当成启动失败。
+                        errors_text = _extract_errors_text(data)
+                        if _is_config_json_error(f"{final_text}\n{errors_text}"):
+                            raise ClaudeConfigError()
                         msg, transient = err
                         exc = RuntimeError(msg)
                         exc.cc_session_id = new_session_id
                         exc.cc_retryable_resume = transient
                         # resume 的 session 已被清理：外层据此换新 session 重跑一次，
                         # 别把这个 sid 当"崩溃前可 resume 的会话"再传下去。
-                        if is_session_missing_error_text(f"{final_text or full_text}\n{_extract_errors_text(data)}"):
+                        if is_session_missing_error_text(f"{final_text or full_text}\n{errors_text}"):
                             exc.cc_session_missing = True
                             exc.cc_session_id = None
                         raise exc
@@ -1245,6 +1268,8 @@ async def _run_claude_print(  # noqa: C901
         if run_input is not None and run_input.stopped:
             nonlocal stopped_by_user
             stopped_by_user = True
+        elif proc.returncode and _is_config_json_error(stderr_text):
+            raise ClaudeConfigError()
         return full_text.strip(), new_session_id, proc.returncode, stderr_text
 
     used_fresh_session_fallback = False

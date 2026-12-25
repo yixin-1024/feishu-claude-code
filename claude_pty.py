@@ -40,6 +40,7 @@ from bot_config import (
     PERMISSION_MODE,
     resolve_claude_wall_clock_limit,
 )
+from claude_config_file import update_config
 from passthrough import is_builtin_passthrough as _is_builtin_passthrough
 
 CLAUDE_PROJECTS_DIR = os.path.expanduser("~/.claude/projects")
@@ -416,38 +417,32 @@ def _ensure_cwd_trusted(cwd: str) -> None:
     if not os.path.isfile(CLAUDE_CONFIG_PATH):
         return
     abs_cwd = os.path.abspath(cwd)
+
+    def trust(cfg: dict) -> bool:
+        projects = cfg.setdefault("projects", {})
+        if not isinstance(projects, dict):
+            return False
+        proj = projects.get(abs_cwd)
+        if isinstance(proj, dict) and proj.get("hasTrustDialogAccepted") is True:
+            return False
+        # 新建或补字段。保留 claude 自己之后会塞的其他 key。
+        new_proj = dict(proj) if isinstance(proj, dict) else {}
+        new_proj["hasTrustDialogAccepted"] = True
+        new_proj.setdefault("allowedTools", [])
+        new_proj.setdefault("mcpContextUris", [])
+        new_proj.setdefault("mcpServers", {})
+        new_proj.setdefault("enabledMcpjsonServers", [])
+        new_proj.setdefault("disabledMcpjsonServers", [])
+        new_proj.setdefault("hasClaudeMdExternalIncludesApproved", False)
+        new_proj.setdefault("hasClaudeMdExternalIncludesWarningShown", False)
+        new_proj.setdefault("exampleFiles", [])
+        new_proj.setdefault("projectOnboardingSeenCount", 0)
+        projects[abs_cwd] = new_proj
+        return True
+
     try:
-        with open(CLAUDE_CONFIG_PATH, encoding="utf-8") as f:
-            cfg = json.load(f)
-    except (OSError, json.JSONDecodeError, UnicodeDecodeError):
-        return
-    if not isinstance(cfg, dict):
-        return
-    projects = cfg.setdefault("projects", {})
-    if not isinstance(projects, dict):
-        return
-    proj = projects.get(abs_cwd)
-    if isinstance(proj, dict) and proj.get("hasTrustDialogAccepted") is True:
-        return
-    # 新建或补字段。保留 claude 自己之后会塞的其他 key。
-    new_proj = dict(proj) if isinstance(proj, dict) else {}
-    new_proj["hasTrustDialogAccepted"] = True
-    new_proj.setdefault("allowedTools", [])
-    new_proj.setdefault("mcpContextUris", [])
-    new_proj.setdefault("mcpServers", {})
-    new_proj.setdefault("enabledMcpjsonServers", [])
-    new_proj.setdefault("disabledMcpjsonServers", [])
-    new_proj.setdefault("hasClaudeMdExternalIncludesApproved", False)
-    new_proj.setdefault("hasClaudeMdExternalIncludesWarningShown", False)
-    new_proj.setdefault("exampleFiles", [])
-    new_proj.setdefault("projectOnboardingSeenCount", 0)
-    projects[abs_cwd] = new_proj
-    try:
-        tmp = CLAUDE_CONFIG_PATH + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(cfg, f, indent=2, ensure_ascii=False)
-        os.replace(tmp, CLAUDE_CONFIG_PATH)
-    except OSError:
+        update_config(CLAUDE_CONFIG_PATH, trust)
+    except (OSError, ValueError):
         return
 
 

@@ -130,6 +130,14 @@ def _isolate_sessions(tmp_path, monkeypatch):
 
     monkeypatch.setattr(_acs, "ENV_TOKENS_FILE", str(tmp_path / "env_tokens.json"))
 
+    # PTY 启动会把 cwd 写入信任列表。它和切号模块各自在导入时缓存同一文件的路径，
+    # 只隔离 projects 或改 HOME 都会让并行测试改写真实的 Claude 配置。
+    import claude_pty
+
+    config = tmp_path / ".claude.json"
+    monkeypatch.setattr(claude_pty, "CLAUDE_CONFIG_PATH", str(config))
+    monkeypatch.setattr(_acs, "IDENTITY_PATH", str(config))
+
     import resume_store as _rs
 
     _rs._ATTEMPTS.clear()

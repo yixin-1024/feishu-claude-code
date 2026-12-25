@@ -79,6 +79,8 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from datetime import datetime
 
+from claude_config_file import update_config
+
 # ── 调参 ──────────────────────────────────────────────────────────
 
 ACCOUNTS_DIR = os.path.expanduser("~/.claude/accounts")
@@ -291,26 +293,20 @@ def _patch_identity(ident: dict | None) -> tuple[bool, str]:
     """
     if not ident:
         return True, "identity empty (no-op)"
+
+    def patch(d: dict) -> bool:
+        changed = False
+        for k in _IDENTITY_KEYS:
+            if k in ident and d.get(k) != ident[k]:
+                d[k] = ident[k]
+                changed = True
+        return changed
+
     try:
-        with open(IDENTITY_PATH, encoding="utf-8") as f:
-            d = json.load(f)
-    except (OSError, json.JSONDecodeError) as e:
-        return False, f"read {IDENTITY_PATH}: {e}"
-    changed = False
-    for k in _IDENTITY_KEYS:
-        if k in ident and d.get(k) != ident[k]:
-            d[k] = ident[k]
-            changed = True
-    if not changed:
-        return True, "identity already in sync"
-    try:
-        tmp = IDENTITY_PATH + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(d, f, indent=2)
-        os.replace(tmp, IDENTITY_PATH)
-        return True, "identity patched"
-    except OSError as e:
-        return False, f"write {IDENTITY_PATH}: {e}"
+        changed = update_config(IDENTITY_PATH, patch)
+    except (OSError, ValueError) as e:
+        return False, f"update {IDENTITY_PATH}: {e}"
+    return True, "identity patched" if changed else "identity already in sync"
 
 
 def load_account(name: str) -> Account | None:
