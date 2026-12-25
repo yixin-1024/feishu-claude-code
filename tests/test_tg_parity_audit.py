@@ -140,10 +140,10 @@ async def _deliver(bot, msg: dict):
 
 def _agent(recorder: list, reply: str = "结论：没问题", gate: asyncio.Event | None = None, chunk_text: str = ""):
     async def run_agent(**kwargs):
-        recorder.append(kwargs)
         cb = kwargs.get("on_text_chunk")
         if cb and chunk_text:
             await cb(chunk_text)
+        recorder.append(kwargs)  # 第一段字已经上卡片了才算起来
         if gate is not None:
             await gate.wait()
         if cb and not chunk_text:
@@ -163,14 +163,20 @@ def _last_body(bot) -> str:
 # ══════════════════════════════════════════════════════════════
 
 
+async def _until(pred, timeout=10.0):
+    """等到条件成立：机器忙的时候，睡固定几十毫秒不等于任务已经起来了。"""
+    async with asyncio.timeout(timeout):
+        while not pred():
+            await asyncio.sleep(0.005)
+
+
 async def test_stop_in_group_keeps_progress_and_appends_marker(bot):
     """群里 /stop：卡片保留停止前流式出来的进度，并追加「任务已被停止」。"""
     gate = asyncio.Event()
     calls = []
     with mock.patch.object(dispatcher, "run_agent", _agent(calls, gate=gate, chunk_text="已经查到 SGB 开户失败原因")):
         task = asyncio.create_task(_deliver(bot, _msg("@spx_bot 查一下")))
-        await asyncio.sleep(0.05)
-        assert calls, "任务没起来"
+        await _until(lambda: calls)
         await _deliver(bot, _cmd("/stop"))
         gate.set()
         await task
@@ -187,8 +193,7 @@ async def test_stop_in_private_chat(bot):
     calls = []
     with mock.patch.object(dispatcher, "run_agent", _agent(calls, gate=gate, chunk_text="私聊进度 ABC")):
         task = asyncio.create_task(_deliver(bot, _msg("干活", chat=PRIVATE)))
-        await asyncio.sleep(0.05)
-        assert calls
+        await _until(lambda: calls)
         await _deliver(bot, _cmd("/stop", chat=PRIVATE))
         gate.set()
         await task
