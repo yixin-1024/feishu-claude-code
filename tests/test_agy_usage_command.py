@@ -15,7 +15,8 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import commands
-from commands import _agy_iso_to_unix, _agy_usage_bar_lines, _fetch_agy_quota
+from command_handlers import agy_quota, codex_quota, context_usage
+from command_handlers.agy_quota import _agy_iso_to_unix, agy_usage_bar_lines, fetch_agy_quota
 
 REAL_OUTPUT = (
     "Gemini Models\tWeekly Limit Remaining\t100%\t2026-09-14T04:41:43Z\n"
@@ -43,7 +44,7 @@ def _patch_run(monkeypatch, proc_or_exc):
 
 def test_fetch_agy_quota_parses_four_windows(monkeypatch):
     _patch_run(monkeypatch, FakeProc(REAL_OUTPUT))
-    rows = _fetch_agy_quota()
+    rows = fetch_agy_quota()
     assert len(rows) == 4
     assert rows[0] == {
         "group": "Gemini Models",
@@ -64,7 +65,7 @@ def test_fetch_agy_quota_skips_noise_lines(monkeypatch):
         "Gemini Models\tFive Hour Limit Remaining\t9%\n"  # 缺重置时刻也要收
     )
     _patch_run(monkeypatch, FakeProc(noisy))
-    rows = _fetch_agy_quota()
+    rows = fetch_agy_quota()
     assert [r["remaining_pct"] for r in rows] == [42.0, 9.0]
     assert rows[1]["resets_at"] == ""
 
@@ -72,11 +73,11 @@ def test_fetch_agy_quota_skips_noise_lines(monkeypatch):
 def test_fetch_agy_quota_survives_timeout(monkeypatch):
     # API key 模式 / 未登录 / agy 挂住，都必须降级成空列表而不是抛异常
     _patch_run(monkeypatch, subprocess.TimeoutExpired(cmd="agy", timeout=1))
-    assert _fetch_agy_quota() == []
+    assert fetch_agy_quota() == []
     _patch_run(monkeypatch, OSError("no such binary"))
-    assert _fetch_agy_quota() == []
+    assert fetch_agy_quota() == []
     _patch_run(monkeypatch, FakeProc(""))
-    assert _fetch_agy_quota() == []
+    assert fetch_agy_quota() == []
 
 
 def test_agy_iso_to_unix():
@@ -94,12 +95,12 @@ def test_fetch_agy_quota_clamps_out_of_range(monkeypatch):
             "G\tFive Hour Limit Remaining\t-3%\t2026-09-07T09:41:43Z\n"
         ),
     )
-    assert [r["remaining_pct"] for r in _fetch_agy_quota()] == [100.0, 0.0]
+    assert [r["remaining_pct"] for r in fetch_agy_quota()] == [100.0, 0.0]
 
 
 def test_agy_usage_bar_lines_groups_and_shows_remaining(monkeypatch):
     _patch_run(monkeypatch, FakeProc(REAL_OUTPUT))
-    lines = _agy_usage_bar_lines(_fetch_agy_quota())
+    lines = agy_usage_bar_lines(fetch_agy_quota())
     text = "\n".join(lines)
     # 两个池子各自分节，且保持 agy 的出现顺序
     assert text.index("**Gemini Models**") < text.index("**Claude and GPT models**")
@@ -114,7 +115,7 @@ def test_agy_usage_bar_lines_groups_and_shows_remaining(monkeypatch):
 
 
 def test_agy_usage_bar_lines_empty_when_no_rows():
-    assert _agy_usage_bar_lines([]) == []
+    assert agy_usage_bar_lines([]) == []
 
 
 class _DummyStore:
@@ -152,7 +153,7 @@ def _seed_agy_accounts(monkeypatch, tmp_path, accounts, current=None):
             state["raw"] = aas.encode_raw(blob)
     monkeypatch.setattr(aas, "_read_keychain_raw", lambda: state["raw"])
     # keychain 为空时 /usage 会去读 Linux 的凭证文件，别让它读到本机真实的 ~/.gemini
-    monkeypatch.setattr(commands, "_agy_oauth_email", lambda *a, **k: "")
+    monkeypatch.setattr(agy_quota, "agy_oauth_email", lambda *a, **k: "")
     return state
 
 
@@ -160,8 +161,8 @@ def _seed_agy_accounts(monkeypatch, tmp_path, accounts, current=None):
 async def test_agy_usage_command_with_chat_id_appends_refresh_button(monkeypatch, tmp_path):
     """agy runner 执行 /usage 时，带 chat_id 应返回带刷新按钮的卡片 dict。"""
     _seed_agy_accounts(monkeypatch, tmp_path, [])
-    monkeypatch.setattr(commands, "_fetch_agy_quota", lambda *a, **k: [])
-    monkeypatch.setattr(commands, "_format_context_line", lambda *a, **k: "上下文：1k/1M")
+    monkeypatch.setattr(agy_quota, "fetch_agy_quota", lambda *a, **k: [])
+    monkeypatch.setattr(context_usage, "format_context_line", lambda *a, **k: "上下文：1k/1M")
     store = _DummyStore(runner="agy")
     reply = await commands.handle_command("usage", "", "ou_user", "oc_test_chat", store)
     assert isinstance(reply, dict)
@@ -182,8 +183,8 @@ async def test_agy_usage_shows_account_switch_buttons(monkeypatch, tmp_path):
         [("cactrinh383", "cactrinh383@gmail.com"), ("luyixin75", "luyixin75@gmail.com")],
         current="luyixin75",
     )
-    monkeypatch.setattr(commands, "_fetch_agy_quota", lambda *a, **k: [])
-    monkeypatch.setattr(commands, "_format_context_line", lambda *a, **k: "上下文：1k/1M")
+    monkeypatch.setattr(agy_quota, "fetch_agy_quota", lambda *a, **k: [])
+    monkeypatch.setattr(context_usage, "format_context_line", lambda *a, **k: "上下文：1k/1M")
     store = _DummyStore(runner="agy")
 
     reply = await commands.handle_command("usage", "", "ou_user", "oc_test_chat", store)
@@ -201,8 +202,8 @@ async def test_agy_usage_shows_account_switch_buttons(monkeypatch, tmp_path):
 async def test_agy_usage_single_account_has_no_switch_button(monkeypatch, tmp_path):
     """只有一个号时不给无意义的切换按钮，但标题仍标出当前号。"""
     _seed_agy_accounts(monkeypatch, tmp_path, [("solo", "solo@gmail.com")], current="solo")
-    monkeypatch.setattr(commands, "_fetch_agy_quota", lambda *a, **k: [])
-    monkeypatch.setattr(commands, "_format_context_line", lambda *a, **k: "上下文：1k/1M")
+    monkeypatch.setattr(agy_quota, "fetch_agy_quota", lambda *a, **k: [])
+    monkeypatch.setattr(context_usage, "format_context_line", lambda *a, **k: "上下文：1k/1M")
     store = _DummyStore(runner="agy")
 
     reply = await commands.handle_command("usage", "", "ou_user", "oc_test_chat", store)
@@ -216,8 +217,8 @@ async def test_agy_usage_single_account_has_no_switch_button(monkeypatch, tmp_pa
 async def test_agy_usage_command_without_chat_id_returns_string(monkeypatch, tmp_path):
     """不传 chat_id 时保持纯文本返回。"""
     _seed_agy_accounts(monkeypatch, tmp_path, [("solo", "solo@gmail.com")], current="solo")
-    monkeypatch.setattr(commands, "_fetch_agy_quota", lambda *a, **k: [])
-    monkeypatch.setattr(commands, "_format_context_line", lambda *a, **k: "上下文：1k/1M")
+    monkeypatch.setattr(agy_quota, "fetch_agy_quota", lambda *a, **k: [])
+    monkeypatch.setattr(context_usage, "format_context_line", lambda *a, **k: "上下文：1k/1M")
     store = _DummyStore(runner="agy")
     reply = await commands.handle_command("usage", "", "ou_user", "", store)
     assert isinstance(reply, str)
@@ -232,8 +233,8 @@ async def test_codex_usage_command_with_chat_id_appends_refresh_button(monkeypat
     但多一个「👤 账号」入口（去 /accounts 看全景 / 加号）。
     """
     monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex"))  # 别读真 ~/.codex
-    monkeypatch.setattr(commands, "_get_codex_rate_limits", dict)
-    monkeypatch.setattr(commands, "_format_context_line", lambda *a, **k: "上下文：5k/1M")
+    monkeypatch.setattr(codex_quota, "get_codex_rate_limits", dict)
+    monkeypatch.setattr(context_usage, "format_context_line", lambda *a, **k: "上下文：5k/1M")
     store = _DummyStore(runner="codex", model="gpt-5.5")
     reply = await commands.handle_command("usage", "", "ou_user", "oc_test_chat", store)
     assert isinstance(reply, dict)
@@ -264,10 +265,10 @@ def _write_linux_token(home, email):
 
 def test_agy_oauth_email_reads_linux_token_file(tmp_path):
     _write_linux_token(tmp_path, "bot@example.com")
-    assert commands._agy_oauth_email(str(tmp_path)) == "bot@example.com"
-    assert commands._agy_oauth_email(str(tmp_path / "nope")) == ""
+    assert agy_quota.agy_oauth_email(str(tmp_path)) == "bot@example.com"
+    assert agy_quota.agy_oauth_email(str(tmp_path / "nope")) == ""
     (tmp_path / ".gemini" / "antigravity-cli" / "antigravity-oauth-token").write_text("not json")
-    assert commands._agy_oauth_email(str(tmp_path)) == ""
+    assert agy_quota.agy_oauth_email(str(tmp_path)) == ""
 
 
 def test_fetch_agy_quota_runs_with_profile_home_and_bin(monkeypatch):
@@ -279,14 +280,14 @@ def test_fetch_agy_quota_runs_with_profile_home_and_bin(monkeypatch):
 
     monkeypatch.setattr(subprocess, "run", fake_run)
     profile = SimpleNamespace(agy_home="/x/bot-home", agy_bin="/x/agy", agy_model_provider="")
-    assert len(_fetch_agy_quota(profile)) == 4
+    assert len(fetch_agy_quota(profile)) == 4
     assert seen["cmd"][0] == "/x/agy"
     assert seen["env"]["HOME"] == "/x/bot-home"
 
     # 没指定 HOME 的 profile / 老调用方：沿用 bot 进程自己的环境
-    _fetch_agy_quota(SimpleNamespace(agy_home="", agy_bin="", agy_model_provider=""))
+    fetch_agy_quota(SimpleNamespace(agy_home="", agy_bin="", agy_model_provider=""))
     assert seen["env"] is None
-    _fetch_agy_quota()
+    fetch_agy_quota()
     assert seen["env"] is None
 
 
@@ -309,15 +310,15 @@ async def test_agy_usage_with_profile_home_shows_that_account(monkeypatch, tmp_p
     )
     home = tmp_path / "bot-home"
     _write_linux_token(home, "bot@example.com")
-    monkeypatch.setattr(commands, "_agy_oauth_email", lambda h="": "bot@example.com" if h == str(home) else "")
+    monkeypatch.setattr(agy_quota, "agy_oauth_email", lambda h="": "bot@example.com" if h == str(home) else "")
     asked = []
 
     def fake_quota(profile=None):
         asked.append(profile)
         return [{"group": "Gemini Models", "window": "Weekly Limit Remaining", "remaining_pct": 79.0, "resets_at": ""}]
 
-    monkeypatch.setattr(commands, "_fetch_agy_quota", fake_quota)
-    monkeypatch.setattr(commands, "_format_context_line", lambda *a, **k: "")
+    monkeypatch.setattr(agy_quota, "fetch_agy_quota", fake_quota)
+    monkeypatch.setattr(context_usage, "format_context_line", lambda *a, **k: "")
     bot = _agy_bot(agy_home=str(home))
 
     reply = await commands.handle_command("usage", "", "ou_user", "oc_chat", _DummyStore(), bot=bot)
@@ -333,9 +334,9 @@ async def test_agy_usage_with_profile_home_shows_that_account(monkeypatch, tmp_p
 async def test_agy_usage_api_key_profile_does_not_show_oauth_quota(monkeypatch, tmp_path):
     """API key 模式按量计费：不去查本机 OAuth 那个号的额度，也不把那个号写进标题。"""
     _seed_agy_accounts(monkeypatch, tmp_path, [])
-    monkeypatch.setattr(commands, "_agy_oauth_email", lambda *a, **k: "luyixin75@gmail.com")
-    monkeypatch.setattr(commands, "_fetch_agy_quota", lambda *a, **k: pytest.fail("API key 模式不该查订阅额度"))
-    monkeypatch.setattr(commands, "_format_context_line", lambda *a, **k: "")
+    monkeypatch.setattr(agy_quota, "agy_oauth_email", lambda *a, **k: "luyixin75@gmail.com")
+    monkeypatch.setattr(agy_quota, "fetch_agy_quota", lambda *a, **k: pytest.fail("API key 模式不该查订阅额度"))
+    monkeypatch.setattr(context_usage, "format_context_line", lambda *a, **k: "")
 
     reply = await commands.handle_command(
         "usage", "", "ou_user", "oc_chat", _DummyStore(), bot=_agy_bot(agy_model_provider="gemini")
@@ -349,9 +350,9 @@ async def test_agy_usage_api_key_profile_does_not_show_oauth_quota(monkeypatch, 
 async def test_agy_usage_oauth_without_keychain_reads_linux_token(monkeypatch, tmp_path):
     """OAuth 且没单独 HOME（共用 ~/.gemini）：Linux 没 keychain，标题从凭证文件读邮箱。"""
     _seed_agy_accounts(monkeypatch, tmp_path, [])
-    monkeypatch.setattr(commands, "_agy_oauth_email", lambda h="": "" if h else "me@example.com")
-    monkeypatch.setattr(commands, "_fetch_agy_quota", lambda *a, **k: [])
-    monkeypatch.setattr(commands, "_format_context_line", lambda *a, **k: "")
+    monkeypatch.setattr(agy_quota, "agy_oauth_email", lambda h="": "" if h else "me@example.com")
+    monkeypatch.setattr(agy_quota, "fetch_agy_quota", lambda *a, **k: [])
+    monkeypatch.setattr(context_usage, "format_context_line", lambda *a, **k: "")
 
     reply = await commands.handle_command("usage", "", "ou_user", "oc_chat", _DummyStore(), bot=_agy_bot())
 

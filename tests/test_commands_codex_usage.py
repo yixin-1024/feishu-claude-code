@@ -1,19 +1,19 @@
-import commands
+from command_handlers import codex_quota, quota_format
 
 
 def test_format_codex_rate_line_uses_live_dynamic_window(monkeypatch):
     monkeypatch.setattr(
-        commands,
+        codex_quota,
         "_fetch_codex_rate_limits",
         lambda: {"primary": {"usedPercent": 17, "windowDurationMins": 10080}, "secondary": None},
     )
 
-    assert commands._format_codex_rate_line("old-session") == "Codex 配额: `7天 17.0%`"
+    assert codex_quota.format_codex_rate_line("old-session") == "Codex 配额: `7天 17.0%`"
 
 
 def test_format_codex_rate_line_supports_multiple_server_windows(monkeypatch):
     monkeypatch.setattr(
-        commands,
+        codex_quota,
         "_fetch_codex_rate_limits",
         lambda: {
             "primary": {"usedPercent": 12, "windowDurationMins": 60},
@@ -21,29 +21,29 @@ def test_format_codex_rate_line_supports_multiple_server_windows(monkeypatch):
         },
     )
 
-    assert commands._format_codex_rate_line() == "Codex 配额: `1小时 12.0% · 1天 34.0%`"
+    assert codex_quota.format_codex_rate_line() == "Codex 配额: `1小时 12.0% · 1天 34.0%`"
 
 
 def test_format_codex_rate_line_does_not_show_stale_data_on_fetch_failure(monkeypatch):
-    monkeypatch.setattr(commands, "_fetch_codex_rate_limits", dict)
-    monkeypatch.setattr(commands, "_read_latest_codex_rate_limits", dict)
+    monkeypatch.setattr(codex_quota, "_fetch_codex_rate_limits", dict)
+    monkeypatch.setattr(codex_quota, "_read_latest_codex_rate_limits", dict)
 
-    assert commands._format_codex_rate_line("old-session") == "Codex 配额: `实时获取失败，请稍后重试`"
+    assert codex_quota.format_codex_rate_line("old-session") == "Codex 配额: `实时获取失败，请稍后重试`"
 
 
 def test_format_codex_rate_line_uses_latest_global_report_as_fallback(monkeypatch):
-    monkeypatch.setattr(commands, "_fetch_codex_rate_limits", dict)
+    monkeypatch.setattr(codex_quota, "_fetch_codex_rate_limits", dict)
     monkeypatch.setattr(
-        commands,
+        codex_quota,
         "_read_latest_codex_rate_limits",
         lambda: {"_source": "reported", "primary": {"usedPercent": 49, "windowDurationMins": 10080}},
     )
 
-    assert commands._format_codex_rate_line() == "Codex 配额（最近任务上报）: `7天 49.0%`"
+    assert codex_quota.format_codex_rate_line() == "Codex 配额（最近任务上报）: `7天 49.0%`"
 
 
 def test_codex_usage_bar_lines_render_progress_bar():
-    lines = commands._codex_usage_bar_lines(
+    lines = codex_quota.codex_usage_bar_lines(
         {"primary": {"usedPercent": 100, "windowDurationMins": 10080}, "secondary": None}
     )
     # 空行 + 标题 + 进度条（100% 时全满，无重置行）
@@ -54,7 +54,7 @@ def test_codex_usage_bar_lines_render_progress_bar():
 
 
 def test_codex_usage_bar_lines_multiple_windows_with_reset():
-    lines = commands._codex_usage_bar_lines(
+    lines = codex_quota.codex_usage_bar_lines(
         {
             "primary": {"usedPercent": 0, "windowDurationMins": 60, "resetsAt": 1},
             "secondary": {"usedPercent": 50, "windowDurationMins": 1440},
@@ -70,16 +70,16 @@ def test_codex_usage_bar_lines_multiple_windows_with_reset():
 
 
 def test_codex_usage_bar_lines_skips_windows_without_usage():
-    assert commands._codex_usage_bar_lines({"primary": None, "secondary": None}) == []
+    assert codex_quota.codex_usage_bar_lines({"primary": None, "secondary": None}) == []
 
 
 def test_fmt_codex_reset_ts_shows_days_for_far_reset():
     import time as _t
 
     ts = int(_t.time()) + 6 * 86400 + 3 * 3600 + 120  # 6 天 3 小时后（+2m 余量抗截断）
-    out = commands._fmt_codex_reset_ts(ts)
+    out = quota_format.fmt_codex_reset_ts(ts)
     assert "6天3h 后" in out
 
 
 def test_fmt_codex_reset_ts_past_marks_reset():
-    assert "已重置" in commands._fmt_codex_reset_ts(1)
+    assert "已重置" in quota_format.fmt_codex_reset_ts(1)

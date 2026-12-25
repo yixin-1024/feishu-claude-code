@@ -536,7 +536,7 @@ def handle_callback(bot: BotInstance, cq: dict, submit: Callable) -> None:
         name = value.get("name", "")
         if name:
             submit(dispatcher.handle_switch_usage(bot, user_id, chat_id, name, card_key))
-        from commands import switch_target_label
+        from command_handlers.claude_accounts import switch_target_label
 
         ack(f"正在切换到 {switch_target_label(name)}…")
         return

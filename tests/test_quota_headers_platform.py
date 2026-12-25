@@ -15,6 +15,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import account_switcher
 import commands
+from command_handlers import claude_usage
 
 _BLOB = json.dumps({"claudeAiOauth": {"accessToken": "sk-ant-oat01-test"}})
 
@@ -53,7 +54,7 @@ def test_linux_reaches_api_instead_of_refusing(monkeypatch):
         },
     )
 
-    data = commands.fetch_quota_headers()
+    data = claude_usage.fetch_quota_headers()
 
     assert data["ok"] is True
     assert data["u5h"] == 0.42
@@ -66,7 +67,7 @@ def test_missing_credentials_names_the_store(monkeypatch):
     monkeypatch.setenv("CC_LARK_CRED_BACKEND", "file")
     _stub_creds(monkeypatch, None)
 
-    data = commands.fetch_quota_headers()
+    data = claude_usage.fetch_quota_headers()
 
     assert data["ok"] is False
     assert account_switcher.CREDENTIALS_FILE in data["error"]
@@ -82,7 +83,7 @@ def test_401_message_names_the_store(monkeypatch):
 
     monkeypatch.setattr(account_switcher, "urlopen_with_retry", _raise_401)
 
-    data = commands.fetch_quota_headers()
+    data = claude_usage.fetch_quota_headers()
 
     assert data["ok"] is False
     assert "401" in data["error"]

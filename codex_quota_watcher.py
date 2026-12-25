@@ -110,7 +110,8 @@ def _current_account_key() -> str:
 
 def _process_snapshot(rate_limits: dict, send_fn: Callable[[str], None]) -> None:
     """比对一份额度快照和 state：检测到重置就 send_fn。poll 和运行中推送共用。"""
-    from commands import _codex_window_label, _fmt_codex_reset_ts
+    from command_handlers.codex_quota import codex_window_label
+    from command_handlers.quota_format import fmt_codex_reset_ts
 
     reset_blocks: list[str] = []
     account = _current_account_key()
@@ -138,11 +139,11 @@ def _process_snapshot(rate_limits: dict, send_fn: Callable[[str], None]) -> None
             prev_resets = win_state.get("resets")
 
             if _detect_reset(prev_used, used, prev_resets, resets):
-                label = _codex_window_label(window.get("windowDurationMins"))
+                label = codex_window_label(window.get("windowDurationMins"))
                 prev_txt = f"（之前 {prev_used:.0f}%）" if prev_used is not None else ""
                 block = f"**{label}窗口**：当前 {used:.1f}%{prev_txt}"
                 if resets:
-                    block += f"\n  下次重置：{_fmt_codex_reset_ts(resets)}"
+                    block += f"\n  下次重置：{fmt_codex_reset_ts(resets)}"
                 reset_blocks.append(block)
 
             state[key] = {"used": used, "resets": resets}
@@ -161,9 +162,9 @@ def _process_snapshot(rate_limits: dict, send_fn: Callable[[str], None]) -> None
 def poll_once(send_fn: Callable[[str], None]) -> None:
     """跑一次：拉 codex 额度 → 比对 state → 检测到重置就 send_fn。"""
     # 延迟 import 避免与 commands 循环依赖
-    from commands import _get_codex_rate_limits
+    from command_handlers.codex_quota import get_codex_rate_limits
 
-    rate_limits = _get_codex_rate_limits()
+    rate_limits = get_codex_rate_limits()
     if not rate_limits:
         # 拉取失败（codex 未登录 / app-server 起不来）——跳过这轮，不改 state
         print("[codex_quota_watcher] 额度获取失败，跳过本轮", flush=True)

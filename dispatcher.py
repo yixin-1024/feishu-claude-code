@@ -5352,7 +5352,7 @@ def on_card_action(bot: BotInstance, data: P2CardActionTrigger) -> P2CardActionT
         resp = P2CardActionTriggerResponse()
         toast = CallBackToast()
         toast.type = "info"
-        from commands import switch_target_label
+        from command_handlers.claude_accounts import switch_target_label
 
         toast.content = f"正在切换到 {switch_target_label(name)}…"
         resp.toast = toast
@@ -5530,15 +5530,13 @@ async def handle_switch_usage(bot: BotInstance, user_id: str, chat_id: str, name
     agy runner 切 Antigravity 的 Google 号，codex runner 切 ChatGPT 号（本机 codex bot 共用），
     其余走 Claude Code 账户。
     """
-    from commands import (
-        _CODEX_ADMIN_ONLY,
-        _codex_is_admin,
-        _get_usage,
-        _switch_agy_account,
-        _switch_claude_account,
-        _switch_codex_account,
-        handle_command,
-    )
+    from command_handlers.agy_accounts import switch_agy_account as _switch_agy_account
+    from command_handlers.claude_accounts import switch_claude_account as _switch_claude_account
+    from command_handlers.claude_usage import get_usage as _get_usage
+    from command_handlers.codex_accounts import CODEX_ADMIN_ONLY as _CODEX_ADMIN_ONLY
+    from command_handlers.codex_accounts import codex_is_admin as _codex_is_admin
+    from command_handlers.codex_accounts import switch_codex_account as _switch_codex_account
+    from commands import handle_command
 
     cur = await bot.store.get_current_raw(user_id, chat_id)
     runner = str(cur.get("runner") or getattr(getattr(bot, "profile", None), "runner", "claude")).lower()

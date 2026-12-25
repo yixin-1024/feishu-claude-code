@@ -14,8 +14,8 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import commands
 import dispatcher
+from command_handlers import agy_accounts, agy_quota, claude_accounts, claude_usage, context_usage
 
 
 class _FakeFeishu:
@@ -72,13 +72,15 @@ def _seed_two_agy_accounts(monkeypatch, tmp_path):
 @pytest.mark.asyncio
 async def test_switch_usage_under_agy_runner_switches_agy_account(monkeypatch, tmp_path):
     _seed_two_agy_accounts(monkeypatch, tmp_path)
-    monkeypatch.setattr(commands, "_fetch_agy_quota", lambda *a, **k: [])
-    monkeypatch.setattr(commands, "_format_context_line", lambda *a, **k: "上下文：1k/1M")
+    monkeypatch.setattr(agy_quota, "fetch_agy_quota", lambda *a, **k: [])
+    monkeypatch.setattr(context_usage, "format_context_line", lambda *a, **k: "上下文：1k/1M")
     switched = []
     monkeypatch.setattr(
-        commands, "_switch_agy_account", lambda name: switched.append(name) or f"✅ agy 账号已切换：{name}"
+        agy_accounts, "switch_agy_account", lambda name: switched.append(name) or f"✅ agy 账号已切换：{name}"
     )
-    monkeypatch.setattr(commands, "_switch_claude_account", lambda _n: pytest.fail("agy runner 不该动 Claude 凭证"))
+    monkeypatch.setattr(
+        claude_accounts, "switch_claude_account", lambda _n: pytest.fail("agy runner 不该动 Claude 凭证")
+    )
 
     bot = _fake_bot("agy")
     await dispatcher.handle_switch_usage(bot, "ou_user", "oc_chat", "cactrinh383", "om_card")
@@ -96,9 +98,11 @@ async def test_switch_usage_under_agy_runner_switches_agy_account(monkeypatch, t
 
 @pytest.mark.asyncio
 async def test_switch_usage_under_claude_runner_still_switches_claude(monkeypatch):
-    monkeypatch.setattr(commands, "_switch_claude_account", lambda name: f"✅ Claude Code 账户已切换为 `{name}`。")
-    monkeypatch.setattr(commands, "_switch_agy_account", lambda _n: pytest.fail("claude runner 不该动 agy 凭证"))
-    monkeypatch.setattr(commands, "_get_usage", lambda chat_id: {"text": "📊 Claude Max 用量", "buttons": []})
+    monkeypatch.setattr(
+        claude_accounts, "switch_claude_account", lambda name: f"✅ Claude Code 账户已切换为 `{name}`。"
+    )
+    monkeypatch.setattr(agy_accounts, "switch_agy_account", lambda _n: pytest.fail("claude runner 不该动 agy 凭证"))
+    monkeypatch.setattr(claude_usage, "get_usage", lambda chat_id: {"text": "📊 Claude Max 用量", "buttons": []})
 
     bot = _fake_bot("claude")
     await dispatcher.handle_switch_usage(bot, "ou_user", "oc_chat", "info", "om_card")

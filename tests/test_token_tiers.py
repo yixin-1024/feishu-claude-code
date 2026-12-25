@@ -21,6 +21,7 @@ import account_switcher as accs
 import claude_runner
 import commands
 import dispatcher
+from command_handlers import claude_accounts, claude_usage
 
 KEY = "CLAUDE_CODE_OAUTH_TOKEN"
 TOK = {n: f"sk-ant-oat01-{n}" for n in ("a", "b", "c")}
@@ -307,7 +308,7 @@ def test_usage_card_splits_tiers_when_they_differ(monkeypatch):
         accs, "_probe_one", _fake_probe({TOK["a"]: (0.78, 1.0), TOK["b"]: (0.39, 0.22), TOK["c"]: (0.44, 0.5)})
     )
 
-    out = commands._get_env_token_usage("oc_chat", compact=True)
+    out = claude_usage._get_env_token_usage("oc_chat", compact=True)
     text = out["text"]
     lines = text.splitlines()
     assert lines[0] == "📊 **Claude 用量**"
@@ -326,27 +327,27 @@ def test_usage_card_splits_tiers_when_they_differ(monkeypatch):
 def test_usage_card_same_token_keeps_old_layout(monkeypatch):
     _pool("a", "b")
     monkeypatch.setattr(accs, "_probe_one", _fake_probe({TOK["a"]: (0.5, 0.2), TOK["b"]: (0.1, 0.1)}))
-    text = commands._get_env_token_usage("oc_chat", compact=True)["text"]
+    text = claude_usage._get_env_token_usage("oc_chat", compact=True)["text"]
     assert "用 `a`**" not in text
     assert text.splitlines()[2].startswith("剩余 **50%**")
 
 
 def test_switch_command_accepts_fable_target():
     _pool("a", "b")
-    msg = commands._switch_claude_account("fable:b")
+    msg = claude_accounts.switch_claude_account("fable:b")
     assert msg.startswith("✅ 已切换到 token `b`（Fable 用它）")
     assert accs.active_env_token_name(accs.TIER_FABLE) == "b"
     assert accs.active_env_token_name() == "a"
-    assert commands._switch_claude_account("fable b").startswith("✅ 当前已经是 token `b`")
-    assert commands._switch_claude_account("b").startswith("✅ 已切换到 token `b`（Opus 等用它）")
-    assert commands._switch_claude_account("fable:nope").startswith("❌")
+    assert claude_accounts.switch_claude_account("fable b").startswith("✅ 当前已经是 token `b`")
+    assert claude_accounts.switch_claude_account("b").startswith("✅ 已切换到 token `b`（Opus 等用它）")
+    assert claude_accounts.switch_claude_account("fable:nope").startswith("❌")
 
 
 def test_fable_target_without_pool_is_refused(monkeypatch):
     monkeypatch.setattr(
         accs, "switch_account_manually", lambda name: (_ for _ in ()).throw(AssertionError("不该切账户池"))
     )
-    assert commands._switch_claude_account("fable:x").startswith("❌")
+    assert claude_accounts.switch_claude_account("fable:x").startswith("❌")
 
 
 def test_all_card_buttons_and_toast_for_fable_tier():
@@ -369,7 +370,7 @@ def test_all_card_buttons_and_toast_for_fable_tier():
 def test_picker_shows_both_tiers():
     _pool("a", "b")
     accs.switch_env_token("b", accs.TIER_FABLE)
-    picker = commands._get_account_switch_picker("oc_chat")
+    picker = claude_accounts.get_account_switch_picker("oc_chat")
     assert "Opus 等用 `a`，Fable 用 `b`" in picker["text"]
     assert [b["value"]["cmd"] for b in picker["buttons"]] == [
         "/switch a",

@@ -4,7 +4,7 @@ import pytest
 
 import commands
 from bot_config import CLAUDE_EFFORT_LEVELS, CODEX_EFFORT_LEVELS
-from command_handlers import help_page, registry
+from command_handlers import codex_quota, context_usage, help_page, registry
 from session_store import SessionStore
 
 
@@ -137,7 +137,7 @@ async def test_effort_rejects_unsupported_runners(tmp_path, runner):
 @pytest.mark.asyncio
 async def test_status_shows_profile_default_and_conversation_override(tmp_path, monkeypatch):
     monkeypatch.setenv("REGTANK_CODEX_REASONING_EFFORT", "ultra")
-    monkeypatch.setattr(commands, "_format_codex_rate_line", lambda _sid=None: "")
+    monkeypatch.setattr(codex_quota, "format_codex_rate_line", lambda _sid=None: "")
     store = _store(tmp_path, "codex")
 
     default_status = await commands.handle_command("status", "", "ou_user", "oc_chat", store, bot=_bot("codex"))
@@ -152,7 +152,7 @@ async def test_status_shows_profile_default_and_conversation_override(tmp_path, 
 
 @pytest.mark.asyncio
 async def test_status_omits_effort_for_unsupported_runner(tmp_path, monkeypatch):
-    monkeypatch.setattr(commands, "_format_context_line", lambda *_args, **_kwargs: "")
+    monkeypatch.setattr(context_usage, "format_context_line", lambda *_args, **_kwargs: "")
     store = _store(tmp_path, "opencode")
 
     status = await commands.handle_command("status", "", "ou_user", "oc_chat", store, bot=_bot("opencode"))

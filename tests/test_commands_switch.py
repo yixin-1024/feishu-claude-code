@@ -3,7 +3,7 @@ from types import SimpleNamespace
 import pytest
 
 import commands
-from command_handlers import help_page, registry
+from command_handlers import claude_accounts, codex_accounts, help_page, registry
 
 
 class _Store:
@@ -17,7 +17,9 @@ class _Store:
 @pytest.mark.asyncio
 async def test_switch_success_for_claude_runner(monkeypatch):
     calls = []
-    monkeypatch.setattr(commands, "_switch_claude_account", lambda name: calls.append(name) or f"✅ switched {name}")
+    monkeypatch.setattr(
+        claude_accounts, "switch_claude_account", lambda name: calls.append(name) or f"✅ switched {name}"
+    )
 
     reply = await commands.handle_command("switch", "info", "ou_user", "oc_chat", _Store("claude"))
 
@@ -28,10 +30,14 @@ async def test_switch_success_for_claude_runner(monkeypatch):
 @pytest.mark.asyncio
 async def test_switch_without_args_shows_picker_without_switching(monkeypatch):
     monkeypatch.setattr(
-        commands, "_switch_claude_account", lambda _name: pytest.fail("no-arg /switch must not mutate credentials")
+        claude_accounts,
+        "switch_claude_account",
+        lambda _name: pytest.fail("no-arg /switch must not mutate credentials"),
     )
     monkeypatch.setattr(
-        commands, "_get_account_switch_picker", lambda chat_id: {"text": "picker", "buttons": [{"chat_id": chat_id}]}
+        claude_accounts,
+        "get_account_switch_picker",
+        lambda chat_id: {"text": "picker", "buttons": [{"chat_id": chat_id}]},
     )
 
     reply = await commands.handle_command("switch", "", "ou_user", "oc_chat", _Store("claude"))
@@ -45,8 +51,8 @@ async def test_switch_without_args_shows_picker_without_switching(monkeypatch):
 @pytest.mark.parametrize("runner", ["opencode", "mimo"])
 async def test_switch_rejected_for_non_claude_runner(monkeypatch, runner):
     monkeypatch.setattr(
-        commands,
-        "_switch_claude_account",
+        claude_accounts,
+        "switch_claude_account",
         lambda _name: pytest.fail("non-Claude runner must not switch Claude credentials"),
     )
 
@@ -62,7 +68,7 @@ def test_switch_helper_reports_unknown_account(monkeypatch):
     monkeypatch.setattr(accs, "switch_account_manually", lambda name: (False, f"no saved account '{name}'"))
     monkeypatch.setattr(accs, "list_account_files", lambda: ["info", "mar", "spx"])
 
-    reply = commands._switch_claude_account("ghost")
+    reply = claude_accounts.switch_claude_account("ghost")
 
     assert reply.startswith("❌")
     assert "ghost" in reply
@@ -76,7 +82,7 @@ def test_switch_helper_preserves_identity_warning(monkeypatch):
     monkeypatch.setattr(accs, "list_account_files", lambda: ["info"])
     monkeypatch.setattr(accs, "manual_switch_hold_seconds", lambda: 1800)
 
-    reply = commands._switch_claude_account("info")
+    reply = claude_accounts.switch_claude_account("info")
 
     assert reply.startswith("✅")
     assert "正在运行的任务不受影响" in reply
@@ -92,9 +98,11 @@ def test_switch_is_registered_and_documented():
 @pytest.mark.asyncio
 async def test_switch_under_codex_runner_routes_to_codex_not_claude(monkeypatch):
     monkeypatch.setattr(
-        commands, "_switch_claude_account", lambda _name: pytest.fail("codex runner must not switch Claude credentials")
+        claude_accounts,
+        "switch_claude_account",
+        lambda _name: pytest.fail("codex runner must not switch Claude credentials"),
     )
-    monkeypatch.setattr(commands, "_switch_codex_account", lambda name: f"codex:{name}")
+    monkeypatch.setattr(codex_accounts, "switch_codex_account", lambda name: f"codex:{name}")
 
     reply = await commands.handle_command("switch", "info", "ou_user", "oc_chat", _Store("codex"))
 

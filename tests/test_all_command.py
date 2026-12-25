@@ -18,7 +18,15 @@ import lark_oapi as lark
 import commands
 import feishu_client as fc
 import server_stats
-from command_handlers import help_page, registry
+from command_handlers import (
+    agy_accounts,
+    claude_accounts,
+    claude_usage,
+    codex_accounts,
+    help_page,
+    quota_format,
+    registry,
+)
 from feishu_client import FeishuClient
 
 
@@ -46,19 +54,19 @@ def _usage_reply(chat_id="oc_chat"):
 
 def test_fmt_reset_in_days_hours_minutes():
     now = time.time()
-    assert commands._fmt_reset_in(now + 3 * 86400 + 4 * 3600 + 120) == "3天4小时后"
-    assert commands._fmt_reset_in(now + 6 * 3600 + 55 * 60 + 30) == "6小时55分后"
-    assert commands._fmt_reset_in(now + 12 * 60 + 30) == "12分钟后"
-    assert commands._fmt_reset_in(now + 20) == "1分钟后"
-    assert commands._fmt_reset_in(now - 5) == ""
-    assert commands._fmt_reset_in("garbage") == ""
+    assert quota_format._fmt_reset_in(now + 3 * 86400 + 4 * 3600 + 120) == "3天4小时后"
+    assert quota_format._fmt_reset_in(now + 6 * 3600 + 55 * 60 + 30) == "6小时55分后"
+    assert quota_format._fmt_reset_in(now + 12 * 60 + 30) == "12分钟后"
+    assert quota_format._fmt_reset_in(now + 20) == "1分钟后"
+    assert quota_format._fmt_reset_in(now - 5) == ""
+    assert quota_format._fmt_reset_in("garbage") == ""
 
 
 def test_quota_line_countdown_only_when_asked():
     ts = int(time.time()) + 2 * 86400 + 3600 + 60
-    plain = commands._quota_line("剩余", 0.57, None, ts)
+    plain = claude_usage._quota_line("剩余", 0.57, None, ts)
     assert "(" not in plain and plain.endswith("重置")
-    with_cd = commands._quota_line("剩余", 0.57, None, ts, countdown=True)
+    with_cd = claude_usage._quota_line("剩余", 0.57, None, ts, countdown=True)
     assert with_cd.endswith("重置 (2天1小时后)")
 
 
@@ -86,7 +94,7 @@ def test_other_token_line_puts_each_reset_next_to_its_own_quota():
     看不到 5 小时窗口什么时候解除（实际 17:10），还像是要等到 22:00。"""
     now = int(time.time())
     r7d, r5h = now + 5 * 3600 + 43 * 60 + 30, now + 53 * 60 + 30
-    when = commands._fmt_reset_when
+    when = quota_format.fmt_reset_when
     acc = SimpleNamespace(
         name="M2",
         probe_error=None,
@@ -100,13 +108,13 @@ def test_other_token_line_puts_each_reset_next_to_its_own_quota():
         usable=False,
         score=0.0,
     )
-    assert commands._usage_other_line(acc, countdown=True) == (
+    assert claude_usage._usage_other_line(acc, countdown=True) == (
         f"`M2` ❌ 剩 47% · {when(r7d)} 重置 (5小时43分后) · 5 小时剩 0% · ⛔ 已撞墙 · {when(r5h)} 重置 (53分钟后)"
     )
 
     # 撞的是周额度：⛔ 跟在周额度后面，不挂到 5 小时那段
     acc.u7d, acc.s7d, acc.u5h, acc.s5h = 1.0, "rejected", 0.2, "allowed"
-    assert commands._usage_other_line(acc) == (
+    assert claude_usage._usage_other_line(acc) == (
         f"`M2` ❌ 剩 0% · ⛔ 已撞墙 · {when(r7d)} 重置 · 5 小时剩 80% · {when(r5h)} 重置"
     )
 
@@ -122,8 +130,8 @@ def test_env_token_usage_compact_matches_template(monkeypatch):
     monkeypatch.setattr(account_switcher, "evaluate", lambda a, active, **k: None)
     monkeypatch.setattr(account_switcher, "switch_on_limit_enabled", lambda: True)
     monkeypatch.setattr(
-        commands,
-        "_account_switch_buttons",
+        claude_accounts,
+        "account_switch_buttons",
         lambda chat_id, for_usage=False: [
             {"text": "● token1", "value": {"action": "switch_usage", "name": "token1", "cid": chat_id}},
             {"text": "token2", "value": {"action": "switch_usage", "name": "token2", "cid": chat_id}},
@@ -131,7 +139,7 @@ def test_env_token_usage_compact_matches_template(monkeypatch):
         ],
     )
 
-    out = commands._get_env_token_usage("oc_chat", compact=True)
+    out = claude_usage._get_env_token_usage("oc_chat", compact=True)
     lines = out["text"].split("\n")
     assert lines[0] == "📊 **Claude 用量**"  # 不带 `token1`
     assert lines[2].startswith("剩余 **44%**") and lines[2].endswith("后)")
@@ -142,7 +150,7 @@ def test_env_token_usage_compact_matches_template(monkeypatch):
     assert "自动切换" not in out["text"]
 
     # /usage 自己的样式不受影响
-    full = commands._get_env_token_usage("oc_chat")["text"]
+    full = claude_usage._get_env_token_usage("oc_chat")["text"]
     assert "当前 `token1`" in full and "**其他 token**" in full and "撞墙自动切换" in full
     assert "后)" not in full
 
@@ -228,7 +236,7 @@ def test_get_report_compact_switch(monkeypatch):
 def test_all_combines_usage_and_server(monkeypatch):
     calls = []
     monkeypatch.setattr(
-        commands, "_get_usage", lambda chat_id, compact=False: calls.append(compact) or _usage_reply(chat_id)
+        claude_usage, "get_usage", lambda chat_id, compact=False: calls.append(compact) or _usage_reply(chat_id)
     )
     monkeypatch.setattr(server_stats, "get_report", lambda compact=False: f"🖥️ server compact={compact}")
 
@@ -248,11 +256,11 @@ def test_all_combines_usage_and_server(monkeypatch):
 def test_all_switch_then_rerender(monkeypatch):
     switched = []
     monkeypatch.setattr(
-        commands,
-        "_switch_claude_account",
+        claude_accounts,
+        "switch_claude_account",
         lambda name: switched.append(name) or f"✅ 已切换到 token `{name}`。\n新启动的任务会使用它",
     )
-    monkeypatch.setattr(commands, "_get_usage", lambda chat_id, compact=False: _usage_reply(chat_id))
+    monkeypatch.setattr(claude_usage, "get_usage", lambda chat_id, compact=False: _usage_reply(chat_id))
     monkeypatch.setattr(server_stats, "get_report", lambda compact=False: "server")
 
     out = asyncio.run(commands.handle_command("all", "switch token2", "ou_user", "oc_chat", _Store()))
@@ -262,8 +270,8 @@ def test_all_switch_then_rerender(monkeypatch):
 
 
 def test_all_switch_failure_shows_under_title(monkeypatch):
-    monkeypatch.setattr(commands, "_switch_claude_account", lambda name: "❌ 切换 token 失败：nope")
-    monkeypatch.setattr(commands, "_get_usage", lambda chat_id, compact=False: _usage_reply(chat_id))
+    monkeypatch.setattr(claude_accounts, "switch_claude_account", lambda name: "❌ 切换 token 失败：nope")
+    monkeypatch.setattr(claude_usage, "get_usage", lambda chat_id, compact=False: _usage_reply(chat_id))
     monkeypatch.setattr(server_stats, "get_report", lambda compact=False: "server")
 
     out = asyncio.run(commands.handle_command("all", "switch tokenX", "ou_user", "oc_chat", _Store()))
@@ -274,8 +282,8 @@ def test_all_switch_failure_shows_under_title(monkeypatch):
 
 def test_all_switch_routes_agy(monkeypatch):
     switched = []
-    monkeypatch.setattr(commands, "_switch_agy_account", lambda name: switched.append(name) or "✅ ok")
-    monkeypatch.setattr(commands, "_switch_claude_account", lambda name: (_ for _ in ()).throw(AssertionError))
+    monkeypatch.setattr(agy_accounts, "switch_agy_account", lambda name: switched.append(name) or "✅ ok")
+    monkeypatch.setattr(claude_accounts, "switch_claude_account", lambda name: (_ for _ in ()).throw(AssertionError))
 
     async def fake_usage(cmd, args, user_id, chat_id, store, bot=None):
         assert cmd == "usage"
@@ -300,7 +308,7 @@ def test_all_switch_routes_agy(monkeypatch):
 
 
 def test_all_without_chat_is_plain_text(monkeypatch):
-    monkeypatch.setattr(commands, "_get_usage", lambda chat_id, compact=False: "usage text")
+    monkeypatch.setattr(claude_usage, "get_usage", lambda chat_id, compact=False: "usage text")
     monkeypatch.setattr(server_stats, "get_report", lambda compact=False: "server text")
     out = asyncio.run(commands.handle_command("all", "", "ou_user", "", _Store()))
     assert out == "usage text\n\nserver text"
@@ -407,7 +415,7 @@ def _model_env(monkeypatch, tmp_path, bots):
     for key in ("MAIN_DEFAULT_MODEL", "RESEARCH_DEFAULT_MODEL", "DEFAULT_MODEL"):
         monkeypatch.delenv(key, raising=False)
     monkeypatch.setattr(commands, "_registered_bots", lambda bot: bots)
-    monkeypatch.setattr(commands, "_get_usage", lambda chat_id, compact=False: _usage_reply(chat_id))
+    monkeypatch.setattr(claude_usage, "get_usage", lambda chat_id, compact=False: _usage_reply(chat_id))
     monkeypatch.setattr(server_stats, "get_report", lambda compact=False: "server")
     return env
 
@@ -678,7 +686,7 @@ def test_all_codex_switch_then_rerender(monkeypatch):
     import codex_account_switcher as cas
 
     switched = []
-    monkeypatch.setattr(commands, "_switch_codex_account", lambda name: switched.append(name) or "✅ ok")
+    monkeypatch.setattr(codex_accounts, "switch_codex_account", lambda name: switched.append(name) or "✅ ok")
     monkeypatch.setattr(cas, "list_accounts_summary", lambda with_usage=False: _codex_rows())
 
     out = asyncio.run(commands.handle_command("all", "switch cactrinh383", "ou_user", "oc_chat", _Store("codex")))

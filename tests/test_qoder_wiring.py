@@ -15,7 +15,8 @@ import session_store as session_store_module
 from agent_alias import AGENT_RUNNER_ALIASES, alias_doc
 from agent_runner import run_agent
 from bot_config import Profile, is_model_compatible_with_runner, normalize_model_for_runner
-from commands import _format_context_line, handle_command
+from command_handlers.context_usage import format_context_line
+from commands import handle_command
 from dispatcher import _format_usage_footer
 from lark_prompts import render_lark_prompt
 from session_store import SessionStore
@@ -302,14 +303,14 @@ def test_footer_and_status_show_estimated_tokens_and_window():
     )
     free = {**usage, "_turn_credits": 0.0, "_turn_free_credits": 1.25}
     assert _format_usage_footer(free, "Qwen3.8-Flash").endswith("· 本轮免费 · 会话累计 69.78 credits")
-    assert _format_context_line(None, "Auto", runner="qoder", current_usage=usage) == "上下文: `138.8k / 200k (69.4%)`"
+    assert format_context_line(None, "Auto", runner="qoder", current_usage=usage) == "上下文: `138.8k / 200k (69.4%)`"
 
 
 def test_footer_falls_back_to_ratio_only_for_old_usage():
     # 升级前落盘的 last_usage 只有占比
     usage = {"_context_ratio": 0.11064, "_turn_credits": 0.0672}
     assert _format_usage_footer(usage, "Auto") == "— 📊 上下文 11.1% · 本轮 0.07 credits"
-    assert _format_context_line(None, "Auto", runner="qoder", current_usage=usage) == "上下文: `11.1%`"
+    assert format_context_line(None, "Auto", runner="qoder", current_usage=usage) == "上下文: `11.1%`"
     # 别的后端照旧
     assert _format_usage_footer({}, "Auto") == ""
 

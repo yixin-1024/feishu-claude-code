@@ -713,14 +713,14 @@ def test_render_matrix_empty():
 
 def test_get_usage_multi_account(monkeypatch):
     """/usage 在保存了多账户时应展示当前账户详尽 + 其他账户简表。"""
-    import commands
+    from command_handlers import claude_usage
 
     fake_probes = {"via": mk("via", u5=0.29, u7=0.10), "reg": mk("reg", u5=0.93, u7=0.21)}
     monkeypatch.setattr(accs, "probe_all", lambda: fake_probes)
     monkeypatch.setattr(accs, "current_account_name", lambda: "via")
     monkeypatch.delenv("ACCOUNT_AUTO_SWITCH", raising=False)
 
-    out = commands._get_usage()
+    out = claude_usage.get_usage()
     # 当前账户标题
     assert "当前 `via`" in out
     # 当前账户还有 5 小时限额：多一行，写剩余（已用 29% → 剩 71%）
@@ -736,11 +736,11 @@ def test_get_usage_multi_account(monkeypatch):
 
 def test_get_usage_falls_back_when_no_accounts(monkeypatch):
     """没保存账户时退回老视图（只有当前 keychain 单账户）。"""
-    import commands
+    from command_handlers import claude_usage
 
     monkeypatch.setattr(accs, "probe_all", dict)
     monkeypatch.setattr(
-        commands,
+        claude_usage,
         "fetch_quota_headers",
         lambda: {
             "ok": True,
@@ -752,7 +752,7 @@ def test_get_usage_falls_back_when_no_accounts(monkeypatch):
             "s7d": "allowed",
         },
     )
-    out = commands._get_usage()
+    out = claude_usage.get_usage()
     assert "Claude 用量" in out
     assert "其他账户" not in out  # 没有多账户段
     assert "剩余 **80%**" in out and "5 小时剩余 **60%**" in out
@@ -760,18 +760,18 @@ def test_get_usage_falls_back_when_no_accounts(monkeypatch):
 
 def test_get_usage_shows_recommend_switch_when_alt_clearly_better(monkeypatch):
     """当前 5h 90% + 候选很空 → "（推荐切换）" 提示。"""
-    import commands
+    from command_handlers import claude_usage
 
     fake_probes = {"cur": mk("cur", u5=0.90, u7=0.60), "alt": mk("alt", u5=0.05, u7=0.05)}
     monkeypatch.setattr(accs, "probe_all", lambda: fake_probes)
     monkeypatch.setattr(accs, "current_account_name", lambda: "cur")
-    out = commands._get_usage()
+    out = claude_usage.get_usage()
     assert "推荐切换" in out
 
 
 def test_get_usage_appends_switch_buttons_when_chat_id(monkeypatch):
     """传 chat_id 时 /usage 返回 dict，底部带每个账户的切换按钮。"""
-    import commands
+    from command_handlers import claude_usage
 
     fake_probes = {"via": mk("via", u5=0.29, u7=0.10), "reg": mk("reg", u5=0.93, u7=0.21)}
     monkeypatch.setattr(accs, "probe_all", lambda: fake_probes)
@@ -779,7 +779,7 @@ def test_get_usage_appends_switch_buttons_when_chat_id(monkeypatch):
     monkeypatch.setattr(
         accs, "list_accounts_summary", lambda: [{"name": "via", "active": True}, {"name": "reg", "active": False}]
     )
-    out = commands._get_usage("oc_test_chat")
+    out = claude_usage.get_usage("oc_test_chat")
     assert isinstance(out, dict)
     # 文本仍是原来的多账户视图
     assert "当前 `via`" in out["text"] and "`reg`" in out["text"]
@@ -794,23 +794,23 @@ def test_get_usage_appends_switch_buttons_when_chat_id(monkeypatch):
 
 def test_get_usage_no_buttons_without_chat_id(monkeypatch):
     """不传 chat_id → 保持纯文本（向后兼容）。"""
-    import commands
+    from command_handlers import claude_usage
 
     monkeypatch.setattr(accs, "probe_all", lambda: {"via": mk("via", u5=0.29, u7=0.10)})
     monkeypatch.setattr(accs, "current_account_name", lambda: "via")
-    out = commands._get_usage()
+    out = claude_usage.get_usage()
     assert isinstance(out, str)
 
 
 def test_get_usage_single_account_only_refresh_button(monkeypatch):
     """保存单个账户时：不用切换，底部只出现刷新按钮，且不出现切换提示。"""
-    import commands
+    from command_handlers import claude_usage
 
     fake_probes = {"via": mk("via", u5=0.29, u7=0.10)}
     monkeypatch.setattr(accs, "probe_all", lambda: fake_probes)
     monkeypatch.setattr(accs, "current_account_name", lambda: "via")
     monkeypatch.setattr(accs, "list_accounts_summary", lambda: [{"name": "via", "active": True}])
-    out = commands._get_usage("oc_test_chat")
+    out = claude_usage.get_usage("oc_test_chat")
     assert isinstance(out, dict)
     assert "点按钮切换" not in out["text"]
     btns = out["buttons"]
@@ -820,11 +820,11 @@ def test_get_usage_single_account_only_refresh_button(monkeypatch):
 
 def test_get_usage_no_accounts_appends_refresh_button_when_chat_id(monkeypatch):
     """没保存账户（退回老路径）且传了 chat_id 时：返回 dict 并附带刷新按钮。"""
-    import commands
+    from command_handlers import claude_usage
 
     monkeypatch.setattr(accs, "probe_all", dict)
     monkeypatch.setattr(
-        commands,
+        claude_usage,
         "fetch_quota_headers",
         lambda: {
             "ok": True,
@@ -836,7 +836,7 @@ def test_get_usage_no_accounts_appends_refresh_button_when_chat_id(monkeypatch):
             "s7d": "allowed",
         },
     )
-    out = commands._get_usage("oc_test_chat")
+    out = claude_usage.get_usage("oc_test_chat")
     assert isinstance(out, dict)
     assert "Claude 用量" in out["text"]
     assert out["buttons"] == [

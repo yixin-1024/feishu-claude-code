@@ -17,6 +17,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import agy_account_switcher as aas
 import commands
+from command_handlers import agy_accounts, claude_accounts
 
 
 def _id_token(email: str) -> str:
@@ -255,9 +256,9 @@ class _Store:
 @pytest.mark.asyncio
 async def test_switch_with_name_switches_agy_account(monkeypatch):
     seen = []
-    monkeypatch.setattr(commands, "_switch_agy_account", lambda name: seen.append(name) or "✅ ok")
+    monkeypatch.setattr(agy_accounts, "switch_agy_account", lambda name: seen.append(name) or "✅ ok")
     monkeypatch.setattr(
-        commands, "_switch_claude_account", lambda _n: pytest.fail("agy runner must not touch Claude creds")
+        claude_accounts, "switch_claude_account", lambda _n: pytest.fail("agy runner must not touch Claude creds")
     )
 
     reply = await commands.handle_command("switch", "alt", "ou", "oc", _Store())
@@ -268,9 +269,9 @@ async def test_switch_with_name_switches_agy_account(monkeypatch):
 @pytest.mark.asyncio
 async def test_switch_save_subcommand_does_not_switch(monkeypatch):
     monkeypatch.setattr(
-        commands, "_switch_agy_account", lambda _n: pytest.fail("`save` is a subcommand, not an account")
+        agy_accounts, "switch_agy_account", lambda _n: pytest.fail("`save` is a subcommand, not an account")
     )
-    monkeypatch.setattr(commands, "_save_agy_account", lambda args: f"saved:{args}")
+    monkeypatch.setattr(agy_accounts, "_save_agy_account", lambda args: f"saved:{args}")
 
     reply = await commands.handle_command("switch", "save alt --force", "ou", "oc", _Store())
 
@@ -280,9 +281,9 @@ async def test_switch_save_subcommand_does_not_switch(monkeypatch):
 @pytest.mark.asyncio
 async def test_switch_without_args_shows_agy_picker(monkeypatch):
     monkeypatch.setattr(
-        commands, "_switch_agy_account", lambda _n: pytest.fail("no-arg /switch must not mutate credentials")
+        agy_accounts, "switch_agy_account", lambda _n: pytest.fail("no-arg /switch must not mutate credentials")
     )
-    monkeypatch.setattr(commands, "_get_agy_switch_picker", lambda chat_id: {"text": "agy-picker", "buttons": []})
+    monkeypatch.setattr(agy_accounts, "_get_agy_switch_picker", lambda chat_id: {"text": "agy-picker", "buttons": []})
 
     reply = await commands.handle_command("switch", "", "ou", "oc", _Store())
 
@@ -291,8 +292,10 @@ async def test_switch_without_args_shows_agy_picker(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_accounts_routes_to_agy_under_agy_runner(monkeypatch):
-    monkeypatch.setattr(commands, "_get_agy_accounts", lambda chat_id: f"agy-accounts:{chat_id}")
-    monkeypatch.setattr(commands, "_get_accounts", lambda: pytest.fail("agy runner must not probe Claude accounts"))
+    monkeypatch.setattr(agy_accounts, "get_agy_accounts", lambda chat_id: f"agy-accounts:{chat_id}")
+    monkeypatch.setattr(
+        claude_accounts, "get_accounts", lambda: pytest.fail("agy runner must not probe Claude accounts")
+    )
 
     reply = await commands.handle_command("accounts", "", "ou", "oc", _Store())
 
@@ -302,9 +305,9 @@ async def test_accounts_routes_to_agy_under_agy_runner(monkeypatch):
 @pytest.mark.asyncio
 async def test_switch_logout_subcommand_routes_to_logout(monkeypatch):
     monkeypatch.setattr(
-        commands, "_switch_agy_account", lambda _n: pytest.fail("`logout` is a subcommand, not an account")
+        agy_accounts, "switch_agy_account", lambda _n: pytest.fail("`logout` is a subcommand, not an account")
     )
-    monkeypatch.setattr(commands, "_logout_agy_account", lambda args: f"logout:{args}")
+    monkeypatch.setattr(agy_accounts, "_logout_agy_account", lambda args: f"logout:{args}")
 
     reply = await commands.handle_command("switch", "logout --force", "ou", "oc", _Store())
 
@@ -312,5 +315,5 @@ async def test_switch_logout_subcommand_routes_to_logout(monkeypatch):
 
 
 def test_remove_subcommand_requires_name(monkeypatch):
-    reply = commands._handle_agy_switch("remove", "oc")
+    reply = agy_accounts.handle_agy_switch("remove", "oc")
     assert "用法" in reply

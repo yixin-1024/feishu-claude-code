@@ -12,8 +12,8 @@ import os
 import pytest
 
 import bot_config
-import commands
 import quota_watcher as qw
+from command_handlers import claude_usage
 
 
 class _Switcher:
@@ -32,7 +32,7 @@ def watcher(tmp_path, monkeypatch):
     monkeypatch.setattr(qw, "_STATE_FILE", str(state_file))
     monkeypatch.delenv("QUOTA_NOTIFY_PAUSED", raising=False)  # 本机 .env 可能已经设了
     cur = {"ok": True, "u5h": 0.10, "r5h": None, "u7d": 0.10, "r7d": None}
-    monkeypatch.setattr(commands, "fetch_quota_headers", lambda: dict(cur))
+    monkeypatch.setattr(claude_usage, "fetch_quota_headers", lambda: dict(cur))
     sent: list[str] = []
     qw.poll_once(sent.append)  # 首轮只落水位、不通报
     assert sent == []

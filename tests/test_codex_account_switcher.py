@@ -23,6 +23,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import codex_account_switcher as cas
 import commands
+from command_handlers import claude_accounts, claude_usage, codex_accounts, codex_quota, context_usage
 
 
 def _b64(d: dict) -> str:
@@ -186,8 +187,8 @@ def test_nothing_leaks_tokens(home, monkeypatch):
     outputs = [
         cas.render_accounts_text(),
         cas.use_account("alice")[1],
-        commands._get_codex_switch_picker("oc_x")["text"],
-        json.dumps(commands._get_codex_accounts("oc_x"), ensure_ascii=False),
+        codex_accounts._get_codex_switch_picker("oc_x")["text"],
+        json.dumps(codex_accounts.get_codex_accounts("oc_x"), ensure_ascii=False),
     ]
     for out in outputs:
         assert "SECRET" not in out, out
@@ -443,12 +444,12 @@ def no_acl_reload(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_switch_mutations_are_admin_only(home, monkeypatch, no_acl_reload):
-    monkeypatch.setattr(commands, "_switch_codex_account", lambda _n: pytest.fail("非管理员不能切"))
-    monkeypatch.setattr(commands, "_save_codex_account", lambda _a: pytest.fail("非管理员不能存"))
+    monkeypatch.setattr(codex_accounts, "switch_codex_account", lambda _n: pytest.fail("非管理员不能切"))
+    monkeypatch.setattr(codex_accounts, "_save_codex_account", lambda _a: pytest.fail("非管理员不能存"))
     bot = _bot()
     for args in ("bob", "save x", "add", "remove bob"):
         reply = await commands.handle_command("switch", args, "ou_random", "oc_chat", bot.store, bot=bot)
-        assert reply == commands._CODEX_ADMIN_ONLY, args
+        assert reply == codex_accounts.CODEX_ADMIN_ONLY, args
     # 看（无参选择卡 / list）不用管理员
     reply = await commands.handle_command("switch", "", "ou_random", "oc_chat", bot.store, bot=bot)
     assert "切换 codex" in reply["text"]
@@ -473,7 +474,7 @@ async def test_switch_routes_for_admin(home, monkeypatch, no_acl_reload):
 
 @pytest.mark.asyncio
 async def test_accounts_routes_to_codex(home, monkeypatch):
-    monkeypatch.setattr(commands, "_get_accounts", lambda: pytest.fail("codex runner 不该查 Claude 账户"))
+    monkeypatch.setattr(claude_accounts, "get_accounts", lambda: pytest.fail("codex runner 不该查 Claude 账户"))
     write_auth(home, make_blob("alice@example.com", "acc-a"))
     cas.save_current_account("alice")
     reply = await commands.handle_command("accounts", "", "ou", "oc_chat", _Store())
@@ -486,8 +487,8 @@ async def test_usage_card_has_codex_switch_buttons(home, monkeypatch):
     for n in ("alice", "bob"):
         write_auth(home, make_blob(f"{n}@example.com", f"acc-{n}"))
         cas.save_current_account(n)
-    monkeypatch.setattr(commands, "_get_codex_rate_limits", dict)
-    monkeypatch.setattr(commands, "_format_context_line", lambda *a, **k: "上下文：1k")
+    monkeypatch.setattr(codex_quota, "get_codex_rate_limits", dict)
+    monkeypatch.setattr(context_usage, "format_context_line", lambda *a, **k: "上下文：1k")
     reply = await commands.handle_command("usage", "", "ou", "oc_chat", _Store())
     actions = [(b["value"]["action"], b["value"].get("name") or b["value"].get("cmd")) for b in reply["buttons"]]
     assert actions == [
@@ -503,10 +504,12 @@ async def test_usage_card_has_codex_switch_buttons(home, monkeypatch):
 async def test_switch_usage_button_under_codex_runner(home, monkeypatch, no_acl_reload):
     import dispatcher
 
-    monkeypatch.setattr(commands, "_switch_claude_account", lambda _n: pytest.fail("codex 不该动 Claude"))
-    monkeypatch.setattr(commands, "_get_usage", lambda *_a, **_k: pytest.fail("codex 不该渲染 Claude /usage"))
+    monkeypatch.setattr(claude_accounts, "switch_claude_account", lambda _n: pytest.fail("codex 不该动 Claude"))
+    monkeypatch.setattr(claude_usage, "get_usage", lambda *_a, **_k: pytest.fail("codex 不该渲染 Claude /usage"))
     switched = []
-    monkeypatch.setattr(commands, "_switch_codex_account", lambda n: switched.append(n) or f"✅ codex 账号已切换：{n}")
+    monkeypatch.setattr(
+        codex_accounts, "switch_codex_account", lambda n: switched.append(n) or f"✅ codex 账号已切换：{n}"
+    )
 
     async def fake_usage(*_a, **_k):
         return {"text": "📊 **Codex 用量**", "buttons": []}

@@ -21,7 +21,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import pytest
 
 import account_switcher as accs
-import commands
+from command_handlers import claude_usage, quota_format
 
 _FABLE_HEADERS = {
     "anthropic-ratelimit-unified-7d_oi-utilization": "0.37",
@@ -158,7 +158,7 @@ def test_network_failure_returns_empty(monkeypatch):
 
 
 def test_usage_card_renders_fable_row():
-    lines = commands._usage_single_account_lines(
+    lines = claude_usage._usage_single_account_lines(
         {
             "u5h": 0.1,
             "u7d": 0.2,
@@ -177,12 +177,12 @@ def test_usage_card_fable_reset_only_when_different():
     r = int(time.time()) + 86400
     base = {"u5h": None, "u7d": 0.2, "r5h": None, "r7d": r, "s5h": "unknown", "s7d": "allowed"}
 
-    same = commands._usage_single_account_lines(
+    same = claude_usage._usage_single_account_lines(
         {**base, "scoped7d": [{"name": "Fable", "u": 0.1, "r": r, "sev": "allowed"}]}
     )
     assert same[-1] == "Fable 剩余 **90%**", "和周额度同一刻重置就别再写一遍"
 
-    later = commands._usage_single_account_lines(
+    later = claude_usage._usage_single_account_lines(
         {**base, "scoped7d": [{"name": "Fable", "u": 1.0, "r": r + 3 * 86400, "sev": "rejected"}]}
     )
     assert later[-1].startswith("Fable 剩余 **0%** · ⛔ 已撞墙 · ") and later[-1].endswith(" 重置")
@@ -197,14 +197,14 @@ def test_other_token_line_always_mentions_fable():
         usable=True,
         scoped7d=[{"name": "Fable", "u": 0.0, "r": None, "sev": "allowed"}],
     )
-    assert commands._usage_other_line(acc) == "`b` ✅ 剩 80% · Fable 剩 100%"
+    assert claude_usage._usage_other_line(acc) == "`b` ✅ 剩 80% · Fable 剩 100%"
     acc.scoped7d[0]["u"] = 0.7
-    assert commands._usage_other_line(acc) == "`b` ✅ 剩 80% · Fable 剩 30%"
+    assert claude_usage._usage_other_line(acc) == "`b` ✅ 剩 80% · Fable 剩 30%"
 
 
 def test_other_token_line_fable_reset_and_block():
     r = int(time.time()) + 86400
-    when = commands._fmt_reset_when
+    when = quota_format.fmt_reset_when
     acc = accs.Account(
         name="b",
         u7d=0.2,
@@ -214,12 +214,12 @@ def test_other_token_line_fable_reset_and_block():
         scoped7d=[{"name": "Fable", "u": 0.4, "r": r, "sev": "allowed"}],
     )
     # 和周额度同一刻重置：不重复写
-    assert commands._usage_other_line(acc) == f"`b` ✅ 剩 80% · {when(r)} 重置 · Fable 剩 60%"
+    assert claude_usage._usage_other_line(acc) == f"`b` ✅ 剩 80% · {when(r)} 重置 · Fable 剩 60%"
     # Fable 单独撞墙、重置时刻不同：⛔ 和它自己的重置时刻跟在 Fable 后面
     acc.scoped7d = [{"name": "Fable", "u": 1.0, "r": r + 2 * 86400, "sev": "rejected"}]
-    assert commands._usage_other_line(acc) == (
+    assert claude_usage._usage_other_line(acc) == (
         f"`b` ✅ 剩 80% · {when(r)} 重置 · Fable 剩 0% · ⛔ 已撞墙 · {when(r + 2 * 86400)} 重置"
     )
     # 没探到 Fable：不写
     acc.scoped7d = [{"name": "Fable", "u": None, "r": None, "sev": "unknown"}]
-    assert commands._usage_other_line(acc) == f"`b` ✅ 剩 80% · {when(r)} 重置"
+    assert claude_usage._usage_other_line(acc) == f"`b` ✅ 剩 80% · {when(r)} 重置"

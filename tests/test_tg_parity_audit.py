@@ -718,11 +718,11 @@ async def test_resume_command_renders_inline_keyboard(bot, cli_session):
 
 
 async def test_usage_command_renders_inline_keyboard(bot, monkeypatch):
-    import commands as _cmds
+    from command_handlers import claude_usage
 
     monkeypatch.setattr(
-        _cmds,
-        "_get_usage",
+        claude_usage,
+        "get_usage",
         lambda chat_id: {
             "text": "📊 用量",
             "buttons": [

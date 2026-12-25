@@ -1182,7 +1182,7 @@ class _CardCallbackHandler(BaseHTTPRequestHandler):
             name = value.get("name", "")
             if name:
                 _submit(_handlers.handle_switch_usage(bot, user_id, chat_id, name, clicked_msg_id))
-            from commands import switch_target_label
+            from command_handlers.claude_accounts import switch_target_label
 
             self._respond(200, {"toast": {"type": "info", "content": f"正在切换到 {switch_target_label(name)}…"}})
         elif action_type == "resume_session":

@@ -15,6 +15,7 @@ import commands
 import group_allowlist
 import server_stats
 from bot_config import _load_profile
+from command_handlers import claude_usage
 from session_store import SessionStore
 
 GROUP = "oc_cclark"
@@ -58,8 +59,8 @@ def env(tmp_path, monkeypatch):
     for key in (f"MAIN_CHAT_MODEL_{GROUP}", f"MAIN_CHAT_EFFORT_{GROUP}"):
         monkeypatch.delenv(key, raising=False)
     monkeypatch.setattr(
-        commands,
-        "_get_usage",
+        claude_usage,
+        "get_usage",
         lambda chat_id, compact=False: {"text": "📊 **Claude 用量**\n\n剩余 **43%**", "buttons": []},
     )
     monkeypatch.setattr(server_stats, "get_report", lambda compact=False: "server")

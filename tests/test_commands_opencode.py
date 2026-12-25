@@ -4,6 +4,7 @@ import pytest
 
 import commands
 import session_store as session_store_module
+from command_handlers import claude_usage
 from commands import handle_command
 from session_store import SessionStore
 
@@ -75,7 +76,7 @@ async def test_status_for_opencode_does_not_probe_claude_quota(opencode_store, m
     def fail_quota():
         raise AssertionError("opencode status must not fetch Claude quota")
 
-    monkeypatch.setattr(commands, "_get_quota_compact", fail_quota)
+    monkeypatch.setattr(claude_usage, "get_quota_compact", fail_quota)
     cur = await opencode_store.get_current_raw("user_1", "oc_hermes")
     cur["session_id"] = "ses_opencode"
     cur["last_usage"] = {"input_tokens": 100, "output_tokens": 50}

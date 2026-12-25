@@ -20,8 +20,8 @@ os.environ.setdefault("FEISHU_APP_SECRET", "test-app-secret")
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import account_switcher as accs
-import commands
 import dispatcher
+from command_handlers import claude_accounts, claude_usage
 
 TOK_A = "sk-ant-oat01-aaaa"
 TOK_B = "sk-ant-oat01-bbbb"
@@ -222,7 +222,7 @@ def test_usage_card_shows_every_token_and_switch_buttons(monkeypatch):
     _pool_ab()
     monkeypatch.setattr(accs, "_probe_one", _fake_probe({TOK_A: (0.03, 0.94), TOK_B: (0.1, 0.2)}))
 
-    out = commands._get_usage("oc_chat")
+    out = claude_usage.get_usage("oc_chat")
 
     text = out["text"]
     assert "当前 `a`" in text and "剩余 **6%**" in text
@@ -244,7 +244,7 @@ def test_usage_card_shows_every_token_and_switch_buttons(monkeypatch):
 def test_usage_card_reports_dead_token(monkeypatch):
     _pool_ab()
     monkeypatch.setattr(accs, "_probe_one", _fake_probe({TOK_A: (0.03, 0.5)}))
-    text = commands._get_usage("oc_chat")["text"]
+    text = claude_usage.get_usage("oc_chat")["text"]
     assert "`b` ⚠️ auth 403" in text
 
 
@@ -266,7 +266,7 @@ def test_usage_card_handles_token_without_5h_window(monkeypatch):
     probe = _fake_probe({TOK_A: (0.03, 0.4), TOK_B: (0.1, 0.2)})
     monkeypatch.setattr(accs, "_probe_one", _drop_5h(_drop_5h(probe, TOK_A), TOK_B))
 
-    text = commands._get_usage("oc_chat")["text"]
+    text = claude_usage.get_usage("oc_chat")["text"]
 
     assert "用量获取失败" not in text
     assert "当前 `a`" in text and "剩余 **60%**" in text
@@ -281,7 +281,7 @@ def test_usage_card_is_one_line_per_quota_and_shows_remaining(monkeypatch):
     probe = _fake_probe({TOK_A: (0.03, 0.42), TOK_B: (0.1, 0.13)})
     monkeypatch.setattr(accs, "_probe_one", _drop_5h(_drop_5h(probe, TOK_A), TOK_B))
 
-    text = commands._get_usage("oc_chat")["text"]
+    text = claude_usage.get_usage("oc_chat")["text"]
 
     for noise in ("7天", "7d", "5h", "score", "状态", "█", "░"):
         assert noise not in text, noise
@@ -303,7 +303,7 @@ def test_emergency_switch_accepts_token_without_5h_window(monkeypatch):
 
 def test_switch_command_and_picker_use_tokens(monkeypatch):
     _pool_ab()
-    picker = commands._get_account_switch_picker("oc_chat")
+    picker = claude_accounts.get_account_switch_picker("oc_chat")
     assert "切换 Claude token" in picker["text"] and "当前 token：`a`" in picker["text"]
     assert [b["value"]["cmd"] for b in picker["buttons"]] == [
         "/switch a",
@@ -312,18 +312,18 @@ def test_switch_command_and_picker_use_tokens(monkeypatch):
         "/switch fable:b",
     ]
 
-    msg = commands._switch_claude_account("b")
+    msg = claude_accounts.switch_claude_account("b")
     assert msg.startswith("✅ 已切换到 token `b`")
     assert os.environ[KEY] == TOK_B
-    assert commands._switch_claude_account("b").startswith("✅ 当前已经是 token `b`")
-    assert commands._switch_claude_account("nope").startswith("❌")
+    assert claude_accounts.switch_claude_account("b").startswith("✅ 当前已经是 token `b`")
+    assert claude_accounts.switch_claude_account("nope").startswith("❌")
 
 
 def test_accounts_matrix_uses_tokens(monkeypatch):
     _pool_ab()
     monkeypatch.setattr(accs, "probe_all", mock.Mock(side_effect=AssertionError("不该探账户池")))
     monkeypatch.setattr(accs, "_probe_one", _fake_probe({TOK_A: (0.03, 0.94), TOK_B: (0.1, 0.2)}))
-    text = commands._get_accounts()
+    text = claude_accounts.get_accounts()
     assert "● **a**" in text and "**b**" in text
 
 

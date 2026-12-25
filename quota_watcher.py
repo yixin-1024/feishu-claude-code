@@ -132,7 +132,7 @@ def poll_once(send_fn: Callable[[str], None], switcher: Any | None = None) -> No
     它内部会探测所有账户、判定是否要切、必要时切换并通报。即使没有发用量告警，
     也会检查（候选明显更优时仍可主动切）。
     """
-    from commands import fetch_quota_headers  # 延迟 import 避免循环
+    from command_handlers.claude_usage import fetch_quota_headers  # 延迟 import 避免循环
 
     data = fetch_quota_headers()
     if not data.get("ok"):

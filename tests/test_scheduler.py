@@ -70,7 +70,7 @@ def test_fire_never_skips_for_quota(monkeypatch, runner):
     async def spawn_fn(bot_, **kw):
         spawn_called.append(kw)
 
-    import commands
+    from command_handlers import claude_usage
 
     def _fetch():
         fetched.append(1)
@@ -84,7 +84,7 @@ def test_fire_never_skips_for_quota(monkeypatch, runner):
             "s7d": "exceeded",
         }
 
-    monkeypatch.setattr(commands, "fetch_quota_headers", _fetch)
+    monkeypatch.setattr(claude_usage, "fetch_quota_headers", _fetch)
 
     asyncio.run(scheduler._make_async_fire(task, bot, spawn_fn)())
 
@@ -273,9 +273,10 @@ def test_fire_passes_model_and_effort_to_spawn(monkeypatch):
         spawn_called.append(kw)
 
     import commands
+    from command_handlers import claude_usage
 
     monkeypatch.setattr(
-        commands,
+        claude_usage,
         "fetch_quota_headers",
         lambda: {
             "ok": True,
@@ -316,10 +317,10 @@ def test_fire_mentions_single_open_id(monkeypatch):
     async def spawn_fn(bot_, **kw):
         pass
 
-    import commands
+    from command_handlers import claude_usage
 
     monkeypatch.setattr(
-        commands,
+        claude_usage,
         "fetch_quota_headers",
         lambda: {
             "ok": True,
@@ -379,10 +380,10 @@ def test_fire_omits_at_tag_when_mention_disabled(monkeypatch):
     async def spawn_fn(bot_, **kw):
         spawn_called.append(kw)
 
-    import commands
+    from command_handlers import claude_usage
 
     monkeypatch.setattr(
-        commands,
+        claude_usage,
         "fetch_quota_headers",
         lambda: {
             "ok": True,

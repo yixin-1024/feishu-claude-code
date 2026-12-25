@@ -10,9 +10,9 @@ def _patch_state(monkeypatch, holder):
 
 
 def _patch_rate_limits(monkeypatch, snapshot):
-    import commands
+    from command_handlers import codex_quota
 
-    monkeypatch.setattr(commands, "_get_codex_rate_limits", lambda: snapshot)
+    monkeypatch.setattr(codex_quota, "get_codex_rate_limits", lambda: snapshot)
 
 
 def test_first_run_is_silent(monkeypatch):
@@ -124,13 +124,13 @@ def test_concurrent_pollers_only_notify_once(monkeypatch, tmp_path):
 
     gate = Barrier(2)
     snapshot = {"primary": {"usedPercent": 3, "windowDurationMins": 10080, "resetsAt": 1_000_000 + 7 * 86400}}
-    import commands
+    from command_handlers import codex_quota
 
     def fetch_together():
         gate.wait(timeout=5)
         return snapshot
 
-    monkeypatch.setattr(commands, "_get_codex_rate_limits", fetch_together)
+    monkeypatch.setattr(codex_quota, "get_codex_rate_limits", fetch_together)
     sent = []
     with ThreadPoolExecutor(max_workers=2) as pool:
         futures = [pool.submit(cqw.poll_once, sent.append) for _ in range(2)]
