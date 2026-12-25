@@ -13,6 +13,8 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+import codex_cli
+import codex_quota
 import codex_quota_watcher
 import codex_runner
 import process_exit
@@ -611,10 +613,10 @@ def test_transport_selection(monkeypatch):
 
 
 def test_resolve_codex_bin_finds_chatgpt_bundle(monkeypatch):
-    monkeypatch.setattr(codex_runner.shutil, "which", lambda _: None)
+    monkeypatch.setattr(codex_cli.shutil, "which", lambda _: None)
     bundled = "/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex"
-    monkeypatch.setattr(codex_runner.os.path, "exists", lambda p: p == bundled)
-    assert codex_runner.resolve_codex_bin() == bundled
+    monkeypatch.setattr(codex_cli.os.path, "exists", lambda p: p == bundled)
+    assert codex_cli.resolve_codex_bin() == bundled
 
 
 def test_sentinel_prefix_is_held_back_while_streaming():
@@ -632,19 +634,21 @@ def test_observe_rate_limits_filters_throttles_and_detects_reset(tmp_path, monke
     monkeypatch.setattr(codex_quota_watcher, "_STATE_DIR", str(tmp_path))
     monkeypatch.setattr(codex_quota_watcher, "_STATE_FILE", str(tmp_path / "state.json"))
     monkeypatch.setattr(codex_quota_watcher, "_STATE_LOCK_FILE", str(tmp_path / "state.lock"))
-    monkeypatch.setattr(codex_quota_watcher, "_PUSHED_FILE", str(tmp_path / "pushed.json"))
-    monkeypatch.setattr(codex_quota_watcher, "_last_observed", 0.0)
+    monkeypatch.setattr(codex_quota, "_PUSHED_FILE", str(tmp_path / "pushed.json"))
+    monkeypatch.setattr(codex_quota, "_last_observed", 0.0)
     sent = []
-    monkeypatch.setattr(codex_quota_watcher, "_send_fn", sent.append)
+    monkeypatch.setattr(codex_quota, "_on_pushed", None)
+    monkeypatch.setattr(codex_quota_watcher.threading.Thread, "start", lambda self: None)  # 只要登记，不要后台轮询
+    codex_quota_watcher.start_watcher_thread(sent.append)
     (tmp_path / "state.json").write_text(json.dumps({"primary": {"used": 97.0, "resets": 1000}}))
 
-    assert codex_quota_watcher.observe_rate_limits({"limitId": "gpt-x-mini", "primary": {"usedPercent": 1}}) is False
+    assert codex_quota.observe_rate_limits({"limitId": "gpt-x-mini", "primary": {"usedPercent": 1}}) is False
     snap = {"limitId": "codex", "primary": {"usedPercent": 3, "windowDurationMins": 10080, "resetsAt": 999999}}
-    assert codex_quota_watcher.observe_rate_limits(snap) is True
+    assert codex_quota.observe_rate_limits(snap) is True
     assert sent and "额度已重置" in sent[0]
-    assert codex_quota_watcher.read_pushed_rate_limits()["primary"]["usedPercent"] == 3
+    assert codex_quota.read_pushed_rate_limits()["primary"]["usedPercent"] == 3
     # 60s 内的下一份推送被节流
-    assert codex_quota_watcher.observe_rate_limits(snap) is False
+    assert codex_quota.observe_rate_limits(snap) is False
 
 
 def test_trace_records_frames_when_enabled(fake, tmp_path, monkeypatch):

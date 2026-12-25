@@ -10,7 +10,7 @@ def _patch_state(monkeypatch, holder):
 
 
 def _patch_rate_limits(monkeypatch, snapshot):
-    from command_handlers import codex_quota
+    import codex_quota
 
     monkeypatch.setattr(codex_quota, "get_codex_rate_limits", lambda: snapshot)
 
@@ -124,7 +124,7 @@ def test_concurrent_pollers_only_notify_once(monkeypatch, tmp_path):
 
     gate = Barrier(2)
     snapshot = {"primary": {"usedPercent": 3, "windowDurationMins": 10080, "resetsAt": 1_000_000 + 7 * 86400}}
-    from command_handlers import codex_quota
+    import codex_quota
 
     def fetch_together():
         gate.wait(timeout=5)

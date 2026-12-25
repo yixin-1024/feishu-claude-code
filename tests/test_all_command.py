@@ -17,6 +17,7 @@ import lark_oapi as lark
 
 import commands
 import feishu_client as fc
+import quota_format
 import server_stats
 from command_handlers import (
     agy_accounts,
@@ -27,7 +28,6 @@ from command_handlers import (
     effort_levels,
     help_page,
     overview,
-    quota_format,
     registry,
     usage_pages,
 )

@@ -4,6 +4,7 @@ import asyncio
 from dataclasses import replace
 from datetime import datetime
 
+import quota_format
 import user_acl
 from command_handlers import (
     agy_accounts,
@@ -12,7 +13,6 @@ from command_handlers import (
     claude_usage,
     codex_accounts,
     default_settings,
-    quota_format,
     usage_pages,
 )
 from command_handlers.registry import CommandContext, LockFree, Reply, command

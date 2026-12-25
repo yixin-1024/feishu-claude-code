@@ -43,6 +43,7 @@ from bot_config import (
 from claude_config_file import update_config
 from passthrough import is_builtin_passthrough as _is_builtin_passthrough
 from proc_children import has_children as _has_children
+from runner_errors import is_fatal_error_text, is_session_missing_error_text
 
 CLAUDE_PROJECTS_DIR = os.path.expanduser("~/.claude/projects")
 CLAUDE_CONFIG_PATH = os.path.expanduser("~/.claude.json")
@@ -1139,8 +1140,6 @@ async def run_claude(  # noqa: C901
                                 # 干净可 --resume——标记出来让 dispatcher 自动续跑。
                                 # 判定与 print 后端共用同一张 fatal 黑名单（用量墙 /
                                 # 认证 / 4xx 才不续跑），避免两个后端行为分叉。
-                                from claude_runner import is_fatal_error_text
-
                                 exc.cc_retryable_resume = not is_fatal_error_text(f"{api_err}\n{err_text}", status_code)
                                 # 崩在配额墙 / API 错误上的 session JSONL 是完整、干净、
                                 # 可 --resume 的（不像 watchdog hung 那样服务端 conversation
@@ -1310,8 +1309,6 @@ async def run_claude(  # noqa: C901
     # "No conversation found with session ID: …" 然后 rc=1 退出）。tail_buffer 非空，
     # 所以撞不上下面"failed without stderr"那条；不单独认出来的话，用户只会收到一坨
     # ANSI 乱码的 exited with code 1，而且该话题从此每条消息都挂。永久错误，只能开新会话。
-    from claude_runner import is_session_missing_error_text
-
     session_gone = is_session_missing_error_text(stderr_text)
     if session_id and (
         watchdog_hung_on_resume

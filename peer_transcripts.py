@@ -29,6 +29,8 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta, timezone
 
+from bot_config import claude_context_dir
+
 PEER_DIR = os.path.expanduser("~/.feishu-claude/peer-transcripts")
 SUPPORTED_RUNNERS = ("claude", "codex", "pi")
 # 整理稿留多久（按文件 mtime）；源文件还在，过期删了下次用到会重新生成
@@ -651,8 +653,6 @@ def collect(
         claude_home = ""
         if profile is not None and any((e.get("runner") or "").lower() == "claude" for e in entries):
             try:
-                from agent_runner import claude_context_dir
-
                 claude_home = claude_context_dir(profile)
             except Exception:
                 claude_home = ""

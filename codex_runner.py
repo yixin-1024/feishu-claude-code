@@ -16,32 +16,20 @@ import asyncio
 import functools
 import json
 import os
-import shutil
 import signal
 import sys
 import time
 from collections.abc import Callable
 from typing import Any
 
+import codex_app_server
+import codex_quota
 import process_exit
 from auto_continue import CONTINUE_NUDGE, CONTINUE_SYSTEM_HINT, DONE_SENTINEL
+from codex_cli import clean_stderr, resolve_codex_bin
 from workspace_isolation import codex_hook_flags, codex_process_env
 
 IDLE_TIMEOUT = 3600
-
-# codex `exec` 往 stderr 打的一批「无害噪音」——它们永远会出现、跟成败无关，绝不能被当成
-# 报错冒充真因（真因如「用量耗尽」是走 stdout 的 JSON error 事件报的，见 _consume_exec_event）：
-#   - "Reading additional input from stdin..." —— exec 模式的固定横幅；
-#   - "codex_models_manager::" —— models 缓存过期告警，codex 会自动重拉自愈；
-#   - "Shell cwd was reset to ..." —— 沙箱 cwd 复位提示。
-_BENIGN_STDERR_PATTERNS = ("Reading additional input from stdin", "codex_models_manager::", "Shell cwd was reset to")
-
-
-def _clean_stderr(text: str) -> str:
-    """剥掉已知无害的 stderr 噪音行，避免它冒充成真正的错误被抛给用户。"""
-    lines = [ln for ln in (text or "").splitlines() if ln.strip() and not any(p in ln for p in _BENIGN_STDERR_PATTERNS)]
-    return "\n".join(lines).strip()
-
 
 # ── 自动续跑（codex 后端"做到一半就停"的治本） ──────────────────────
 # codex `exec` 一次只跑一轮 agentic pass 就返回：它做完一段有界的活、吐一句
@@ -123,25 +111,6 @@ def _continue_budget_sec() -> float:
         return max(0.0, float(os.getenv("CODEX_CONTINUE_BUDGET_SEC", "2700")))
     except ValueError:
         return 2700.0
-
-
-# Codex 桌面 App 并进 ChatGPT.app 之后，CLI 搬到了 codex-cli/bin 下（0.164 实测）；旧路径留着兼容。
-_APP_BUNDLE_BINS = (
-    "/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex",
-    "/Applications/Codex.app/Contents/Resources/codex",
-)
-
-
-def resolve_codex_bin(configured: str | None = None) -> str:
-    if configured:
-        return configured
-    found = shutil.which("codex")
-    if found:
-        return found
-    for app_path in _APP_BUNDLE_BINS:
-        if os.path.exists(app_path):
-            return app_path
-    return "codex"
 
 
 _TRANSPORTS = ("app-server", "exec")
@@ -588,7 +557,7 @@ async def _run_codex_once(  # noqa: C901
             await proc.wait()
 
     stderr_raw = await stderr_task
-    stderr_text = _clean_stderr(stderr_raw.decode("utf-8", errors="replace")) if isinstance(stderr_raw, bytes) else ""
+    stderr_text = clean_stderr(stderr_raw.decode("utf-8", errors="replace")) if isinstance(stderr_raw, bytes) else ""
     final_text = _compose_agent_text(messages, current_agent_text)
     if sentinel and sentinel in final_text:
         saw_sentinel = True
@@ -773,9 +742,7 @@ async def run_codex(
 
 def _on_rate_limits_pushed(snapshot: dict) -> None:
     try:
-        from codex_quota_watcher import observe_rate_limits
-
-        observe_rate_limits(snapshot)
+        codex_quota.observe_rate_limits(snapshot)
     except Exception as e:
         print(f"[codex_runner] 额度推送处理失败: {e}", file=sys.stderr, flush=True)
 
@@ -810,8 +777,6 @@ async def _run_codex_app_server(
       不再拉新进程 resume；关掉时就是纯 turn 语义——turn/completed=completed 即完成，
       interrupted / failed 抛 IncompleteTaskError（保留 session，发「继续」可接着做）。
     """
-    import codex_app_server
-
     effort = _reasoning_effort(extra_env, reasoning_effort)
     sandbox, approval = _sandbox_and_approval(sandbox_mode, approval_policy, dangerous_bypass_level)
     iso_top, iso_cfg = codex_hook_flags(extra_env)  # 独立空间的拦截钩子
@@ -863,7 +828,6 @@ async def _spawn_app_server(cmd: list[str], cwd: str | None, env: dict | None = 
     """起 codex app-server：默认经托管壳（热重启时不停，见 run_host.py），壳起不来就直接起。
 
     env：None = 继承本进程 env（独立空间会传带隔离变量的一份，见 codex_process_env）。"""
-    import codex_app_server
     import run_host
 
     if run_host.enabled("codex"):

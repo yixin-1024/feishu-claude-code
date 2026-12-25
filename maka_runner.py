@@ -46,7 +46,8 @@ import sys
 from collections.abc import Callable
 
 from bot_config import PERMISSION_MODE, resolve_claude_wall_clock_limit
-from claude_runner import _fire_callback, is_fatal_error_text
+from claude_runner import _fire_callback
+from runner_errors import is_fatal_error_text
 
 # maka 无流式输出，"多久没输出"没有意义：这里的超时是整轮 wall-clock 上限。
 # 实际生效值 = min(profile 的 idle_timeout_sec, 全局 CLAUDE_WALL_CLOCK_LIMIT_SEC)。

@@ -49,7 +49,7 @@ from dotenv import dotenv_values, load_dotenv
 
 import group_allowlist
 import user_acl
-from command_handlers.model_aliases import MODEL_ALIASES, resolve_model_alias
+from model_aliases import MODEL_ALIASES, live_models, resolve_model_alias
 
 # override=True：让 .env 文件成为唯一事实源。
 # 必须 override —— /restart 是以"当前运行进程"为父进程跑 `open .app` 拉起新实例，
@@ -281,12 +281,7 @@ def is_model_compatible_with_runner(model: str, runner: str) -> bool:
     if runner == "qoder":
         # qoder: CLI 实时表里有的才算（大小写不敏感）——下架的名字 CLI 不报错、悄悄退回
         # auto，会话里存着的旧名字在这里被判掉、回落默认模型。还没拉到表时退回静态规则。
-        try:
-            from qoder_runner import known_qoder_models
-
-            known = known_qoder_models()
-        except Exception:
-            known = ()
+        known = live_models("qoder")
         if known:
             return low in {m.lower() for m in known}
         return low in QODER_TIER_MODELS or low.startswith(QODER_MODEL_PREFIXES)
@@ -1360,6 +1355,17 @@ def load_claude_extra_env(profile: "Profile") -> dict[str, str]:
         parsed = {}
     _CLAUDE_ENV_CACHE[path] = (mtime, parsed)
     return parsed
+
+
+def claude_context_dir(profile: Profile) -> str:
+    """这个 profile 该读的 Claude 配置目录；空串 = 默认 ~/.claude。"""
+    home = (os.getenv(_profile_env_prefix(profile.name) + "CLAUDE_CONTEXT_DIR") or "").strip()
+    if not home:
+        try:
+            home = (load_claude_extra_env(profile).get("CLAUDE_CONFIG_DIR") or "").strip()
+        except Exception:
+            home = ""
+    return os.path.expanduser(home) if home else ""
 
 
 # ── cc-lark 运行时 MCP 能力闸门（支持 per-profile 覆盖）──────────

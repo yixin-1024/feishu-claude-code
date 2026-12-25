@@ -26,6 +26,8 @@ import time
 from collections.abc import Callable
 from typing import Any
 
+import claude_quota
+
 # 默认阈值（utilization 比例，0..1）。跨过即发。
 THRESHOLDS: tuple[float, ...] = (0.25, 0.50, 0.75, 0.95)
 
@@ -132,9 +134,7 @@ def poll_once(send_fn: Callable[[str], None], switcher: Any | None = None) -> No
     它内部会探测所有账户、判定是否要切、必要时切换并通报。即使没有发用量告警，
     也会检查（候选明显更优时仍可主动切）。
     """
-    from command_handlers.claude_usage import fetch_quota_headers  # 延迟 import 避免循环
-
-    data = fetch_quota_headers()
+    data = claude_quota.fetch_quota_headers()
     if not data.get("ok"):
         # 当前账户 poll 失败本身就是「当前账户可能不健康」的强信号——不能因此
         # 跳过切换判定，否则当前账户限流/挂掉时永远轮不到 maybe_switch()（循环依赖）。

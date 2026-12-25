@@ -70,7 +70,7 @@ def test_fire_never_skips_for_quota(monkeypatch, runner):
     async def spawn_fn(bot_, **kw):
         spawn_called.append(kw)
 
-    from command_handlers import claude_usage
+    import claude_quota
 
     def _fetch():
         fetched.append(1)
@@ -84,7 +84,7 @@ def test_fire_never_skips_for_quota(monkeypatch, runner):
             "s7d": "exceeded",
         }
 
-    monkeypatch.setattr(claude_usage, "fetch_quota_headers", _fetch)
+    monkeypatch.setattr(claude_quota, "fetch_quota_headers", _fetch)
 
     asyncio.run(scheduler._make_async_fire(task, bot, spawn_fn)())
 
@@ -241,7 +241,7 @@ def test_from_dict_defaults_model_and_effort_to_empty():
 
 def test_from_dict_resolves_model_alias_and_effort():
     task = scheduler.ScheduledTask.from_dict(_raw_task(model="opus", effort="HIGH"), base_dir=".")
-    from command_handlers.model_aliases import MODEL_ALIASES
+    from model_aliases import MODEL_ALIASES
 
     assert task.model == MODEL_ALIASES["opus"]
     assert task.effort == "high"
@@ -272,10 +272,11 @@ def test_fire_passes_model_and_effort_to_spawn(monkeypatch):
     async def spawn_fn(bot_, **kw):
         spawn_called.append(kw)
 
-    from command_handlers import claude_usage, model_aliases
+    import claude_quota
+    import model_aliases
 
     monkeypatch.setattr(
-        claude_usage,
+        claude_quota,
         "fetch_quota_headers",
         lambda: {
             "ok": True,
@@ -316,10 +317,10 @@ def test_fire_mentions_single_open_id(monkeypatch):
     async def spawn_fn(bot_, **kw):
         pass
 
-    from command_handlers import claude_usage
+    import claude_quota
 
     monkeypatch.setattr(
-        claude_usage,
+        claude_quota,
         "fetch_quota_headers",
         lambda: {
             "ok": True,
@@ -379,10 +380,10 @@ def test_fire_omits_at_tag_when_mention_disabled(monkeypatch):
     async def spawn_fn(bot_, **kw):
         spawn_called.append(kw)
 
-    from command_handlers import claude_usage
+    import claude_quota
 
     monkeypatch.setattr(
-        claude_usage,
+        claude_quota,
         "fetch_quota_headers",
         lambda: {
             "ok": True,

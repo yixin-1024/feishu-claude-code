@@ -7,8 +7,8 @@ import subprocess
 import tempfile
 from datetime import datetime
 
+import quota_format
 from agy_runner import resolve_agy_bin
-from command_handlers import quota_format
 
 # agy 的 /usage 在 print 模式下可用（slash command 默认展开，要禁才用
 # --disable-slash-commands），输出是每行 tab 分隔的四段：

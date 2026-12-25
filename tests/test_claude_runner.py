@@ -14,7 +14,8 @@ os.environ["CLAUDE_RUNNER"] = "print"
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from claude_runner import ClaudeConfigError, is_fatal_error_text, run_claude
+from claude_runner import ClaudeConfigError, run_claude
+from runner_errors import is_fatal_error_text
 
 
 class FakeStdin:

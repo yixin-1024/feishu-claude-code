@@ -9,11 +9,12 @@ from types import SimpleNamespace
 
 import pytest
 
+import model_aliases
 import session_store as session_store_module
 from bot_config import CODEX_EFFORT_LEVELS
-from command_handlers import model_aliases, model_catalog, model_panel
-from command_handlers.model_aliases import resolve_model_alias
+from command_handlers import model_catalog, model_panel
 from commands import handle_command
+from model_aliases import resolve_model_alias
 from session_store import SessionStore
 
 

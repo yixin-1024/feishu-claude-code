@@ -22,8 +22,9 @@ os.environ.setdefault("FEISHU_APP_SECRET", "test-app-secret")
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import codex_account_switcher as cas
+import codex_quota
 import commands
-from command_handlers import claude_accounts, claude_usage, codex_accounts, codex_quota, context_usage
+from command_handlers import claude_accounts, claude_usage, codex_accounts, context_usage
 
 
 def _b64(d: dict) -> str:

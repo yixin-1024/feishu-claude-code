@@ -3,8 +3,9 @@
 import os
 
 import group_allowlist
+import model_aliases
 from bot_config import CLAUDE_EFFORT_LEVELS, load_claude_extra_env
-from command_handlers import card_buttons, effort_levels, model_aliases
+from command_handlers import card_buttons, effort_levels
 
 # /all 卡片上「全局默认模型」那排按钮：`/all model <别名>`（用户 2026-11-15 要的）。
 # 改的是本进程里**所有 Claude bot** 的 profile 默认模型：实时生效 + 写进 .env（重启后仍在）。

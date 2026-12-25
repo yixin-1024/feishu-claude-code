@@ -10,7 +10,8 @@
 import pytest
 
 import commands
-from command_handlers import help_page, model_aliases, model_catalog, registry
+import model_aliases
+from command_handlers import help_page, model_catalog, registry
 from command_handlers.quick_switch import (
     MODEL_SHORTCUT_TARGETS,
     MODEL_SHORTCUTS,
@@ -267,7 +268,7 @@ async def test_model_command_accepts_unprefixed_agy_names(tmp_path, name, model)
 
 
 async def test_unprefixed_name_resolves_per_runner(tmp_path):
-    from command_handlers.model_aliases import resolve_model_alias
+    from model_aliases import resolve_model_alias
 
     # 同一个名字，在不同后端落到各自的模型
     assert resolve_model_alias("neon", "pi") == "google/gemini-4-neon"

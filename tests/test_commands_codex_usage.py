@@ -1,4 +1,5 @@
-from command_handlers import codex_quota, quota_format
+import codex_quota
+import quota_format
 
 
 def test_format_codex_rate_line_uses_live_dynamic_window(monkeypatch):

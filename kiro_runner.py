@@ -51,7 +51,8 @@ from collections.abc import Callable
 
 from bot_config import resolve_claude_wall_clock_limit
 from claude_context import build_claude_context_brief, link_claude_skills
-from claude_runner import _fire_callback, _has_children, cc_lark_mcp_config, is_fatal_error_text
+from claude_runner import _fire_callback, _has_children, cc_lark_mcp_config
+from runner_errors import is_fatal_error_text
 
 IDLE_TIMEOUT = 600  # 无输出且无子进程 → 视为挂死
 STUCK_CHILD_TIMEOUT = int(os.getenv("STUCK_CHILD_TIMEOUT_SEC", "3600"))

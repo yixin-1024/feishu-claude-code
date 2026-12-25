@@ -21,7 +21,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import pytest
 
 import account_switcher as accs
-from command_handlers import claude_usage, quota_format
+import quota_format
+from command_handlers import claude_usage
 
 _FABLE_HEADERS = {
     "anthropic-ratelimit-unified-7d_oi-utilization": "0.37",

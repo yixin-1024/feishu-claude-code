@@ -74,8 +74,9 @@ from auto_continue import (
     split_sentinel,
 )
 from bot_config import PERMISSION_MODE, resolve_claude_wall_clock_limit
-from claude_runner import _fire_callback, _has_children, is_fatal_error_text
-from command_handlers.model_aliases import MODEL_ALIASES
+from claude_runner import _fire_callback, _has_children
+from model_aliases import MODEL_ALIASES
+from runner_errors import is_fatal_error_text
 
 IDLE_TIMEOUT = 300  # 无输出且无子进程 → 视为挂死
 STUCK_CHILD_TIMEOUT = int(

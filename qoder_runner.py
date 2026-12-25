@@ -56,7 +56,9 @@ from datetime import datetime
 
 from bot_config import PERMISSION_MODE, resolve_claude_wall_clock_limit
 from claude_context import build_claude_context_brief, link_claude_skills
-from claude_runner import _extract_text_content, _fire_callback, _has_children, cc_lark_mcp_config, is_fatal_error_text
+from claude_runner import _extract_text_content, _fire_callback, _has_children, cc_lark_mcp_config
+from model_aliases import register_live_models
+from runner_errors import is_fatal_error_text
 
 IDLE_TIMEOUT = 300  # 无输出且无子进程 → 视为挂死
 STUCK_CHILD_TIMEOUT = int(
@@ -260,6 +262,9 @@ def _expire_models() -> None:
 def known_qoder_models() -> tuple[str, ...]:
     """最近一次拉到的模型表，不触发拉取；空表 = 还不知道（判兼容时退回静态规则）。"""
     return _last_models if _models_enabled() else ()
+
+
+register_live_models("qoder", known_qoder_models)
 
 
 def canonical_qoder_model(name: str, available) -> str | None:

@@ -57,6 +57,8 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import datetime
 
+from codex_cli import resolve_codex_bin
+
 _SCHEMA_VERSION = 1
 _VALID_NAME_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 _AUTH_CLAIMS = "https://api.openai.com/auth"
@@ -751,12 +753,7 @@ _LOGINS_LOCK = threading.Lock()
 
 
 def _codex_bin() -> str:
-    try:
-        from codex_runner import resolve_codex_bin
-
-        return resolve_codex_bin(os.getenv("CODEX_BIN", "").strip() or None)
-    except Exception:
-        return shutil.which("codex") or "codex"
+    return resolve_codex_bin(os.getenv("CODEX_BIN", "").strip() or None)
 
 
 def _cleanup_stale_login_dirs() -> None:

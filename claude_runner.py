@@ -36,6 +36,8 @@ from bot_config import (
     resolve_claude_wall_clock_limit,
 )
 from proc_children import has_children as _has_children
+from runner_errors import RATE_LIMIT_PATTERNS, is_config_json_error, is_fatal_error_text, is_session_missing_error_text
+from runner_errors import is_safeguards_error_text as is_safeguards_error_text  # dispatcher 还从这里 import
 
 # ── 后端选择 ──────────────────────────────────────────────────
 # 默认走 PTY 后端；线上要回退到 -p 时设置 CLAUDE_RUNNER=print
@@ -69,45 +71,6 @@ def _extract_text_content(value) -> str:
     return ""
 
 
-# 用量墙 / 限流：重试无益，得等配额恢复。
-_RATE_LIMIT_PATTERNS = (
-    "rate_limit",
-    "rate limit",
-    "usage limit",
-    "session limit",
-    "quota exceeded",
-    "resource_exhausted",
-    "resource has been exhausted",
-    "429 too many requests",
-    "error 429",
-)
-
-# 模型侧 safeguards 拦截（"Fable 5's safeguards flagged this message ...
-# change your model"）：同一模型重试 / 续跑必然再被拦，不属于瞬时抖动。
-# dispatcher 对它有专项处理：不重试，自动降级模型后 resume 续跑。
-_SAFEGUARDS_ERR_PATTERNS = ("safeguards flagged",)
-
-
-def is_safeguards_error_text(blob: str) -> bool:
-    """错误文本是否为模型 safeguards 拦截（换模型才有救，重试无益）。"""
-    low = (blob or "").lower()
-    return any(p in low for p in _SAFEGUARDS_ERR_PATTERNS)
-
-
-# --resume 的 session 已经不在本机：Claude Code 默认 cleanupPeriodDays=30 会删
-# ~/.claude/projects/*/<sid>.jsonl，而 thread→session 绑定永不过期，老话题一回消息
-# 就拿几十天前的 sid 去 resume。CLI 返回 subtype=error_during_execution +
-# duration_ms=0 + errors=["No conversation found with session ID: …"]（退出码 0，
-# result 为空），光看 subtype 完全看不出真因。重试同一个 sid 必然再挂，只能换新 session。
-_SESSION_MISSING_ERR_PATTERNS = ("no conversation found with session id",)
-
-
-def is_session_missing_error_text(blob: str) -> bool:
-    """错误文本是否为「resume 的 session 已不存在」（换新 session 才有救）。"""
-    low = (blob or "").lower()
-    return any(p in low for p in _SESSION_MISSING_ERR_PATTERNS)
-
-
 class ClaudeConfigError(RuntimeError):
     """CLI 启动失败时仍可能给出一个新 session_id，不能用它替换原话题的会话。"""
 
@@ -116,47 +79,6 @@ class ClaudeConfigError(RuntimeError):
 
     def __init__(self):
         super().__init__("Claude Code 无法解析本机配置文件的 JSON，本轮未能启动。请在配置修复后重发原消息。")
-
-
-def _is_config_json_error(blob: str) -> bool:
-    low = blob.lower()
-    return (
-        "configuration error in" in low
-        and ".claude.json" in low
-        and ("json parse error" in low or "unable to parse json" in low)
-    )
-
-
-# 重试无益的错误：认证 / 余额 / 请求本身不合法 / CLI 参数错。命中这些才不自动续跑；
-# 其余一律按「上游瞬时抖动」处理（流中断、5xx、overloaded、连接被掐、CLI 自己炸…），
-# 因为崩溃前的 session JSONL 是干净可 --resume 的，续跑基本能恢复。
-# ⚠️ 这里是「黑名单」而不是「白名单」：上游错误文案变来变去（"Response stalled
-# mid-stream" / "Connection closed mid-response" / …），白名单漏一个就等于中断不续跑。
-_FATAL_ERR_PATTERNS = (_RATE_LIMIT_PATTERNS + _SAFEGUARDS_ERR_PATTERNS + _SESSION_MISSING_ERR_PATTERNS) + (
-    "invalid api key",
-    "invalid_api_key",
-    "authentication_error",
-    "authentication failed",
-    "permission_error",
-    "credit balance",
-    "prompt is too long",
-    "context_length",
-    "invalid_request_error",
-    "unknown option",
-    "unknown argument",
-)
-
-
-def is_fatal_error_text(blob: str, status=None) -> bool:
-    """错误文本 / HTTP 状态码是否属于「重试无益」（不该自动续跑）。
-
-    4xx（除 408/409/425/429 这类可重试的）视为请求侧问题；429 与文案里的用量墙
-    信号同样算 fatal。其余（5xx、无状态码的流中断、连接错误）都算瞬时抖动。
-    """
-    low = (blob or "").lower()
-    if isinstance(status, int) and 400 <= status < 500 and status not in (408, 409, 425):
-        return True
-    return _is_config_json_error(low) or any(p in low for p in _FATAL_ERR_PATTERNS)
 
 
 def _extract_errors_text(data: dict) -> str:
@@ -200,7 +122,7 @@ def _classify_result_error(data: dict, text: str):
     errors_text = _extract_errors_text(data)
     detail = (text or "").strip() or errors_text or subtype or "unknown error"
     blob = f"{text}\n{errors_text}\n{subtype}"
-    if status == 429 or any(p in blob.lower() for p in _RATE_LIMIT_PATTERNS):
+    if status == 429 or any(p in blob.lower() for p in RATE_LIMIT_PATTERNS):
         return (f"Claude Max 用量已达上限：{detail}", False)
     transient = not is_fatal_error_text(blob, status)
     # 流被掐断时 subtype 仍可能是 'success'——别把这个词打到错误卡上误导用户
@@ -1189,7 +1111,7 @@ async def _run_claude_print(  # noqa: C901
                     if err is not None:
                         # 只查 CLI 的报错字段，避免把模型讨论过的报错当成启动失败。
                         errors_text = _extract_errors_text(data)
-                        if _is_config_json_error(f"{final_text}\n{errors_text}"):
+                        if is_config_json_error(f"{final_text}\n{errors_text}"):
                             raise ClaudeConfigError()
                         msg, transient = err
                         exc = RuntimeError(msg)
@@ -1259,7 +1181,7 @@ async def _run_claude_print(  # noqa: C901
         if run_input is not None and run_input.stopped:
             nonlocal stopped_by_user
             stopped_by_user = True
-        elif proc.returncode and _is_config_json_error(stderr_text):
+        elif proc.returncode and is_config_json_error(stderr_text):
             raise ClaudeConfigError()
         return full_text.strip(), new_session_id, proc.returncode, stderr_text
 

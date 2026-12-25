@@ -736,11 +736,12 @@ def test_get_usage_multi_account(monkeypatch):
 
 def test_get_usage_falls_back_when_no_accounts(monkeypatch):
     """没保存账户时退回老视图（只有当前 keychain 单账户）。"""
+    import claude_quota
     from command_handlers import claude_usage
 
     monkeypatch.setattr(accs, "probe_all", dict)
     monkeypatch.setattr(
-        claude_usage,
+        claude_quota,
         "fetch_quota_headers",
         lambda: {
             "ok": True,
@@ -820,11 +821,12 @@ def test_get_usage_single_account_only_refresh_button(monkeypatch):
 
 def test_get_usage_no_accounts_appends_refresh_button_when_chat_id(monkeypatch):
     """没保存账户（退回老路径）且传了 chat_id 时：返回 dict 并附带刷新按钮。"""
+    import claude_quota
     from command_handlers import claude_usage
 
     monkeypatch.setattr(accs, "probe_all", dict)
     monkeypatch.setattr(
-        claude_usage,
+        claude_quota,
         "fetch_quota_headers",
         lambda: {
             "ok": True,

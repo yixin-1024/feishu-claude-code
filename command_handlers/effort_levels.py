@@ -2,9 +2,10 @@
 
 import os
 
+import model_aliases
 from agy_runner import AGY_EFFORT_LEVELS
 from bot_config import CLAUDE_EFFORT_LEVELS, CODEX_EFFORT_LEVELS, load_claude_extra_env
-from command_handlers import card_buttons, model_aliases, model_catalog
+from command_handlers import card_buttons, model_catalog
 from command_handlers.registry import CommandContext, LockFree, Reply, command
 from grok_runner import GROK_EFFORT_LEVELS
 from kiro_runner import KIRO_EFFORT_LEVELS

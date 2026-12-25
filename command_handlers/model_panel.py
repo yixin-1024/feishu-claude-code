@@ -2,7 +2,8 @@
 
 import asyncio
 
-from command_handlers import agy_quota, card_buttons, model_aliases, model_catalog
+import model_aliases
+from command_handlers import agy_quota, card_buttons, model_catalog
 from command_handlers.registry import CommandContext, LockFree, Reply, command
 from pi_runner import model_buttons as pi_model_buttons
 

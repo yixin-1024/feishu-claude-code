@@ -5,17 +5,18 @@ import json
 import os
 import select
 import subprocess
+import threading
 import time
+from collections.abc import Callable
 
-from command_handlers import quota_format
+import quota_format
+from codex_cli import resolve_codex_bin
 
 
 def _fetch_codex_rate_limits(timeout: float = 8.0) -> dict:
     """通过 Codex app-server 读取当前账户的实时额度快照。"""
     proc = None
     try:
-        from codex_runner import resolve_codex_bin
-
         proc = subprocess.Popen(
             [resolve_codex_bin(os.getenv("CODEX_BIN", "").strip() or None), "app-server"],
             stdin=subprocess.PIPE,
@@ -111,6 +112,80 @@ def _read_latest_codex_rate_limits() -> dict:
     return {}
 
 
+# ── 运行中推送（codex app-server 的 account/rateLimits/updated）──────────────
+# 每次模型响应后 app-server 都会推一份额度快照。落一份到磁盘给 /usage、/status 当
+# 「最近上报」（比翻 session 文件新），再交给登记的回调（codex_quota_watcher 用它当场
+# 查重置）。推送很密，按 _OBSERVE_MIN_INTERVAL 节流。
+_PUSHED_FILE = os.path.expanduser("~/.feishu-claude/codex_rate_limits_pushed.json")
+_OBSERVE_MIN_INTERVAL = 60.0
+_on_pushed: Callable[[dict], None] | None = None
+_observe_lock = threading.Lock()
+_last_observed = 0.0
+
+
+def on_pushed(callback: Callable[[dict], None]) -> None:
+    """登记「收到一份新快照」的回调（只留最后一个）。"""
+    global _on_pushed
+    _on_pushed = callback
+
+
+def observe_rate_limits(snapshot: dict) -> bool:
+    """处理一份推送来的额度快照。返回 True = 这次真的处理了（没被过滤 / 节流）。"""
+    global _last_observed
+    if not isinstance(snapshot, dict):
+        return False
+    # 模型专属的额度（limitId 不是 codex）不进主窗口——和 t3code 的口径一致
+    limit_id = snapshot.get("limitId")
+    if limit_id and limit_id != "codex":
+        return False
+    windows = {k: snapshot.get(k) for k in ("primary", "secondary") if isinstance(snapshot.get(k), dict)}
+    if not windows:
+        return False
+    with _observe_lock:
+        now = time.monotonic()
+        if _last_observed and now - _last_observed < _OBSERVE_MIN_INTERVAL:
+            return False
+        _last_observed = now
+    record = {
+        **{
+            k: {
+                "usedPercent": w.get("usedPercent"),
+                "windowDurationMins": w.get("windowDurationMins"),
+                "resetsAt": w.get("resetsAt"),
+            }
+            for k, w in windows.items()
+        },
+        "_source": "pushed",
+        "_at": time.time(),
+    }
+    try:
+        os.makedirs(os.path.dirname(_PUSHED_FILE), exist_ok=True)
+        tmp = _PUSHED_FILE + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(record, f)
+        os.replace(tmp, _PUSHED_FILE)
+    except Exception as e:
+        print(f"[codex_quota] 写推送快照失败: {e}", flush=True)
+    if _on_pushed is not None:
+        _on_pushed(record)
+    return True
+
+
+def read_pushed_rate_limits(max_age_sec: float = 6 * 3600) -> dict:
+    """最近一次运行中推送的额度快照（太旧就不要）。"""
+    try:
+        with open(_PUSHED_FILE, encoding="utf-8") as f:
+            data = json.load(f)
+    except Exception:
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    at = float(data.get("_at") or 0)
+    if not at or time.time() - at > max_age_sec:
+        return {}
+    return data
+
+
 def codex_window_label(minutes) -> str:
     """把窗口时长（分钟）翻成中文标签：7天 / 1天 / 5小时 / …"""
     if minutes and minutes % 10080 == 0:
@@ -137,8 +212,6 @@ def get_codex_rate_limits() -> dict:
     rate_limits = _fetch_codex_rate_limits()
     if not rate_limits:
         # app-server 传输运行中推送的快照（几分钟内就有一份）比翻 session 文件新
-        from codex_quota_watcher import read_pushed_rate_limits
-
         rate_limits = read_pushed_rate_limits()
         if rate_limits:
             rate_limits = {**rate_limits, "_source": "reported"}

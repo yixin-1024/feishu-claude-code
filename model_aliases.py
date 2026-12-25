@@ -1,4 +1,6 @@
-"""`/model`、派活参数里的模型名怎么解析。不依赖其它模块，bot_config / runner 都能直接 import。"""
+"""模型名怎么读：`/model`、派活参数里的别名，以及各后端现报的模型表。不依赖其它模块。"""
+
+from collections.abc import Callable
 
 MODEL_ALIASES = {
     # Claude 系：直接用 CLI 自带的「系列最新」别名（`claude --model` 认
@@ -163,3 +165,18 @@ def resolve_model_alias(name: str, runner: str = "") -> str:
 
 # `/model default`、`/effort default`、set_model_effort(…="default")：清掉本对话的覆盖，回到群 / profile 默认
 RESET_WORDS = frozenset({"default", "reset", "clear", "默认", "跟随默认"})
+
+
+# 有些后端能报出「现在到底有哪些模型」（上下架很勤，静态规则跟不上）。后端模块 import 时来登记，
+# bot_config 判断模型属于哪个后端时查这里，不用反过来 import 后端。
+_LIVE_MODEL_TABLES: dict[str, Callable[[], tuple[str, ...]]] = {}
+
+
+def register_live_models(runner: str, table: Callable[[], tuple[str, ...]]) -> None:
+    """table() 返回最近一次拉到的模型名，不触发拉取；空表 = 还不知道。"""
+    _LIVE_MODEL_TABLES[runner] = table
+
+
+def live_models(runner: str) -> tuple[str, ...]:
+    table = _LIVE_MODEL_TABLES.get(runner)
+    return table() if table else ()

@@ -92,9 +92,9 @@ def _isolate_sessions(tmp_path, monkeypatch):
     monkeypatch.setenv("CC_LARK_CLAUDE_CONTEXT", "0")
     # codex 运行中推送的额度快照同理：真文件 ~/.feishu-claude/codex_rate_limits_pushed.json
     # 6 小时内有效，本机刚跑过 codex bot 时 /usage 的回退用例会读到真额度而变红。
-    import codex_quota_watcher as _cqw
+    import codex_quota as _cq
 
-    monkeypatch.setattr(_cqw, "_PUSHED_FILE", str(tmp_path / "codex_rate_limits_pushed.json"))
+    monkeypatch.setattr(_cq, "_PUSHED_FILE", str(tmp_path / "codex_rate_limits_pushed.json"))
     # pi 的会话文件别落到真 ~/.feishu-claude/pi-sessions
     monkeypatch.setenv("PI_SESSION_DIR", str(tmp_path / "pi-sessions"))
     # agy 账号快照 / keychain 同理，而且更凶：~/.gemini/accounts 里是**真凭证**，

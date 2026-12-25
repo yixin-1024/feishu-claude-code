@@ -14,8 +14,9 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+import codex_quota
 import commands
-from command_handlers import agy_quota, codex_quota, context_usage
+from command_handlers import agy_quota, context_usage
 from command_handlers.agy_quota import _agy_iso_to_unix, agy_usage_bar_lines, fetch_agy_quota
 
 REAL_OUTPUT = (

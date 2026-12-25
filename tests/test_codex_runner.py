@@ -7,7 +7,8 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import codex_runner
-from codex_runner import _clean_stderr, run_codex
+from codex_cli import clean_stderr
+from codex_runner import run_codex
 
 
 @pytest.fixture(autouse=True)
@@ -228,8 +229,8 @@ def test_clean_stderr_drops_benign_noise():
         "Shell cwd was reset to /some/path\n"
         "panic: real fatal error"
     )
-    assert _clean_stderr(raw) == "panic: real fatal error"
-    assert _clean_stderr("Reading additional input from stdin...\n") == ""
+    assert clean_stderr(raw) == "panic: real fatal error"
+    assert clean_stderr("Reading additional input from stdin...\n") == ""
 
 
 def test_auto_continue_honors_manual_stop_between_passes(monkeypatch):

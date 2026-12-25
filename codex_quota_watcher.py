@@ -23,12 +23,17 @@ state 持久化到 ~/.feishu-claude/codex_quota_state.json。
 from __future__ import annotations
 
 import fcntl
+import hashlib
 import json
 import os
 import threading
 import time
 from collections.abc import Callable
 from contextlib import contextmanager
+
+import codex_account_switcher
+import codex_quota
+import quota_format
 
 # 默认 poll 间隔：30 分钟
 DEFAULT_INTERVAL_SEC = 1800
@@ -96,11 +101,7 @@ def _detect_reset(prev_used: float | None, cur_used: float, prev_resets: int | N
 def _current_account_key() -> str:
     """当前 ~/.codex/auth.json 是哪个号（account_id + email 的短哈希，不落明文）。"""
     try:
-        import hashlib
-
-        from codex_account_switcher import blob_identity, current_blob
-
-        acc, mail = blob_identity(current_blob())
+        acc, mail = codex_account_switcher.blob_identity(codex_account_switcher.current_blob())
     except Exception:
         return ""
     if not acc:
@@ -110,9 +111,6 @@ def _current_account_key() -> str:
 
 def _process_snapshot(rate_limits: dict, send_fn: Callable[[str], None]) -> None:
     """比对一份额度快照和 state：检测到重置就 send_fn。poll 和运行中推送共用。"""
-    from command_handlers.codex_quota import codex_window_label
-    from command_handlers.quota_format import fmt_codex_reset_ts
-
     reset_blocks: list[str] = []
     account = _current_account_key()
     # 只串行化本地 state 的读改写，避免慢请求长期占锁。
@@ -139,11 +137,11 @@ def _process_snapshot(rate_limits: dict, send_fn: Callable[[str], None]) -> None
             prev_resets = win_state.get("resets")
 
             if _detect_reset(prev_used, used, prev_resets, resets):
-                label = codex_window_label(window.get("windowDurationMins"))
+                label = codex_quota.codex_window_label(window.get("windowDurationMins"))
                 prev_txt = f"（之前 {prev_used:.0f}%）" if prev_used is not None else ""
                 block = f"**{label}窗口**：当前 {used:.1f}%{prev_txt}"
                 if resets:
-                    block += f"\n  下次重置：{fmt_codex_reset_ts(resets)}"
+                    block += f"\n  下次重置：{quota_format.fmt_codex_reset_ts(resets)}"
                 reset_blocks.append(block)
 
             state[key] = {"used": used, "resets": resets}
@@ -161,10 +159,7 @@ def _process_snapshot(rate_limits: dict, send_fn: Callable[[str], None]) -> None
 
 def poll_once(send_fn: Callable[[str], None]) -> None:
     """跑一次：拉 codex 额度 → 比对 state → 检测到重置就 send_fn。"""
-    # 延迟 import 避免与 commands 循环依赖
-    from command_handlers.codex_quota import get_codex_rate_limits
-
-    rate_limits = get_codex_rate_limits()
+    rate_limits = codex_quota.get_codex_rate_limits()
     if not rate_limits:
         # 拉取失败（codex 未登录 / app-server 起不来）——跳过这轮，不改 state
         print("[codex_quota_watcher] 额度获取失败，跳过本轮", flush=True)
@@ -173,81 +168,12 @@ def poll_once(send_fn: Callable[[str], None]) -> None:
     _process_snapshot(rate_limits, send_fn)
 
 
-# ── 运行中推送（codex app-server 的 account/rateLimits/updated）──────────────
-# 每次模型响应后 app-server 都会推一份额度快照。落一份到磁盘给 /usage、/status 当
-# 「最近上报」（比翻 session 文件新），并在 watcher 已启动时立刻做一次重置检测——
-# 不用干等 30 分钟一次的 poll。推送很密，按 _OBSERVE_MIN_INTERVAL 节流。
-_PUSHED_FILE = os.path.join(_STATE_DIR, "codex_rate_limits_pushed.json")
-_OBSERVE_MIN_INTERVAL = 60.0
-_send_fn: Callable[[str], None] | None = None
-_observe_lock = threading.Lock()
-_last_observed = 0.0
-
-
-def observe_rate_limits(snapshot: dict) -> bool:
-    """处理一份推送来的额度快照。返回 True = 这次真的处理了（没被过滤 / 节流）。"""
-    global _last_observed
-    if not isinstance(snapshot, dict):
-        return False
-    # 模型专属的额度（limitId 不是 codex）不进主窗口——和 t3code 的口径一致
-    limit_id = snapshot.get("limitId")
-    if limit_id and limit_id != "codex":
-        return False
-    windows = {k: snapshot.get(k) for k in ("primary", "secondary") if isinstance(snapshot.get(k), dict)}
-    if not windows:
-        return False
-    with _observe_lock:
-        now = time.monotonic()
-        if _last_observed and now - _last_observed < _OBSERVE_MIN_INTERVAL:
-            return False
-        _last_observed = now
-    record = {
-        **{
-            k: {
-                "usedPercent": w.get("usedPercent"),
-                "windowDurationMins": w.get("windowDurationMins"),
-                "resetsAt": w.get("resetsAt"),
-            }
-            for k, w in windows.items()
-        },
-        "_source": "pushed",
-        "_at": time.time(),
-    }
-    try:
-        os.makedirs(_STATE_DIR, exist_ok=True)
-        tmp = _PUSHED_FILE + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(record, f)
-        os.replace(tmp, _PUSHED_FILE)
-    except Exception as e:
-        print(f"[codex_quota_watcher] 写推送快照失败: {e}", flush=True)
-    if _send_fn is not None:
-        _process_snapshot(record, _send_fn)
-    return True
-
-
-def read_pushed_rate_limits(max_age_sec: float = 6 * 3600) -> dict:
-    """最近一次运行中推送的额度快照（太旧就不要）。"""
-    try:
-        with open(_PUSHED_FILE, encoding="utf-8") as f:
-            data = json.load(f)
-    except Exception:
-        return {}
-    if not isinstance(data, dict):
-        return {}
-    at = float(data.get("_at") or 0)
-    if not at or time.time() - at > max_age_sec:
-        return {}
-    return data
-
-
 def start_watcher_thread(send_fn: Callable[[str], None], interval: int = DEFAULT_INTERVAL_SEC) -> threading.Thread:
     """起后台线程定期 poll。send_fn 同步签名，内部自己 schedule 到 bot_loop。
 
-    同时登记 send_fn，让 observe_rate_limits（运行中推送）也能当场通报重置。
+    同时登记到 codex_quota：运行中推送来的快照也当场查一次重置，不用干等下一轮 poll。
     """
-    global _send_fn
-    _send_fn = send_fn
+    codex_quota.on_pushed(lambda record: _process_snapshot(record, send_fn))
 
     def _loop():
         # 首轮延迟，等 bot 完全起来 + 错开 Claude quota_watcher

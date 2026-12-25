@@ -48,14 +48,9 @@ from bot_config import CLAUDE_CLI as _BOT_CLAUDE_CLI
 from bot_config import CLAUDE_EFFORT_LEVELS
 
 # 复用 cc-lark runner 的纯函数：错误分类（和 bot 同一套判定）、子进程探测、凭证读取。
-from claude_runner import (
-    _classify_result_error,
-    _extract_errors_text,
-    _extract_text_content,
-    _has_children,
-    is_session_missing_error_text,
-)
+from claude_runner import _classify_result_error, _extract_errors_text, _extract_text_content, _has_children
 from log_util import log
+from runner_errors import is_session_missing_error_text
 
 PROFILE_TAG = "web"
 VERSION = "1"

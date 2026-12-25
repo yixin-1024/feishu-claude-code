@@ -1,6 +1,7 @@
 """不开新会话的切换：`/opus` … `/max` 快捷指令，以及 agent 自己调档（MCP set_model_effort）。"""
 
-from command_handlers import effort_levels, model_aliases, model_panel
+import model_aliases
+from command_handlers import effort_levels, model_panel
 from command_handlers.registry import CommandContext, command
 from session_store import SessionStore
 

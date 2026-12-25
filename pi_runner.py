@@ -103,8 +103,9 @@ from bot_config import (
     resolve_claude_wall_clock_limit,
 )
 from claude_context import CLAUDE_SKILLS_DIR, build_claude_context_brief
-from claude_runner import COMPACTING_LABEL, _fire_callback, _has_children, cc_lark_mcp_config, is_fatal_error_text
+from claude_runner import COMPACTING_LABEL, _fire_callback, _has_children, cc_lark_mcp_config
 from pi_rpc import FIRST_PROMPT_ID, STATE_ID, PiRunInput
+from runner_errors import is_fatal_error_text
 from workspace_isolation import isolated_root
 
 IDLE_TIMEOUT = 600  # 无输出且无子进程 → 视为挂死
@@ -158,7 +159,7 @@ PI_GEMINI_MODELS: dict[str, tuple[str, tuple[float, float, float], int, bool]] =
     "gemini-4-argon": ("Gemini 4 Argon", (2.0, 10.0, 0.1), 32_768, False),
 }
 
-# 给 /model 用的静态清单（别名, 显示名）；别名在 command_handlers/model_aliases.py 里解析
+# 给 /model 用的静态清单（别名, 显示名）；别名在 model_aliases.py 里解析
 PI_MODEL_BUTTONS: list[tuple[str, str]] = [
     ("pi-neon", "✴️ Gemini 4 Neon"),
     ("pi-hydrogen", "💧 Gemini 4 Hydrogen"),

@@ -10,8 +10,8 @@ from types import SimpleNamespace
 import pytest
 
 import session_store as session_store_module
-from command_handlers.model_aliases import resolve_model_alias
 from commands import handle_command
+from model_aliases import resolve_model_alias
 from session_store import SessionStore
 
 

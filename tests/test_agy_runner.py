@@ -18,7 +18,7 @@ from agy_runner import (
     ensure_model_provider,
     run_agy,
 )
-from claude_runner import is_fatal_error_text
+from runner_errors import is_fatal_error_text
 
 
 @pytest.fixture(autouse=True)

@@ -10,7 +10,7 @@
 - 运行中插话：turn/steer 把消息追加进正在跑的 turn（模型下一步就看到）；
   `!` 打断改道 = turn/interrupt + 同一进程里新开一个 turn；/stop = turn/interrupt。
 - 用量：thread/tokenUsage/updated 给卡片 footer 的上下文占用，
-  account/rateLimits/updated 推给 codex_quota_watcher。
+  account/rateLimits/updated 推给 codex_quota。
 
 一轮 = 一个子进程：进程活着时可以连跑好几个 turn（插话没赶上 / 打断改道 / 完成标记续跑），
 都在同一条 thread 上，不再像 exec 那样每次续跑都重新拉进程 resume。
@@ -32,6 +32,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 import process_exit
+from codex_cli import clean_stderr
 
 CLIENT_NAME = "cc-lark"
 CLIENT_VERSION = "1"
@@ -804,9 +805,7 @@ async def run_app_server_session(  # noqa: C901
     thread_id: str | None = (adopt or {}).get("thread_id") or session_id
 
     def _stderr_text() -> str:
-        from codex_runner import _clean_stderr
-
-        return _clean_stderr(bytes(stderr_buf).decode("utf-8", errors="replace"))
+        return clean_stderr(bytes(stderr_buf).decode("utf-8", errors="replace"))
 
     def _stop_requested() -> bool:
         if run_input is not None and run_input.stopped:

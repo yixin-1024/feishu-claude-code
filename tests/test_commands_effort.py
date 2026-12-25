@@ -2,9 +2,10 @@ from types import SimpleNamespace
 
 import pytest
 
+import codex_quota
 import commands
 from bot_config import CLAUDE_EFFORT_LEVELS, CODEX_EFFORT_LEVELS
-from command_handlers import codex_quota, context_usage, help_page, model_catalog, registry
+from command_handlers import context_usage, help_page, model_catalog, registry
 from session_store import SessionStore
 
 

@@ -3,7 +3,8 @@
 import asyncio
 import re
 
-from command_handlers import claude_usage, codex_quota, context_usage, effort_levels, model_panel
+import codex_quota
+from command_handlers import claude_usage, context_usage, effort_levels, model_panel
 from command_handlers.registry import CommandContext, LockFree, Reply, command
 from run_control import RUN_GATE
 

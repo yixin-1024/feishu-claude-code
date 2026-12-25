@@ -7,7 +7,7 @@ from collections.abc import Awaitable, Callable
 
 import compact_window
 from agy_runner import run_agy
-from bot_config import Profile, _profile_env_prefix, load_claude_extra_env, resolve_cc_lark_gates
+from bot_config import Profile, _profile_env_prefix, claude_context_dir, load_claude_extra_env, resolve_cc_lark_gates
 from claude_context import build_claude_context_brief
 from claude_runner import run_claude
 from codex_runner import codex_loaded_claude_mds, codex_transport, run_codex
@@ -32,17 +32,6 @@ from workspace_isolation import ensure_agy_hooks, ensure_claude_home, isolated_r
 #                                 文件里的 CLAUDE_CONFIG_DIR，再没有就是 ~/.claude。
 # 改 .env 要 /restart；记忆文件本身每轮现读，Claude 新记的下一轮就带上。
 _CLAUDE_CONTEXT_OFF = {"0", "off", "false", "no", "none"}
-
-
-def claude_context_dir(profile: Profile) -> str:
-    """这个 profile 该读的 Claude 配置目录；空串 = 默认 ~/.claude。"""
-    home = (os.getenv(_profile_env_prefix(profile.name) + "CLAUDE_CONTEXT_DIR") or "").strip()
-    if not home:
-        try:
-            home = (load_claude_extra_env(profile).get("CLAUDE_CONFIG_DIR") or "").strip()
-        except Exception:
-            home = ""
-    return os.path.expanduser(home) if home else ""
 
 
 def _claude_context_rules(profile: Profile) -> str:
