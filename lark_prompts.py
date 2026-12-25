@@ -9,7 +9,6 @@ string.Template 会把 `$ANCHOR` 也识别成 identifier。
     prompts/telegram.md        — Telegram 渠道模板（platform=telegram 时用）
     prompts/_dispatch.md       — 派单段落（条件性注入到 default 的 ${dispatch_section}）
     prompts/_runtime_env.md    — 运行环境约束（default / telegram 共用）
-    prompts/{role}.md          — Trinity 角色模板（yushitai / zhongshu / ...）
 
 调用入口：render_lark_prompt(profile, request_ctx) → str
 """
@@ -333,17 +332,12 @@ def render_lark_prompt(
     user_message_id: str,
     is_group: bool,
     asker_open_id: str = "",
-    ticket_state: str | None = None,
-    ticket_id: str = "",
-    ticket_history: str = "",
     runner: str = "",
     bot_username: str = "",
 ) -> str:
     """构造注入到 Claude 的 Lark 系统提示。
 
-    选择模板：
-        profile.role 存在  → prompts/{role}.md（trinity 角色模板）
-        profile.role 不存在 → prompts/default.md（兼容当前行为）
+    模板：Telegram 用 prompts/telegram.md，其余用 prompts/default.md。
 
     runner：本轮会话后端。运行时 MCP 工具（wake_me_in / dispatch_task / ...）只注入
     claude/codex 后端（agent_runner 只给这两个后端透传 wake_context），所以 prompt 里的
@@ -383,9 +377,8 @@ def render_lark_prompt(
     else:
         runtime_mcp_section = render("_runtime_mcp_other", shared_ctx)
 
-    # ⚠️ user_message_id 故意不进 system prompt（只在 Trinity 角色模板里保留
-    # ${message_id}）：它每轮都变，会把 Claude API 的 prompt cache 前缀打断。
-    # 默认路径下本轮 id 走用户消息开头的【本轮】行 + CC_LARK_MESSAGE_ID env。
+    # ⚠️ user_message_id 故意不进 system prompt：它每轮都变，会把 Claude API 的 prompt cache
+    # 前缀打断。本轮 id 走用户消息开头的【本轮】行 + CC_LARK_MESSAGE_ID env。
     base_ctx = {
         "runtime_mcp_section": runtime_mcp_section,
         # 「运行环境约束（通用）」是 Lark / Telegram 两套模板共用的一大段，抽成
@@ -401,8 +394,7 @@ def render_lark_prompt(
         **timeout_ctx,
     }
 
-    role = getattr(profile, "role", None)
-    if not role and profile.is_telegram:
+    if profile.is_telegram:
         # Telegram 渠道有自己的一套"手脚"（tg-cli）和渲染限制，模板另开一份；
         # 运行时 MCP / 运行环境约束两段仍与 Lark 共用。
         return render(
@@ -417,29 +409,7 @@ def render_lark_prompt(
                 ),
             },
         )
-    if not role:
-        return render("default", base_ctx)
-
-    # Trinity 角色模板：注入角色-特定上下文
-    role_ctx = {
-        **base_ctx,
-        "role": role,
-        "ticket_id": ticket_id or "<新 ticket>",
-        "state": ticket_state or "<待创建>",
-        "ticket_history": ticket_history or "<无>",
-        "court_chat_id": profile.dispatch_chat_id or raw_chat_id,
-        "boss_chat_id": raw_chat_id,
-        "boss_open_id": asker_open_id or "<未知>",
-        "yushitai_open_id": getattr(profile, "yushitai_open_id", "") or "<未配置>",
-        "zhongshu_open_id": getattr(profile, "zhongshu_open_id", "") or "<未配置>",
-        "menxia_open_id": getattr(profile, "menxia_open_id", "") or "<未配置>",
-        "shangshu_open_id": getattr(profile, "shangshu_open_id", "") or "<未配置>",
-        "ganhuode_open_id": getattr(profile, "ganhuode_open_id", "") or "<未配置>",
-        "message_id": user_message_id,
-        "redraft_count": "0",  # TODO: 从 ticket history 算
-        "rejection_count": "0",  # TODO: 从 ticket history 算
-    }
-    return render(role, role_ctx)
+    return render("default", base_ctx)
 
 
 # ── 外部群（机主个人号代答）────────────────────────────────────────

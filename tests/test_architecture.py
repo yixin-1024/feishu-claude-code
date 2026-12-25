@@ -61,7 +61,6 @@ ALLOWED_UPWARD: set[tuple[str, str]] = set()
 # 没在用、等着删的功能：不算进任何一层，只查还有谁在引用它们。引用只许减少，
 # 删掉一块就把它从这里去掉
 PENDING_REMOVAL: dict[str, set[str]] = {
-    "trinity": {"trinity_dispatch", "permissions", "ticket_store"},
     "dots": {"dots_runner", "dots_driver"},
     "external_watcher": {
         *("run_external_watcher", "external_watcher.config", "external_watcher.dispatcher_bridge"),
@@ -70,7 +69,6 @@ PENDING_REMOVAL: dict[str, set[str]] = {
     },
 }
 PENDING_REFERENCES = {
-    ("dispatcher", "trinity_dispatch"),
     ("agent_runner", "dots_runner"),
     ("command_handlers.usage_pages", "dots_runner"),
     ("dispatcher", "dots_runner"),

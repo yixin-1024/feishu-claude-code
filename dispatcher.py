@@ -73,7 +73,6 @@ from run_control import RUN_GATE, ActiveRun, stop_run
 from session_store import _find_session_file
 from session_store import flush_all as flush_session_stores
 from thread_context import build_chat_context, build_quoted_context, build_thread_context
-from trinity_dispatch import TrinityContext, maybe_handle_trinity
 
 # ── 注入点 ────────────────────────────────────────────────────
 
@@ -1761,52 +1760,33 @@ async def handle_message_async(bot: BotInstance, event: P2ImMessageReceiveV1):  
     )
 
     # ── WS at-least-once 去重：Lark WS 断线重连会把同一条 om_ 重投一次，
-    # 直接当新消息处理会跑两遍 claude。在最前面（inbox / trinity / ACL / lock 之前）
+    # 直接当新消息处理会跑两遍 claude。在最前面（inbox / ACL / lock 之前）
     # 拦掉，重复事件完全无副作用。
     if _is_duplicate_event(msg.message_id, tag):
         log(tag, "msg", "info", f"重复事件忽略 mid={msg.message_id[:14]}... (WS at-least-once redelivery)")
         return
 
     # ── Inbox 旁路 hook（非阻塞）：把源群消息喂给 inbox_watcher 做派单判定。
-    # 故意放在 trinity / ACL 之前 — 源群里别的人发的消息可能不在 allowlist，
+    # 故意放在 ACL 之前 — 源群里别的人发的消息可能不在 allowlist，
     # 但 inbox 要看到。inbox_watcher.observe 内部静默 / 非阻塞，不影响主路径。
     try:
         inbox_watcher.observe(bot, event)
     except Exception as e:
         log(tag, "inbox", "warn", f"inbox observe 失败（已忽略）: {e}")
 
-    # ── Trinity 三省体系入口（必须在 allowed_open_ids 检查之前）─────
-    # trinity bot 间通信时 sender 是另一个 bot 的 open_id，不会在用户白名单里。
-    # maybe_handle_trinity 内部会做角色识别 + transition 校验。
-    trinity_ctx: TrinityContext | None = None
-    if bot.profile.is_trinity:
-        decision = await maybe_handle_trinity(bot.profile, user_id, raw_chat_id, thread_id, msg.message_id)
-        if decision.reject_reason:
-            try:
-                await bot.feishu.reply_text(msg.message_id, decision.reject_reason)
-            except Exception as e:
-                log(tag, "trinity", "warn", f"拒绝回复失败: {e}")
-            return
-        if decision.handled and decision.context is None:
-            # 静默忽略（非授权发件人）
-            return
-        trinity_ctx = decision.context
-        # trinity 路径通过后跳过常规白名单（同体系 bot 互发不受这两个限制）
-
     # 访问控制：群聊白名单 + 用户 allowlist（静默忽略，避免泄露 bot 存在）
-    if not bot.profile.is_trinity:
-        user_acl.refresh(bot.profile)  # .env 改了名单就重读，不用重启
-        if (
-            is_group
-            and "*" not in bot.profile.allowed_group_chat_ids
-            and raw_chat_id not in bot.profile.allowed_group_chat_ids
-        ):
-            _log_acl_group_skip(tag, raw_chat_id)
-            return
-        # 人员名单：管理员 > 本群名单 / 私聊开关+名单 > 全局名单（见 user_acl）
-        if not user_acl.user_allowed(bot.profile, user_id, is_group=is_group, raw_chat_id=raw_chat_id):
-            log(tag, "acl", "info", f"user={user_id} 不在{'本群' if is_group else '私聊'}名单 chat={raw_chat_id[:14]}")
-            return
+    user_acl.refresh(bot.profile)  # .env 改了名单就重读，不用重启
+    if (
+        is_group
+        and "*" not in bot.profile.allowed_group_chat_ids
+        and raw_chat_id not in bot.profile.allowed_group_chat_ids
+    ):
+        _log_acl_group_skip(tag, raw_chat_id)
+        return
+    # 人员名单：管理员 > 本群名单 / 私聊开关+名单 > 全局名单（见 user_acl）
+    if not user_acl.user_allowed(bot.profile, user_id, is_group=is_group, raw_chat_id=raw_chat_id):
+        log(tag, "acl", "info", f"user={user_id} 不在{'本群' if is_group else '私聊'}名单 chat={raw_chat_id[:14]}")
+        return
 
     # 锁外快路径：/stop、/restart、/ 命令菜单，以及所有只读命令（不排队）
     if msg.message_type == "text":
@@ -1901,10 +1881,6 @@ async def handle_message_async(bot: BotInstance, event: P2ImMessageReceiveV1):  
             if not (msg.message_type == "audio" and thread_id and bot.store.has_chat_record(user_id, chat_id)):
                 return
 
-    # trinity 的流转状态没法落盘重放，照旧
-    if bot.profile.is_trinity:
-        await _enter_chat(bot, user_id, chat_id, is_group, thread_id, msg, trinity_ctx)
-        return
     with pending_start.track(
         bot,
         user_id=user_id,
@@ -1917,21 +1893,13 @@ async def handle_message_async(bot: BotInstance, event: P2ImMessageReceiveV1):  
         await _enter_chat(bot, user_id, chat_id, is_group, thread_id, msg)
 
 
-async def _enter_chat(
-    bot: BotInstance,
-    user_id: str,
-    chat_id: str,
-    is_group: bool,
-    thread_id: str,
-    msg,
-    trinity_ctx: TrinityContext | None = None,
-) -> None:
+async def _enter_chat(bot: BotInstance, user_id: str, chat_id: str, is_group: bool, thread_id: str, msg) -> None:
     """确定是要处理的消息：插进正在跑的任务，或者排队拿会话锁再处理。"""
     tag = bot.profile.name
     lock = bot._ensure_chat_lock(chat_id)
 
     # 任务在跑时，新消息先试着直接插进正在跑的进程（不排队）；! 开头 = 打断改道
-    if lock.locked() and not bot.profile.is_trinity:
+    if lock.locked():
         if await _inject_or_steer(bot, user_id, chat_id, is_group, thread_id, msg, lock):
             return
 
@@ -1940,7 +1908,7 @@ async def _enter_chat(
 
     async with lock:
         try:
-            await _process_message(bot, user_id, chat_id, is_group, thread_id, msg, trinity_ctx=trinity_ctx)
+            await _process_message(bot, user_id, chat_id, is_group, thread_id, msg)
         except Exception as e:
             log(tag, "msg", "error", f"消息处理异常: {type(e).__name__}: {e}")
             traceback.print_exc(file=sys.stdout)
@@ -3932,15 +3900,7 @@ async def _execute_run(  # noqa: C901
         bot.active_runs.clear_run(user_id, chat_id, active_run)
 
 
-async def _process_message(
-    bot: BotInstance,
-    user_id: str,
-    chat_id: str,
-    is_group: bool,
-    thread_id: str,
-    msg,
-    trinity_ctx: TrinityContext | None = None,
-):
+async def _process_message(bot: BotInstance, user_id: str, chat_id: str, is_group: bool, thread_id: str, msg):
     """实际处理消息的逻辑，在 per-chat lock 保护下执行"""
     tag = bot.profile.name
     log(
@@ -4076,17 +4036,7 @@ async def _process_message(
         text = await _attach_chat_context(bot, chat_id, msg, text)
 
     await _start_agent_run(
-        bot,
-        user_id,
-        chat_id,
-        is_group,
-        thread_id,
-        msg,
-        text,
-        preview_text,
-        session=session,
-        trinity_ctx=trinity_ctx,
-        card=card,
+        bot, user_id, chat_id, is_group, thread_id, msg, text, preview_text, session=session, card=card
     )
 
 
@@ -4390,7 +4340,6 @@ async def _start_agent_run(
     preview_text: str,
     *,
     session=None,
-    trinity_ctx: TrinityContext | None = None,
     card: asyncio.Task[str] | None = None,
 ):
     """开占位卡片（card = 已经在发的那张）、拼系统提示，交给 _run_and_display 跑。
@@ -4426,7 +4375,6 @@ async def _start_agent_run(
         msg.message_id,
         is_group,
         asker_open_id=user_id,
-        trinity_ctx=trinity_ctx,
         runner=session.runner,
         bot_username=getattr(bot.feishu, "bot_username", ""),
     )
@@ -4464,16 +4412,12 @@ def build_lark_system_prompt(
     user_message_id: str,
     is_group: bool,
     asker_open_id: str = "",
-    trinity_ctx: TrinityContext | None = None,
     runner: str = "",
     bot_username: str = "",
 ) -> str:
     """构造注入到 Claude 的 Lark / Telegram 语境系统提示。模板见 prompts/。
     runner 决定运行时 MCP 段落的注入版本（非 claude 后端没有那些工具）。
     bot_username 只有 Telegram 渠道用（"怎样算 @ 到我"要写进提示里）。"""
-    ticket_state = trinity_ctx.new_state.value if trinity_ctx else None
-    ticket_id = trinity_ctx.ticket.ticket_id if trinity_ctx else ""
-    ticket_history = trinity_ctx.history_text if trinity_ctx else ""
     return render_lark_prompt(
         profile,
         raw_chat_id=raw_chat_id,
@@ -4481,9 +4425,6 @@ def build_lark_system_prompt(
         user_message_id=user_message_id,
         is_group=is_group,
         asker_open_id=asker_open_id,
-        ticket_state=ticket_state,
-        ticket_id=ticket_id,
-        ticket_history=ticket_history,
         runner=runner,
         bot_username=bot_username,
     )

@@ -15,7 +15,7 @@
     log("yushitai", "spawn", "error", f"失败: {e}")
 
 约定 level：debug / info / warn / error
-约定 module：dispatcher / spawn / scheduler / runtime / prompt / trinity / ...
+约定 module：dispatcher / spawn / scheduler / runtime / prompt / ...
 """
 
 from __future__ import annotations

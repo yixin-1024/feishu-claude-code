@@ -1,13 +1,12 @@
 """飞书/Lark × Claude Code Bot — 启动入口。
 
 各子模块职责：
-    bot_config      多 profile 配置加载（含 trinity role 字段）
+    bot_config      多 profile 配置加载
     bot_instance    BotInstance：一个 profile 的运行时状态封装
     dispatcher      消息分发 + 业务核心（handle_message_async / _process_message / 卡片回调 ...）
     http_server     卡片回调 + /spawn / /trigger / /reload / /handover 等本机控制端点
     runtime         事件循环 / 看门狗 / WS 启动 / 摘要后台 / scheduler
-    trinity_dispatch  三省体系 bot↔bot 调度
-    lark_prompts    Prompt 模板加载器（prompts/{role}.md）
+    lark_prompts    Prompt 模板加载器（prompts/）
 
 启动顺序（main 函数里）：
     1. install_loop_proxy（必须在 ws.Client 创建前）
@@ -162,20 +161,17 @@ def main():  # noqa: C901
             # Telegram bot 的用户名是公开的，白名单为空时网关一律拒绝（见 acl_reject）
             allow_desc = "⛔ 空=全拒" if p.is_telegram else "⚠️ 所有人"
         group_desc = f"{len(p.allowed_group_chat_ids)} 群" if p.allowed_group_chat_ids else "禁用"
-        role_desc = f"role={p.role}" if p.role else "—"
         ident = f"bot_id={p.app_id}" if p.is_telegram else f"app={p.app_id}"
         print(
             f"   · {p.name:<10} {p.brand_label}  "
             f"{ident}  runner={p.runner} model={p.default_model or config.DEFAULT_MODEL}  "
             f"cwd={p.default_cwd}  "
             f"allow={allow_desc}  groups={group_desc}  "
-            f"lark-cli profile={p.lark_cli_profile}  {role_desc}"
+            f"lark-cli profile={p.lark_cli_profile}"
         )
     print(f"   默认后端    : {config.DEFAULT_RUNNER}")
     print(f"   默认模型    : {config.DEFAULT_MODEL}")
     print(f"   权限模式    : {config.PERMISSION_MODE}")
-    if config.TRINITY_ENABLED:
-        print(f"   Trinity     : 已启用（roles: {sorted(config.PROFILES_BY_ROLE.keys())}）")
 
     # 1) 启动跨 profile 的 bot 事件循环
     bot_loop = runtime.create_bot_loop()

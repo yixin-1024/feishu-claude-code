@@ -409,6 +409,7 @@ python3 main.py
 | `ALLOW_P2P` | 否 | `1` | 是否允许私聊；`0`=只有管理员能私聊 |
 | `P2P_USERS` | 否 | 空=沿用全局 | 私聊名单，非空时只有这些人（+管理员）能私聊 |
 | `DISPATCH_CHAT_ID` | 否 | 空=禁用派单 | 会话群 chat_id；bot 在其它群被 @ 时把任务派到这里的新话题 |
+| `BOT_OPEN_ID` | 否 | 空=启动后问开放平台要 | bot 自己的 open_id；派活、唤醒时用它 @ 自己 |
 | `CALLBACK_PORT` | 否 | `9981` | 卡片按钮回调 HTTP 端口 |
 | `CONTROL_PORT` | 否 | `CALLBACK_PORT + 1` | 本机控制面端口，仅绑定 `127.0.0.1`，禁止转发到公网 |
 | `CC_LARK_CONTROL_TOKEN` | 否 | 自动生成 | 控制面 Bearer token；默认保存在 `~/.feishu-claude/control-token`（0600） |
@@ -521,42 +522,7 @@ TG_CHAT_CWD_-1001234567890=/Users/me/projects/proj-a   # 每个群一个工作�
   control），最终结果一定落地
 - 长回复按 4096 自动切段续在后面；**很长的内容建议写成文件用 `tg-cli send --file` 发**
 
-## Trinity 三省体系（实验性 · 5 角色协作）
-
-把"Boss 一句话 → bot 直接执行"重构成 5 个独立 bot 协作，每个 bot 是独立的 Lark app + 独立人格 + 独立 Claude session（**不共享上下文**），通过状态机驱动逐层调度。
-
-**链路：**
-
-```
-下行（5 跳）：Boss → 御史台 → 中书 → 门下 → 尚书 → 干活的
-上行（4 跳）：干活的 → 尚书 → 门下 → 御史台 → Boss
-驳回：       门下 → 中书 重拟
-升级：       御史台 → Boss 补信息
-```
-
-**5 个角色职责：**
-
-| 角色 | 职能 | 上游 | 下游 |
-|-|-|-|-|
-| 御史台 | 入口分诊 + 终审 + 升级 | Boss | 中书（或直接答简单任务） |
-| 中书 | 把口语化指令拟成结构化 ticket | 御史台 | 门下 |
-| 门下 | 事前审议（封驳）+ 事后影子复审 | 中书 / 尚书 | 尚书 / 御史台 / 中书（驳回） |
-| 尚书 | 拆并行子任务 / 派工 / 聚合 | 门下 / 干活的（回奏） | 干活的 / 门下（影子复审） |
-| 干活的 | 真正执行（KYC / 开户 / 代码 / ...）。内嵌六部 6 人格切换 | 尚书 | 尚书（回奏） |
-
-**配置：** 见 `.env.example` 的 "Trinity 三省体系" 段落。
-
-**特性：**
-- 每个角色独立 Claude session，**ticket 上下文不共享**——Boss 和御史台聊的不会泄露给下层
-- bot 间通过话题群 @ 调度，所有 ticket 流程在群消息里可见可追溯
-- 状态机 + valid_transitions 白名单，**非法转移直接拒绝、不进 Claude session**（省 token）
-- ticket 决策日志持久化到 `~/.feishu-claude/tickets.json`
-
-**何时启用：** 设 `ENABLE_TRINITY=true` 并给 profile 配 `<NAME>_ROLE=yushitai/zhongshu/menxia/shangshu/ganhuode`。**两个条件都满足才生效**——这样允许 .env 里同时保留 trinity 配置和遗留 profile，开关切换。
-
-**默认 OFF**：不设 `ENABLE_TRINITY` 或设为 `false` 时，即使 profile 配了 `ROLE` 也走遗留行为，100% 向后兼容。
-
-## 派单 / 会话群分流（遗留单 bot 模式）
+## 派单 / 会话群分流
 
 适合人多噪声大的项目群：复杂任务在干净的话题群里跑，原群只留派单回执。
 

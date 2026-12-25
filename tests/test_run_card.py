@@ -19,7 +19,6 @@ def env(monkeypatch):
     """真的 _process_message，只换掉真正开跑、拼系统提示和拉历史。log 按先后记发生了什么。"""
     log, runs = [], []
     bot = _bot_ns()
-    bot.profile.is_trinity = False
     bot.profile.runner = "claude"
     bot.profile.lark_cli_profile = "main"
     bot.store.get_current.return_value = NS(runner="claude", session_id="sid", model="opus[1m]", effort=None)

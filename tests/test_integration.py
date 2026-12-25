@@ -4,8 +4,8 @@
     - 私聊消息进 _process_message
     - 群聊未 @ 时被忽略
     - 群聊 @ 后正常处理，mention 占位符被剥离
-    - allowed_open_ids 白名单（非 trinity）
-    - allowed_group_chat_ids 白名单（非 trinity）
+    - allowed_open_ids 白名单
+    - allowed_group_chat_ids 白名单
     - /stop 在锁外处理
     - /  显示菜单
     - per-chat 锁：同 chat 串行、跨 chat 并行

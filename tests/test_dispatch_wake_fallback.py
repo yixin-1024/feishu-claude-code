@@ -70,7 +70,7 @@ async def test_batch_wake_announces_as_bot_then_injects_and_never_speaks_as_user
         calls["as_user"] = (anchor, prompt)
         return True
 
-    async def fake_process(b, user_id, chat_id, is_group, thread_id, msg, trinity_ctx=None):
+    async def fake_process(b, user_id, chat_id, is_group, thread_id, msg):
         calls["process"] = dict(
             user_id=user_id,
             chat_id=chat_id,
@@ -109,7 +109,7 @@ async def test_batch_wake_still_injects_when_announcement_fails(monkeypatch):
     bot.feishu.boom = True
     seen = {}
 
-    async def fake_process(b, user_id, chat_id, is_group, thread_id, msg, trinity_ctx=None):
+    async def fake_process(b, user_id, chat_id, is_group, thread_id, msg):
         seen["anchor"] = msg.message_id
 
     monkeypatch.setattr(dispatcher, "_process_message", fake_process)
@@ -158,7 +158,7 @@ async def test_wake_thread_internal_resumes_thread_via_process_message(monkeypat
     bot = _Bot()
     seen = {}
 
-    async def fake_process(b, user_id, chat_id, is_group, thread_id, msg, trinity_ctx=None):
+    async def fake_process(b, user_id, chat_id, is_group, thread_id, msg):
         seen.update(
             user_id=user_id,
             chat_id=chat_id,
@@ -200,7 +200,7 @@ async def test_wake_thread_internal_waits_for_busy_thread(monkeypatch):
     lock = bot._ensure_chat_lock("oc_group:omt_parent")
     order = []
 
-    async def fake_process(b, user_id, chat_id, is_group, thread_id, msg, trinity_ctx=None):
+    async def fake_process(b, user_id, chat_id, is_group, thread_id, msg):
         order.append("wake-ran")
 
     monkeypatch.setattr(dispatcher, "_process_message", fake_process)

@@ -66,7 +66,6 @@ def env(monkeypatch):
 
 def _bot(card="om_card"):
     bot = _bot_ns()
-    bot.profile.is_trinity = False
     bot.profile.runner = "claude"
     bot.profile.lark_cli_profile = "main"
     bot.store.get_current.return_value = SimpleNamespace(
