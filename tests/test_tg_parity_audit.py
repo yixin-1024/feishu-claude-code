@@ -1262,22 +1262,12 @@ async def test_dispatch_batch_completion_wakes_the_parent_on_telegram(bot):
     assert "结论是 A" in prompt and "子任务乙" in prompt and "未完成" in prompt
 
 
-async def test_wake_does_not_call_lark_endpoints_on_a_telegram_profile(bot):
-    """telegram profile 上 send-as-user 唤醒必须直接放弃，不能去打 Lark 的接口。
-
-    `_resolve_bot_open_id`（dispatcher.py:3118）是按 `profile.domain` 拼
-    `/open-apis/auth/v3/tenant_access_token/internal` 的；telegram profile 的 domain 是
-    api.telegram.org、app_secret 就是 bot token —— 真打过去等于白等 10s 超时，
-    还把 bot token POST 到一个 404 路径。唤醒应当直接落到 wake_thread_internal 兜底。
-    """
-    dispatcher._BOT_OPEN_ID_CACHE.pop("42", None)
-    seen: list[str] = []
-
-    def _fake_urlopen(req, *a, **kw):
-        seen.append(getattr(req, "full_url", str(req)))
-        raise OSError("blocked by test")
-
-    with mock.patch("urllib.request.urlopen", _fake_urlopen):
-        ok = await dispatcher.wake_thread_as_user(bot, "-100123:900", "醒醒")
-    assert ok is False
-    assert seen == [], f"telegram profile 去打了 Lark 的接口：{seen}"
+async def test_wake_as_user_gives_up_at_once_on_a_telegram_profile(bot):
+    """Telegram 没有 user 身份：不查 open_id、不起 lark-cli，直接落到 wake_thread_internal 兜底。"""
+    with (
+        mock.patch.object(dispatcher, "_resolve_bot_open_id", new_callable=mock.AsyncMock) as resolve,
+        mock.patch("asyncio.create_subprocess_exec", new_callable=mock.AsyncMock) as spawn,
+    ):
+        assert await dispatcher.wake_thread_as_user(bot, "-100123:900", "醒醒") is False
+    resolve.assert_not_awaited()
+    spawn.assert_not_awaited()

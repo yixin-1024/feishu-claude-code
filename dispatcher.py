@@ -6157,9 +6157,6 @@ def _dispatch_child_complete(
     _persist_dispatch_parents()
 
 
-_BOT_OPEN_ID_CACHE: dict[str, str] = {}  # app_id -> bot 自身 open_id（@自己触发用）
-
-
 def _format_dispatch_body(prompt: str, header: str = "", show_prompt: bool = True) -> str:
     """新建子任务 thread 顶楼展示：状态 + 完整 worker prompt。
 
@@ -6176,36 +6173,10 @@ def _format_dispatch_body(prompt: str, header: str = "", show_prompt: bool = Tru
 
 async def _resolve_bot_open_id(bot: BotInstance) -> str:
     """拿 bot 自己的 open_id（用于 @ 自己触发 WS 唤醒）。profile 配了 BOT_OPEN_ID 优先；
-    否则向 Lark 要 /bot/v3/info 自动发现并按 app_id 缓存。失败返回空串（调用方降级）。"""
+    否则问 Lark（查到就缓存）。失败返回空串（调用方降级）。"""
     if getattr(bot.profile, "bot_open_id", ""):
         return bot.profile.bot_open_id
-    app_id = bot.profile.app_id
-    if app_id in _BOT_OPEN_ID_CACHE:
-        return _BOT_OPEN_ID_CACHE[app_id]
-
-    def _fetch() -> str:
-        import urllib.request as _u
-
-        dom = (bot.profile.domain or "https://open.larksuite.com").rstrip("/")
-        req = _u.Request(
-            f"{dom}/open-apis/auth/v3/tenant_access_token/internal",
-            data=json.dumps({"app_id": app_id, "app_secret": bot.profile.app_secret}).encode(),
-            headers={"Content-Type": "application/json"},
-            method="POST",
-        )
-        tok = json.loads(_u.urlopen(req, timeout=10).read())["tenant_access_token"]
-        req2 = _u.Request(f"{dom}/open-apis/bot/v3/info", headers={"Authorization": f"Bearer {tok}"})
-        info = json.loads(_u.urlopen(req2, timeout=10).read())
-        return (info.get("bot") or {}).get("open_id") or ""
-
-    try:
-        oid = await asyncio.to_thread(_fetch)
-    except Exception as e:
-        log(bot.profile.name, "wake", "warn", f"取 bot open_id 失败: {type(e).__name__}: {e}")
-        oid = ""
-    if oid:
-        _BOT_OPEN_ID_CACHE[app_id] = oid
-    return oid
+    return await bot.feishu.get_bot_open_id() or ""
 
 
 async def wake_thread_as_user(bot: BotInstance, anchor_msg_id: str, prompt: str) -> bool:
@@ -6218,10 +6189,8 @@ async def wake_thread_as_user(bot: BotInstance, anchor_msg_id: str, prompt: str)
         log(bot.profile.name, "wake", "warn", "缺 anchor，无法 send-as-user 唤醒")
         return False
     if getattr(bot.profile, "is_telegram", False):
-        # Telegram 没有"user 身份发消息"这回事（Bot API 只能以 bot 身份发），而
-        # _resolve_bot_open_id 会照着 profile.domain 去 POST Lark 的 tenant_access_token
-        # ——那是 https://api.telegram.org 上一个不存在的路径，白等 10s 还把 bot token
-        # 塞进请求体。直接让调用方走进程内直投兜底（wake_thread_internal）。
+        # Telegram 没有"user 身份发消息"这回事（Bot API 只能以 bot 身份发），直接让调用方走
+        # 进程内直投兜底（wake_thread_internal）。
         return False
     bot_oid = await _resolve_bot_open_id(bot)
     if not bot_oid:

@@ -226,8 +226,8 @@ def test_attachment_names_match_what_the_clients_write():
 
     src = inspect.getsource(feishu_client) + inspect.getsource(telegram_client)
     for template in (
-        'f"feishu-{uuid.uuid4().hex[:6]}-{safe_name}"',
-        'f"feishu-{msg_type}-{uuid.uuid4().hex[:8]}{default_ext}"',
+        'f"feishu-{uuid.uuid4().hex[:6]}-{_sanitize_filename(file_name)}"',
+        'f"feishu-{msg_type}-{uuid.uuid4().hex[:8]}{ext}"',
         'f"tg-{uuid.uuid4().hex[:6]}-{safe}"',
         'f"tg-{msg_type}-{uuid.uuid4().hex[:8]}{ext}"',
     ):

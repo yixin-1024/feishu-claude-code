@@ -13,6 +13,7 @@ LARK_CARD_SCHEMA=1.0→v1。
 """
 
 import asyncio
+import base64
 import copy
 import json
 import os
@@ -27,12 +28,22 @@ from lark_oapi.api.im.v1.model import (
     CreateMessageRequest,
     CreateMessageRequestBody,
     GetMessageRequest,
+    GetMessageResourceRequest,
+    IsInChatChatMembersRequest,
     ListMessageRequest,
     PatchMessageRequest,
     PatchMessageRequestBody,
     ReplyMessageRequest,
     ReplyMessageRequestBody,
 )
+from lark_oapi.api.speech_to_text.v1.model import (
+    FileConfig,
+    FileRecognizeSpeechRequest,
+    FileRecognizeSpeechRequestBody,
+    Speech,
+)
+from lark_oapi.core.enum import AccessTokenType, HttpMethod
+from lark_oapi.core.model import BaseRequest
 
 import outbox
 from card_security import sign_action_value
@@ -145,6 +156,30 @@ def _err_desc(e: BaseException) -> str:
     return f"{type(e).__name__}: {text}" if text else type(e).__name__
 
 
+def _error_of(resp) -> tuple:
+    """失败响应的 (code, msg)。
+
+    下载这类返回二进制的接口，SDK 的异步版认不出 JSON 错误体（httpx 的响应头是小写的，它按
+    `Content-Type` 找），code 是 None，要自己从原始响应里拿。"""
+    if resp.code is not None:
+        return resp.code, resp.msg
+    try:
+        data = json.loads(resp.raw.content)
+        return data.get("code"), data.get("msg")
+    except Exception:
+        return None, f"HTTP {getattr(getattr(resp, 'raw', None), 'status_code', '?')}"
+
+
+def _image_ext(headers: dict) -> str:
+    kind = next((v for k, v in headers.items() if k.lower() == "content-type"), "")
+    return next((f".{ext}" for ext in ("png", "gif", "webp") if ext in kind), ".jpg")
+
+
+def _write_file(path: str, content: bytes) -> None:
+    with open(path, "wb") as f:
+        f.write(content)
+
+
 def _dedup_id() -> str:
     """一次发送的去重 id（Lark 的 uuid 参数）：同一个 id 一小时内最多发出一条消息，
     重复的请求直接拿回第一条的 message_id。
@@ -195,6 +230,8 @@ PERMANENT_CODES = frozenset(
         230027,  # 没有权限做这个操作
         230028,  # 没过数据防泄漏审查
         230031,  # 发出超过 14 天的消息不能再改
+        234003,  # 下附件：文件不在这条消息里
+        234043,  # 下附件：这种消息类型不给下
         99991672,  # 应用没开通这个接口要的权限
     }
 )
@@ -565,6 +602,8 @@ class FeishuClient:
         # 仅内存，重启就丢，丢了照样能从 Lark 读回来（见 card_reader）。
         self._card_text_cache: dict[str, str] = {}
         self._CARD_CACHE_MAX = 500  # 简单上限防止无界增长
+        # 自己发出去的消息 → 所在话题（发送响应里带的，没带记空串），见 get_message_thread_id
+        self._sent_threads: dict[str, str] = {}
         # 被 Lark 以「表格数超限」拒收过的卡片（见 _patch_capping_tables）
         self._table_capped: dict[str, None] = {}
         self._TABLE_CAPPED_MAX = 256
@@ -667,29 +706,22 @@ class FeishuClient:
         if self._bot_open_id:
             return self._bot_open_id
 
-        def _fetch() -> str | None:
-            import ssl
-            import urllib.request
-
-            ctx = ssl.create_default_context()
-            token_body = json.dumps({"app_id": self._app_id, "app_secret": self._app_secret}).encode()
-            token_req = urllib.request.Request(
-                f"{self._domain}/open-apis/auth/v3/tenant_access_token/internal",
-                data=token_body,
-                headers={"Content-Type": "application/json"},
-                method="POST",
+        async def bot_info():
+            req = (
+                BaseRequest.builder()
+                .http_method(HttpMethod.GET)
+                .uri("/open-apis/bot/v3/info")
+                .token_types({AccessTokenType.TENANT})
+                .build()
             )
-            with urllib.request.urlopen(token_req, context=ctx, timeout=10) as r:
-                token = json.loads(r.read())["tenant_access_token"]
-            info_req = urllib.request.Request(
-                f"{self._domain}/open-apis/bot/v3/info", headers={"Authorization": f"Bearer {token}"}
-            )
-            with urllib.request.urlopen(info_req, context=ctx, timeout=10) as r:
-                data = json.loads(r.read())
+            # 这个接口的结果不在 data 里，SDK 没有给它建模型
+            data = json.loads((await self.client.arequest(req)).raw.content)
+            if data.get("code") != 0:
+                raise FeishuApiError("bot info 失败", data.get("code"), data.get("msg"))
             return (data.get("bot") or {}).get("open_id")
 
         try:
-            self._bot_open_id = await asyncio.to_thread(_fetch)
+            self._bot_open_id = await self._retry_with_backoff(bot_info, max_retries=2)
         except Exception as e:
             print(f"[warn] 获取 bot open_id 失败: {e}", flush=True)
             return None
@@ -862,7 +894,7 @@ class FeishuClient:
             resp = await self.client.im.v1.message.acreate(req)
             if not resp.success():
                 raise FeishuApiError("发送卡片消息失败", resp.code, resp.msg)
-            return resp.data.message_id
+            return self._sent(resp.data)
 
         mid = await self._retry_with_backoff(_send, max_retries=3)
         if not loading:
@@ -898,7 +930,7 @@ class FeishuClient:
             resp = await self.client.im.v1.message.areply(req)
             if not resp.success():
                 raise FeishuApiError("回复卡片消息失败", resp.code, resp.msg)
-            return resp.data.message_id
+            return self._sent(resp.data)
 
         mid = await self._retry_with_backoff(_reply, max_retries=3)
         if not loading:
@@ -1094,7 +1126,7 @@ class FeishuClient:
             resp = await self.client.im.v1.message.areply(req)
             if not resp.success():
                 raise FeishuApiError("回复流式卡实体失败", resp.code, resp.msg)
-            return resp.data.message_id
+            return self._sent(resp.data)
         req = (
             CreateMessageRequest.builder()
             .receive_id_type("open_id")
@@ -1111,7 +1143,7 @@ class FeishuClient:
         resp = await self.client.im.v1.message.acreate(req)
         if not resp.success():
             raise FeishuApiError("发送流式卡实体失败", resp.code, resp.msg)
-        return resp.data.message_id
+        return self._sent(resp.data)
 
     async def _stream_update_text(self, message_id: str, content: str):
         """流式更新文本（全量内容 + 递增 sequence）。"""
@@ -1236,7 +1268,7 @@ class FeishuClient:
 
     async def download_image(self, message_id: str, image_key: str) -> str:
         """下载飞书图片到临时文件，返回本地路径（不阻塞事件循环）"""
-        return await asyncio.to_thread(self._download_resource_sync, message_id, image_key, "image", "")
+        return await self.download_file(message_id, image_key, "image")
 
     async def download_file(self, message_id: str, file_key: str, msg_type: str = "file", file_name: str = "") -> str:
         """下载飞书文件/音频/视频到临时文件，返回本地路径。
@@ -1244,56 +1276,19 @@ class FeishuClient:
         msg_type: 原始消息类型（file/audio/media/sticker/image），决定 API 的 type 参数
         file_name: 原始文件名（用于保留后缀和可读性）
         """
-        return await asyncio.to_thread(self._download_resource_sync, message_id, file_key, msg_type, file_name)
-
-    def _download_resource_sync(self, message_id: str, resource_key: str, msg_type: str, file_name: str) -> str:
-        """同步下载逻辑，在线程池中执行。统一处理 image/file/audio/media。"""
-        import ssl
-        import urllib.request
-        import uuid
-
-        # Feishu /resources 接口 type 只接受 image 或 file
+        # 接口的 type 只认 image / file
         api_type = "image" if msg_type in ("image", "sticker") else "file"
+        req = GetMessageResourceRequest.builder().message_id(message_id).file_key(file_key).type(api_type).build()
+        resp = await self._read("下载附件失败", self.client.im.v1.message_resource.aget, req)
 
-        ctx = ssl.create_default_context()
-
-        token_body = json.dumps({"app_id": self._app_id, "app_secret": self._app_secret}).encode()
-        token_req = urllib.request.Request(
-            f"{self._domain}/open-apis/auth/v3/tenant_access_token/internal",
-            data=token_body,
-            headers={"Content-Type": "application/json"},
-            method="POST",
-        )
-        with urllib.request.urlopen(token_req, context=ctx, timeout=10) as r:
-            token = json.loads(r.read())["tenant_access_token"]
-
-        url = f"{self._domain}/open-apis/im/v1/messages/{message_id}/resources/{resource_key}?type={api_type}"
-        req = urllib.request.Request(url, headers={"Authorization": f"Bearer {token}"})
-
-        tmp_dir = tempfile.gettempdir()
-
-        # 组装本地路径：优先用原始文件名保留可读性和后缀
         if file_name:
-            safe_name = _sanitize_filename(file_name)
-            tmp_path = os.path.join(tmp_dir, f"feishu-{uuid.uuid4().hex[:6]}-{safe_name}")
+            name = f"feishu-{uuid.uuid4().hex[:6]}-{_sanitize_filename(file_name)}"
         else:
-            # 无 file_name 时用 msg_type 作前缀；图片后缀根据 Content-Type 确定
-            default_ext = ".jpg" if api_type == "image" else ".bin"
-            tmp_path = os.path.join(tmp_dir, f"feishu-{msg_type}-{uuid.uuid4().hex[:8]}{default_ext}")
-
-        with urllib.request.urlopen(req, context=ctx, timeout=30) as r:
-            if api_type == "image" and not file_name:
-                ct = r.headers.get("Content-Type", "")
-                if "png" in ct:
-                    tmp_path = tmp_path[:-4] + ".png"
-                elif "gif" in ct:
-                    tmp_path = tmp_path[:-4] + ".gif"
-                elif "webp" in ct:
-                    tmp_path = tmp_path[:-4] + ".webp"
-            with open(tmp_path, "wb") as f:
-                f.write(r.read())
-
-        return tmp_path
+            ext = _image_ext(resp.raw.headers) if api_type == "image" else ".bin"
+            name = f"feishu-{msg_type}-{uuid.uuid4().hex[:8]}{ext}"
+        path = os.path.join(tempfile.gettempdir(), name)
+        await asyncio.to_thread(_write_file, path, resp.raw.content)
+        return path
 
     async def speech_to_text(self, audio_path: str, file_id: str = "") -> str:
         """调飞书语音识别 API 把语音文件（≤60s）转成文字。
@@ -1302,7 +1297,17 @@ class FeishuClient:
         Lark 语音消息的 opus 解码成 pcm 再上传。需要 app 具备
         speech_to_text:speech 权限。file_id 要求恰好 16 位字母数字下划线。
         """
-        return await asyncio.to_thread(self._speech_to_text_sync, audio_path, file_id)
+        pcm = await asyncio.to_thread(self._decode_pcm, audio_path)
+        fid = (re.sub(r"[^A-Za-z0-9_]", "", file_id or "") + uuid.uuid4().hex)[:16]
+        body = (
+            FileRecognizeSpeechRequestBody.builder()
+            .speech(Speech.builder().speech(base64.b64encode(pcm).decode()).build())
+            .config(FileConfig.builder().file_id(fid).format("pcm").engine_type("16k_auto").build())
+            .build()
+        )
+        req = FileRecognizeSpeechRequest.builder().request_body(body).build()
+        resp = await self._read("语音识别失败", self.client.speech_to_text.v1.speech.afile_recognize, req)
+        return ((resp.data.recognition_text if resp.data else "") or "").strip()
 
     @staticmethod
     def _find_ffmpeg() -> str:
@@ -1318,13 +1323,8 @@ class FeishuClient:
                 return cand
         raise RuntimeError("未找到 ffmpeg（语音转写需要它把 opus 解码成 pcm）")
 
-    def _speech_to_text_sync(self, audio_path: str, file_id: str) -> str:
-        import base64
-        import re
-        import ssl
+    def _decode_pcm(self, audio_path: str) -> bytes:
         import subprocess
-        import urllib.request
-        import uuid
 
         proc = subprocess.run(
             [
@@ -1348,72 +1348,26 @@ class FeishuClient:
         )
         if proc.returncode != 0 or not proc.stdout:
             raise RuntimeError(f"ffmpeg 解码失败: {proc.stderr.decode(errors='replace')[:200]}")
-        speech_b64 = base64.b64encode(proc.stdout).decode()
+        return proc.stdout
 
-        ctx = ssl.create_default_context()
-
-        token_body = json.dumps({"app_id": self._app_id, "app_secret": self._app_secret}).encode()
-        token_req = urllib.request.Request(
-            f"{self._domain}/open-apis/auth/v3/tenant_access_token/internal",
-            data=token_body,
-            headers={"Content-Type": "application/json"},
-            method="POST",
-        )
-        with urllib.request.urlopen(token_req, context=ctx, timeout=10) as r:
-            token = json.loads(r.read())["tenant_access_token"]
-
-        fid = re.sub(r"[^A-Za-z0-9_]", "", file_id or "")
-        if len(fid) < 16:
-            fid = (fid + uuid.uuid4().hex)[:16]
-        else:
-            fid = fid[:16]
-
-        body = json.dumps(
-            {"speech": {"speech": speech_b64}, "config": {"file_id": fid, "format": "pcm", "engine_type": "16k_auto"}}
-        ).encode()
-        req = urllib.request.Request(
-            f"{self._domain}/open-apis/speech_to_text/v1/speech/file_recognize",
-            data=body,
-            headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
-            method="POST",
-        )
-        with urllib.request.urlopen(req, context=ctx, timeout=30) as r:
-            data = json.loads(r.read())
-
-        if data.get("code") != 0:
-            raise RuntimeError(f"语音识别失败 code={data.get('code')} msg={data.get('msg')}")
-        return ((data.get("data") or {}).get("recognition_text") or "").strip()
+    def _sent(self, data) -> str:
+        """记下刚发出去的消息在哪个话题（响应里带着），返回它的 message_id。"""
+        thread_id = getattr(data, "thread_id", None)
+        self._remember_bounded(self._sent_threads, data.message_id, thread_id if isinstance(thread_id, str) else "")
+        return data.message_id
 
     async def get_message_thread_id(self, message_id: str) -> str:
-        """通过 GET /im/v1/messages/{id} 拿这条消息所在的 thread_id（话题群里专用）。
-        用于 /spawn 兜底：dispatcher Claude 偶尔会把 anchor 的 message_id 当 thread_id 传过来，
-        我们识别出 om_xxx 形式后调本方法换成真正的 omt_xxx。"""
+        """这条消息所在的 thread_id，不在话题里返回空串。
 
-        def _http() -> str:
-            import ssl
-            import urllib.request
-
-            ctx = ssl.create_default_context()
-            token_body = json.dumps({"app_id": self._app_id, "app_secret": self._app_secret}).encode()
-            token_req = urllib.request.Request(
-                f"{self._domain}/open-apis/auth/v3/tenant_access_token/internal",
-                data=token_body,
-                headers={"Content-Type": "application/json"},
-                method="POST",
-            )
-            with urllib.request.urlopen(token_req, context=ctx, timeout=30) as r:
-                token = json.loads(r.read())["tenant_access_token"]
-            req = urllib.request.Request(
-                f"{self._domain}/open-apis/im/v1/messages/{message_id}", headers={"Authorization": f"Bearer {token}"}
-            )
-            with urllib.request.urlopen(req, context=ctx, timeout=30) as r:
-                data = json.loads(r.read())
-            items = (data.get("data") or {}).get("items") or []
-            if items:
-                return items[0].get("thread_id", "") or ""
-            return ""
-
-        return await asyncio.to_thread(_http)
+        派活 / 定时任务开完话题要用 omt_xxx，手上只有顶楼的 om_xxx；自己刚发的那条，发送响应
+        里就有，不用再查。"""
+        known = self._sent_threads.get(message_id)
+        if known:
+            return known
+        if known is not None:
+            print(f"[thread] 发送响应里没带 thread_id，现查 {message_id[:14]}...", flush=True)
+        msg = await self.get_message(message_id)
+        return (msg.thread_id or "") if msg else ""
 
     async def is_bot_in_chat(self, chat_id: str) -> tuple[bool, str]:
         """bot 自己是不是该群成员（GET /im/v1/chats/{id}/members/is_in_chat，tenant 身份）。
@@ -1421,41 +1375,12 @@ class FeishuClient:
         返回 (是否在群, 说明)。Lark 回非 0 code（群不存在 / id 非法 / 无权限）按「不在群」
         处理并把 code+msg 带回去 —— 调用方要 fail-closed；网络异常照常抛出。"""
 
-        def _http() -> tuple[bool, str]:
-            import ssl
-            import urllib.error
-            import urllib.parse
-            import urllib.request
-
-            ctx = ssl.create_default_context()
-            token_body = json.dumps({"app_id": self._app_id, "app_secret": self._app_secret}).encode()
-            token_req = urllib.request.Request(
-                f"{self._domain}/open-apis/auth/v3/tenant_access_token/internal",
-                data=token_body,
-                headers={"Content-Type": "application/json"},
-                method="POST",
-            )
-            with urllib.request.urlopen(token_req, context=ctx, timeout=15) as r:
-                token = json.loads(r.read())["tenant_access_token"]
-            req = urllib.request.Request(
-                f"{self._domain}/open-apis/im/v1/chats/{urllib.parse.quote(chat_id, safe='')}/members/is_in_chat",
-                headers={"Authorization": f"Bearer {token}"},
-            )
-            try:
-                with urllib.request.urlopen(req, context=ctx, timeout=15) as r:
-                    data = json.loads(r.read())
-            except urllib.error.HTTPError as e:
-                # Lark 对非法 / 不存在的群回 4xx + JSON 错误体
-                try:
-                    data = json.loads(e.read())
-                except Exception:
-                    raise e from None
-            if data.get("code") != 0:
-                return False, f"lark code={data.get('code')} msg={str(data.get('msg') or '')[:200]}"
-            in_chat = bool((data.get("data") or {}).get("is_in_chat"))
-            return in_chat, "" if in_chat else "bot is not a member of this chat"
-
-        return await asyncio.to_thread(_http)
+        req = IsInChatChatMembersRequest.builder().chat_id(chat_id).build()
+        resp = await self.client.im.v1.chat_members.ais_in_chat(req)
+        if not resp.success():
+            return False, f"lark code={resp.code} msg={str(resp.msg or '')[:200]}"
+        in_chat = bool(resp.data and resp.data.is_in_chat)
+        return in_chat, "" if in_chat else "bot is not a member of this chat"
 
     async def _read(self, action: str, call, req):
         """调一个读接口（SDK 的 a* 方法），瞬时错误重试两次，返回成功的 resp。
@@ -1465,7 +1390,7 @@ class FeishuClient:
         async def read():
             resp = await call(req)
             if not resp.success():
-                raise FeishuApiError(action, resp.code, resp.msg)
+                raise FeishuApiError(action, *_error_of(resp))
             return resp
 
         return await self._retry_with_backoff(read, max_retries=2)
@@ -1778,7 +1703,7 @@ class FeishuClient:
             resp = await self.client.im.v1.message.areply(req)
             if not resp.success():
                 raise FeishuApiError("回复文本消息失败", resp.code, resp.msg)
-            return resp.data.message_id
+            return self._sent(resp.data)
 
         return await self._retry_with_backoff(_reply, max_retries=2)
 
@@ -1812,7 +1737,7 @@ class FeishuClient:
             resp = await self.client.im.v1.message.areply(req)
             if not resp.success():
                 raise FeishuApiError("reply post 失败", resp.code, resp.msg)
-            return resp.data.message_id
+            return self._sent(resp.data)
 
         return await self._retry_with_backoff(_do, max_retries=2)
 
@@ -1851,7 +1776,7 @@ class FeishuClient:
             resp = await self.client.im.v1.message.acreate(req)
             if not resp.success():
                 raise FeishuApiError("发送 post 消息失败", resp.code, resp.msg)
-            return resp.data.message_id
+            return self._sent(resp.data)
 
         # 定时任务和派活的话题都靠这一条开出来：以前这里不重试，Lark 一时连不上
         # （ConnectTimeout / 取 token 失败）那一轮定时任务就整个没了，日志里攒了 48 次。
@@ -1879,6 +1804,6 @@ class FeishuClient:
             resp = await self.client.im.v1.message.acreate(req)
             if not resp.success():
                 raise FeishuApiError("发送文本消息失败", resp.code, resp.msg)
-            return resp.data.message_id
+            return self._sent(resp.data)
 
         return await self._retry_with_backoff(_send, max_retries=2)
