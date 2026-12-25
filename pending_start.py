@@ -8,6 +8,7 @@
 这里给这几秒补上登记：
 - `track()`：入口处登记一条，`done()`：已经开跑（ActiveRun + 续跑记录接手）/ 已经插进运行中的
   进程 / 是条命令，就销掉。重启提交前 dispatcher 把还在册的一次写进 resume_store。
+- `begin()`…`stop()`：占位卡开始发了、还没开跑的这段，/stop 靠它停（那时还没有 ActiveRun）。
 - `busy()`：建话题、发占位卡片这种断在中间就不知道有没有发出去的短动作，重启等它做完再走。
 
 全部只在 bot 的 event loop 上读写，不加锁。
@@ -15,8 +16,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import functools
 import uuid
+from collections.abc import Awaitable, Callable
 from contextlib import contextmanager
 from contextvars import ContextVar
 from types import SimpleNamespace
@@ -77,12 +80,58 @@ def restore(rec: dict | None) -> None:
 
 
 def snapshot() -> list[dict]:
-    """还在册、该落盘的。persisted = 磁盘上本来就有续跑记录，再写一条就跑两遍了。"""
+    """还在册、该落盘的。persisted = 磁盘上本来就有续跑记录，再写一条就跑两遍了；被 /stop 的不留。"""
     return [
         r
         for r in _ENTRIES.values()
-        if not r.get("persisted") and r.get("user_id") and (r.get("prompt") or r.get("raw"))
+        if not (r.get("persisted") or r.get("stopped")) and r.get("user_id") and (r.get("prompt") or r.get("raw"))
     ]
+
+
+# ── 开跑之前的 /stop ───────────────────────────────────────
+
+
+class Stopped(Exception):
+    """准备到一半被 /stop 了。"""
+
+
+def begin() -> None:
+    """轮到这条了、确定要跑（开始发占位卡）：从这里到 done() 之间可以被 /stop。
+    还在排队等会话锁的不算——那时 /stop 停的是前面在跑的那条。"""
+    update(begun=True)
+
+
+def find_begun(match: Callable[[dict], bool]) -> dict | None:
+    return next((r for r in list(_ENTRIES.values()) if r.get("begun") and match(r)), None)
+
+
+def stop(rec: dict) -> None:
+    """停掉它：正在做的准备工作取消，并保证不会再开跑、不会落盘。"""
+    rec["stopped"] = True
+    if (work := rec.get("work")) is not None:
+        work.cancel()
+
+
+def stopped() -> bool:
+    rec = current()
+    return rec is not None and bool(rec.get("stopped"))
+
+
+async def stoppable(work: Awaitable[Any]) -> Any:
+    """开跑前要等网络的准备工作放这里等：/stop 能当场取消它，这时抛 Stopped。"""
+    rec = current()
+    task = asyncio.ensure_future(work)
+    if rec is None:
+        return await task
+    rec["work"] = task
+    try:
+        return await task
+    except asyncio.CancelledError:
+        if task.cancelled() and rec.get("stopped"):
+            raise Stopped from None
+        raise
+    finally:
+        rec.pop("work", None)
 
 
 @contextmanager

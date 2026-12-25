@@ -69,7 +69,7 @@ from feishu_post import extract_post_image_keys, parse_post_content, strip_lark_
 from lark_prompts import render_lark_prompt
 from log_util import log
 from passthrough import is_builtin_passthrough
-from run_control import RUN_GATE, ActiveRun, stop_run
+from run_control import RUN_GATE, ActiveRun, same_chat, stop_run
 from session_store import _find_session_file
 from session_store import flush_all as flush_session_stores
 from thread_context import build_chat_context, build_quoted_context, build_thread_context
@@ -195,10 +195,31 @@ async def _announce_stopped_run(bot: BotInstance, active_run: ActiveRun):
             active_run.card_update_lock.release()
 
 
+def _starting_run(bot: BotInstance, user_id: str, chat_id: str) -> dict | None:
+    """这个会话里占位卡已经在发、还没开跑（没有 ActiveRun）的那条。"""
+    return pending_start.find_begun(
+        lambda r: r["bot"] is bot and same_chat((r.get("user_id") or user_id, r["chat_id"]), (user_id, chat_id))
+    )
+
+
+def _stop_starting_run(bot: BotInstance, rec: dict) -> None:
+    """卡片由那条消息自己的处理流程来改（见 run_card.show_stopped）。"""
+    pending_start.stop(rec)
+    log(bot.profile.name, "stop", "info", f"停掉还没开跑的任务 chat={rec['chat_id'][:24]}")
+    if rec.get("persisted"):  # 重启后自动续跑的：磁盘上那条也销掉，不然下次重启又投一次
+        resume_store.drop(resume_store.make_key(bot.profile.name, rec.get("user_id") or "", rec["chat_id"]))
+
+
 async def _handle_stop_command(bot: BotInstance, sender_open_id: str, chat_id: str) -> str:
     active_run = bot.active_runs.get_run(sender_open_id, chat_id)
     if active_run is None:
-        return "当前没有正在运行的任务"
+        starting = _starting_run(bot, sender_open_id, chat_id)
+        if starting is None:
+            return "当前没有正在运行的任务"
+        if starting.get("stopped"):
+            return "正在停止当前任务，请稍候"
+        _stop_starting_run(bot, starting)
+        return "已发送停止请求"
     if active_run.stop_requested:
         return "正在停止当前任务，请稍候"
     stopped = await stop_run(
@@ -2312,7 +2333,7 @@ async def _hold_for_restart(bot: BotInstance, card_msg_id: str) -> bool:
     except Exception:
         pass
     deadline = time.monotonic() + _RESTART_HOLD_SECONDS
-    while _restart_in_progress:
+    while _restart_in_progress and not pending_start.stopped():
         if time.monotonic() >= deadline:
             log(bot.profile.name, "restart", "warn", "重启迟迟没完成，放弃等待")
             try:
@@ -2356,6 +2377,9 @@ async def _run_and_display(
         prompt=text,
     ):
         if _restart_in_progress and not await _hold_for_restart(bot, card_msg_id):
+            return
+        if pending_start.stopped():
+            await run_card.show_stopped(bot, card_msg_id)
             return
         if active_run is None:
             active_run = bot.active_runs.start_run(user_id, chat_id, card_msg_id)
@@ -4002,16 +4026,22 @@ async def _process_message(bot: BotInstance, user_id: str, chat_id: str, is_grou
     # 不触发 = 没效果。同时跳过 set_last_seen——这条命令并没有真正"读"话题内容，
     # 把未读上下文留给下一条真实消息。
     card = None
-    if is_builtin_passthrough(text):
-        log(tag, "thread", "info", "透传内置命令，跳过话题/群聊上下文注入")
-    elif thread_id:
-        card = run_card.open_early(bot, user_id, is_group, msg.message_id)
-        text = await _attach_thread_context(bot, user_id, chat_id, thread_id, msg, text, card=card)
-        if text is None:
-            return
-    elif is_group:
-        card = run_card.open_early(bot, user_id, is_group, msg.message_id)
-        text = await _attach_chat_context(bot, chat_id, msg, text)
+    try:
+        if is_builtin_passthrough(text):
+            log(tag, "thread", "info", "透传内置命令，跳过话题/群聊上下文注入")
+        elif thread_id:
+            card = run_card.open_early(bot, user_id, is_group, msg.message_id)
+            text = await pending_start.stoppable(
+                _attach_thread_context(bot, user_id, chat_id, thread_id, msg, text, card=card)
+            )
+            if text is None:
+                return
+        elif is_group:
+            card = run_card.open_early(bot, user_id, is_group, msg.message_id)
+            text = await pending_start.stoppable(_attach_chat_context(bot, chat_id, msg, text))
+    except pending_start.Stopped:
+        await run_card.show_stopped(bot, card)
+        return
 
     await _start_agent_run(
         bot, user_id, chat_id, is_group, thread_id, msg, text, preview_text, session=session, card=card
@@ -5078,6 +5108,12 @@ def card_action_ext(
 
     if action_type == "stop_run":
         run = bot.active_runs.get_run(user_id, chat_id)
+        starting = _starting_run(bot, user_id, chat_id) if run is None else None
+        if starting is not None and starting.get("card_msg_id") == clicked_msg_id:
+            if starting.get("stopped"):
+                return "info", "正在停止，请稍候"
+            _bot_loop.call_soon_threadsafe(_stop_starting_run, bot, starting)
+            return "info", "正在停止…"
         if run is None or run.card_msg_id != clicked_msg_id:
             return "info", "这个任务已经结束了"
         if run.stop_requested:
@@ -6223,7 +6259,7 @@ async def resume_run_internal(
         if lock.locked():
             log(tag, "resume", "info", f"续跑：该会话忙，排队等待 chat={chat_id[:24]}")
         # persisted：它的续跑记录还在磁盘上，开跑前又重启的话那条会再投一次，这里别重复落
-        with pending_start.track(bot, chat_id=chat_id, persisted=True):
+        with pending_start.track(bot, user_id=user_id, chat_id=chat_id, persisted=True):
             async with lock:
                 await _process_message(bot, user_id, chat_id, is_group, thread_id or "", msg)
         return True

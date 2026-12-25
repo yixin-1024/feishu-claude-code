@@ -131,6 +131,11 @@ def _key(user_id: str, chat_id: str) -> str:
     return f"{user_id}::{chat_id}"
 
 
+def same_chat(a: tuple[str, str], b: tuple[str, str]) -> bool:
+    """两个 (user_id, chat_id) 是不是同一个会话（话题里谁发的都算同一个）。"""
+    return _key(*a) == _key(*b)
+
+
 class ActiveRunRegistry:
     """按 (user_id, chat_id) 索引 — 同一用户在不同 chat/话题里的任务互不干扰。
     话题群共享模式下话题维度聚合（见 _key）。"""

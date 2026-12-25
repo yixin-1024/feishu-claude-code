@@ -12,12 +12,14 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 import bg_tasks
+import card_ui
 import pending_start
 from log_util import log
 
 
 async def open_card(send: Callable[[], Awaitable[str]]) -> str:
     """发占位卡片。重启后接着跑的任务沿用原来那张，不再多发一张。"""
+    pending_start.begin()
     rec = pending_start.current()
     if rec is not None and rec.get("replay") and rec.get("card_msg_id"):
         return rec["card_msg_id"]
@@ -51,3 +53,14 @@ async def tell_instead(bot: Any, message_id: str, card: asyncio.Task[str] | None
         await bot.feishu.reply_card(message_id, content=content, loading=False)
     except Exception:
         pass
+
+
+async def show_stopped(bot: Any, card: asyncio.Task[str] | str) -> None:
+    """还没开跑就被 /stop 了：写在占位卡上（还在路上就等它到）。不抛异常。"""
+    text = "⏹ **任务已被停止**（还没开始执行）"
+    try:
+        card_msg_id = card if isinstance(card, str) else await card
+        shown = card_ui.card(card_ui.md(text), head=card_ui.header("stopped"), summary="⏹ 已停止")
+        await bot.feishu.update_card_final(card_msg_id, text, card=shown)
+    except Exception as e:
+        log(bot.profile.name, "stop", "warn", f"停止卡没写上: {type(e).__name__}: {e}")
