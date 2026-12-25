@@ -41,6 +41,35 @@ def install_loop_proxy() -> None:
     _lark_ws_mod.loop = _PerThreadLoopProxy()
 
 
+# ── 长连接取地址的请求加超时 ─────────────────────────────────
+#
+# 每次（重）连都要先 POST 一次拿 wss 地址。SDK 用同步的 requests 发、不带超时（1.10.0 还是这样），
+# 这个域名的 TLS 握手晚高峰卡住过：真撞上的话这个 bot 的重连就停在这一步，一直收不到消息，
+# 也没有任何日志。超时后 SDK 按「连不上」处理，自己接着重试。
+
+_WS_ENDPOINT_TIMEOUT = (10, 20)  # 建连（含 TLS 握手）、等响应
+
+
+class _RequestsWithTimeout:
+    """顶替 lark_oapi.ws.client 里的 `requests`：没写超时的 post 补上一个，其余照旧。"""
+
+    def __init__(self, real):
+        self._real = real
+
+    def post(self, *args, **kwargs):
+        kwargs.setdefault("timeout", _WS_ENDPOINT_TIMEOUT)
+        return self._real.post(*args, **kwargs)
+
+    def __getattr__(self, name):
+        return getattr(self._real, name)
+
+
+def install_ws_timeout() -> None:
+    """幂等。和 install_loop_proxy 一样要在建 ws.Client 之前调。"""
+    if not isinstance(_lark_ws_mod.requests, _RequestsWithTimeout):
+        _lark_ws_mod.requests = _RequestsWithTimeout(_lark_ws_mod.requests)
+
+
 # ── 配置注入 ──────────────────────────────────────────────────
 
 

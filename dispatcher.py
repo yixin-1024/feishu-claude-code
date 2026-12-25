@@ -89,15 +89,15 @@ def configure(*, bot_loop: asyncio.AbstractEventLoop, bots: dict[str, BotInstanc
 
 
 # ── 事件去重 ─────────────────────────────────────────────────
-# Lark WS 是 at-least-once：keepalive ping timeout / connection reset 后重连
-# 服务端会把未 ack 的 receive_v1 再投一次。同一条 om_ 不能跑两遍 claude，
-# 否则用户看到的就是"一条消息收到两次回复"（实际案例：2026-05-22 16:43，
-# 16:43:52 WS 断开 → 16:43:59 同事件复推 → 两次完整翻译 + 一次"排队中"）。
+# Lark 的事件是「至少一次」：没在 3 秒内确认的，按 15 秒、5 分钟、1 小时、6 小时的间隔重推，
+# 最多 4 次；长连接断线重连也会补投。同一条 om_ 不能跑两遍，否则用户看到的就是"一条消息收到
+# 两次回复"（2026-05-22 16:43：WS 断开 7 秒后同一事件复推 → 两次完整翻译 + 一次"排队中"）。
+# 按 message_id 认（文档明说接收消息别用 event_id 去重），记的时间要盖过最长的那次间隔。
 #
-# 实现：module-level dict (dedupe_key -> first_seen_ts)。所有 handler 都跑在
-# 同一个 bot_loop 上（runtime.py:_on_message 用 run_coroutine_threadsafe 投递），
-# 单线程访问，不需要锁。TTL 120s 足够覆盖 Lark 重连窗口，又不会无界增长。
-_SEEN_MSG_TTL_SEC = 120
+# dict 按最近一次见到的先后排，最早的在最前面，清理只看开头几个。所有 handler 都跑在同一个 bot_loop 上
+# （runtime._on_message 用 run_coroutine_threadsafe 投递），单线程访问，不需要锁。
+_SEEN_MSG_TTL_SEC = 7 * 3600
+_SEEN_MSG_MAX = 20000  # 12-25 的量是 7 小时约 400 条
 _seen_messages: dict[str, float] = {}
 
 
@@ -107,14 +107,15 @@ def _is_duplicate_event(message_id: str, profile_name: str = "") -> bool:
         return False
     dedupe_key = f"{profile_name}:{message_id}" if profile_name else message_id
     now = time.time()
-    if _seen_messages:
-        expired = [k for k, t in _seen_messages.items() if now - t > _SEEN_MSG_TTL_SEC]
-        for k in expired:
-            _seen_messages.pop(k, None)
-    if dedupe_key in _seen_messages:
-        return True
+    while _seen_messages:
+        oldest = next(iter(_seen_messages))
+        if now - _seen_messages[oldest] <= _SEEN_MSG_TTL_SEC and len(_seen_messages) < _SEEN_MSG_MAX:
+            break
+        del _seen_messages[oldest]
+    # 重推的那次也刷新时间：四次间隔加起来有 7 小时 5 分，从第一次算会漏掉最后一次
+    seen = _seen_messages.pop(dedupe_key, None) is not None
     _seen_messages[dedupe_key] = now
-    return False
+    return seen
 
 
 # ── 工具：从 lark event 解析消息字段 ────────────────────────

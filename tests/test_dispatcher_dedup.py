@@ -83,3 +83,22 @@ def test_cleanup_only_evicts_expired(monkeypatch):
     assert "om_old" not in dispatcher._seen_messages
     assert "om_fresh" in dispatcher._seen_messages
     assert "om_new" in dispatcher._seen_messages
+
+
+def test_every_platform_redelivery_is_caught(monkeypatch):
+    """没确认的事件按 15 秒 / 5 分钟 / 1 小时 / 6 小时的间隔重推，最后一次离第一次 7 小时零 5 分。"""
+    now = [1000.0]
+    monkeypatch.setattr(dispatcher.time, "time", lambda: now[0])
+    assert dispatcher._is_duplicate_event("om_aaa", "main") is False
+    for gap in (15, 300, 3600, 6 * 3600):
+        now[0] += gap
+        assert dispatcher._is_duplicate_event("om_other", "main") in (True, False)  # 期间别的消息照常来
+        assert dispatcher._is_duplicate_event("om_aaa", "main") is True, f"隔 {gap} 秒的重推没拦住"
+
+
+def test_table_is_bounded_and_drops_the_oldest(monkeypatch):
+    monkeypatch.setattr(dispatcher, "_SEEN_MSG_MAX", 3)
+    for i in range(5):
+        assert dispatcher._is_duplicate_event(f"om_{i}") is False
+    assert list(dispatcher._seen_messages) == ["om_2", "om_3", "om_4"]
+    assert dispatcher._is_duplicate_event("om_4") is True

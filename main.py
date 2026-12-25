@@ -32,9 +32,10 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 # install_loop_proxy 必须在创建任何 ws.Client 之前。runtime.__init__ 不动它，
 # 提供一个 install 函数让主入口显式触发。
-from runtime import install_loop_proxy
+from runtime import install_loop_proxy, install_ws_timeout
 
 install_loop_proxy()
+install_ws_timeout()
 
 import all_autorefresh
 import bot_config as config
