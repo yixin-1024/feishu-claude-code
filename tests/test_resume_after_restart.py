@@ -16,6 +16,8 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+import thread_delivery
+
 import dispatcher
 import resume_store
 import scheduler
@@ -397,7 +399,7 @@ def test_fired_job_injects_resume_prompt_and_bumps_attempt(_sched_state, monkeyp
         )
         return True
 
-    monkeypatch.setattr(dispatcher, "resume_run_internal", fake_resume)
+    thread_delivery.install(monkeypatch, resume_run_internal=fake_resume)
 
     fire, _kw = fake.jobs[0]
     # scheduler 线程调同步 wrapper → 投回 bot_loop；测试里直接把协程跑完。
@@ -427,6 +429,7 @@ def test_fired_job_end_to_end_injects_synthetic_message(_sched_state, monkeypatc
         seen.update(chat_id=chat_id, is_group=is_group, content=msg.content, message_id=msg.message_id)
 
     monkeypatch.setattr(dispatcher, "_process_message", fake_process)
+    thread_delivery.install(monkeypatch)
 
     fire, _kw = fake.jobs[0]
     with patch.object(

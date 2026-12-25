@@ -22,10 +22,10 @@ import pytest
 
 import account_switcher
 import agy_account_switcher
+import bot_instance
 import codex_account_switcher
 import commands
 import cron_store
-import dispatcher
 import dots_runner
 import group_allowlist
 import kiro_runner
@@ -704,7 +704,7 @@ def _tz():
 def test_command_reply_matches_snapshot(name, line, opt, golden, monkeypatch, tmp_path, _tz):
     with monkeypatch.context() as mp:
         _environment(mp, tmp_path, opt)
-        monkeypatch.setattr(dispatcher, "_bots", {})
+        monkeypatch.setattr(bot_instance, "_registry", {})
         got = _normalize(asyncio.run(_run(line, opt, tmp_path)), tmp_path)
     if UPDATE:
         golden[name] = got

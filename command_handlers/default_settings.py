@@ -2,6 +2,7 @@
 
 import os
 
+import bot_instance
 import group_allowlist
 import model_aliases
 from bot_config import CLAUDE_EFFORT_LEVELS, load_claude_extra_env
@@ -16,16 +17,8 @@ GLOBAL_MODEL_LABEL = "**全局默认模型**"
 
 
 def _registered_bots(bot) -> list:
-    """本进程所有 bot（dispatcher 启动时注入的注册表）；拿不到就只有当前这个。"""
-    try:
-        import dispatcher
-
-        bots = list(getattr(dispatcher, "_bots", {}).values())
-    except Exception:
-        bots = []
-    if not bots and bot is not None:
-        bots = [bot]
-    return bots
+    """本进程所有 bot；注册表是空的（没走 main 启动）就只有当前这个。"""
+    return bot_instance.all_bots() or ([bot] if bot is not None else [])
 
 
 def _claude_bots(bot) -> list:

@@ -242,6 +242,38 @@ _JOB_CHAT_SCOPE: dict[str, str] = {}
 _STATE: dict = {"scheduler": None, "config_path": None, "bots": None, "bot_loop": None, "spawn_fn": None}
 
 
+@dataclass(frozen=True)
+class ThreadDelivery:
+    """到点之后怎么把活送进话题。实现都在 dispatcher（在本模块上层），由 main 启动时注入。"""
+
+    # 定时唤醒：bot 自己贴一行公告 + 进程内直投；送不成返回 False
+    wake_thread_announced: Callable[..., Awaitable[bool]]
+    # 退路：借用户身份 @bot
+    wake_thread_as_user: Callable[..., Awaitable[bool]]
+    # 重启续跑：把续跑指令直投进原话题
+    resume_run_internal: Callable[..., Awaitable[bool]]
+    # 重启时收到了还没开跑的消息，原样重放
+    replay_pending_start: Callable[..., Awaitable[None]]
+    # 告诉用户「这条没有自动续跑」和原因
+    notify_resume_skipped: Callable[..., Awaitable[None]]
+    # 消息去重表：查一次就等于占上，之后平台重推同一条会被忽略
+    is_duplicate_event: Callable[[str, str], bool]
+
+
+_delivery: ThreadDelivery | None = None
+
+
+def configure_delivery(delivery: ThreadDelivery) -> None:
+    global _delivery
+    _delivery = delivery
+
+
+def _thread_delivery() -> ThreadDelivery:
+    if _delivery is None:
+        raise RuntimeError("scheduler 还没注入 ThreadDelivery（main 启动时该调 configure_delivery）")
+    return _delivery
+
+
 # ── 只跑一次的定时任务（yaml 里 once: true）─────────────────────
 # 每条 once 任务第一次被加载时，把「该在哪一刻跑」记到 data/agent_crons/once_state.json。
 # 靠这份记录做三件事：
@@ -788,11 +820,10 @@ def _build_wake_announce(rec: dict) -> str:
 def _arm_wake(bot, rec: dict, run_date: datetime, *, persist: bool = True) -> None:
     """把一条 wake 记录挂到 scheduler（DateTrigger）。persist=True 时同时落盘。
 
-    fire 时走 dispatcher.wake_thread_announced：bot 先以**自己的身份**在话题里贴一行
+    fire 时走 ThreadDelivery.wake_thread_announced：bot 先以**自己的身份**在话题里贴一行
     「这次唤醒要干啥」的公告，再把完整 prompt 进程内直投给自己（等 per-chat 锁排队不丢、
     resume 本话题 session）。不再借 owner 身份 @bot——那条看着像用户自己说的话，还把整段
-    prompt 铺在群里刷屏。懒 import 避免 scheduler↔dispatcher 顶层循环依赖；
-    直投失败退 send-as-user（仅 spx 有 user 身份），再失败退 spawn_fn(handle_spawn)。
+    prompt 铺在群里刷屏。直投失败退 send-as-user（仅 spx 有 user 身份），再失败退 spawn_fn(handle_spawn)。
     """
     sched = _STATE["scheduler"]
     bot_loop = _STATE["bot_loop"]
@@ -816,10 +847,9 @@ def _arm_wake(bot, rec: dict, run_date: datetime, *, persist: bool = True) -> No
             # 往下到 wake_thread_announced 登记（pending_start）为止没有 await，中间断不开。
             _unpersist_wake(job_id)
             try:
-                from dispatcher import wake_thread_announced, wake_thread_as_user
-
+                delivery = _thread_delivery()
                 # 公告（bot 身份、一行人话）+ 进程内直投（完整 prompt 只进 session）。
-                if await wake_thread_announced(
+                if await delivery.wake_thread_announced(
                     bot,
                     user_id=user,
                     chat_id_raw=chat_id,
@@ -831,7 +861,7 @@ def _arm_wake(bot, rec: dict, run_date: datetime, *, persist: bool = True) -> No
                     return
                 # 直投没成才退回老的 send-as-user @bot（只有 spx profile 的 lark-cli 有 user 身份）。
                 print(f"[scheduler/wake] ⚠️ {job_id} 进程内直投未成功，回退 send-as-user", flush=True)
-                if await wake_thread_as_user(bot, anchor, wake_prompt):
+                if await delivery.wake_thread_as_user(bot, anchor, wake_prompt):
                     return
                 print(f"[scheduler/wake] ⚠️ {job_id} send-as-user 未成功，回退 handle_spawn", flush=True)
             except Exception as e:
@@ -925,7 +955,7 @@ def restore_pending_wakes() -> tuple[int, int]:
 
 # ── 重启后自动续跑（resume_store 的兑现端）──────────────────
 # 磁盘上残留的 resume 记录 == 上个进程没跑完就没了（/restart、崩溃、机器重启）。
-# 启动时按记录把任务投回原话题续跑：投递走 dispatcher.resume_run_internal（进程内
+# 启动时按记录把任务投回原话题续跑：投递走 ThreadDelivery.resume_run_internal（进程内
 # 直投，不依赖 WS 已连、resume 原 session 保上下文），失败才回退 handle_spawn。
 
 
@@ -988,9 +1018,7 @@ def restore_pending_resumes() -> tuple[int, int]:
         run_date = now + timedelta(seconds=(min(delay, 3) if pending else delay) + armed * stagger)
         if pending and (rec.get("raw") or {}).get("message_id"):
             # Lark 断线重连可能把同一条消息再推一次：先占上去重表，别跑两遍
-            from dispatcher import _is_duplicate_event
-
-            _is_duplicate_event(rec["raw"]["message_id"], rec.get("profile") or "")
+            _thread_delivery().is_duplicate_event(rec["raw"]["message_id"], rec.get("profile") or "")
         job_id = f"resume-{uuid.uuid4().hex[:8]}"
         _JOB_CHAT_SCOPE[job_id] = rec.get("chat_id", "").partition(":")[0]
         try:
@@ -1022,9 +1050,7 @@ def restore_pending_resumes() -> tuple[int, int]:
 def _submit_resume_notice(bot, bot_loop, rec: dict, why: str) -> None:
     """把"这条没自动续跑"的提示投到 bot_loop 发出去（best-effort）。"""
     try:
-        from dispatcher import notify_resume_skipped
-
-        asyncio.run_coroutine_threadsafe(notify_resume_skipped(bot, rec, why), bot_loop)
+        asyncio.run_coroutine_threadsafe(_thread_delivery().notify_resume_skipped(bot, rec, why), bot_loop)
     except Exception as e:
         print(f"[scheduler/resume] ⚠️ 跳过提示发送失败: {type(e).__name__}: {e}", flush=True)
 
@@ -1045,18 +1071,14 @@ def _make_resume_fire(bot, bot_loop, rec: dict, job_id: str):
     def _fire():
         async def _do():
             if rec.get("reason") == "pending":
-                from dispatcher import replay_pending_start
-
-                await replay_pending_start(bot, rec)
+                await _thread_delivery().replay_pending_start(bot, rec)
                 return
             # attempt 先加：续跑过程中再被打断时，新 run 落盘的记录会带上累加后的
             # 次数，达到上限就不再自动重投（防"续跑→崩→续跑"死循环）。
             # 同时登记**原始指令**，让下一次续跑还是包它，而不是包这一版续跑指令。
             resume_store.bump_attempt(rec.get("key") or "", rec.get("prompt") or "")
             try:
-                from dispatcher import resume_run_internal
-
-                ok = await resume_run_internal(
+                ok = await _thread_delivery().resume_run_internal(
                     bot,
                     user_id=user_id,
                     chat_id=chat_id,

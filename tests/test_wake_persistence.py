@@ -15,6 +15,8 @@ from zoneinfo import ZoneInfo
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+import thread_delivery
+
 import scheduler
 
 
@@ -81,9 +83,7 @@ def test_schedule_wake_persists_record_and_fire_removes_it(monkeypatch):
         fired.set()
         return True
 
-    import dispatcher
-
-    monkeypatch.setattr(dispatcher, "wake_thread_announced", fake_wake)
+    thread_delivery.install(monkeypatch, wake_thread_announced=fake_wake)
     try:
         res = scheduler.schedule_wake(
             profile="spx",
@@ -266,9 +266,7 @@ def test_cancel_wake_prevents_firing_if_job_executed(monkeypatch):
         fired.set()
         return True
 
-    import dispatcher
-
-    monkeypatch.setattr(dispatcher, "wake_thread_announced", fake_wake)
+    thread_delivery.install(monkeypatch, wake_thread_announced=fake_wake)
     try:
         scheduler.schedule_wake(
             profile="spx",

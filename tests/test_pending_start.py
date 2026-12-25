@@ -18,6 +18,8 @@ os.environ.setdefault("FEISHU_APP_SECRET", "test-app-secret")
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+import thread_delivery
+
 import dispatcher
 import hot_restart
 import pending_start
@@ -399,8 +401,8 @@ def test_scheduler_replays_pending_records_quickly(env, monkeypatch):
     )
     monkeypatch.setitem(scheduler._STATE, "bots", {"main": bot})
     monkeypatch.setitem(scheduler._STATE, "bot_loop", object())
-    monkeypatch.setattr(
-        dispatcher, "replay_pending_start", AsyncMock(side_effect=lambda b, r: replayed.append(r["anchor"]))
+    thread_delivery.install(
+        monkeypatch, replay_pending_start=AsyncMock(side_effect=lambda b, r: replayed.append(r["anchor"]))
     )
     monkeypatch.setattr(asyncio, "run_coroutine_threadsafe", lambda coro, loop: asyncio.run(coro))
     from datetime import datetime

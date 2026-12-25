@@ -169,3 +169,16 @@ class BotInstance:
                     del self.chat_locks[k]
             self.chat_locks[chat_id] = asyncio.Lock()
         return self.chat_locks[chat_id]
+
+
+# profile 名 → BotInstance，本进程全部 bot。main 建完后登记，持有的是同一个 dict。
+_registry: dict[str, BotInstance] = {}
+
+
+def set_registry(bots: dict[str, BotInstance]) -> None:
+    global _registry
+    _registry = bots
+
+
+def all_bots() -> list[BotInstance]:
+    return list(_registry.values())

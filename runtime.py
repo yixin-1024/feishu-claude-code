@@ -85,6 +85,8 @@ class RuntimeBindings:
     spawn_fn: Callable[..., Awaitable[None]]
     # 用户撤回了一条消息（im.message.recalled_v1），签名 (bot, event) -> Awaitable[None]
     on_lark_recall: Callable[..., Awaitable[None]] | None = None
+    # Telegram 的长轮询（telegram_gateway.start_polling）；没有 Telegram profile 可以不给
+    start_telegram_polling: Callable | None = None
 
 
 _bindings: RuntimeBindings | None = None
@@ -683,7 +685,8 @@ def start_profile_polling(bot: BotInstance) -> None:
     """Telegram：getUpdates 长轮询（独立线程，异常自愈）。"""
     if _bindings is None or _bot_loop is None:
         raise RuntimeError("runtime not configured; call configure() first")
-    import telegram_gateway
+    if _bindings.start_telegram_polling is None:
+        raise RuntimeError("RuntimeBindings.start_telegram_polling 没给，起不了 Telegram profile")
 
     name = bot.profile.name
 
@@ -695,7 +698,7 @@ def start_profile_polling(bot: BotInstance) -> None:
         _touch_profile_event(name)
 
     _touch_profile_event(name)
-    telegram_gateway.start_polling(bot, submit=_submit, on_message=_bindings.on_lark_message, touch=_touch)
+    _bindings.start_telegram_polling(bot, submit=_submit, on_message=_bindings.on_lark_message, touch=_touch)
     hint = (
         ""
         if bot.feishu.can_read_all_group_messages

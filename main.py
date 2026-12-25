@@ -51,8 +51,19 @@ import hot_restart
 import http_server
 import inbox_watcher
 import runtime
-from bot_instance import BotInstance
-from scheduler import cancel_wake, fire_task_now, list_crons, list_tasks, reload_tasks, schedule_cron, schedule_wake
+import telegram_gateway
+from bot_instance import BotInstance, set_registry
+from scheduler import (
+    ThreadDelivery,
+    cancel_wake,
+    configure_delivery,
+    fire_task_now,
+    list_crons,
+    list_tasks,
+    reload_tasks,
+    schedule_cron,
+    schedule_wake,
+)
 
 # profile_name → BotInstance（跨进程共享，dispatcher / http_server / runtime 都依赖）
 _bots: dict[str, BotInstance] = {}
@@ -92,6 +103,18 @@ def _external_api_deps(bot_loop: asyncio.AbstractEventLoop) -> external_api.Exte
         continue_thread=dispatcher.continue_task,
         check_membership=_check_membership,
         add_group=_add_group,
+    )
+
+
+def _thread_delivery() -> ThreadDelivery:
+    """定时唤醒 / 重启续跑到点后，由 dispatcher 把活送进话题。"""
+    return ThreadDelivery(
+        wake_thread_announced=dispatcher.wake_thread_announced,
+        wake_thread_as_user=dispatcher.wake_thread_as_user,
+        resume_run_internal=dispatcher.resume_run_internal,
+        replay_pending_start=dispatcher.replay_pending_start,
+        notify_resume_skipped=dispatcher.notify_resume_skipped,
+        is_duplicate_event=dispatcher._is_duplicate_event,
     )
 
 
@@ -149,6 +172,7 @@ def main():  # noqa: C901
     # 2) 实例化所有 BotInstance
     for p in config.PROFILES:
         _bots[p.name] = BotInstance(p)
+    set_registry(_bots)
 
     # 3) control plane secret：显式 env 优先，否则生成/复用 0600 token 文件。
     # 先写回 os.environ，后续每个 agent spawn 才能把同一个 token 注入 cc_mcp_server。
@@ -207,8 +231,10 @@ def main():  # noqa: C901
             on_card_action=dispatcher.on_card_action,
             spawn_fn=dispatcher.handle_spawn,
             on_lark_recall=dispatcher.handle_recall_async,
+            start_telegram_polling=telegram_gateway.start_polling,
         ),
     )
+    configure_delivery(_thread_delivery())
 
     # 5) 拆分 HTTP listener：ngrok 只暴露 callback；control 只绑 loopback + token。
     cb_port = config.CALLBACK_PORT
