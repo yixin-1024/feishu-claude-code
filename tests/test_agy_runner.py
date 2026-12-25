@@ -1931,10 +1931,10 @@ def test_gemini4_aliases_and_hydrogen_xhigh(monkeypatch):
 
 
 def test_effort_levels_for_agy_hydrogen():
-    from commands import _effort_levels_for
+    from command_handlers.effort_levels import effort_levels_for
 
-    assert _effort_levels_for("agy", "gemini-4-hydrogen")[0] == ("low", "medium", "high", "xhigh")
-    assert _effort_levels_for("agy", "agy-argon")[0] == ("low", "medium", "high")
+    assert effort_levels_for("agy", "gemini-4-hydrogen")[0] == ("low", "medium", "high", "xhigh")
+    assert effort_levels_for("agy", "agy-argon")[0] == ("low", "medium", "high")
 
 
 def test_account_verification_hint_surfaces_google_verify_link():

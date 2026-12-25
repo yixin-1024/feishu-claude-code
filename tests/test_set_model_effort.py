@@ -1,6 +1,6 @@
 """agent 自己给本话题换模型 / 推理强度（MCP set_model_effort）。
 
-- commands.apply_model_effort：校验 + 落库（等于 /effort X 加不开新会话的 /model X）
+- quick_switch.apply_model_effort：校验 + 落库（等于 /effort X 加不开新会话的 /model X）
 - dispatcher.set_thread_model_effort：发一行公告 + 排一轮续跑（等当前这轮结束再开）
 - cc_mcp_server 的工具 → http_server 端点 → dispatcher 整条链
 """
@@ -15,7 +15,7 @@ import pytest
 import cc_mcp_server
 import dispatcher
 import http_server
-from commands import apply_model_effort
+from command_handlers.quick_switch import apply_model_effort
 from run_control import ActiveRunRegistry
 from session_store import SessionStore
 
@@ -36,7 +36,7 @@ def _no_global_effort(monkeypatch):
         monkeypatch.delenv(key, raising=False)
 
 
-# ── commands.apply_model_effort ─────────────────────────────────────────────
+# ── quick_switch.apply_model_effort ─────────────────────────────────────────────
 
 
 async def test_effort_change_keeps_session_and_model(tmp_path, monkeypatch):

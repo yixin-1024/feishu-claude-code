@@ -21,6 +21,7 @@ import feishu_client
 from bot_config import Profile
 from bot_instance import BotInstance
 from card_security import verify_action_value
+from command_handlers import model_panel
 
 # ── card_ui ──────────────────────────────────────────────────────────
 
@@ -599,8 +600,8 @@ def test_dispatch_summary_card_lists_each_task():
 
 def test_current_option_cmd_matches_alias_or_exact():
     buttons = [{"text": "Opus", "value": {"cmd": "/model opus"}}, {"text": "默认", "value": {"cmd": "/model default"}}]
-    assert commands._current_option_cmd(buttons, "/model ", "opus") == "/model opus"
-    assert commands._current_option_cmd(buttons, "/model ", "nothing-like-it") == ""
+    assert model_panel._current_option_cmd(buttons, "/model ", "opus") == "/model opus"
+    assert model_panel._current_option_cmd(buttons, "/model ", "nothing-like-it") == ""
 
 
 def test_cron_overview_requires_group():

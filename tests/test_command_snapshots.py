@@ -36,7 +36,7 @@ import server_stats
 import session_store
 import user_acl
 from bot_config import Profile
-from command_handlers import registry
+from command_handlers import quick_switch, registry
 from run_control import RUN_GATE
 
 SNAPSHOT_FILE = Path(__file__).parent / "snapshots" / "commands.json"
@@ -722,7 +722,7 @@ def test_case_names_are_unique_and_snapshots_have_no_leftovers(golden):
 
 def test_every_command_has_a_snapshot():
     covered = {line.split()[0][1:] for _, line, _ in CASES}
-    shortcuts = {*commands.MODEL_SHORTCUTS, *commands.EFFORT_SHORTCUTS}
+    shortcuts = {*quick_switch.MODEL_SHORTCUTS, *quick_switch.EFFORT_SHORTCUTS}
     assert covered >= registry.all_names() - shortcuts
 
 

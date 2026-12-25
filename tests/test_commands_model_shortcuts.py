@@ -10,14 +10,14 @@
 import pytest
 
 import commands
-from command_handlers import help_page, registry
-from commands import (
+from command_handlers import help_page, model_aliases, model_catalog, registry
+from command_handlers.quick_switch import (
     MODEL_SHORTCUT_TARGETS,
     MODEL_SHORTCUTS,
     ModelShortcutUnavailable,
     apply_model_shortcut,
-    parse_command,
 )
+from commands import parse_command
 from session_store import SessionStore
 
 _DEFAULT_MODELS = {"claude": "claude-sonnet-4-6", "agy": "gemini-4-neon"}
@@ -62,7 +62,7 @@ def test_shortcut_targets_match_model_command_on_their_runner():
     for cmd, targets in MODEL_SHORTCUT_TARGETS.items():
         for runner, model in targets.items():
             assert is_model_compatible_with_runner(model, runner), (cmd, runner, model)
-            assert commands.resolve_model_alias(cmd, runner) == model, (cmd, runner)
+            assert model_aliases.resolve_model_alias(cmd, runner) == model, (cmd, runner)
 
 
 def test_parse_shortcut_keeps_trailing_prompt_intact():
@@ -267,7 +267,7 @@ async def test_model_command_accepts_unprefixed_agy_names(tmp_path, name, model)
 
 
 async def test_unprefixed_name_resolves_per_runner(tmp_path):
-    from commands import resolve_model_alias
+    from command_handlers.model_aliases import resolve_model_alias
 
     # 同一个名字，在不同后端落到各自的模型
     assert resolve_model_alias("neon", "pi") == "google/gemini-4-neon"
@@ -309,7 +309,7 @@ async def test_agy_oauth_model_card_buttons_all_switch(tmp_path, monkeypatch):
     async def no_live(bot):
         return ()
 
-    monkeypatch.setattr(commands, "_agy_live_models", no_live)
+    monkeypatch.setattr(model_catalog, "agy_live_models", no_live)
     store = _store(tmp_path, runner="agy")
     bot = SimpleNamespace(profile=SimpleNamespace(agy_model_provider="", runner="agy", name="agybot"))
 
@@ -394,7 +394,7 @@ async def test_agy_oauth_model_card_follows_live_models(tmp_path, monkeypatch):
     async def live(bot):
         return agy_runner.parse_agy_models(AGY_MODELS_PAID)
 
-    monkeypatch.setattr(commands, "_agy_live_models", live)
+    monkeypatch.setattr(model_catalog, "agy_live_models", live)
     store = _store(tmp_path, runner="agy")
     bot = SimpleNamespace(profile=SimpleNamespace(agy_model_provider="", runner="agy", name="agybot"))
 
@@ -473,7 +473,7 @@ async def test_agy_ultra_model_card_every_button_switches(tmp_path, monkeypatch)
     async def live(bot):
         return choices
 
-    monkeypatch.setattr(commands, "_agy_live_models", live)
+    monkeypatch.setattr(model_catalog, "agy_live_models", live)
     store = _store(tmp_path, runner="agy")
     bot = SimpleNamespace(profile=SimpleNamespace(agy_model_provider="", runner="agy", name="agybot"))
     card = await commands.handle_command("model", "", "ou_u", "oc_c", store, bot=bot)

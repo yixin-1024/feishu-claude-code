@@ -23,6 +23,7 @@ from command_handlers import (
     claude_accounts,
     claude_usage,
     codex_accounts,
+    effort_levels,
     help_page,
     quota_format,
     registry,
@@ -606,7 +607,7 @@ def test_all_effort_sets_env_and_persists(monkeypatch, tmp_path):
     assert out["text"].split("\n")[2].startswith("剩余")  # 成功不写
     assert [b["text"] for b in _effort_buttons(out)] == ["Low", "Medium", "● High", "XHigh", "Max"]
     # 卡上 /effort 显示的「跟随默认」也跟着变（runner 每次 spawn 读的就是这个）
-    assert commands._profile_default_effort(main.store, main, "claude") == "high"
+    assert effort_levels.profile_default_effort(main.store, main, "claude") == "high"
     assert main.store.default_model == "opus[1m]"  # 模型不动
 
 

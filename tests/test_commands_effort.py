@@ -4,7 +4,7 @@ import pytest
 
 import commands
 from bot_config import CLAUDE_EFFORT_LEVELS, CODEX_EFFORT_LEVELS
-from command_handlers import codex_quota, context_usage, help_page, registry
+from command_handlers import codex_quota, context_usage, help_page, model_catalog, registry
 from session_store import SessionStore
 
 
@@ -112,7 +112,7 @@ async def test_invalid_effort_does_not_change_override_or_session(tmp_path):
 @pytest.mark.asyncio
 async def test_codex_picker_and_validation_follow_current_model_catalog(tmp_path, monkeypatch):
     store = _store(tmp_path, "codex")
-    monkeypatch.setattr(commands, "_codex_effort_levels", lambda _model: ("low", "high"))
+    monkeypatch.setattr(model_catalog, "codex_effort_levels", lambda _model: ("low", "high"))
 
     picker = await commands.handle_command("effort", "", "ou_user", "oc_chat", store, bot=_bot("codex"))
     rejected = await commands.handle_command("effort", "ultra", "ou_user", "oc_chat", store, bot=_bot("codex"))

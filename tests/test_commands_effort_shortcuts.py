@@ -10,7 +10,7 @@ import pytest
 
 import commands
 from command_handlers import help_page, registry
-from commands import EFFORT_SHORTCUTS, EffortShortcutUnavailable, apply_effort_shortcut
+from command_handlers.quick_switch import EFFORT_SHORTCUTS, EffortShortcutUnavailable, apply_effort_shortcut
 from session_store import SessionStore
 
 

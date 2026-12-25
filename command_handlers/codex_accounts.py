@@ -8,8 +8,6 @@ from command_handlers import card_buttons
 
 # `/switch` 在 codex runner 下的保留子命令（不能当账号名用）
 _CODEX_SWITCH_SUBCMDS = {"save", "remove", "rm", "list", "ls", "add", "login", "login-check", "login-cancel"}
-
-
 CODEX_ADMIN_ONLY = "⛔ 只有管理员能切换 / 添加 / 删除 codex 账号。"
 
 

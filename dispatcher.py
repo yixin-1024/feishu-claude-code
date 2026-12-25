@@ -52,7 +52,7 @@ from bot_instance import BotInstance
 from card_pusher import CardPusher
 from card_security import card_action_allowed, card_context_matches, claim_event, verify_action_value
 from claude_runner import is_safeguards_error_text
-from commands import (
+from command_handlers.quick_switch import (
     EFFORT_SHORTCUTS,
     MODEL_SHORTCUTS,
     EffortShortcutUnavailable,
@@ -60,10 +60,8 @@ from commands import (
     apply_effort_shortcut,
     apply_model_effort,
     apply_model_shortcut,
-    handle_command,
-    is_lock_free_command,
-    parse_command,
 )
+from commands import handle_command, is_lock_free_command, parse_command
 from display_pages import publish_full_display
 from feishu_client import _err_desc, defuse_at_text, is_message_gone, literal_at_text
 from feishu_post import extract_post_image_keys, parse_post_content, strip_lark_mentions
@@ -4952,7 +4950,7 @@ def _card_effort(bot, session) -> str:
         return eff.strip().lower()
     runner = getattr(session, "runner", None)
     try:
-        from commands import _profile_default_effort
+        from command_handlers.effort_levels import profile_default_effort as _profile_default_effort
 
         eff = _profile_default_effort(bot.store, bot, runner if isinstance(runner, str) else "")
     except Exception:

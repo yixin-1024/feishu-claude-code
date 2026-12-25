@@ -9,9 +9,11 @@ from types import SimpleNamespace
 
 import pytest
 
-import commands
 import session_store as session_store_module
-from commands import handle_command, resolve_model_alias
+from bot_config import CODEX_EFFORT_LEVELS
+from command_handlers import model_aliases, model_catalog, model_panel
+from command_handlers.model_aliases import resolve_model_alias
+from commands import handle_command
 from session_store import SessionStore
 
 
@@ -42,7 +44,7 @@ def codex_store(tmp_path, monkeypatch):
 @pytest.fixture
 def write_catalog(tmp_path, monkeypatch):
     path = tmp_path / "models_cache.json"
-    monkeypatch.setattr(commands, "CODEX_MODELS_CACHE", str(path))
+    monkeypatch.setattr(model_catalog, "CODEX_MODELS_CACHE", str(path))
 
     def _write(data):
         path.write_text(json.dumps(data) if not isinstance(data, str) else data, encoding="utf-8")
@@ -96,7 +98,7 @@ async def test_missing_or_broken_catalog_falls_back(codex_store, write_catalog, 
     if content is not None:
         write_catalog(content)
     cmds = [cmd for _, cmd in await _picker(codex_store)]
-    assert cmds == [f"/model {slug}" for slug, _ in commands._CODEX_FALLBACK_MODEL_BUTTONS]
+    assert cmds == [f"/model {slug}" for slug, _ in model_catalog._CODEX_FALLBACK_MODEL_BUTTONS]
 
 
 @pytest.mark.asyncio
@@ -118,16 +120,16 @@ async def test_button_switches_model(codex_store, write_catalog):
 def test_old_aliases_point_at_current_models():
     assert resolve_model_alias("codex", "codex") == "gpt-6.3-astra"
     assert resolve_model_alias("codex-max", "codex") == "gpt-6.3-astra"
-    assert not any(v.startswith("gpt-5.1") for v in commands.MODEL_ALIASES.values())
+    assert not any(v.startswith("gpt-5.1") for v in model_aliases.MODEL_ALIASES.values())
 
 
 def test_effort_levels_still_read_catalog(write_catalog):
     write_catalog(_catalog(_m("gpt-6.2-astra", 1, levels=("low", "high", "xhigh", "max", "ultra"))))
-    assert commands._codex_effort_levels("gpt-6.2-astra") == ("low", "high", "xhigh", "max", "ultra")
-    assert commands._codex_effort_levels("unknown-model") == commands.CODEX_EFFORT_LEVELS
+    assert model_catalog.codex_effort_levels("gpt-6.2-astra") == ("low", "high", "xhigh", "max", "ultra")
+    assert model_catalog.codex_effort_levels("unknown-model") == CODEX_EFFORT_LEVELS
 
 
 def test_runner_switch_default_follows_catalog(write_catalog):
     write_catalog(_catalog(_m("gpt-6.2-sol", 1), _m("gpt-6.2-astra", 2)))
     bot = SimpleNamespace(profile=SimpleNamespace(runner="claude", default_model="opus[1m]"))
-    assert commands._runner_default_model(bot, "codex") == "gpt-6.2-sol"
+    assert model_panel._runner_default_model(bot, "codex") == "gpt-6.2-sol"

@@ -83,12 +83,12 @@ async def test_group_default_is_ignored_when_it_does_not_fit_the_runner():
 async def test_session_model_helper_resolves_override_group_then_profile():
     from types import SimpleNamespace
 
-    import commands
+    from command_handlers import model_panel
 
     store = _store({OPUS_GROUP: "opus[1m]"})
-    assert commands._session_model(store, {}, f"{OPUS_GROUP}:omt_a", "claude") == "opus[1m]"
-    assert commands._session_model(store, {"model_override": "haiku"}, OPUS_GROUP, "claude") == "haiku"
-    assert commands._session_model(store, {}, OTHER_GROUP, "claude") == "fable[1m]"
+    assert model_panel.session_model(store, {}, f"{OPUS_GROUP}:omt_a", "claude") == "opus[1m]"
+    assert model_panel.session_model(store, {"model_override": "haiku"}, OPUS_GROUP, "claude") == "haiku"
+    assert model_panel.session_model(store, {}, OTHER_GROUP, "claude") == "fable[1m]"
     # 没有 default_model_for 的旧 store 替身照常工作
     legacy = SimpleNamespace(default_model="fable[1m]")
-    assert commands._session_model(legacy, {}, OPUS_GROUP, "claude") == "fable[1m]"
+    assert model_panel.session_model(legacy, {}, OPUS_GROUP, "claude") == "fable[1m]"

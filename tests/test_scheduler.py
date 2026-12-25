@@ -241,7 +241,7 @@ def test_from_dict_defaults_model_and_effort_to_empty():
 
 def test_from_dict_resolves_model_alias_and_effort():
     task = scheduler.ScheduledTask.from_dict(_raw_task(model="opus", effort="HIGH"), base_dir=".")
-    from commands import MODEL_ALIASES
+    from command_handlers.model_aliases import MODEL_ALIASES
 
     assert task.model == MODEL_ALIASES["opus"]
     assert task.effort == "high"
@@ -272,8 +272,7 @@ def test_fire_passes_model_and_effort_to_spawn(monkeypatch):
     async def spawn_fn(bot_, **kw):
         spawn_called.append(kw)
 
-    import commands
-    from command_handlers import claude_usage
+    from command_handlers import claude_usage, model_aliases
 
     monkeypatch.setattr(
         claude_usage,
@@ -292,7 +291,7 @@ def test_fire_passes_model_and_effort_to_spawn(monkeypatch):
     asyncio.run(scheduler._make_async_fire(task, bot, spawn_fn)())
 
     assert len(spawn_called) == 1
-    assert spawn_called[0]["model"] == commands.MODEL_ALIASES["opus"]
+    assert spawn_called[0]["model"] == model_aliases.MODEL_ALIASES["opus"]
     assert spawn_called[0]["effort"] == "xhigh"
 
 

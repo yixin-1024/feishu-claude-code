@@ -4,7 +4,6 @@
 """
 
 import asyncio
-import json
 import os
 import re
 import shlex
@@ -15,9 +14,8 @@ from datetime import datetime
 
 import group_allowlist
 import user_acl
-from agy_runner import AGY_EFFORT_LEVELS
 from bg_tasks import spawn
-from bot_config import CLAUDE_CLI, CLAUDE_EFFORT_LEVELS, CODEX_EFFORT_LEVELS, DEFAULT_CWD, load_claude_extra_env
+from bot_config import CLAUDE_CLI, CLAUDE_EFFORT_LEVELS, DEFAULT_CWD, load_claude_extra_env
 from command_handlers import (
     agy_accounts,
     agy_quota,
@@ -27,15 +25,14 @@ from command_handlers import (
     codex_accounts,
     codex_quota,
     context_usage,
+    effort_levels,
     help_page,  # noqa: F401  登记 /help
+    model_aliases,
+    model_panel,
     quota_format,
     registry,
 )
 from command_handlers.registry import CommandContext, LockFree, Reply, command
-from grok_runner import GROK_EFFORT_LEVELS
-from kiro_runner import KIRO_EFFORT_LEVELS
-from pi_runner import model_buttons as pi_model_buttons
-from qoder_runner import QODER_EFFORT_LEVELS
 from run_control import RUN_GATE
 from session_store import SessionStore, scan_cli_sessions
 
@@ -52,363 +49,6 @@ VALID_MODES = {
 
 
 MODE_ALIASES = {"bypass": "bypassPermissions", "accept": "acceptEdits", "auto": "bypassPermissions"}
-
-
-MODEL_ALIASES = {
-    # Claude 系：直接用 CLI 自带的「系列最新」别名（`claude --model` 认
-    # sonnet / opus / haiku / fable / best / sonnet[1m] / opus[1m] /
-    # fable[1m] / opusplan），出新版自动跟上，不用改这张表。
-    # 想钉死具体版本用下面的 opus5 / opus-4-8 之类。
-    "fable": "fable[1m]",
-    "opus": "opus[1m]",
-    "sonnet": "sonnet[1m]",
-    "haiku": "haiku",  # haiku 只有 200K，没有 [1m] 变体
-    "opusplan": "opusplan",
-    "best": "best",
-    "opus5": "claude-opus-5[1m]",
-    "opus-4-8": "claude-opus-4-8[1m]",
-    "opus4.8": "claude-opus-4-8[1m]",
-    "sonnet5": "claude-sonnet-5[1m]",
-    "sonnet-5": "claude-sonnet-5[1m]",
-    "sonnet-4-6": "claude-sonnet-4-6",
-    "sonnet4.6": "claude-sonnet-4-6",
-    # Codex：/model 卡片的按钮直接用模型 id（照 codex 的模型目录生成，见 _codex_model_buttons），
-    # 这两个是老习惯/老派活参数里的叫法，指向当前最强的 Astra
-    "codex": "gpt-6.3-astra",
-    "codex-max": "gpt-6.3-astra",
-    "gemini": "google/gemini-3.8-flash",
-    "gemini38": "google/gemini-3.8-flash",
-    "gemini-3.8-flash": "google/gemini-3.8-flash",
-    "g38": "google/gemini-3.8-flash",
-    "flash38": "google/gemini-3.8-flash",
-    "gemini37": "google/gemini-3.7-flash",
-    "gemini-3.7-flash": "google/gemini-3.7-flash",
-    "gemini36": "google/gemini-3.6-flash",
-    "gemini-3.6-flash": "google/gemini-3.6-flash",
-    "gemini35": "google/gemini-3.5-flash",
-    "gemini-3.5-flash": "google/gemini-3.5-flash",
-    "gemini-pro-ct-31": "google/gemini-3.1-pro-preview-customtools",
-    "gemini-pro": "google/gemini-3.1-pro-preview",
-    "customtools": "google/gemini-3.1-pro-preview-customtools",
-    "gemini-ct": "google/gemini-3.1-pro-preview-customtools",
-    "gemini-pro-ct": "google/gemini-3.1-pro-preview-customtools",
-    "ct": "google/gemini-3.1-pro-preview-customtools",
-    "gemini31": "google/gemini-3.1-pro-preview",
-    "gemini31pro": "google/gemini-3.1-pro-preview",
-    "gemini-3.1-pro": "google/gemini-3.1-pro-preview",
-    "g31": "google/gemini-3.1-pro-preview",
-    "gemini3": "google/gemini-3-pro-preview",
-    "gemini3pro": "google/gemini-3-pro-preview",
-    "gemini-3-pro": "google/gemini-3-pro-preview",
-    "g3": "google/gemini-3-pro-preview",
-    "gemini25pro": "google/gemini-2.5-pro",
-    "gemini-2.5-pro": "google/gemini-2.5-pro",
-    "gemini-flash": "google/gemini-2.5-flash",
-    "gemini25flash": "google/gemini-2.5-flash",
-    "gemini-2.5-flash": "google/gemini-2.5-flash",
-    "flash": "google/gemini-3.8-flash",
-    # MiMo Code（quotio 本地 OpenAI 兼容中转）
-    "mimo": "quotio/claude-opus-4-8",
-    "mimo-opus": "quotio/claude-opus-4-8",
-    "mimo-sonnet": "quotio/claude-sonnet-4-6",
-    # Grok CLI（grok 只是 harness，模型取 ~/.grok/config.toml 的 [model.<name>]）
-    "grok": "wow-gpt",
-    "wow-gpt": "wow-gpt",
-    "wow-glm": "wow-glm",
-    "wow-deepseek": "wow-deepseek",
-    "wow-kimi": "wow-kimi",
-    # Apache Maka（模型 id 取 maka 连接目录里 enabled 的那些）
-    "maka": "deepseek-v4-flash",
-    "maka-free": "nemotron-3-ultra-free",
-    "maka-deepseek": "deepseek-v4-flash",
-    "maka-deepseek-pro": "deepseek-v4-pro",
-    # Antigravity CLI（agy）：Gemini 官方 harness，档位由 /effort 单独给
-    "agy": "gemini-3.8-flash",
-    "agy-flash": "gemini-3.8-flash",
-    "agy-38": "gemini-3.8-flash",
-    "agy-37": "gemini-3.7-flash",
-    "agy-36": "gemini-3.6-flash",
-    # 3.1 Pro 只有 high/low 两档（没有 medium），直接钉带档位的 id，
-    # 免得裸名 + /effort medium 被 agy 判成 invalid model selection
-    "agy-pro": "gemini-3.1-pro-high",
-    "agy-pro-low": "gemini-3.1-pro-low",
-    # Gemini 4（agy 1.5.8 起内置，Neon 1.5.12 起）。只在 API key 通道可用——
-    # 订阅 OAuth 的 `agy models` 里没有它们；Argon / Carbon 还要求 key 所在项目
-    # 开了计费（免费档配额是 0，直接 429），Hydrogen 免费档能跑。
-    # Hydrogen / Neon 多一档 xhigh。
-    "agy-neon": "gemini-4-neon",
-    "agy-hydrogen": "gemini-4-hydrogen",
-    "agy-carbon": "gemini-4-carbon",
-    "agy-argon": "gemini-4-argon",
-    # agy 内置的第三方模型：走 "Claude and GPT models" 配额池（与 Gemini 池
-    # 独立计量），且**都不接受 /effort**——见 agy_runner._MODELS_WITHOUT_EFFORT。
-    # 必须用 agy- 前缀的别名，不能复用 opus/sonnet：那两个是 Claude Code 的模型，
-    # agy 里并不存在。
-    "agy-opus": "claude-opus-4-6-thinking",
-    "agy-sonnet": "claude-sonnet-4-6",
-    "agy-gpt": "gpt-oss-120b-medium",
-    # Qoder CLI（qodercli）：档位 + 它托管的具体模型，名字照 `qodercli --list-models`
-    # （1.1.67 / 11-22）。/model 卡片的按钮直接用 CLI 实时表里的原名，这些只是好敲的简称；
-    # 上新下架后简称指向的名字没了，/model 会拒绝并列出现有的。
-    "qoder": "Auto",
-    "qoder-auto": "Auto",
-    "qoder-ultimate": "Ultimate",
-    "qoder-efficient": "Efficient",
-    "qoder-sonus": "Sonus",
-    "qoder-cantus": "Cantus",
-    "qoder-qwen": "Qwen4-Max",
-    "qoder-qwen38": "Qwen3.8-Max",
-    "qoder-qwen-flash": "Qwen3.8-Flash",
-    "qoder-kimi": "Kimi-K3.1-Pro",
-    "qoder-kimi-k28": "Kimi-K2.8-Preview",
-    "qoder-glm": "GLM-5.3",
-    "qoder-glm-flash": "GLM-5.3-Flash",
-    "qoder-deepseek": "DeepSeek-V4-Pro",
-    "qoder-deepseek-flash": "DeepSeek-Flash",
-    "qoder-minimax": "MiniMax-M3.1-Flash",
-    # Kiro CLI（kiro-cli）：名字照 `kiro-cli chat --list-models`，Claude 那批是点号写法
-    "kiro": "auto",
-    "kiro-auto": "auto",
-    "kiro-opus": "claude-opus-5.5",
-    "kiro-sonnet": "claude-sonnet-5.5",
-    "kiro-haiku": "claude-haiku-4.5",
-    "kiro-gpt": "gpt-5.6-terra",
-    "kiro-gpt-sol": "gpt-5.6-sol",
-    "kiro-gpt-luna": "gpt-5.6-luna",
-    "kiro-deepseek": "deepseek-3.2",
-    "kiro-glm": "glm-5",
-    "kiro-minimax": "minimax-m2.5",
-    "kiro-qwen": "qwen3-coder-next",
-    # pi（earendil-works/pi）：只接 Gemini 4 全家 + 3.8 Flash（用户 11-20 定），走本机的
-    # Gemini API key（AGY_API_KEY）。Neon / Hydrogen 多一档 xhigh。
-    "pi": "google/gemini-3.8-flash",
-    "pi-flash": "google/gemini-3.8-flash",
-    "pi-neon": "google/gemini-4-neon",
-    "pi-hydrogen": "google/gemini-4-hydrogen",
-    "pi-carbon": "google/gemini-4-carbon",
-    "pi-argon": "google/gemini-4-argon",
-    # OpenAI Dots（网页里的 Dot）：模型由 Dot 自己决定，只有一个占位名
-    "dots": "dots",
-    "dot": "dots",
-}
-
-
-def resolve_model_alias(name: str, runner: str = "") -> str:
-    """`/model` 的名字 → 模型串：通用别名优先，没有再找本 runner 带前缀的别名。
-
-    后端专属的别名都带 runner 前缀（agy-carbon / pi-neon …），用户在本后端里不用再敲
-    前缀：agy 上 `/model carbon` = `/model agy-carbon`。通用表里已有的名字（opus /
-    sonnet / flash …）**不**被前缀版顶掉——agy 上 `/model opus` 仍按 Claude 的 opus
-    解析、被判不兼容而拒绝，不会悄悄换成 agy 的 claude-opus-4-6-thinking（API key
-    通道根本没有它）。agy 的模型名不带 `google/`，这里顺手去掉（flash → gemini-3.8-flash）。
-    """
-    raw = (name or "").strip()
-    key = raw.lower()
-    runner = (runner or "").strip().lower()
-    resolved = MODEL_ALIASES.get(key)
-    if resolved is None and key and runner:
-        resolved = MODEL_ALIASES.get(f"{runner}-{key}")
-    if resolved is None:
-        resolved = raw
-    if runner == "agy" and resolved.lower().startswith("google/"):
-        resolved = resolved[len("google/") :]
-    return resolved
-
-
-def _profile_default_effort(store: SessionStore, bot, runner: str) -> str | None:
-    """Return the configured runner default for display; None means CLI default."""
-    runner = (runner or "").strip().lower()
-    profile = getattr(bot, "profile", None)
-    profile_name = (getattr(profile, "name", "") or getattr(store, "profile", "") or "").strip()
-
-    if runner == "codex":
-        raw = os.getenv(f"{profile_name.upper()}_CODEX_REASONING_EFFORT") if profile_name else None
-        if raw is None:
-            raw = os.getenv("CODEX_REASONING_EFFORT")
-        value = (raw or "").strip().lower()
-        return value if value in {*CODEX_EFFORT_LEVELS, "none", "minimal"} else None
-
-    if runner == "claude":
-        profile_env = load_claude_extra_env(profile) if profile is not None else {}
-        raw = profile_env.get("CLAUDE_EFFORT") or os.getenv("CLAUDE_EFFORT")
-        value = (raw or "").strip().lower()
-        return value if value in CLAUDE_EFFORT_LEVELS else None
-
-    if runner == "grok":
-        raw = os.getenv(f"{profile_name.upper()}_GROK_EFFORT") if profile_name else None
-        if raw is None:
-            raw = os.getenv("GROK_EFFORT")
-        value = (raw or "").strip().lower()
-        return value if value in GROK_EFFORT_LEVELS else None
-
-    if runner == "agy":
-        raw = os.getenv(f"{profile_name.upper()}_AGY_EFFORT") if profile_name else None
-        if not (raw or "").strip():
-            raw = os.getenv("AGY_EFFORT")
-        value = (raw or "").strip().lower()
-        # Hydrogen / Neon 多一档 xhigh（其它模型由 runner 收敛到 high）
-        return value if value in (*AGY_EFFORT_LEVELS, "xhigh") else None
-
-    if runner == "qoder":
-        raw = os.getenv(f"{profile_name.upper()}_QODER_EFFORT") if profile_name else None
-        if raw is None:
-            raw = os.getenv("QODER_EFFORT")
-        value = (raw or "").strip().lower()
-        return value if value in QODER_EFFORT_LEVELS else None
-
-    if runner == "kiro":
-        from kiro_runner import default_effort
-
-        return default_effort(profile_name)
-
-    if runner == "pi":
-        from pi_runner import default_effort as pi_default_effort
-
-        return pi_default_effort(profile_name)
-
-    return None
-
-
-def _default_effort_for(store: SessionStore, bot, runner: str, chat_id: str = "") -> tuple[str | None, bool]:
-    """没有 /effort 覆盖时实际用的默认强度：群级默认（<PREFIX>_CHAT_EFFORT_<chat_id>）> profile/全局。
-    返回 (档位或 None=CLI 默认, 是不是群级的)。"""
-    resolver = getattr(store, "default_effort_for", None)
-    if resolver is not None and chat_id:
-        value = resolver(chat_id, runner)
-        if value:
-            return value, True
-    return _profile_default_effort(store, bot, runner), False
-
-
-def _effective_effort_label(store: SessionStore, bot, runner: str, override: str | None, chat_id: str = "") -> str:
-    return override or _default_effort_for(store, bot, runner, chat_id)[0] or "CLI 默认"
-
-
-# codex 自己从服务端拉的模型目录（登录的那个号能用哪些模型、各支持哪些档位），codex 每次
-# 启动会刷新。/model 按钮和 /effort 档位都照它来，OpenAI 出新模型不用改代码。
-CODEX_MODELS_CACHE = "~/.codex/models_cache.json"
-
-
-# 目录还没有（这台机器上 codex 一次都没跑过）时 /model 卡片的兜底按钮
-_CODEX_FALLBACK_MODEL_BUTTONS: tuple[tuple[str, str], ...] = (
-    ("gpt-6.3-astra", "GPT-6.3-Astra"),
-    ("gpt-6.2-sol", "GPT-6.2-Sol"),
-    ("gpt-6.1-terra", "GPT-6.1 Terra"),
-)
-
-
-_CODEX_SLUG_RE = re.compile(r"^gpt-(\d+(?:\.\d+)*)-([a-z]+)$")
-
-
-def _codex_catalog() -> list[dict]:
-    """codex 模型目录里的模型，按目录原顺序；读不到就是空表。"""
-    try:
-        with open(os.path.expanduser(CODEX_MODELS_CACHE), encoding="utf-8") as cache_file:
-            models = (json.load(cache_file) or {}).get("models", [])
-    except (OSError, TypeError, ValueError, AttributeError):
-        return []
-    if not isinstance(models, list):
-        return []
-    return [m for m in models if isinstance(m, dict) and isinstance(m.get("slug"), str) and m["slug"]]
-
-
-def _codex_model_buttons() -> list[tuple[str, str]]:
-    """/model 卡片上 codex 的按钮 (模型 id, 显示名)。
-
-    取目录里公开列出（visibility=list）的模型，同一系列（sol / astra / terra / luna …）
-    只留版本号最大的那款，旧款要用就直接发 `/model gpt-6-astra`。按目录的 priority 排序。
-    """
-    newest: dict[str, tuple[tuple[int, ...], dict]] = {}
-    for item in _codex_catalog():
-        if item.get("visibility", "list") != "list":
-            continue
-        slug = item["slug"]
-        m = _CODEX_SLUG_RE.match(slug)
-        family, version = (m.group(2), tuple(int(p) for p in m.group(1).split("."))) if m else (slug, ())
-        if family not in newest or version > newest[family][0]:
-            newest[family] = (version, item)
-    if not newest:
-        return list(_CODEX_FALLBACK_MODEL_BUTTONS)
-
-    def _priority(item: dict) -> float:
-        p = item.get("priority")
-        return p if isinstance(p, (int, float)) else float("inf")
-
-    picked = sorted((item for _, item in newest.values()), key=_priority)
-    return [(item["slug"], str(item.get("display_name") or item["slug"])) for item in picked]
-
-
-async def _qoder_live_models(bot) -> tuple[str, ...]:
-    """这个 bot 的 qodercli 现在能用的模型（实时表，缓存半小时）；拉不到是空表。"""
-    from qoder_runner import qoder_models
-
-    profile = getattr(bot, "profile", None)
-    return await asyncio.to_thread(
-        qoder_models,
-        getattr(profile, "qoder_bin", "") or None,
-        getattr(profile, "qoder_config_dir", "") or None,
-        getattr(profile, "qoder_api_key", "") or None,
-    )
-
-
-_AGY_MODEL_EMOJI = {
-    "gemini-4-neon": "✴️",
-    "gemini-4-hydrogen": "💧",
-    "gemini-4-carbon": "🪨",
-    "gemini-4-argon": "🔆",
-    "gemini-3.8-flash": "🚀",
-    "gemini-3.1-pro": "💎",
-    "claude-opus-4-6-thinking": "🧠",
-    "claude-sonnet-4-6": "⚡",
-    "claude-opus-5-5": "🧠",
-    "claude-sonnet-5-5": "⚡",
-}
-
-
-async def _agy_live_models(bot) -> tuple[tuple[str, str], ...]:
-    """这个 bot 的 agy（用它自己的 HOME 登录）现在能用的模型；没 profile 或拉不到是空。"""
-    profile = getattr(bot, "profile", None)
-    if profile is None or os.getenv("CC_LARK_AGY_LIVE_MODELS", "1").strip() == "0":
-        return ()
-    from agy_runner import agy_model_choices
-
-    return await asyncio.to_thread(
-        agy_model_choices,
-        getattr(profile, "agy_bin", "") or None,
-        getattr(profile, "agy_home", "") or None,
-        getattr(profile, "agy_proxy", "") or None,
-    )
-
-
-def _agy_model_cmd(model_id: str) -> str:
-    """模型 id → `/model` 后面写什么：有别名用别名（neon / flash / agy-opus），否则用 id。
-
-    Gemini 用短名（要能解析回同一个模型）；Claude / GPT-OSS 这些第三方模型照旧留 agy- 前缀，
-    跟兜底菜单一致（裸 opus 是 Claude Code 的模型）。
-    """
-    for key, val in MODEL_ALIASES.items():
-        if key.startswith("agy-") and val == model_id:
-            short = key[len("agy-") :]
-            if model_id.startswith("gemini-") and resolve_model_alias(short, "agy") == model_id:
-                return short
-            return key
-    return model_id
-
-
-def _codex_effort_levels(model: str) -> tuple[str, ...]:
-    """Use Codex's local model catalog when available; fall back to the stable UI set."""
-    for item in _codex_catalog():
-        if item.get("slug") != model:
-            continue
-        levels = item.get("supported_reasoning_levels")
-        supported = tuple(
-            level.get("effort")
-            for level in (levels if isinstance(levels, list) else [])
-            if isinstance(level, dict) and level.get("effort") in CODEX_EFFORT_LEVELS
-        )
-        if supported:
-            return supported
-    return CODEX_EFFORT_LEVELS
 
 
 def _fmt_next_run(raw) -> str:
@@ -645,27 +285,6 @@ def _status_card_elements(lines: list[str], *, model: str, context_line: str) ->
     return card_ui.md(lines[0]) + [card_ui.kpi_row(kpis)] + (card_ui.md("\n".join(detail)) if detail else [])
 
 
-def _current_option_cmd(buttons: list[dict], prefix: str, current: str, runner: str = "") -> str:
-    """一排切换按钮里，哪个对应当前值（下拉框默认选中它）。认别名：/model opus ↔ claude-opus-…"""
-    cur = (current or "").strip().lower()
-    if not cur:
-        return ""
-    for btn in buttons:
-        cmd = str((btn.get("value") or {}).get("cmd") or "")
-        if not cmd.startswith(prefix):
-            continue
-        arg = cmd[len(prefix) :].strip()
-        if not arg or arg in ("default",):
-            continue
-        try:
-            resolved = resolve_model_alias(arg, runner) if prefix.startswith("/model") else arg
-        except Exception:
-            resolved = arg
-        if arg.lower() == cur or str(resolved or "").lower() == cur:
-            return cmd
-    return ""
-
-
 def parse_command(text: str) -> tuple[str, str] | None:
     """
     尝试解析斜杠命令。
@@ -683,40 +302,6 @@ def parse_command(text: str) -> tuple[str, str] | None:
     cmd = parts[0].lower()
     args = parts[1].strip() if len(parts) > 1 else ""
     return cmd, args
-
-
-# `/fable xxx` `/opus xxx` `/sonnet xxx` `/haiku xxx`：一条消息完成「切模型 + 执行指令」。
-# 与 `/model X` 的区别：不重开 session（Claude CLI 支持 --resume 时换 --model），
-# 用户在一个会话里临时换个模型接着问、上下文不丢。带指令时由 dispatcher 拦截、
-# 切完模型把指令当普通消息继续跑；不带指令时走 handle_command 只切模型。
-# `/flash` `/neon` `/hydrogen` `/carbon` `/argon` 是 agy 的同款：切到 Gemini 3.8 Flash /
-# Gemini 4 四款。agy `--conversation <id>` 续轮时可以换 `--model`，上下文照样在
-# （2026-11-20 实测 Neon → 3.8 Flash，以及 Flash → Carbon → Argon → Hydrogen → Neon
-# 轮流续轮都记得前文）。3.8 Flash 两条鉴权通道都有；Gemini 4 只有 API key 通道有，
-# 本机三个 agy bot 都走 API key。
-#
-# 快捷指令 → {能用它的 runner: 切到的模型}，模型和 `/model <同名>` 在该 runner 上解析出来的
-# 一致。runner 由 profile 钉死、快捷指令切不了，当前 runner 不在表里就拒绝执行
-# （别把 Claude 模型塞给 agy，或反过来）。
-CLAUDE_MODEL_SHORTCUTS = ("fable", "opus", "sonnet", "haiku")
-
-
-AGY_MODEL_SHORTCUTS = ("flash", "neon", "hydrogen", "carbon", "argon")
-
-
-MODEL_SHORTCUT_TARGETS: dict[str, dict[str, str]] = {
-    **{k: {"claude": MODEL_ALIASES[k]} for k in CLAUDE_MODEL_SHORTCUTS},
-    **{k: {"agy": MODEL_ALIASES[f"agy-{k}"]} for k in AGY_MODEL_SHORTCUTS},
-}
-
-
-MODEL_SHORTCUTS: tuple[str, ...] = tuple(MODEL_SHORTCUT_TARGETS)
-
-
-# `/low` `/medium` `/high` `/xhigh` `/max` [指令]：同上，换的是推理强度（= `/effort X`），
-# 本来就不动 session。带指令由 dispatcher 拦截后继续跑；裸命令走 handle_command 只切档。
-# 档位是否可用按当前 runner/模型判断（和 `/effort` 同一份档位表），不支持就拒绝、不执行。
-EFFORT_SHORTCUTS: tuple[str, ...] = ("low", "medium", "high", "xhigh", "max")
 
 
 def run_cmd_toast(cmd_text: str) -> str:
@@ -979,9 +564,9 @@ def _claude_bots(bot) -> list:
 def _global_model_alias(model: str) -> str:
     """模型串 → 按钮上的别名（fable / opus / sonnet / haiku），不是这四个就返回空串。"""
     value = (model or "").strip()
-    resolved = MODEL_ALIASES.get(value.lower(), value)
+    resolved = model_aliases.MODEL_ALIASES.get(value.lower(), value)
     for alias in GLOBAL_MODEL_CHOICES:
-        if MODEL_ALIASES[alias] == resolved:
+        if model_aliases.MODEL_ALIASES[alias] == resolved:
             return alias
     return ""
 
@@ -997,7 +582,7 @@ def _set_global_default_model(bot, alias: str) -> str:
     targets = _claude_bots(bot)
     if not targets:
         return "❌ 本机没有 Claude bot，没改"
-    model = MODEL_ALIASES[alias]
+    model = model_aliases.MODEL_ALIASES[alias]
 
     for b in targets:
         b.profile.default_model = model
@@ -1129,7 +714,7 @@ def _set_chat_default(bot, chat_id: str, kind: str, value: str) -> str:
         os.environ.pop(key, None)
         _, info = group_allowlist.remove_env_line(key)
     elif value in choices:
-        stored = MODEL_ALIASES[value] if kind == "model" else value
+        stored = model_aliases.MODEL_ALIASES[value] if kind == "model" else value
         mapping[raw_chat] = stored
         os.environ[key] = stored
         _, info = group_allowlist.set_env_line(key, stored)
@@ -1165,7 +750,7 @@ def _chat_effort_buttons(bot, chat_id: str) -> list[dict]:
     own = (getattr(bot.profile, "chat_default_effort", {}) or {}).get(chat_id.split(":", 1)[0])
     own = (own or "").strip().lower()
     on = own if own in GLOBAL_EFFORT_CHOICES else ("" if own else FOLLOW_GLOBAL)
-    glob = _profile_default_effort(bot.store, bot, "claude")
+    glob = effort_levels.profile_default_effort(bot.store, bot, "claude")
     label = f"**本群默认推理强度**（全局 {_effort_name(glob) if glob else 'CLI 默认'}）"
     if own and not on:
         label += f"：`{own}`"
@@ -1384,47 +969,6 @@ def _kiro_plan_lines(profile) -> list[str]:
     if u.get("overage"):
         lines.append(f"超额：{u['overage']}")
     return lines
-
-
-def _session_model(store, cur: dict, chat_id: str, runner: str = "") -> str:
-    """会话实际用的模型：/model 覆盖 > 群级默认（<PREFIX>_CHAT_MODEL_<chat_id>）> profile 默认。"""
-    override = cur.get("model_override")
-    if override:
-        return override
-    resolver = getattr(store, "default_model_for", None)
-    if resolver is None:
-        return store.default_model
-    return resolver(chat_id, runner or cur.get("runner"))
-
-
-def _runner_default_model(bot, runner: str) -> str:
-    profile = getattr(bot, "profile", None)
-    if profile and getattr(profile, "runner", "") == runner and getattr(profile, "default_model", ""):
-        return profile.default_model
-    if runner == "codex":
-        return _codex_model_buttons()[0][0]
-    if runner == "opencode":
-        return "google/gemini-3.8-flash"
-    if runner == "mimo":
-        return "quotio/claude-opus-4-8"
-    if runner == "grok":
-        return "wow-gpt"
-    if runner == "maka":
-        return "deepseek-v4-flash"
-    if runner == "agy":
-        return "gemini-3.8-flash"
-    if runner == "qoder":
-        # Qwen3.8-Flash 限时免费（/model 面板 0.10x、实测 0 credits），Auto 一轮能吃掉几十 credits
-        return "Qwen3.8-Flash"
-    if runner == "kiro":
-        return "auto"
-    if runner == "pi":
-        from pi_runner import default_model as pi_default_model
-
-        return pi_default_model(getattr(profile, "name", "") if profile else "")
-    if runner == "dots":
-        return "dots"
-    return "sonnet[1m]"
 
 
 _EXEC_TIMEOUT_SEC = 30
@@ -1822,217 +1366,6 @@ def _trigger_restart() -> None:
     raise RuntimeError("no supported supervisor; refusing to stop the service")
 
 
-class ModelShortcutUnavailable(RuntimeError):
-    """当前 runner 用不了这个模型快捷指令（如 codex 上发 `/opus`、claude 上发 `/flash`）。
-    message 可直接回给用户。"""
-
-
-async def apply_model_shortcut(cmd: str, user_id: str, chat_id: str, store: SessionStore) -> str:
-    """执行 `/opus` `/flash` `/carbon` 等模型快捷指令的「切模型」部分，返回生效的模型串。
-
-    只改 model_override、**不动 session**——Claude CLI `--resume`、agy
-    `--conversation` 续轮时都可以换 `--model`，同一会话接着聊，上下文不丢
-    （这正是它和 `/model X` 的区别）。
-
-    每个快捷指令只对应特定 runner 的模型（见 MODEL_SHORTCUT_TARGETS），硬塞给别的
-    后端只会报错或被静默回退；而 runner 由 profile 钉死（SessionStore._ensure_current_defaults
-    每次都把 runner 拉回 profile 默认），这里切不了 runner，所以当前 runner 不在表里
-    直接抛 ModelShortcutUnavailable，让调用方把话说清楚、别静默跑错模型。
-    """
-    key = (cmd or "").strip().lower()
-    targets = MODEL_SHORTCUT_TARGETS.get(key)
-    if targets is None:
-        raise ValueError(f"not a model shortcut: {cmd!r}")
-    cur = await store.get_current(user_id, chat_id)
-    runner = (cur.runner or "claude").lower()
-    model = targets.get(runner)
-    if model is None:
-        where = " / ".join(targets)
-        raise ModelShortcutUnavailable(
-            f"`/{key}` 这个快捷指令只在 {where} runner 下可用（当前 runner：`{runner}`）。"
-            f"这条消息**没有执行**；去掉 `/{key}` 前缀重发，或换用 `/model` 选本 runner 支持的模型。"
-        )
-    await store.set_model_override(user_id, chat_id, model)
-    return model
-
-
-def _effort_levels_for(runner: str, model: str) -> tuple[tuple[str, ...] | None, str]:
-    """当前 runner/模型能用的推理强度档位。`/effort` 和 `/max` 等快捷指令共用这一份。
-
-    返回 (levels, "")；不支持调档时返回 (None, 可直接回给用户的说明)。
-    """
-    runner = (runner or "claude").lower()
-    if runner == "claude":
-        return CLAUDE_EFFORT_LEVELS, ""
-    if runner == "codex":
-        return _codex_effort_levels(model), ""
-    if runner == "grok":
-        return GROK_EFFORT_LEVELS, ""
-    if runner == "qoder":
-        return QODER_EFFORT_LEVELS, ""
-    if runner == "kiro":
-        return KIRO_EFFORT_LEVELS, ""
-    if runner == "pi":
-        # Gemini 只有 low/medium/high，Neon / Hydrogen 多一档 xhigh。会话里没 /model 覆盖时
-        # 记的是 profile 默认（如 opus[1m]），先换成 pi 实际会跑的模型再看档位。
-        from pi_runner import effort_levels_for_model, resolve_model
-
-        return effort_levels_for_model(resolve_model(model)), ""
-    if runner == "maka":
-        # maka 的 --thinking 档位（off 对应 cc-lark 的 none，由 maka_runner 归一）
-        return ("minimal", "low", "medium", "high", "xhigh", "max"), ""
-    if runner == "agy":
-        # agy 的第三方模型（Claude/GPT-OSS）自带固定推理深度，传 --effort 会被
-        # agy 判成 invalid model selection，所以这里直接挡掉而不是静默无效。
-        from agy_runner import model_ignores_effort
-
-        if model_ignores_effort(model):
-            return None, (
-                f"ℹ️ 当前模型 `{model}` 不支持 `/effort`——它自带固定推理深度。\n"
-                f"要调档位请先切到 Gemini 系列（如 `/flash`）。"
-            )
-        from agy_runner import effort_levels_for_model
-
-        return effort_levels_for_model(model), ""
-    return None, (
-        f"❌ 当前 runner `{runner}` 暂不支持 `/effort`；请先切换到 `claude`、`codex`、`grok`、"
-        f"`maka`、`agy`、`qoder`、`kiro` 或 `pi`。"
-    )
-
-
-class EffortShortcutUnavailable(RuntimeError):
-    """当前 runner/模型不支持该档位，`/max` 等快捷指令不可用。message 可直接回给用户。"""
-
-
-async def apply_effort_shortcut(cmd: str, user_id: str, chat_id: str, store: SessionStore) -> str:
-    """执行 `/low` … `/max` 的「切推理强度」部分（= `/effort X`），返回生效的档位。
-
-    只写 effort_override、不动 session。当前 runner/模型没有这一档（如 agy 只有
-    low/medium/high、agy 上的 Claude 模型不接受档位）时抛 EffortShortcutUnavailable，
-    调用方据此拒绝执行后面的指令，不静默按旧档位跑。
-    """
-    key = (cmd or "").strip().lower()
-    if key not in EFFORT_SHORTCUTS:
-        raise ValueError(f"not an effort shortcut: {cmd!r}")
-    cur = await store.get_current(user_id, chat_id)
-    runner = (cur.runner or "claude").lower()
-    levels, unsupported = _effort_levels_for(runner, cur.model)
-    if levels is None:
-        raise EffortShortcutUnavailable(
-            f"{unsupported.lstrip('❌ℹ️ ')}\n这条消息**没有执行**；去掉 `/{key}` 前缀重发即可。"
-        )
-    if key not in levels:
-        options = "、".join(f"`{level}`" for level in levels)
-        raise EffortShortcutUnavailable(
-            f"`{runner}`（模型 `{cur.model}`）没有 `{key}` 这一档，可选：{options}。"
-            f"这条消息**没有执行**；换个档位或去掉 `/{key}` 前缀重发。"
-        )
-    await store.set_effort(user_id, chat_id, key)
-    return key
-
-
-# agent 自己调档（MCP set_model_effort）时「回到默认」的写法，同 `/model default`、`/effort default`
-_SELF_TUNE_DEFAULT_WORDS = frozenset({"default", "reset", "clear", "默认", "跟随默认"})
-
-
-# 同一个会话里换模型接着聊（不开新 session）确认可行的后端：Claude CLI `--resume`、
-# codex `thread/resume`、agy `--conversation` 都能在续轮时带新的模型。其它后端没验过，
-# 让用户自己发 `/model`（那条会开新会话）。
-_IN_SESSION_MODEL_RUNNERS = frozenset({"claude", "codex", "agy"})
-
-
-async def apply_model_effort(
-    user_id: str, chat_id: str, store: SessionStore, bot=None, *, model: str = "", effort: str = ""
-) -> dict:
-    """agent 自己给本话题换模型 / 推理强度的落库部分（MCP set_model_effort 的后端）。
-
-    效果等于人发 `/effort X` 加「不开新会话的 `/model X`」：只写 model_override /
-    effort_override，session 不动，下一轮起生效，一直留到有人改回去。两个参数各自可选，
-    传 default 表示清掉覆盖、回到群 / profile 默认。先全部校验再落库，一个不合法就
-    什么都不改。
-
-    返回 {"ok": True, "changed": bool, "runner", "model_before", "model_after",
-    "effort_before", "effort_after"}；不合法返回 {"ok": False, "error": 可直接给 agent 看的说明}。
-    """
-    model_req = (model or "").strip()
-    effort_req = (effort or "").strip().lower()
-    if not model_req and not effort_req:
-        return {"ok": False, "error": "model 和 effort 至少传一个"}
-
-    cur = await store.get_current(user_id, chat_id)
-    raw = await store.get_current_raw(user_id, chat_id)
-    runner = (cur.runner or "claude").lower()
-    model_before = cur.model
-    effort_before = _effective_effort_label(store, bot, runner, raw.get("effort_override"), chat_id)
-
-    # ── 模型 ──
-    new_model: str | None = None  # None=不动；""=清掉覆盖
-    target_model = model_before
-    if model_req:
-        if model_req.lower() in _SELF_TUNE_DEFAULT_WORDS:
-            new_model = ""
-            target_model = _session_model(store, {}, chat_id, runner)
-        else:
-            if runner not in _IN_SESSION_MODEL_RUNNERS:
-                return {
-                    "ok": False,
-                    "error": (
-                        f"runner `{runner}` 不支持在同一个会话里换模型；"
-                        f"请让用户自己发 `/model {model_req}`（会开新会话）。"
-                    ),
-                }
-            resolved = resolve_model_alias(model_req, runner)
-            from bot_config import is_model_compatible_with_runner
-
-            if not is_model_compatible_with_runner(resolved, runner):
-                return {
-                    "ok": False,
-                    "error": (
-                        f"模型 `{model_req}` 不是当前 runner `{runner}` 能跑的模型（当前模型 `{model_before}`）。"
-                    ),
-                }
-            new_model = resolved
-            target_model = resolved
-
-    # ── 推理强度（按换完之后的模型判断档位）──
-    new_effort: str | None = None  # None=不动；""=清掉覆盖
-    if effort_req:
-        if effort_req in _SELF_TUNE_DEFAULT_WORDS:
-            new_effort = ""
-        else:
-            levels, unsupported = _effort_levels_for(runner, target_model)
-            if levels is None:
-                return {"ok": False, "error": unsupported.lstrip("❌ℹ️ ")}
-            if effort_req not in levels:
-                options = "、".join(f"`{level}`" for level in levels)
-                return {
-                    "ok": False,
-                    "error": (
-                        f"`{runner}`（模型 `{target_model}`）没有 `{effort_req}` 这一档，可选：{options}、`default`。"
-                    ),
-                }
-            new_effort = effort_req
-
-    if new_model is not None:
-        await store.set_model_override(user_id, chat_id, new_model)
-    if new_effort is not None:
-        await store.set_effort(user_id, chat_id, new_effort)
-
-    cur = await store.get_current(user_id, chat_id)
-    raw = await store.get_current_raw(user_id, chat_id)
-    model_after = cur.model
-    effort_after = _effective_effort_label(store, bot, runner, raw.get("effort_override"), chat_id)
-    return {
-        "ok": True,
-        "changed": (model_after != model_before) or (effort_after != effort_before),
-        "runner": runner,
-        "model_before": model_before,
-        "model_after": model_after,
-        "effort_before": effort_before,
-        "effort_after": effort_after,
-    }
-
-
 def _mode_buttons(chat_id: str) -> list[dict]:
     """切权限模式的四个按钮（/new 的回执和裸 /mode 共用）。"""
     return [
@@ -2044,43 +1377,6 @@ def _mode_buttons(chat_id: str) -> list[dict]:
             ("🔒 需确认", "default"),
         )
     ]
-
-
-@command(
-    *CLAUDE_MODEL_SHORTCUTS,
-    help="`/fable` `/opus` `/sonnet` `/haiku` `[指令]` — 快捷切模型并**直接执行后面的指令**，沿用当前 session 不丢上下文（例：`/opus 帮我查一下数据库`；仅 claude runner 可用）",
-)
-@command(
-    *AGY_MODEL_SHORTCUTS,
-    help="`/flash` `/neon` `/hydrogen` `/carbon` `/argon` `[指令]` — 同上，快捷切到 Gemini 3.8 Flash / Gemini 4 Neon / Hydrogen / Carbon / Argon（仅 agy runner 可用；例：`/carbon 帮我查一下数据库`）",
-)
-async def handle_model_shortcut(ctx: CommandContext) -> str:
-    # 带指令的形态（`/opus 帮我查一下`）在 dispatcher 里就被拦下：切完模型把
-    # 指令当普通消息继续跑，不会走到这里。这里只处理裸 `/opus`：只切模型。
-    try:
-        model = await apply_model_shortcut(ctx.name, ctx.user_id, ctx.chat_id, ctx.store)
-    except ModelShortcutUnavailable as e:
-        return f"❌ {e}"
-    return (
-        f"✅ 已切换模型为 `{model}`（沿用当前 session，上下文不丢；/model default 可清除）。\n"
-        f"直接发消息即可；也可以 `/{ctx.name} <指令>` 一步到位。"
-    )
-
-
-@command(
-    *EFFORT_SHORTCUTS,
-    help="`/low` `/medium` `/high` `/xhigh` `/max` `[指令]` — 快捷切推理强度并**直接执行后面的指令**，沿用当前 session（例：`/max 帮我查一下数据库`；单发只切档）",
-)
-async def handle_effort_shortcut(ctx: CommandContext) -> str:
-    # 同上：带指令的 `/max 帮我查一下` 由 dispatcher 拦截，这里只处理裸 `/max`。
-    try:
-        level = await apply_effort_shortcut(ctx.name, ctx.user_id, ctx.chat_id, ctx.store)
-    except EffortShortcutUnavailable as e:
-        return f"❌ {e}"
-    return (
-        f"✅ 当前对话推理强度已设为 `{level}`（沿用当前 session；`/effort default` 可清除）。\n"
-        f"直接发消息即可；也可以 `/{ctx.name} <指令>` 一步到位。"
-    )
 
 
 @command("new", "clear", help="`/new` 或 `/clear` — 开始新 session")
@@ -2106,7 +1402,7 @@ async def handle_new(ctx: CommandContext) -> dict:
     parts.append(f"Runner：**{cur.runner}**")
     parts.append(f"模型：**{cur.model}**")
     if cur.runner in {"claude", "codex"}:
-        parts.append(f"推理强度：**{_effective_effort_label(store, ctx.bot, cur.runner, cur.effort)}**")
+        parts.append(f"推理强度：**{effort_levels.effective_effort_label(store, ctx.bot, cur.runner, cur.effort)}**")
     parts.append(f"当前模式：**{cur.permission_mode}**")
     return {"text": "\n".join(parts), "buttons": _mode_buttons(chat_id)}
 
@@ -2121,7 +1417,7 @@ async def handle_defaults(ctx: CommandContext) -> str:
         lines.append(f"上个会话：「{old_title}」")
     lines.extend([f"Runner: `{cur.runner}`", f"模型: `{cur.model}`"])
     if cur.runner in {"claude", "codex"}:
-        lines.append(f"推理强度: `{_effective_effort_label(store, ctx.bot, cur.runner, cur.effort)}`")
+        lines.append(f"推理强度: `{effort_levels.effective_effort_label(store, ctx.bot, cur.runner, cur.effort)}`")
     lines.extend([f"权限模式: `{cur.permission_mode}`", f"工作目录: `{cur.cwd}`"])
     return "\n".join(lines)
 
@@ -2152,331 +1448,6 @@ async def handle_resume(ctx: CommandContext) -> Reply:
     return reply
 
 
-# 裸 /runner 的按钮：(显示名, runner)
-_RUNNER_BUTTONS = (
-    ("Codex", "codex"),
-    ("Claude Code", "claude"),
-    ("opencode", "opencode"),
-    ("MiMo Code", "mimo"),
-    ("Grok CLI", "grok"),
-    ("Maka", "maka"),
-    ("Antigravity", "agy"),
-    ("Qoder", "qoder"),
-    ("Kiro", "kiro"),
-    ("pi", "pi"),
-    ("OpenAI Dots", "dots"),
-)
-
-
-# `/runner` 认的别的叫法（下划线已换成连字符）
-_RUNNER_ALIASES = {
-    "claude-code": "claude",
-    "claudecode": "claude",
-    "mimo-code": "mimo",
-    "mimocode": "mimo",
-    "grok-cli": "grok",
-    "grokcli": "grok",
-    "xai": "grok",
-    "maka-agent": "maka",
-    "apache-maka": "maka",
-    "antigravity": "agy",
-    "antigravity-cli": "agy",
-    "dot": "dots",
-    "openai-dots": "dots",
-    "openai-dot": "dots",
-    "qodercli": "qoder",
-    "qoder-cli": "qoder",
-    "kiro-cli": "kiro",
-    "kirocli": "kiro",
-    "pi-agent": "pi",
-    "pi-coding-agent": "pi",
-    "pi-mono": "pi",
-}
-
-
-@command(
-    "runner",
-    help="`/runner [codex|claude|opencode|mimo|grok|maka|agy|qoder|kiro|pi]` — 切换当前 chat 使用 Codex / Claude Code / opencode / MiMo Code / Grok CLI / Apache Maka / Antigravity / Qoder CLI / Kiro CLI / pi",
-    lock_free=LockFree.WHEN_BARE,
-)
-async def handle_runner(ctx: CommandContext) -> Reply:
-    cur = await ctx.store.get_current(ctx.user_id, ctx.chat_id)
-    if not ctx.args:
-        runner = (cur.runner or "claude").lower()
-        return {
-            "text": f"当前 runner：**{runner}**\n当前模型：**{cur.model}**",
-            "buttons": [
-                card_buttons.run_cmd_button(text, f"/runner {name}", ctx.chat_id) for text, name in _RUNNER_BUTTONS
-            ],
-        }
-    requested = ctx.args.strip().lower().replace("_", "-")
-    requested = _RUNNER_ALIASES.get(requested, requested)
-    from bot_config import RUNNERS
-
-    if requested not in RUNNERS:
-        return f"❌ 未知 runner：`{ctx.args}`\n可选：`codex`、`claude`（Claude Code）、`opencode`、`mimo`（MiMo Code）、`grok`（Grok CLI）、`maka`（Apache Maka）、`agy`（Antigravity CLI）、`qoder`（Qoder CLI）、`kiro`（Kiro CLI）、`pi`（earendil-works/pi）、`dots`（网页版 OpenAI Dots）"
-    model = _runner_default_model(ctx.bot, requested)
-    await ctx.store.set_runner(ctx.user_id, ctx.chat_id, requested, model=model)
-    return f"✅ 已切换 runner 为 `{requested}`，模型 `{model}`。已开始新 session。"
-
-
-# ── /model 面板：每个 runner 列哪些模型 ───────────────────────────────────
-
-# 固定清单的 runner：(按钮字, `/model` 后面的参数)
-_FIXED_MODEL_CHOICES: dict[str, tuple[tuple[str, str], ...]] = {
-    "claude": (("📖 Fable", "fable"), ("🧠 Opus", "opus"), ("⚡ Sonnet", "sonnet"), ("🐇 Haiku", "haiku")),
-    "opencode": (
-        ("🚀 Gemini 3.8 Flash", "gemini38"),
-        ("Gemini 3.7 Flash", "gemini37"),
-        ("🛠 3.1 Pro CustomTools", "customtools"),
-        ("💎 Gemini 3.1 Pro", "gemini-pro"),
-        ("⚡ Gemini 2.5 Flash", "gemini-flash"),
-    ),
-    "mimo": (("🧠 Opus 4.8", "mimo-opus"), ("⚡ Sonnet 4.6", "mimo-sonnet")),
-    "maka": (
-        ("🐋 DeepSeek V4 Flash", "maka-deepseek"),
-        ("🐋 DeepSeek V4 Pro", "maka-deepseek-pro"),
-        ("🆓 Nemotron 3 Ultra", "maka-free"),
-    ),
-    "kiro": (
-        ("🧭 Auto 1x", "kiro-auto"),
-        ("🧠 Opus 5.5 2x", "kiro-opus"),
-        ("⚡ Sonnet 5.5 1.3x", "kiro-sonnet"),
-        ("🪶 Haiku 4.5 0.4x", "kiro-haiku"),
-        ("🤖 GPT-5.6 Terra 2.2x", "kiro-gpt"),
-        ("☀️ GPT-5.6 Sol 4.4x", "kiro-gpt-sol"),
-        ("🌙 GPT-5.6 Luna 0.6x", "kiro-gpt-luna"),
-        ("🐋 DeepSeek 3.2 0.25x", "kiro-deepseek"),
-        ("🇨🇳 Qwen3 Coder 0.05x", "kiro-qwen"),
-    ),
-    "grok": (
-        ("🤖 GPT-5.4", "wow-gpt"),
-        ("🇨🇳 GLM-5.2", "wow-glm"),
-        ("🐋 DeepSeek V4", "wow-deepseek"),
-        ("🌙 Kimi K2.7", "wow-kimi"),
-    ),
-}
-
-
-# agy 两条鉴权通道的模型表不重叠（agy 1.5.9 `agy models` 实测）：
-#   API key：Gemini 4 四款 + 3.8/3.7/3.6 Flash + 3.1 Pro，没有 Claude/GPT；
-#   OAuth 订阅：按号的档位不同（免费/赠送号只有 3.8 Flash + Claude 4.6 + GPT-OSS，
-#   付费 Pro 有 Gemini 4），所以按这个 bot 的 `agy models` 实时出，拉不到才用兜底表。
-# 点了另一边的模型 agy 会直接报 not recognized，所以只列本 bot 那条通道的。
-_AGY_API_KEY_CHOICES = (
-    ("✴️ Gemini 4 Neon", "neon"),
-    ("💧 Gemini 4 Hydrogen", "hydrogen"),
-    ("🪨 Gemini 4 Carbon", "carbon"),
-    ("🔆 Gemini 4 Argon", "argon"),
-    ("🚀 Gemini 3.8 Flash", "flash"),
-    ("Gemini 3.7 Flash", "37"),
-    ("Gemini 3.6 Flash", "36"),
-    ("💎 Gemini 3.1 Pro", "pro"),
-)
-
-
-# 拉不到实时表时的兜底（免费/赠送号的那几款）。
-# 第三方模型保留 agy- 前缀：裸 opus / sonnet 是 Claude 的通用别名
-_AGY_OAUTH_FALLBACK_CHOICES = (
-    ("🚀 Gemini 3.8 Flash", "flash"),
-    ("🧠 Claude Opus 4.6", "agy-opus"),
-    ("⚡ Claude Sonnet 4.6", "agy-sonnet"),
-    ("GPT-OSS 120B", "agy-gpt"),
-)
-
-
-async def _agy_model_choices(ctx: CommandContext) -> list[tuple[str, str]]:
-    # 拿不到 profile 时按 bot_config 的默认（agy_model_provider="gemini"）算 API key。
-    if ctx.profile is None or agy_quota.agy_api_key_provider(ctx.profile):
-        return list(_AGY_API_KEY_CHOICES)
-    # 订阅号的模型表因档而异（付费 Pro 有 Gemini 4），按 `agy models` 实时出
-    live_models = await _agy_live_models(ctx.bot)
-    if live_models:
-        return [(f"{_AGY_MODEL_EMOJI.get(mid, '')} {label}".strip(), _agy_model_cmd(mid)) for mid, label in live_models]
-    return list(_AGY_OAUTH_FALLBACK_CHOICES)
-
-
-async def _qoder_model_choices(ctx: CommandContext) -> list[tuple[str, str]]:
-    # 按钮跟着 `qodercli --list-models` 的实时表走（上下架很勤），拉不到才用内置表
-    from qoder_runner import QODER_FALLBACK_MODELS, qoder_model_label
-
-    names = await _qoder_live_models(ctx.bot) or QODER_FALLBACK_MODELS
-    return [(qoder_model_label(name), name) for name in names]
-
-
-def _pi_model_choices(ctx: CommandContext, model: str) -> list[tuple[str, str]]:
-    """当前用的那款前面带 ●。"""
-    from pi_runner import resolve_model as pi_resolve_model
-
-    try:
-        current = pi_resolve_model(model, getattr(ctx.profile, "name", None)).lower()
-    except Exception:
-        current = ""
-    return [(("● " if alias.lower() == current else "") + label, alias) for alias, label in pi_model_buttons()]
-
-
-async def _pi_balance_hint() -> str:
-    """收费的本地 provider（Venice / Lebrel）在正文里报余额。"""
-    from pi_runner import local_balance_lines
-
-    try:
-        lines = await asyncio.wait_for(asyncio.to_thread(local_balance_lines), timeout=8)
-    except Exception:
-        lines = []
-    return "\n" + "\n".join(lines) if lines else ""
-
-
-async def _model_choices(ctx: CommandContext, runner: str, model: str) -> tuple[list[tuple[str, str]], str]:
-    """这个 runner 的 /model 面板：([(按钮字, `/model` 参数)], 正文末尾的补充说明)。"""
-    if runner == "codex":
-        return [(label, slug) for slug, label in _codex_model_buttons()], ""
-    if runner == "agy":
-        return await _agy_model_choices(ctx), ""
-    if runner == "qoder":
-        return await _qoder_model_choices(ctx), "\n按钮上是每轮 credits 倍率；◑ 每天 22:00–8:00 打折"
-    if runner == "pi":
-        return _pi_model_choices(ctx, model), await _pi_balance_hint()
-    return list(_FIXED_MODEL_CHOICES.get(runner, _FIXED_MODEL_CHOICES["claude"])), ""
-
-
-async def _model_panel(ctx: CommandContext) -> Reply:
-    """裸 `/model`：当前模型 + 可切的模型。"""
-    store, chat_id = ctx.store, ctx.chat_id
-    cur = await store.get_current(ctx.user_id, chat_id)
-    raw = await store.get_current_raw(ctx.user_id, chat_id)
-    overridden = bool(raw.get("model_override"))
-    runner = ctx.runner_or_default(getattr(cur, "runner", ""))
-    if runner == "dots":
-        return "当前 runner：**dots**（网页版 OpenAI Dots）\n模型由 Dot 自己决定，这里没有可切换的模型。"
-    choices, hint = await _model_choices(ctx, runner, cur.model)
-    buttons = [card_buttons.run_cmd_button(text, f"/model {arg}", chat_id) for text, arg in choices]
-    # 清除 override、回到 profile 默认（仅在已覆盖时给按钮）
-    if overridden:
-        buttons.append(card_buttons.run_cmd_button("↩️ 跟随默认", "/model default", chat_id))
-    status = "（本 session 覆盖）" if overridden else "（跟随默认）"
-    followed = _session_model(store, {}, chat_id, runner)
-    default_line = (
-        f"profile 默认：**{store.default_model}**"
-        if followed == store.default_model
-        else f"本群默认：**{followed}**（profile 默认 {store.default_model}）"
-    )
-    return {
-        "text": (f"当前 runner：**{runner}**\n当前模型：**{cur.model}** {status}\n{default_line}{hint}"),
-        "buttons": buttons,
-        # 飞书卡片上收成一个下拉框（当前模型默认选中）；Telegram 仍是一排按钮
-        "select": {
-            "prefix": "/model ",
-            "placeholder": "切换模型",
-            "initial": _current_option_cmd(buttons, "/model ", cur.model, runner),
-            "keep": ["/model default"],
-        },
-    }
-
-
-# `/model default`、`/effort default` 这类「清掉覆盖」的写法
-_RESET_WORDS = frozenset({"default", "reset", "clear", "默认", "跟随默认"})
-
-
-@command(
-    "model",
-    help="`/model [名称]` — 切换当前 bot 后端支持的模型（也可填完整 ID；会重开 session；后端专属名不用带前缀，如 agy 上 `/model carbon`）",
-    lock_free=LockFree.WHEN_BARE,
-)
-async def handle_model(ctx: CommandContext) -> Reply:
-    store, user_id, chat_id, args = ctx.store, ctx.user_id, ctx.chat_id, ctx.args
-    if not args:
-        return await _model_panel(ctx)
-    # /model default|reset|clear|默认 → 清除 override，回落 profile 默认
-    if args.strip().lower() in _RESET_WORDS:
-        await store.set_model(user_id, chat_id, "")
-        raw = await store.get_current_raw(user_id, chat_id)
-        followed = _session_model(store, {}, chat_id, raw.get("runner") or "")
-        scope = "profile 默认" if followed == store.default_model else "本群默认"
-        return f"✅ 已清除模型覆盖，跟随{scope} `{followed}`。已开始新 session。"
-    cur = await store.get_current(user_id, chat_id)
-    model = resolve_model_alias(args, cur.runner)
-    if (cur.runner or "").lower() == "qoder":
-        # 下架的名字 qodercli 不报错、悄悄退回 auto，所以拿实时表先对一遍（顺便纠正大小写）
-        from qoder_runner import canonical_qoder_model
-
-        available = await _qoder_live_models(ctx.bot)
-        if available:
-            found = canonical_qoder_model(model, available)
-            if not found:
-                return (
-                    f"❌ Qoder 现在没有模型 `{model}`。\n"
-                    f"可选：{'、'.join(f'`{m}`' for m in available)}（发 `/model` 出按钮）"
-                )
-            model = found
-    from bot_config import is_model_compatible_with_runner
-
-    if not is_model_compatible_with_runner(model, cur.runner):
-        return (
-            f"❌ 模型 `{model}` 与当前 runner `{cur.runner}` 不兼容。\n"
-            f"请使用适用于 `{cur.runner}` 的模型（输入 `/model` 查看可选列表）。"
-        )
-    await store.set_model(user_id, chat_id, model)
-    return f"✅ 已切换模型为 `{model}`（仅本 session 覆盖，/model default 可清除）。已开始新 session。"
-
-
-@command(
-    "effort",
-    help="`/effort [级别]` — 设置当前对话推理强度（default / low / medium / high / xhigh / max / ultra）",
-    lock_free=LockFree.WHEN_BARE,
-)
-async def handle_effort(ctx: CommandContext) -> Reply:
-    store, user_id, chat_id, args = ctx.store, ctx.user_id, ctx.chat_id, ctx.args
-    cur = await store.get_current(user_id, chat_id)
-    runner = (cur.runner or "claude").lower()
-    levels, unsupported = _effort_levels_for(runner, cur.model)
-    if levels is None:
-        return unsupported
-
-    raw = await store.get_current_raw(user_id, chat_id)
-    overridden = bool(raw.get("effort_override"))
-    configured_default, from_chat = _default_effort_for(store, ctx.bot, runner, chat_id)
-    default_scope = "本群默认" if from_chat else "profile 默认"
-    effective = raw.get("effort_override") or configured_default or "CLI 默认"
-
-    if not args:
-        buttons = [
-            card_buttons.run_cmd_button(
-                level.upper() if level in {"xhigh", "max", "ultra"} else level.title(), f"/effort {level}", chat_id
-            )
-            for level in levels
-        ]
-        if overridden:
-            buttons.append(card_buttons.run_cmd_button("↩️ 跟随默认", "/effort default", chat_id))
-        status = "当前对话覆盖" if overridden else "跟随默认"
-        return {
-            "text": (
-                f"当前 runner：**{runner}**\n"
-                f"当前模型：**{cur.model}**\n"
-                f"当前推理强度：**{effective}**（{status}）\n"
-                f"{default_scope}：**{configured_default or 'CLI 默认'}**\n"
-                "可用档位受当前模型能力限制。"
-            ),
-            "buttons": buttons,
-            "select": {
-                "prefix": "/effort ",
-                "placeholder": "切换推理强度",
-                "initial": f"/effort {str(effective).lower()}",
-                "keep": ["/effort default"],
-            },
-        }
-
-    requested = args.strip().lower()
-    if requested in _RESET_WORDS:
-        await store.set_effort(user_id, chat_id, "")
-        default_label = configured_default or "CLI 默认"
-        return f"✅ 已清除推理强度覆盖，当前对话跟随 {default_scope} `{default_label}`；下一轮调用生效。"
-    if requested not in levels:
-        options = "、".join(f"`{level}`" for level in levels)
-        return f"❌ `{runner}` 不支持推理强度 `{args}`。可选：{options}、`default`。"
-    await store.set_effort(user_id, chat_id, requested)
-    return f"✅ 当前对话推理强度已设为 `{requested}`，下一轮调用生效（session 保持不变）。"
-
-
 async def _status_quota_line(runner: str, session_id: str | None) -> str:
     """额度一行：codex 和 Claude 有，其它后端没有可查的地方。"""
     if runner == "codex":
@@ -2489,10 +1460,10 @@ async def _status_quota_line(runner: str, session_id: str | None) -> str:
 def _status_effort_line(ctx: CommandContext, runner: str, override: str | None) -> str:
     if runner not in {"claude", "codex", "grok", "maka", "agy", "qoder", "kiro", "pi"}:
         return ""
-    effort = _effective_effort_label(ctx.store, ctx.bot, runner, override, ctx.chat_id)
+    effort = effort_levels.effective_effort_label(ctx.store, ctx.bot, runner, override, ctx.chat_id)
     if override:
         source = "当前对话覆盖"
-    elif _default_effort_for(ctx.store, ctx.bot, runner, ctx.chat_id)[1]:
+    elif effort_levels.default_effort_for(ctx.store, ctx.bot, runner, ctx.chat_id)[1]:
         source = "跟随本群默认"
     else:
         source = "跟随默认"
@@ -2505,7 +1476,7 @@ async def handle_status(ctx: CommandContext) -> Reply:
     cur = await ctx.store.get_current_raw(ctx.user_id, chat_id)
     sid = cur.get("session_id") or "（新 session）"
     runner = cur.get("runner") or getattr(ctx.profile, "runner", "claude")
-    model = _session_model(ctx.store, cur, chat_id, runner)
+    model = model_panel.session_model(ctx.store, cur, chat_id, runner)
     cwd = cur.get("cwd", "~")
     workspace = cur.get("workspace") or "（未绑定）"
     started = cur.get("started_at", "")[:16].replace("T", " ")
@@ -2615,7 +1586,7 @@ class _UsageView:
         return self.cur.get("last_usage") or {}
 
     def model(self) -> str:
-        return _session_model(self.ctx.store, self.cur, self.ctx.chat_id, self.runner)
+        return model_panel.session_model(self.ctx.store, self.cur, self.ctx.chat_id, self.runner)
 
     def context_line(self, model: str) -> str:
         return context_usage.format_context_line(

@@ -38,11 +38,7 @@ def _claude_switch_rows() -> tuple[list[dict], bool]:
 # （token 名不许带冒号，不会撞名）。`/switch fable:温泉`、`/switch fable 温泉`、
 # `/all switch fable:温泉`、/usage 按钮的 name 都用这个写法；不带前缀的是 Opus 等那档。
 FABLE_SWITCH_PREFIX = "fable:"
-
-
 TOKEN_TIER_USES = {"main": "Opus 等用", "fable": "Fable 用"}
-
-
 TOKEN_TIER_GROUPS = {t: f"**{u}哪个号**" for t, u in TOKEN_TIER_USES.items()}
 
 

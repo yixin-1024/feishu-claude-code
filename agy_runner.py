@@ -75,6 +75,7 @@ from auto_continue import (
 )
 from bot_config import PERMISSION_MODE, resolve_claude_wall_clock_limit
 from claude_runner import _fire_callback, _has_children, is_fatal_error_text
+from command_handlers.model_aliases import MODEL_ALIASES
 
 IDLE_TIMEOUT = 300  # 无输出且无子进程 → 视为挂死
 STUCK_CHILD_TIMEOUT = int(
@@ -112,12 +113,7 @@ def model_ignores_effort(model: str | None) -> bool:
         return False
     if m.startswith("google/"):
         m = m[len("google/") :]
-    try:
-        from commands import MODEL_ALIASES
-
-        m = MODEL_ALIASES.get(m, m).lower()
-    except Exception:
-        pass
+    m = MODEL_ALIASES.get(m, m).lower()
     if m.startswith("google/"):
         m = m[len("google/") :]
     return m in _MODELS_WITHOUT_EFFORT
@@ -441,12 +437,7 @@ def _bare_model(model: str | None) -> str:
     m = (model or "").strip().lower()
     if m.startswith("google/"):
         m = m[len("google/") :]
-    try:
-        from commands import MODEL_ALIASES
-
-        m = MODEL_ALIASES.get(m, m).lower()
-    except Exception:
-        pass
+    m = MODEL_ALIASES.get(m, m).lower()
     if m.startswith("google/"):
         m = m[len("google/") :]
     return m
@@ -492,12 +483,7 @@ def _resolve_model_effort(model: str | None, effort: str | None) -> tuple[str | 
     # 别名与格式归一：如 google/gemini-3.8-flash → gemini-3.8-flash
     if m.lower().startswith("google/"):
         m = m[len("google/") :]
-    try:
-        from commands import MODEL_ALIASES
-
-        m = MODEL_ALIASES.get(m.lower(), m)
-    except Exception:
-        pass
+    m = MODEL_ALIASES.get(m.lower(), m)
     if m.lower().startswith("google/"):
         m = m[len("google/") :]
 

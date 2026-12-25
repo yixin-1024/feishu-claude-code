@@ -49,6 +49,7 @@ from dotenv import dotenv_values, load_dotenv
 
 import group_allowlist
 import user_acl
+from command_handlers.model_aliases import MODEL_ALIASES, resolve_model_alias
 
 # override=True：让 .env 文件成为唯一事实源。
 # 必须 override —— /restart 是以"当前运行进程"为父进程跑 `open .app` 拉起新实例，
@@ -96,9 +97,6 @@ def normalize_model(raw: str) -> str:
     value = (raw or "").strip()
     if not value:
         return ""
-    # 局部 import：commands 会拉起一大票模块，顶层引入容易成环
-    from commands import MODEL_ALIASES
-
     return MODEL_ALIASES.get(value.lower(), value)
 
 
@@ -232,8 +230,6 @@ def is_model_compatible_with_runner(model: str, runner: str) -> bool:
     if not raw:
         return True
     runner = (runner or "").strip().lower()
-    from commands import MODEL_ALIASES
-
     resolved = MODEL_ALIASES.get(raw.lower(), raw)
     low = resolved.lower()
 
@@ -320,8 +316,6 @@ def normalize_model_for_runner(model: str, runner: str, fallback: str = "") -> s
     """把 model 字段归一化为适合该 runner 的串；若不兼容则回落至 fallback。"""
     runner = (runner or "").strip().lower()
     # 和 `/model` 同一套解析：后端专属名不带前缀也认（agy 上 carbon → gemini-4-carbon）
-    from commands import resolve_model_alias
-
     target = (model or "").strip()
     if target:
         resolved = resolve_model_alias(target, runner)
