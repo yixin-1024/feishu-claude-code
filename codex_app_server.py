@@ -31,6 +31,8 @@ import uuid
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+import process_exit
+
 CLIENT_NAME = "cc-lark"
 CLIENT_VERSION = "1"
 
@@ -785,7 +787,13 @@ async def run_app_server_session(  # noqa: C901
     def _touch():
         last_frame[0] = time.monotonic()
 
-    conn = _Connection(proc, make_server_request_handler(on_tool_use), on_frame=_touch)
+    settled = False  # 结果已经交回去了，剩下的只是等进程退出
+
+    async def _note_tool(name: str, inp: dict):
+        if not settled:
+            await _fire(on_tool_use, name, inp)
+
+    conn = _Connection(proc, make_server_request_handler(_note_tool if on_tool_use else None), on_frame=_touch)
     if adopt:
         conn.mute_until = int(adopt.get("offset") or 0)
         conn._next_id = int(adopt.get("next_id") or 0)
@@ -811,6 +819,19 @@ async def run_app_server_session(  # noqa: C901
             return bool(should_stop())
         except Exception:
             return False
+
+    async def _close_down() -> None:
+        try:
+            await _shutdown(proc, conn)
+        except asyncio.CancelledError:
+            _signal_group(proc, signal.SIGTERM)
+            raise
+        try:
+            await asyncio.wait_for(stderr_task, timeout=2)
+        except BaseException:
+            stderr_task.cancel()
+        if hosted:
+            proc.cleanup()
 
     try:
         if not adopt:
@@ -987,6 +1008,7 @@ async def run_app_server_session(  # noqa: C901
         # 循环结束：关掉输入端（之后的插话走 dispatcher 排队）
         if run_input is not None:
             run_input._closed = True
+        settled = not _stop_requested()  # /stop 自己在等进程退出，照旧退干净再返回
         return last_final, thread_id, fresh_fallback
     except AppServerError as e:
         if _stop_requested():
@@ -1001,13 +1023,12 @@ async def run_app_server_session(  # noqa: C901
             proc.hot_snapshot = None
         if run_input is not None:
             run_input._closed = True
-        await _shutdown(proc, conn)
-        try:
-            await asyncio.wait_for(stderr_task, timeout=2)
-        except BaseException:
-            stderr_task.cancel()
-        if hosted:
-            proc.cleanup()
+        if settled and thread_id:
+            conn.close_stdin()  # 现在就关，不等后台任务排上：紧接着热重启的话它也会自己退
+            process_exit.leave(thread_id, _close_down())
+            await _fire(on_process_start, process_exit.FinishedProcess(proc))
+        else:
+            await _close_down()
 
 
 def _answered_server_request_ids(proc) -> set:

@@ -23,6 +23,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO)
 
 import hot_restart
+import process_exit
 import resume_store
 import run_host
 
@@ -461,6 +462,7 @@ async def test_codex_task_survives_hot_restart(e2e, monkeypatch):
     assert sum(1 for m in msgs if m.get("method") == "turn/start") == 1  # 没重发 turn
     ids = [m["id"] for m in msgs if "id" in m and "method" in m]
     assert len(ids) == len(set(ids))  # 接管后请求 id 接着涨，不撞号
+    await process_exit.wait_gone(thread_id)
     assert e2e.host_dirs() == []
 
 

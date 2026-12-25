@@ -23,6 +23,7 @@ import time
 from collections.abc import Callable
 from typing import Any
 
+import process_exit
 from auto_continue import CONTINUE_NUDGE, CONTINUE_SYSTEM_HINT, DONE_SENTINEL
 from workspace_isolation import codex_hook_flags, codex_process_env
 
@@ -684,6 +685,8 @@ async def run_codex(
         "extra_env": extra_env,
     }
 
+    if not adopt:
+        await process_exit.wait_gone(session_id)
     if _stop_requested():
         return "", session_id, False
 

@@ -15,6 +15,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import codex_quota_watcher
 import codex_runner
+import process_exit
 from auto_continue import DONE_SENTINEL, IncompleteTaskError
 from codex_runner import run_codex
 
@@ -57,7 +58,12 @@ def _requests(entries, method):
 
 
 def _run(**kwargs):
-    return asyncio.run(run_codex(**kwargs))
+    async def go():
+        out = await run_codex(**kwargs)
+        await process_exit.wait_gone(out[1])  # 结果先回来，进程在后台退
+        return out
+
+    return asyncio.run(go())
 
 
 def test_first_turn_streams_tools_usage_and_final(fake):
@@ -477,7 +483,8 @@ def test_auto_continue_reuses_the_same_process(fake, monkeypatch):
     assert text == "all done"
     assert DONE_SENTINEL not in "".join(chunks)
     assert "自动续跑 · 第 2 轮" in "".join(chunks)
-    assert len(procs) == 1  # 续跑不再重拉进程
+    # 续跑不再重拉进程（第二个是「已结束」的替身，见 process_exit）
+    assert [type(p) is process_exit.FinishedProcess for p in procs] == [False, True]
     log = read_log()
     assert len(_requests(log, "turn/start")) == 2
     assert DONE_SENTINEL in _requests(log, "thread/start")[0]["params"]["developerInstructions"]

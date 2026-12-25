@@ -7,6 +7,7 @@ tests/fixtures/codex_app_server/），$THREAD / $TURN 占位符运行时替换�
 环境变量：
   FAKE_CODEX_SCENARIO  场景 JSON 路径
   FAKE_CODEX_LOG       把收到的每条客户端消息写成 jsonl（测试断言用）
+  FAKE_CODEX_EXIT_DELAY  stdin 关掉后过几秒才退（真的要 2 秒），退出前在日志里记一条 __exit__
 
 场景格式：
   {
@@ -216,3 +217,9 @@ while True:
         send({"id": rid, "error": {"code": -32600, "message": "no active turn"}})
     else:
         send({"id": rid, "error": {"code": -32601, "message": f"fake: {method} not implemented"}})
+
+if os.environ.get("FAKE_CODEX_EXIT_DELAY"):
+    time.sleep(float(os.environ["FAKE_CODEX_EXIT_DELAY"]))
+    if log:
+        log.write(json.dumps({"argv": sys.argv[1:], "msg": {"method": "__exit__"}}) + "\n")
+        log.flush()
