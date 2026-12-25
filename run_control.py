@@ -107,7 +107,7 @@ class ActiveRun:
     keep_resume: bool = False
     # ── 运行中插话（claude print 后端 + CLAUDE_PRINT_STREAM_INPUT / codex app-server / pi rpc）──
     # input：claude_runner.RunInput（或 codex / pi 那边同接口的对象），进程开着时可往里补消息 / 软中断；其他后端为 None。
-    # on_inject(preview, steer)：_execute_run 挂的回调，在卡片上标出插话位置。
+    # on_inject(preview, steer)：run_core 挂的回调，在卡片上标出插话位置。
     input: object | None = None
     on_inject: Callable[[str, bool], Awaitable[None]] | None = field(default=None, repr=False)
     # on_note(text)：在卡片上补一行说明（如「撤回了一条插话」）。
@@ -116,7 +116,7 @@ class ActiveRun:
     # （ask_user.py）。这期间用户在话题里打的字直接当作回答。
     pending_ask: str = ""
     # ── 热重启（hot_restart.py）──────────────────────────────
-    # hot_display()：_execute_run 挂的，返回卡片要原样带到新进程的展示状态（正文、工具步骤、计时…）。
+    # hot_display()：run_core 挂的，返回卡片要原样带到新进程的展示状态（正文、工具步骤、计时…）。
     hot_display: Callable[[], dict] | None = field(default=None, repr=False)
     # 这是热重启后接管回来的任务（日志 / 排障用）
     adopted: bool = False

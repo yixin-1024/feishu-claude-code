@@ -233,7 +233,7 @@ async def test_final_write_should_win_over_an_inflight_flush(client, monkeypatch
 # ══════════════════════════════════════════════════════════════════
 # 审计 #3：孤儿流式帧后到，把终态卡覆盖回流式快照（Lark 的历史教训重演）
 #
-# run_core 的 push() 用 wait_for(update_card, timeout=stopping.PUSH_TIMEOUT=20) 包着，
+# CardPusher 的 push() 用 wait_for(update_card, timeout=stopping.PUSH_TIMEOUT=20) 包着，
 # 而 telegram_client 自己的 _HTTP_TIMEOUT=25（外加 call() 的 2 次重试，单次
 # update_card 最坏 ~76s）。wait_for 超时只能 cancel 协程，**cancel 不掉
 # asyncio.to_thread 里已经在跑的那个 POST**，于是：
@@ -245,7 +245,7 @@ async def test_final_write_should_win_over_an_inflight_flush(client, monkeypatch
 
 @pytest.mark.asyncio
 async def test_cancelled_stream_frame_cannot_land_after_the_final_write(client):
-    """run_core 的 push 超时被取消的那一帧，不能在终态之后落地。
+    """CardPusher 的 push 超时被取消的那一帧，不能在终态之后落地。
 
     push 的 wait_for 只能取消协程，取消不了已经在 to_thread 里跑着的 POST；
     per-key 串行让终态写必然排在它之后（真机上还有一次终态确认写兜底）。

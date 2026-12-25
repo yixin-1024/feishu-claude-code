@@ -17,7 +17,7 @@ from relay.tool_trace import TOOL_HISTORY_SHOWN, _tool_primary_arg, format_tool,
 
 
 def _simulate(events):
-    """复刻 run_core 的 on_tool_use 里的历史维护逻辑，返回卡片上会显示的行。"""
+    """复刻 live_card 的 on_tool_use 里的历史维护逻辑，返回卡片上会显示的行。"""
     tool_history: list[str] = []
     tool_idents: list[tuple[str, str]] = []
     for name, inp in events:
