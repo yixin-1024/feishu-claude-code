@@ -1,9 +1,15 @@
 """会话：/new /defaults /resume /mode。"""
 
+import asyncio
+
+import peer_transcripts
+import session_store
 from bg_tasks import spawn
+from bot_config import claude_context_dir
 from command_handlers import effort_levels
 from command_handlers.registry import CommandContext, LockFree, Reply, command
 from session_store import SessionStore, scan_cli_sessions
+from workspace_isolation import ISOLATED_CLAUDE_HOME
 
 VALID_MODES = {
     "default": "每次工具调用需确认",
@@ -187,11 +193,35 @@ async def handle_defaults(ctx: CommandContext) -> str:
     return "\n".join(lines)
 
 
+async def _session_exists(ctx: CommandContext, runner: str, session_id: str) -> bool | None:
+    """这个 session ID 在本机有没有；None = 这个后端的会话记录查不到，说不准。
+
+    本对话的历史里有就算有：记录文件可能已被 CLI 过期清掉，那种情况 runner 自己会说明并开新会话。
+    """
+    raw = await ctx.store.get_current_raw(ctx.user_id, ctx.chat_id)
+    history = await ctx.store.list_sessions(ctx.user_id, ctx.chat_id)
+    if session_id in {raw.get("session_id"), *(h.get("session_id") for h in history)}:
+        return True
+    if runner == "qoder":
+        return bool(await asyncio.to_thread(session_store._find_session_file, session_id))
+    if runner not in peer_transcripts.SUPPORTED_RUNNERS:
+        return None
+    homes = [""]
+    if runner == "claude":
+        homes = [claude_context_dir(ctx.profile) if ctx.profile else "", ISOLATED_CLAUDE_HOME]
+    for home in homes:
+        if await asyncio.to_thread(peer_transcripts.locate_source, runner, session_id, claude_home=home):
+            return True
+    return False
+
+
 @command("resume", help="`/resume` — 查看历史 sessions / `/resume [序号]` 恢复", lock_free=LockFree.WHEN_BARE)
 async def handle_resume(ctx: CommandContext) -> Reply:
     store, user_id, chat_id, args = ctx.store, ctx.user_id, ctx.chat_id, ctx.args
     if not args:
         return await _format_session_list(user_id, chat_id, store)
+    not_found = f"❌ 未找到 session：`{args}`，用 `/resume` 查看列表。"
+    unverified = ""
     # 如果是数字序号，先在合并列表中找到对应 session_id
     try:
         idx = int(args) - 1
@@ -201,16 +231,22 @@ async def handle_resume(ctx: CommandContext) -> Reply:
         else:
             return f"❌ 序号 {int(args)} 超出范围（共 {len(all_sessions)} 条）。"
     except ValueError:
-        pass  # 直接用 session ID 字符串
+        # 直接给的 session ID：先确认真有，不然会话指到一个不存在的 ID 上，下一条消息才出错
+        runner = ctx.runner_or_default((await store.get_current_raw(user_id, chat_id)).get("runner"))
+        exists = await _session_exists(ctx, runner, args)
+        if exists is False:
+            return not_found
+        if exists is None:
+            unverified = f"\n⚠️ `{runner}` 的会话记录这里查不到，没法核对这个 ID 对不对。"
     session_id, old_title = await store.resume_session(user_id, chat_id, args)
     if not session_id:
-        return f"❌ 未找到 session：`{args}`，用 `/resume` 查看列表。"
+        return not_found
     # 用摘要作为会话名，没有就用 ID 前缀
     name = store.get_summary(user_id, session_id) or f"#{session_id[:8]}"
     reply = f"✅ 已恢复会话「{name}」，继续对话吧。"
     if old_title:
         reply += f"\n上个会话：「{old_title}」"
-    return reply
+    return reply + unverified
 
 
 @command(

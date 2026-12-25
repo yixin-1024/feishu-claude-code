@@ -87,7 +87,13 @@ def _cases():
         ("resume-index", "/resume 1", {}),
         ("resume-index-out", "/resume 99", {}),
         ("resume-id", "/resume old-session-b", {}),
+        ("resume-id-from-terminal", "/resume cli-session-1", {}),
         ("resume-missing", "/resume nope", {}),
+        ("resume-missing-codex", "/resume nope", {"runner": "codex"}),
+        ("resume-id-codex", "/resume cur-other", {"runner": "codex"}),
+        ("resume-missing-pi", "/resume nope", {"runner": "pi"}),
+        ("resume-missing-qoder", "/resume nope", {"runner": "qoder"}),
+        ("resume-unverifiable", "/resume whatever", {"runner": "agy"}),
         ("resume-empty", "/resume", {"history": False}),
         ("mode", "/mode", {}),
         ("mode-set", "/mode plan", {}),
@@ -497,6 +503,8 @@ def _files(mp, tmp, opt):
     usage = {"last_token_usage": {"input_tokens": 1000, "output_tokens": 50}, "model_context_window": 100000}
     event = {"type": "event_msg", "payload": {"type": "token_count", "info": usage, "rate_limits": limits}}
     (day / "rollout-cur-session.jsonl").write_text(json.dumps(event) + "\n")
+    (day / "rollout-2026-12-25T10-00-00-cur-other.jsonl").write_text("{}\n")
+    os.utime(day / "rollout-2026-12-25T10-00-00-cur-other.jsonl", (1, 1))
     catalog = [
         {"slug": "gpt-6.3-astra", "display_name": "GPT-6.3-Astra", "priority": 1},
         {"slug": "gpt-6-astra", "priority": 2},
@@ -525,6 +533,7 @@ def _files(mp, tmp, opt):
         (cred / "antigravity-oauth-token").write_text(json.dumps({"id_token_email": "bot@example.com"}))
 
     mp.setenv("HOME", str(home))
+    mp.delenv("CODEX_HOME", raising=False)
     mp.setattr(session_store, "CLAUDE_PROJECTS_DIR", str(home / ".claude" / "projects"))
     mp.setattr(session_store, "PERMISSION_MODE", "bypassPermissions")
     mp.setattr(session_store, "QODER_PROJECTS_DIR", str(home / ".qoder" / "projects"))

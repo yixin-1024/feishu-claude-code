@@ -5423,6 +5423,18 @@
   },
   "reply": "✅ 已恢复会话「#old-sess」，继续对话吧。"
  },
+ "resume-id-codex": {
+  "changed": {
+   "session.session_id": "cur-other"
+  },
+  "reply": "✅ 已恢复会话「#cur-othe」，继续对话吧。"
+ },
+ "resume-id-from-terminal": {
+  "changed": {
+   "session.session_id": "cli-session-1"
+  },
+  "reply": "✅ 已恢复会话「#cli-sess」，继续对话吧。"
+ },
  "resume-index": {
   "changed": {
    "session.session_id": "old-session-b"
@@ -5472,10 +5484,22 @@
   }
  },
  "resume-missing": {
+  "reply": "❌ 未找到 session：`nope`，用 `/resume` 查看列表。"
+ },
+ "resume-missing-codex": {
+  "reply": "❌ 未找到 session：`nope`，用 `/resume` 查看列表。"
+ },
+ "resume-missing-pi": {
+  "reply": "❌ 未找到 session：`nope`，用 `/resume` 查看列表。"
+ },
+ "resume-missing-qoder": {
+  "reply": "❌ 未找到 session：`nope`，用 `/resume` 查看列表。"
+ },
+ "resume-unverifiable": {
   "changed": {
-   "session.session_id": "nope"
+   "session.session_id": "whatever"
   },
-  "reply": "✅ 已恢复会话「#nope」，继续对话吧。"
+  "reply": "✅ 已恢复会话「#whatever」，继续对话吧。\n⚠️ `agy` 的会话记录这里查不到，没法核对这个 ID 对不对。"
  },
  "runner-alias-antigravity": {
   "changed": {
