@@ -30,6 +30,12 @@ import time
 # 确保项目目录在 sys.path 最前面
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+# 必须抢在任何人 import lark_oapi 之前；开关写在 .env 里，所以先让 bot_config 把它读进来。
+import bot_config as config
+import lark_slim
+
+_LARK_SDK_NOTE = lark_slim.install()
+
 # install_loop_proxy 必须在创建任何 ws.Client 之前。runtime.__init__ 不动它，
 # 提供一个 install 函数让主入口显式触发。
 from runtime import install_loop_proxy, install_ws_timeout
@@ -38,7 +44,6 @@ install_loop_proxy()
 install_ws_timeout()
 
 import all_autorefresh
-import bot_config as config
 import dispatcher
 import external_api
 import group_allowlist
@@ -114,6 +119,7 @@ def main():  # noqa: C901
         n = hot_restart.reap_inherited_children()
         print(f"♻️ 热重启：新代码已接手（PID 不变），收养 {n} 个旧子进程")
     print("🚀 飞书/Lark Agent Bot 启动中...")
+    print(f"   Lark SDK    : {_LARK_SDK_NOTE}")
     print(f"   已加载 {len(config.PROFILES)} 个 profile")
     for p in config.PROFILES:
         if p.allowed_open_ids:

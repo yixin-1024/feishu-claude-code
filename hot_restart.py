@@ -80,7 +80,9 @@ def preflight(timeout: float = 120.0) -> tuple[bool, str]:
     if (os.getenv("CC_LARK_RESTART_PREFLIGHT") or "1").strip().lower() in ("0", "off", "false", "no"):
         return True, ""
     code = (
-        f"import importlib, sys\nfor m in {list(_PREFLIGHT_MODULES)!r}:\n    importlib.import_module(m)\nprint('ok')\n"
+        # 和 main.py 一样先裁剪 SDK：验证的就是待会儿真要跑的那条路，也省 3 秒
+        "import importlib, bot_config, lark_slim\nlark_slim.install()\n"
+        f"for m in {list(_PREFLIGHT_MODULES)!r}:\n    importlib.import_module(m)\nprint('ok')\n"
     )
     env = os.environ.copy()
     env["CC_LARK_PREFLIGHT"] = "1"
