@@ -27,10 +27,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import agent_runner
 import card_pusher
-import dispatcher
 from bot_config import Profile
 from bot_instance import BotInstance
-from relay import stopping
+from relay import run_entry, stopping
 
 
 @pytest.fixture(autouse=True)
@@ -70,7 +69,7 @@ def _session():
 
 async def _run(bot, fake_run_agent):
     with mock.patch.object(agent_runner, "run_agent", fake_run_agent):
-        await dispatcher._run_and_display(
+        await run_entry.run_and_display(
             bot,
             user_id="u1",
             chat_id="c1",

@@ -29,7 +29,7 @@ import resume_store
 import run_host
 import session_store
 import user_acl
-from relay import resume_records, shared
+from relay import restarting, resume_records, run_entry, shared
 
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="POSIX only")
 
@@ -629,30 +629,28 @@ def _hosted(snapshot):
 
 
 def test_hot_classify():
-    import dispatcher
 
     b = object()
-    assert dispatcher._hot_classify(b, _Run(_hosted(lambda: {"kind": "claude"}))) == "hot"
+    assert restarting._hot_classify(b, _Run(_hosted(lambda: {"kind": "claude"}))) == "hot"
     # 不在安全点（正在处理一行 / codex 两个 turn 之间）：等一下再看
-    assert dispatcher._hot_classify(b, _Run(_hosted(lambda: None))) == "wait"
-    assert dispatcher._hot_classify(b, _Run(_hosted(None))) == "cold"
-    assert dispatcher._hot_classify(b, _Run(_hosted(dict), stop=True)) == "cold"
-    assert dispatcher._hot_classify(b, _Run(_hosted(dict), card="")) == "cold"
+    assert restarting._hot_classify(b, _Run(_hosted(lambda: None))) == "wait"
+    assert restarting._hot_classify(b, _Run(_hosted(None))) == "cold"
+    assert restarting._hot_classify(b, _Run(_hosted(dict), stop=True)) == "cold"
+    assert restarting._hot_classify(b, _Run(_hosted(dict), card="")) == "cold"
     # 还没起进程：已经进了执行（有续跑记录）就等，还在排队就中断
-    assert dispatcher._hot_classify(b, _Run(None, resume_key="k")) == "wait"
-    assert dispatcher._hot_classify(b, _Run(None)) == "cold"
+    assert restarting._hot_classify(b, _Run(None, resume_key="k")) == "wait"
+    assert restarting._hot_classify(b, _Run(None)) == "cold"
 
     class _Plain:  # 没托管的后端（pi）
         returncode = None
 
-    assert dispatcher._hot_classify(b, _Run(_Plain())) == "cold"
+    assert restarting._hot_classify(b, _Run(_Plain())) == "cold"
     done = _Plain()
     done.returncode = 0
-    assert dispatcher._hot_classify(b, _Run(done)) == "wait"
+    assert restarting._hot_classify(b, _Run(done)) == "wait"
 
 
 async def test_preflight_failure_cancels_restart(monkeypatch):
-    import dispatcher
 
     notices = []
 
@@ -660,7 +658,7 @@ async def test_preflight_failure_cancels_restart(monkeypatch):
         notices.append(text)
         return True
 
-    monkeypatch.setattr(dispatcher, "_send_restart_notice", fake_notice)
+    monkeypatch.setattr(restarting, "_send_restart_notice", fake_notice)
     monkeypatch.setattr(user_acl, "is_admin", lambda profile, uid: True)
     monkeypatch.setattr(hot_restart, "preflight", lambda: (False, "SyntaxError: boom"))
     monkeypatch.setattr(shared, "restart_in_progress", False)
@@ -669,7 +667,7 @@ async def test_preflight_failure_cancels_restart(monkeypatch):
         class profile:
             name = "main"
 
-    assert await dispatcher._handle_restart_request(_B(), "ou_x", False, "om_1") is False
+    assert await restarting.handle_restart_request(_B(), "ou_x", False, "om_1") is False
     assert shared.restart_in_progress is False
     assert notices and "SyntaxError: boom" in notices[-1] and "没有重启" in notices[-1]
 
@@ -701,7 +699,6 @@ def _bot_ns(name="main"):
 
 
 async def test_hot_restart_packs_hot_runs_and_interrupts_the_rest(tmp_path, monkeypatch):
-    import dispatcher
 
     monkeypatch.setenv("CC_LARK_HOT_RESTART", "1")
     bot = _bot_ns()
@@ -733,13 +730,13 @@ async def test_hot_restart_packs_hot_runs_and_interrupts_the_rest(tmp_path, monk
         execd.append(path)
         raise _Execd()
 
-    monkeypatch.setattr(dispatcher, "_send_restart_notice", fake_notice)
-    monkeypatch.setattr(dispatcher, "_handle_restart_command", fake_interrupt)
+    monkeypatch.setattr(restarting, "_send_restart_notice", fake_notice)
+    monkeypatch.setattr(restarting, "_handle_restart_command", fake_interrupt)
     monkeypatch.setattr(hot_restart, "exec_self", fake_exec)
     monkeypatch.setattr(shared, "restart_committed", False)
 
     with pytest.raises(_Execd):
-        await dispatcher._try_hot_restart(bot, "ou_a", True, "om_cmd", "")
+        await restarting._try_hot_restart(bot, "ou_a", True, "om_cmd", "")
 
     assert "1 个任务不中断" in notices[0] and "1 个任务照旧中断" in notices[0]
     assert interrupted == [cold]
@@ -763,7 +760,7 @@ async def test_adopt_handoff_reattaches_running_tasks(tmp_path, monkeypatch):
     bot = _bot_ns()
     bot.store.get_current.return_value = type("S", (), {"runner": "claude"})()
     monkeypatch.setattr(shared, "bots", {"main": bot})
-    monkeypatch.setattr(dispatcher, "build_lark_system_prompt", lambda *a, **k: "SYS")
+    monkeypatch.setattr(run_entry, "build_lark_system_prompt", lambda *a, **k: "SYS")
     cmd = [sys.executable, "-c", "import time; time.sleep(60)"]
     live = await run_host.spawn(cmd, cwd=str(tmp_path), env=None, kind="claude", stdin=False)
     orphan = await run_host.spawn(cmd, cwd=str(tmp_path), env=None, kind="claude", stdin=False)
@@ -774,7 +771,7 @@ async def test_adopt_handoff_reattaches_running_tasks(tmp_path, monkeypatch):
         seen.append((b, user_id, chat_id, is_group, prompt, card, anchor, kw))
         await release.wait()
 
-    monkeypatch.setattr(dispatcher, "_run_and_display", fake_run_and_display)
+    monkeypatch.setattr(run_entry, "run_and_display", fake_run_and_display)
     rec = {
         "profile": "main",
         "user_id": "ou_a",
@@ -827,19 +824,17 @@ async def test_adopt_handoff_reattaches_running_tasks(tmp_path, monkeypatch):
 
 
 def test_restart_mode_arg():
-    import dispatcher
 
-    assert dispatcher._restart_mode_arg("cold") == "cold"
-    assert dispatcher._restart_mode_arg(" Force ") == "force"
-    assert dispatcher._restart_mode_arg("now") == ""
-    assert dispatcher._restart_mode_arg(None) == ""
+    assert restarting.restart_mode_arg("cold") == "cold"
+    assert restarting.restart_mode_arg(" Force ") == "force"
+    assert restarting.restart_mode_arg("now") == ""
+    assert restarting.restart_mode_arg(None) == ""
 
 
 async def test_adopted_run_continues_the_same_card(monkeypatch):
     """接管后：不重新落续跑记录、卡片正文接着交接时的内容往下长，第一次调 runner 带 adopt。"""
     from unittest import mock
 
-    import dispatcher
     from bot_config import Profile
     from bot_instance import BotInstance
     from run_control import ActiveRunRegistry
@@ -882,7 +877,7 @@ async def test_adopted_run_continues_the_same_card(monkeypatch):
         session_id="sid_1", model=None, effort=None, cwd="/tmp", permission_mode="bypassPermissions", runner="claude"
     )
     with mock.patch.object(agent_runner, "run_agent", fake_run_agent):
-        await dispatcher._run_and_display(
+        await run_entry.run_and_display(
             bot,
             user_id="u1",
             chat_id="c1",
@@ -908,7 +903,6 @@ async def test_adopted_run_keeps_the_first_output_time(tmp_path, monkeypatch):
     import json
     from unittest import mock
 
-    import dispatcher
     from bot_config import Profile
     from bot_instance import BotInstance
     from run_control import ActiveRunRegistry
@@ -950,7 +944,7 @@ async def test_adopted_run_keeps_the_first_output_time(tmp_path, monkeypatch):
         )
         rec = {"runner": {"kind": "claude", "host_dir": "/x", "offset": 1}, "resume_key": "rk_hot", "display": display}
         with mock.patch.object(agent_runner, "run_agent", fake_run_agent):
-            await dispatcher._run_and_display(
+            await run_entry.run_and_display(
                 bot,
                 user_id="u1",
                 chat_id="c1",

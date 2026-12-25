@@ -25,7 +25,7 @@ import run_host
 from auto_continue import IncompleteTaskError
 from claude_runner import ClaudeConfigError
 from feishu_client import FeishuClient
-from relay import shared
+from relay import restarting, shared
 from tests.fake_lark_cards import FakeLark
 from tests.fake_lark_cards import client as fake_client
 from tests.run_rig import CHAT, OWNER, USER, Rig, lines, said, until
@@ -992,9 +992,9 @@ async def restart_keeps_what_has_not_started(rig):
     rig.scripts.append(answer)
     rig.send("赶上重启的消息")
     await until(lambda: any("几秒后自动开始" in str(x) for x in rig.trace), "提示")
-    keys = rig.dispatcher._save_pending_starts()
+    keys = restarting._save_pending_starts()
     rig.note("落盘", _resume_records())
-    rig.dispatcher._forget_pending_starts(keys)
+    restarting._forget_pending_starts(keys)
     rig.mp.setattr(shared, "restart_in_progress", False)
     await rig.settle()
 

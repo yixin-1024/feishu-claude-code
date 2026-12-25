@@ -11,11 +11,10 @@ os.environ.setdefault("FEISHU_APP_SECRET", "test-app-secret")
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import agent_runner
-import dispatcher
 import run_control
 from bot_config import Profile
 from bot_instance import BotInstance
-from relay import stopping
+from relay import run_entry, stopping
 
 
 def _bot() -> BotInstance:
@@ -86,7 +85,7 @@ async def test_late_stream_chunk_after_manual_stop_is_ignored():
         return "迟到结果", "thread_1", False
 
     with mock.patch.object(agent_runner, "run_agent", fake_run_agent):
-        await dispatcher._run_and_display(
+        await run_entry.run_and_display(
             bot,
             user_id="u1",
             chat_id="c1",
@@ -143,7 +142,7 @@ async def test_heartbeat_does_not_overwrite_error_card_on_watchdog_kill():
         raise RuntimeError("Claude 客户端疑似 hung：90s 三信号全 0 增长")
 
     with mock.patch.object(agent_runner, "run_agent", fake_run_agent):
-        await dispatcher._run_and_display(
+        await run_entry.run_and_display(
             bot,
             user_id="u1",
             chat_id="c1",

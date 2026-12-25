@@ -13,7 +13,7 @@ import dispatcher
 import http_server
 import run_control
 import task_routes
-from relay import shared
+from relay import run_entry, shared
 from run_control import ActiveRunRegistry
 from session_store import SessionStore
 
@@ -56,9 +56,9 @@ async def setup(monkeypatch):
     monkeypatch.setattr(dispatcher, "_DISPATCH_TASKS", set())
     monkeypatch.setattr(dispatcher, "_DISPATCH_CHILDREN", {})
     monkeypatch.setattr(dispatcher, "_DISPATCH_PARENTS", {})
-    monkeypatch.setattr(dispatcher, "build_lark_system_prompt", lambda *a, **kw: f"owner={a[0].name}")
+    monkeypatch.setattr(run_entry, "build_lark_system_prompt", lambda *a, **kw: f"owner={a[0].name}")
     execute = AsyncMock(return_value="done")
-    monkeypatch.setattr(dispatcher, "_run_and_display", execute)
+    monkeypatch.setattr(run_entry, "run_and_display", execute)
     root = NS(chat_id=CHAT, message_id="om_root", parent_id=None, sender=NS(sender_type="app", id="app_agy"))
     caller.feishu.list_thread_messages.return_value = [root]
     await target.store.get_current("ou_agy", KEY)

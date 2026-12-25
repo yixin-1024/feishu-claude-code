@@ -11,10 +11,9 @@ from unittest import mock
 import pytest
 
 import agent_runner
-import dispatcher
 from bot_config import Profile
 from bot_instance import BotInstance
-from relay import recovery, stopping
+from relay import recovery, run_entry, stopping
 from run_control import ActiveRunRegistry
 
 _FRAME = 0.3  # 一帧在路上要这么久
@@ -58,7 +57,7 @@ async def _run(bot, agent, runner="claude"):
         session_id=None, model="opus[1m]", effort=None, cwd="/tmp", permission_mode="bypassPermissions", runner=runner
     )
     with mock.patch.object(agent_runner, "run_agent", agent):
-        await dispatcher._run_and_display(
+        await run_entry.run_and_display(
             bot,
             user_id="u1",
             chat_id="oc_c:omt_t",

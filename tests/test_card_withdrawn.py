@@ -16,11 +16,10 @@ os.environ.setdefault("FEISHU_APP_SECRET", "test-app-secret")
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import agent_runner
-import dispatcher
 from bot_config import Profile
 from bot_instance import BotInstance
 from feishu_client import FeishuApiError, is_message_gone
-from relay import run_metrics, run_view
+from relay import run_entry, run_metrics, run_view
 
 
 def _bot() -> BotInstance:
@@ -66,7 +65,7 @@ async def test_withdrawn_card_stops_pushing_and_does_not_fallback():
         return "最终答案", "sess_1", False
 
     with mock.patch.object(agent_runner, "run_agent", fake_run_agent):
-        await dispatcher._run_and_display(
+        await run_entry.run_and_display(
             bot,
             user_id="u1",
             chat_id="c1",
@@ -95,7 +94,7 @@ async def test_card_failure_falls_back_to_plain_text_reply():
         return "最终答案 42", "sess_1", False
 
     with mock.patch.object(agent_runner, "run_agent", fake_run_agent):
-        await dispatcher._run_and_display(
+        await run_entry.run_and_display(
             bot,
             user_id="u1",
             chat_id="c1",
@@ -125,7 +124,7 @@ async def test_run_metrics_line_written(tmp_path, monkeypatch):
         return "最终答案", "sess_1", False
 
     with mock.patch.object(agent_runner, "run_agent", fake_run_agent):
-        await dispatcher._run_and_display(
+        await run_entry.run_and_display(
             bot,
             user_id="u1",
             chat_id="oc_c:omt_t",
@@ -143,7 +142,7 @@ async def test_run_metrics_line_written(tmp_path, monkeypatch):
 
     monkeypatch.setenv("CC_LARK_RUNS_LOG", "")
     with mock.patch.object(agent_runner, "run_agent", fake_run_agent):
-        await dispatcher._run_and_display(
+        await run_entry.run_and_display(
             bot,
             user_id="u1",
             chat_id="oc_c:omt_t",
@@ -175,7 +174,7 @@ async def test_run_metrics_records_wake_session_and_default_effort(tmp_path, mon
         mock.patch.object(agent_runner, "run_agent", fake_run_agent),
         mock.patch.object(run_view, "card_effort", return_value="xhigh"),
     ):
-        await dispatcher._run_and_display(
+        await run_entry.run_and_display(
             bot,
             user_id="u1",
             chat_id="oc_c:omt_t",
@@ -187,7 +186,7 @@ async def test_run_metrics_records_wake_session_and_default_effort(tmp_path, mon
             preview_text=wake_msg,
         )
         # 普通一轮：话题历史里带着上一次的唤醒消息，不能算成唤醒
-        await dispatcher._run_and_display(
+        await run_entry.run_and_display(
             bot,
             user_id="u1",
             chat_id="oc_c:omt_t",
@@ -234,7 +233,7 @@ async def test_codex_tool_completed_stops_timer_out_of_order(next_frame):
         return "done", "sess_1", False
 
     with mock.patch.object(agent_runner, "run_agent", fake_run_agent):
-        await dispatcher._run_and_display(
+        await run_entry.run_and_display(
             bot,
             user_id="u1",
             chat_id="c1",
@@ -264,7 +263,7 @@ async def test_run_metrics_names_the_scheduled_task_once(tmp_path, monkeypatch):
 
     for _ in range(2):
         with mock.patch.object(agent_runner, "run_agent", fake_run_agent):
-            await dispatcher._run_and_display(
+            await run_entry.run_and_display(
                 bot,
                 user_id="u1",
                 chat_id="oc_c:omt_t",
@@ -306,7 +305,7 @@ async def test_parallel_calls_keep_independent_rows_and_clocks(next_frame):
         return "done", "s", False
 
     with mock.patch.object(agent_runner, "run_agent", fake_run_agent):
-        await dispatcher._run_and_display(
+        await run_entry.run_and_display(
             bot,
             user_id="u1",
             chat_id="c1",
@@ -368,7 +367,7 @@ async def _check_tool_adoption(legacy):
         return "done", "s", False
 
     with mock.patch.object(agent_runner, "run_agent", fake_run_agent):
-        await dispatcher._run_and_display(
+        await run_entry.run_and_display(
             bot,
             user_id="u1",
             chat_id="c1",
@@ -406,7 +405,7 @@ async def test_interrupt_does_not_carry_unfinished_tool_clock_to_next_turn():
         return "done", "s", False
 
     with mock.patch.object(agent_runner, "run_agent", fake_run_agent):
-        await dispatcher._run_and_display(
+        await run_entry.run_and_display(
             bot,
             user_id="u1",
             chat_id="c1",

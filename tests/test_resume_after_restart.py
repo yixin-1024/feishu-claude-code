@@ -22,7 +22,7 @@ import dispatcher
 import resume_store
 import run_control
 import scheduler
-from relay import resume_records, shared
+from relay import restarting, resume_records, shared
 
 
 @pytest.fixture(autouse=True)
@@ -124,7 +124,7 @@ async def test_restart_marks_active_runs_for_resume():
     shared.bots = {"test": bot}
 
     with patch.object(run_control, "stop_run", AsyncMock(return_value=True)):
-        affected = await dispatcher._handle_restart_command(bot)
+        affected = await restarting._handle_restart_command(bot)
 
     assert affected == 1
     recs = resume_store.load_all()
@@ -149,7 +149,7 @@ async def test_restart_marks_queued_run_as_queued_not_midway():
     shared.bots = {"test": bot}
 
     with patch.object(run_control, "stop_run", AsyncMock(return_value=True)):
-        await dispatcher._handle_restart_command(bot)
+        await restarting._handle_restart_command(bot)
 
     assert resume_store.load_all()[0]["reason"] == "queued"
 
@@ -170,7 +170,7 @@ async def test_restart_card_tells_user_it_will_auto_resume():
         return True
 
     with patch.object(run_control, "stop_run", side_effect=stop_and_announce):
-        await dispatcher._handle_restart_command(bot)
+        await restarting._handle_restart_command(bot)
 
     _, content = bot.feishu.update_card_final.await_args.args
     assert content.startswith("跑了一半")

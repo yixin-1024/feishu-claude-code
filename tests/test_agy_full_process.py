@@ -8,11 +8,11 @@ from unittest.mock import AsyncMock, MagicMock, Mock
 import pytest
 
 import agent_runner
-import dispatcher
+from auto_continue import IncompleteTaskError
 from bot_config import Profile
 from display_pages import publish_full_display, split_display_pages
 from feishu_client import _card_json
-from relay import run_text
+from relay import run_entry, run_text
 
 
 def unlabel(text):
@@ -59,12 +59,12 @@ async def exercise(monkeypatch, process, result="最终完成。", *, runner="ag
     async def run(**kwargs):
         await kwargs["on_text_chunk"](process)
         if error:
-            raise dispatcher.IncompleteTaskError("测试上限", "sid")
+            raise IncompleteTaskError("测试上限", "sid")
         await kwargs["on_text_chunk"](result)
         return result, "sid", False
 
     monkeypatch.setattr(agent_runner, "run_agent", run)
-    await dispatcher._run_and_display(
+    await run_entry.run_and_display(
         bot,
         user_id="u",
         chat_id="c",

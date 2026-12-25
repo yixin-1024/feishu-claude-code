@@ -24,10 +24,10 @@ os.environ.setdefault("FEISHU_APP_SECRET", "test-app-secret")
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import agent_runner
-import dispatcher
 import run_control
 from bot_config import Profile
 from bot_instance import BotInstance
+from relay import run_entry
 from run_control import ActiveRunRegistry, RunGate, stop_run
 
 
@@ -216,7 +216,7 @@ async def _run(bot, chat_id: str):
     """注意：run_agent 的 patch 必须由调用方在**所有**并发 run 之外套一层 ——
     每个 run 各自 with 一次时，先结束的那个会把 dispatcher.run_agent 还原成真
     实现，排在后面的 run 就会真的去拉一个 claude 进程。"""
-    return await dispatcher._run_and_display(
+    return await run_entry.run_and_display(
         bot,
         user_id="u1",
         chat_id=chat_id,

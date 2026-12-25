@@ -20,11 +20,12 @@ os.environ.setdefault("FEISHU_APP_SECRET", "test-app-secret")
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import agent_runner
-import dispatcher
 import scheduler
+from auto_continue import IncompleteTaskError
 from bot_config import Profile
 from bot_instance import BotInstance
-from relay import recovery
+from claude_runner import ClaudeConfigError
+from relay import recovery, run_entry
 
 
 @pytest.fixture(autouse=True)
@@ -72,7 +73,7 @@ def _stall_exc(session_id="sid_stall"):
 
 async def _run(bot, session, fake_run_agent, text="帮我查一下余额", chat_id="c1"):
     with mock.patch.object(agent_runner, "run_agent", fake_run_agent):
-        await dispatcher._run_and_display(
+        await run_entry.run_and_display(
             bot,
             user_id="u1",
             chat_id=chat_id,
@@ -118,7 +119,7 @@ async def test_incomplete_task_never_reports_success_or_restarts_budget():
     async def fake_run_agent(**kwargs):
         calls.append(kwargs)
         await kwargs["on_text_chunk"]("正在扫描海外信源与官方更新…")
-        raise dispatcher.IncompleteTaskError("自动续跑已达到次数上限", "sid-partial")
+        raise IncompleteTaskError("自动续跑已达到次数上限", "sid-partial")
 
     result = await _run(bot, session, fake_run_agent)
     assert result is None
@@ -149,7 +150,7 @@ async def test_upstream_content_flag_points_to_new_session_not_continue():
 
     async def fake_run_agent(**kwargs):
         await kwargs["on_text_chunk"]("先看一下合约…")
-        raise dispatcher.IncompleteTaskError(_CODEX_FLAGGED, "sid-flagged")
+        raise IncompleteTaskError(_CODEX_FLAGGED, "sid-flagged")
 
     await _run(bot, session, fake_run_agent)
     body = bot.feishu.update_card_final.await_args.args[1]
@@ -209,7 +210,7 @@ async def test_stall_retries_up_to_budget_then_reports():
 async def test_claude_config_error_keeps_original_session_and_requests_resend():
     bot = _bot()
     session = _session("sid_previous")
-    run = mock.AsyncMock(side_effect=dispatcher.ClaudeConfigError())
+    run = mock.AsyncMock(side_effect=ClaudeConfigError())
     await _run(bot, session, run)
 
     run.assert_awaited_once()
@@ -310,7 +311,7 @@ async def test_failed_wake_turn_schedules_a_retry_and_says_so_on_the_card():
     session = _session("sid_previous")
     retry = _retry_ok()
     with mock.patch.object(scheduler, "schedule_wake_retry", retry):
-        await _run(bot, session, mock.AsyncMock(side_effect=dispatcher.ClaudeConfigError()), _WAKE_PROMPT, _THREAD_CHAT)
+        await _run(bot, session, mock.AsyncMock(side_effect=ClaudeConfigError()), _WAKE_PROMPT, _THREAD_CHAT)
 
     retry.assert_called_once()
     kw = retry.call_args.kwargs
@@ -348,7 +349,7 @@ async def test_wake_turn_blocked_for_content_is_not_retried():
         await _run(
             bot,
             session,
-            mock.AsyncMock(side_effect=dispatcher.IncompleteTaskError(_CODEX_FLAGGED, "sid-flagged")),
+            mock.AsyncMock(side_effect=IncompleteTaskError(_CODEX_FLAGGED, "sid-flagged")),
             _WAKE_PROMPT,
             _THREAD_CHAT,
         )

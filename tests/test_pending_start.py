@@ -26,7 +26,7 @@ import hot_restart
 import pending_start
 import resume_store
 import scheduler
-from relay import resume_records, shared
+from relay import restarting, resume_records, run_core, run_entry, shared
 from tests.test_hot_restart import _bot_ns, _Execd, _hosted
 
 CHAT = "oc_1:omt_1"
@@ -45,7 +45,7 @@ def env(monkeypatch):
     """真的 dispatcher 入口，只把「真正起进程」和拼系统提示换掉。"""
     monkeypatch.setattr(shared, "restart_in_progress", False)
     monkeypatch.setattr(shared, "restart_committed", False)
-    monkeypatch.setattr(dispatcher, "build_lark_system_prompt", lambda *a, **k: "")
+    monkeypatch.setattr(run_entry, "build_lark_system_prompt", lambda *a, **k: "")
     pending_start._ENTRIES.clear()
     runs = []
 
@@ -60,7 +60,7 @@ def env(monkeypatch):
             await gate.wait()
         return text
 
-    monkeypatch.setattr(dispatcher, "_execute_run", fake_execute)
+    monkeypatch.setattr(run_core, "execute_run", fake_execute)
     monkeypatch.setattr(dispatcher, "_attach_thread_context", fake_ctx)
     yield SimpleNamespace(runs=runs, mp=monkeypatch)
     pending_start._ENTRIES.clear()
@@ -99,7 +99,7 @@ async def test_wake_at_the_restart_gate_runs_after_restart_on_the_same_card(env)
     shown = old.feishu.update_card.await_args.args
     assert shown[0] == "om_card" and "自动开始" in shown[1] and "重新发送" not in shown[1]
 
-    dispatcher._save_pending_starts()
+    restarting._save_pending_starts()
     await _die(task)
     recs = resume_store.load_all()
     assert [(r["reason"], r["card_msg_id"], r["anchor"]) for r in recs] == [("pending", "om_card", "om_announce")]
@@ -122,7 +122,7 @@ async def test_wake_still_reading_history_is_not_lost(env):
     await _spin()
     old.feishu.reply_card.assert_awaited_once()  # 占位卡和拉历史同时进行，这时已经发出去了
 
-    dispatcher._save_pending_starts()
+    restarting._save_pending_starts()
     await _die(task)
     (rec,) = resume_store.load_all()
     assert rec["card_msg_id"] == "om_card"
@@ -137,9 +137,9 @@ async def test_cancelled_restart_lets_the_waiting_task_run_once(env):
     env.mp.setattr(shared, "restart_in_progress", True)
     task = asyncio.create_task(dispatcher.wake_thread_announced(bot, **WAKE))
     await _spin()
-    keys = dispatcher._save_pending_starts()
+    keys = restarting._save_pending_starts()
     assert len(keys) == 1
-    dispatcher._forget_pending_starts(keys)  # execve 没成
+    restarting._forget_pending_starts(keys)  # execve 没成
     env.mp.setattr(shared, "restart_in_progress", False)
     assert await asyncio.wait_for(task, 2) is True
     assert [r.card for r in env.runs] == ["om_card"]
@@ -158,12 +158,12 @@ async def test_restart_waits_for_a_card_being_sent(env):
     env.mp.setattr(shared, "restart_in_progress", True)
     task = asyncio.create_task(dispatcher.wake_thread_announced(bot, **WAKE))
     await _spin()
-    settle = asyncio.create_task(dispatcher._wait_starts_settled())
+    settle = asyncio.create_task(restarting._wait_starts_settled())
     await _spin()
     assert not settle.done()
     sent.set()
     await asyncio.wait_for(settle, 2)
-    dispatcher._save_pending_starts()
+    restarting._save_pending_starts()
     await _die(task)
     assert [r["card_msg_id"] for r in resume_store.load_all()] == ["om_slow"]
 
@@ -188,7 +188,7 @@ async def test_hot_restart_saves_it_without_touching_the_running_task_of_that_to
     env.mp.setattr(hot_restart, "exec_self", fake_exec)
     env.mp.setattr(shared, "restart_in_progress", True)
     with pytest.raises(_Execd):
-        await dispatcher._try_hot_restart(bot, "ou_a", True, "om_cmd", "")
+        await restarting._try_hot_restart(bot, "ou_a", True, "om_cmd", "")
     await _die(task)
     by_reason = {r["reason"]: r for r in resume_store.load_all()}
     assert by_reason[""]["prompt"] == "正在干的活" and by_reason[""]["key"] == hot.resume_key
@@ -234,7 +234,7 @@ async def test_user_message_waiting_for_the_topic_is_replayed_from_the_original(
 
     task = asyncio.create_task(enter())
     await _spin()
-    dispatcher._save_pending_starts()
+    restarting._save_pending_starts()
     await _die(task)
     (rec,) = resume_store.load_all()
     assert not rec["prompt"] and rec["raw"]["message_id"] == "om_user"
@@ -267,7 +267,7 @@ async def test_commands_are_not_replayed(env):
 
     task = asyncio.create_task(enter())
     await asyncio.wait_for(started.wait(), 2)
-    assert dispatcher._save_pending_starts() == []
+    assert restarting._save_pending_starts() == []
     await _die(task)
 
 
@@ -325,7 +325,7 @@ async def test_subtask_keeps_its_model_and_full_prompt(env):
         )
     )
     await _spin()
-    dispatcher._save_pending_starts()
+    restarting._save_pending_starts()
     await _die(task)
     (rec,) = resume_store.load_all()
     env.mp.setattr(shared, "restart_in_progress", False)
@@ -353,7 +353,7 @@ async def test_second_restart_during_replay_keeps_the_original_text(env):
     env.mp.setattr(shared, "restart_in_progress", True)
     task = asyncio.create_task(dispatcher.replay_pending_start(bot, saved))
     await _spin()
-    dispatcher._save_pending_starts()
+    restarting._save_pending_starts()
     await _die(task)
     (again,) = resume_store.load_all()
     assert (again["prompt"], again["card_msg_id"]) == ("原话", "om_card")
@@ -375,7 +375,7 @@ async def test_interrupted_resume_is_not_saved_twice(env):
         )
     )
     await _spin()
-    assert dispatcher._save_pending_starts() == []
+    assert restarting._save_pending_starts() == []
     await _die(task)
 
 

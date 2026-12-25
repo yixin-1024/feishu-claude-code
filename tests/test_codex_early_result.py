@@ -9,10 +9,10 @@ import time
 import pytest
 
 import codex_runner
-import dispatcher
 import process_exit
 import run_host
 from auto_continue import IncompleteTaskError
+from relay import restarting
 from run_control import ActiveRunRegistry, stop_run
 
 FAKE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fake_codex_app_server.py")
@@ -113,7 +113,7 @@ async def test_stop_and_restart_see_a_finished_task_while_it_exits(codex):
 
     await codex(on_process_start=attach)
     assert procs[0].returncode is None
-    assert dispatcher._hot_classify(None, run) == "wait"
+    assert restarting._hot_classify(None, run) == "wait"
     t = time.monotonic()
     assert await stop_run(registry, "ou", "oc")
     assert time.monotonic() - t < DELAY / 2

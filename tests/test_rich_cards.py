@@ -22,7 +22,7 @@ from bot_config import Profile
 from bot_instance import BotInstance
 from card_security import verify_action_value
 from command_handlers import crons, model_panel, session_status
-from relay import run_view, tool_trace
+from relay import run_entry, run_view, tool_trace
 
 # ── card_ui ──────────────────────────────────────────────────────────
 
@@ -538,7 +538,7 @@ async def test_run_routes_ask_user_question_through_card(monkeypatch):
         return "选了 B，继续做完了", "sess_1", False
 
     with mock.patch.object(agent_runner, "run_agent", fake_run_agent):
-        await dispatcher._run_and_display(
+        await run_entry.run_and_display(
             bot,
             user_id="u1",
             chat_id="oc_1:omt_1",

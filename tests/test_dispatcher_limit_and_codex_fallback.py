@@ -23,7 +23,7 @@ import dispatcher
 import scheduler
 from bot_config import Profile
 from bot_instance import BotInstance
-from relay import recovery
+from relay import recovery, run_entry
 
 
 def _bot() -> BotInstance:
@@ -60,7 +60,7 @@ def _limit_exc(session_id="sid_rl", text="You've hit your session limit · reset
 
 async def _run(bot, session, fake_run_agent, chat_id="c1", text="帮我查一下余额"):
     with mock.patch.object(agent_runner, "run_agent", fake_run_agent):
-        await dispatcher._run_and_display(
+        await run_entry.run_and_display(
             bot,
             user_id="u1",
             chat_id=chat_id,

@@ -11,6 +11,7 @@ import dispatcher
 import pending_start
 import thread_context
 from feishu_client import _card_json
+from relay import run_entry
 from tests.test_hot_restart import _bot_ns, _until
 
 
@@ -49,8 +50,8 @@ def env(monkeypatch):
     monkeypatch.setattr(thread_context, "build_thread_context", history)
     monkeypatch.setattr(thread_context, "build_chat_context", history)
     monkeypatch.setattr(dispatcher, "_peer_work_block", AsyncMock(return_value=""))
-    monkeypatch.setattr(dispatcher, "build_lark_system_prompt", lambda *a, **k: "")
-    monkeypatch.setattr(dispatcher, "_run_and_display", run)
+    monkeypatch.setattr(run_entry, "build_lark_system_prompt", lambda *a, **k: "")
+    monkeypatch.setattr(run_entry, "run_and_display", run)
     monkeypatch.setattr(dispatcher, "_extract_message_text", AsyncMock(side_effect=lambda *a, **k: (e.text, e.text)))
     pending_start._ENTRIES.clear()
 

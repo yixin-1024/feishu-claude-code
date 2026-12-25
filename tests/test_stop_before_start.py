@@ -10,7 +10,7 @@ import pytest
 import pending_start
 import resume_store
 import run_control
-from relay import shared
+from relay import restarting, shared
 from tests.run_rig import CHAT, GROUP, TOPIC, USER, Rig, until
 
 
@@ -115,7 +115,7 @@ async def test_stopped_task_does_not_come_back_after_a_restart(rig):
     await until(lambda: _said(rig, "占位卡"))
     await rig.send("/stop")
     await until(writing.is_set, "卡在接口里")
-    assert rig.dispatcher._save_pending_starts() == []
+    assert restarting._save_pending_starts() == []
     release.set()
     await rig.settle()
     _assert_nothing_ran(rig)

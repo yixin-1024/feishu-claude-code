@@ -35,7 +35,10 @@ _PREFLIGHT_MODULES = (
     "dispatcher",
     # relay 包（tests/test_architecture.py 查有没有漏）
     "relay.recovery",
+    "relay.restarting",
     "relay.resume_records",
+    "relay.run_core",
+    "relay.run_entry",
     "relay.run_metrics",
     "relay.run_text",
     "relay.run_view",

@@ -20,9 +20,9 @@ os.environ.setdefault("FEISHU_APP_SECRET", "test-app-secret")
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import agent_runner
-import dispatcher
 from bot_config import Profile
 from bot_instance import BotInstance
+from relay import run_entry
 
 _SLOW_PATCH = 0.5  # 模拟 Lark 整卡 PATCH 耗时（实测 850ms），必须 > _PUSH_INTERVAL
 _DELTAS = 20
@@ -66,7 +66,7 @@ async def test_slow_card_patch_does_not_degrade_to_one_delta_per_frame():
 
     t0 = time.monotonic()
     with mock.patch.object(agent_runner, "run_agent", fake_run_agent):
-        await dispatcher._run_and_display(
+        await run_entry.run_and_display(
             bot,
             user_id="u1",
             chat_id="c1",

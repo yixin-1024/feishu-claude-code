@@ -16,6 +16,7 @@ from agent_runner import run_agent
 from bot_config import Profile, is_model_compatible_with_runner, normalize_model_for_runner
 from commands import handle_command
 from lark_prompts import render_lark_prompt
+from relay import run_entry
 from relay.run_text import format_usage_footer
 from session_store import SessionStore
 
@@ -270,8 +271,8 @@ async def test_handle_spawn_switches_thread_runner(tmp_path, monkeypatch):
         seen["runner"], seen["model"] = cur.runner, cur.model
         return (True, "done")
 
-    monkeypatch.setattr(dispatcher, "_run_and_display", fake_run_and_display)
-    monkeypatch.setattr(dispatcher, "build_lark_system_prompt", lambda *a, **k: "")
+    monkeypatch.setattr(run_entry, "run_and_display", fake_run_and_display)
+    monkeypatch.setattr(run_entry, "build_lark_system_prompt", lambda *a, **k: "")
     res = await dispatcher.handle_spawn(
         bot,
         user_id="u",

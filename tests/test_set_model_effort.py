@@ -16,6 +16,7 @@ import cc_mcp_server
 import dispatcher
 import http_server
 from command_handlers.quick_switch import apply_model_effort
+from relay import run_entry
 from run_control import ActiveRunRegistry
 from session_store import SessionStore
 
@@ -158,9 +159,9 @@ async def bot(tmp_path, monkeypatch):
     monkeypatch.setattr(dispatcher, "_DISPATCH_TASKS", set())
     monkeypatch.setattr(dispatcher, "_DISPATCH_CHILD_THREADS", set())
     monkeypatch.setattr(dispatcher, "_RETUNE_PENDING", {})
-    monkeypatch.setattr(dispatcher, "build_lark_system_prompt", lambda *a, **kw: "sys")
+    monkeypatch.setattr(run_entry, "build_lark_system_prompt", lambda *a, **kw: "sys")
     b.execute = AsyncMock(return_value="done")
-    monkeypatch.setattr(dispatcher, "_run_and_display", b.execute)
+    monkeypatch.setattr(run_entry, "run_and_display", b.execute)
     yield b
     tasks = list(dispatcher._DISPATCH_TASKS)
     for task in tasks:

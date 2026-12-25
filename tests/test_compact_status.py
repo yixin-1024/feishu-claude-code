@@ -25,7 +25,7 @@ import dispatcher
 from bot_config import Profile
 from bot_instance import BotInstance
 from claude_runner import COMPACTING_LABEL, run_claude
-from relay import resume_records, run_text
+from relay import resume_records, run_entry, run_text
 
 # ── runner：把 CLI 的事件翻成 on_status ─────────────────────────────
 
@@ -323,7 +323,7 @@ def _session():
 
 async def _run(bot, fake_run_agent):
     with mock.patch.object(agent_runner, "run_agent", fake_run_agent):
-        await dispatcher._run_and_display(
+        await run_entry.run_and_display(
             bot,
             user_id="u1",
             chat_id="c1",
@@ -635,7 +635,7 @@ async def test_adopted_run_continues_the_compaction_count(monkeypatch):
         return "好了", "sid_1", False
 
     with mock.patch.object(agent_runner, "run_agent", fake_run_agent):
-        await dispatcher._run_and_display(
+        await run_entry.run_and_display(
             bot,
             user_id="u1",
             chat_id="c1",
