@@ -13,6 +13,12 @@ import pytest
 PROJECT_ROOT = Path(__file__).parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
+# 测试常在 bot 起的 agent 会话里跑：那里带着线上 bot 的配置（PROFILES、MAIN_*…），却没有密钥
+# （child_env.py 剔掉了），一 import 就报缺配置。去掉它们，和 CI 一样用下面的假配置。
+for _name in os.environ.pop("PROFILES", "").split(","):
+    if _prefix := _name.strip().upper().replace("-", "_"):
+        for _key in [k for k in os.environ if k.startswith(f"{_prefix}_")]:
+            del os.environ[_key]
 os.environ.setdefault("FEISHU_APP_ID", "test_app_id")
 os.environ.setdefault("FEISHU_APP_SECRET", "test_app_secret")
 
