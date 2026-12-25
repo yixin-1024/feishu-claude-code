@@ -12,6 +12,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import pytest
 
+import agent_runner
 import ask_user
 import card_ui
 import claude_runner
@@ -21,6 +22,7 @@ from bot_config import Profile
 from bot_instance import BotInstance
 from card_security import verify_action_value
 from command_handlers import crons, model_panel, session_status
+from relay import run_view, tool_trace
 
 # ── card_ui ──────────────────────────────────────────────────────────
 
@@ -313,7 +315,7 @@ def test_ask_user_supported_needs_print_stream_and_bypass(monkeypatch):
 
 def test_live_run_card_folds_steps_and_shows_stop_button():
     tools = [f"🔧 **执行命令：** `cmd{i} *.py`" for i in range(7)]
-    card = dispatcher._live_run_card(
+    card = run_view.live_run_card(
         tools_short=tools,
         tools_full=tools,
         body="正在想",
@@ -337,18 +339,18 @@ def test_live_run_card_folds_steps_and_shows_stop_button():
 
 def test_header_shows_effort_next_to_model():
     # 12-07 yixin：标题栏模型旁边带上当前推理强度
-    card = dispatcher._live_run_card(
+    card = run_view.live_run_card(
         tools_short=[], tools_full=[], body="", footer="⏱ 1s", model="opus[1m]", effort="medium"
     )
     assert [t["text"]["content"] for t in card["header"]["text_tag_list"]] == ["opus[1m]", "medium"]
-    simple = dispatcher._simple_live_card("🔄 重试中", model="opus[1m]", effort="xhigh")
+    simple = run_view.simple_live_card("🔄 重试中", model="opus[1m]", effort="xhigh")
     assert [t["text"]["content"] for t in simple["header"]["text_tag_list"]] == ["opus[1m]", "xhigh"]
-    parts = dispatcher._final_run_parts(
+    parts = run_view.final_run_parts(
         status="done", elapsed=3, model="opus[1m]", effort="max", tools_full=[], process_text="", body_md="ok"
     )
     assert [t["text"]["content"] for t in parts["head"]["text_tag_list"]] == ["opus[1m]", "max"]
     # 档位不知道（CLI 默认）就只显示模型
-    parts = dispatcher._final_run_parts(
+    parts = run_view.final_run_parts(
         status="done", elapsed=3, model="opus[1m]", tools_full=[], process_text="", body_md="ok"
     )
     assert [t["text"]["content"] for t in parts["head"]["text_tag_list"]] == ["opus[1m]"]
@@ -362,20 +364,20 @@ def test_card_effort_prefers_thread_override_then_profile_default(monkeypatch):
     )
     # /medium 快捷或 /effort 落到 session.effort（群级默认也已并进来）
     sess = SimpleNamespace(effort="medium", runner="claude")
-    assert dispatcher._card_effort(bot, sess) == "medium"
+    assert run_view.card_effort(bot, sess) == "medium"
     # 没覆盖：跟 runner 一样落到全局 CLAUDE_EFFORT
     monkeypatch.setenv("CLAUDE_EFFORT", "xhigh")
-    assert dispatcher._card_effort(bot, SimpleNamespace(effort=None, runner="claude")) == "xhigh"
+    assert run_view.card_effort(bot, SimpleNamespace(effort=None, runner="claude")) == "xhigh"
     # 什么都没配 = CLI 默认，不显示
     monkeypatch.delenv("CLAUDE_EFFORT")
-    assert dispatcher._card_effort(bot, SimpleNamespace(effort=None, runner="claude")) == ""
+    assert run_view.card_effort(bot, SimpleNamespace(effort=None, runner="claude")) == ""
     # codex 走 <PROFILE>_CODEX_REASONING_EFFORT
     monkeypatch.setenv("MAIN_CODEX_REASONING_EFFORT", "ultra")
-    assert dispatcher._card_effort(bot, SimpleNamespace(effort=None, runner="codex")) == "ultra"
+    assert run_view.card_effort(bot, SimpleNamespace(effort=None, runner="codex")) == "ultra"
 
 
 def test_final_parts_fold_process_and_keep_conclusion():
-    parts = dispatcher._final_run_parts(
+    parts = run_view.final_run_parts(
         status="done",
         elapsed=125,
         model="opus",
@@ -395,7 +397,7 @@ def test_final_parts_fold_process_and_keep_conclusion():
     assert parts["body"][-1]["text_size"] == "notation"
     # 没工具也没过程：不出面板
     assert (
-        dispatcher._final_run_parts(status="done", elapsed=1, model="", tools_full=[], process_text="", body_md="ok")[
+        run_view.final_run_parts(status="done", elapsed=1, model="", tools_full=[], process_text="", body_md="ok")[
             "lead"
         ]
         == []
@@ -404,18 +406,18 @@ def test_final_parts_fold_process_and_keep_conclusion():
 
 def test_tools_panel_text_keeps_recent_when_too_long():
     lines = [f"🔧 {'x' * 100} {i}" for i in range(200)]
-    text = dispatcher._tools_panel_text(lines)
-    assert len(text) <= dispatcher._PANEL_TOOLS_MAX_CHARS + 200
+    text = run_view._tools_panel_text(lines)
+    assert len(text) <= run_view._PANEL_TOOLS_MAX_CHARS + 200
     assert "199" in text and "步省略" in text
 
 
 def test_format_tool_full_keeps_long_command():
     cmd = "echo " + "a" * 250
-    short = dispatcher._format_tool("Bash", {"command": cmd})
-    full = dispatcher._format_tool_full("Bash", {"command": cmd})
+    short = tool_trace.format_tool("Bash", {"command": cmd})
+    full = tool_trace.format_tool_full("Bash", {"command": cmd})
     assert "…" in short and cmd in full
     # contextvar 用完就还原
-    assert "…" in dispatcher._format_tool("Bash", {"command": cmd})
+    assert "…" in tool_trace.format_tool("Bash", {"command": cmd})
 
 
 def _bot():
@@ -435,9 +437,7 @@ def test_stop_button_only_stops_its_own_run(monkeypatch):
     run = mock.Mock(card_msg_id="om_new", stop_requested=False)
     bot.active_runs.get_run.return_value = run
     submitted = []
-    monkeypatch.setattr(
-        dispatcher.asyncio, "run_coroutine_threadsafe", lambda coro, loop: (submitted.append(coro), coro.close())
-    )
+    monkeypatch.setattr(asyncio, "run_coroutine_threadsafe", lambda coro, loop: (submitted.append(coro), coro.close()))
     # 旧卡上的停止按钮：不能停掉后来的新任务
     assert dispatcher.card_action_ext(bot, "stop_run", {}, user_id="ou_1", chat_id="oc_1", clicked_msg_id="om_old") == (
         "info",
@@ -454,9 +454,7 @@ def test_stop_button_only_stops_its_own_run(monkeypatch):
 def test_dropdown_option_must_be_in_signed_opts(monkeypatch):
     bot = _bot()
     submitted = []
-    monkeypatch.setattr(
-        dispatcher.asyncio, "run_coroutine_threadsafe", lambda coro, loop: (submitted.append(coro), coro.close())
-    )
+    monkeypatch.setattr(asyncio, "run_coroutine_threadsafe", lambda coro, loop: (submitted.append(coro), coro.close()))
     val = {"opts": ["/model opus", "/model sonnet"]}
     assert (
         dispatcher.card_action_ext(
@@ -539,7 +537,7 @@ async def test_run_routes_ask_user_question_through_card(monkeypatch):
         got["answers"] = await task
         return "选了 B，继续做完了", "sess_1", False
 
-    with mock.patch.object(dispatcher, "run_agent", fake_run_agent):
+    with mock.patch.object(agent_runner, "run_agent", fake_run_agent):
         await dispatcher._run_and_display(
             bot,
             user_id="u1",

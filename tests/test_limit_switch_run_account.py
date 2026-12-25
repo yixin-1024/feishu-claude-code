@@ -19,8 +19,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import account_switcher as accs
 import claude_runner
-import dispatcher
 from account_switcher import Account
+from relay import recovery, shared
 
 KEY = "CLAUDE_CODE_OAUTH_TOKEN"
 TOK = {n: f"sk-ant-oat01-{n}" for n in ("token4", "token5", "token6")}
@@ -232,7 +232,7 @@ async def test_dispatcher_passes_run_account_and_says_no_switch_needed(monkeypat
             "current_reset_epoch": None,
         }
 
-    monkeypatch.setattr(dispatcher, "_emergency_account_switch", fake_switch)
+    monkeypatch.setattr(recovery, "emergency_account_switch", fake_switch)
 
     async def fake_run_agent(**kwargs):
         calls.append(kwargs["session_id"])
@@ -262,7 +262,7 @@ async def test_dispatcher_second_wall_switches_again_excluding_first(monkeypatch
             return {"switched": "token6", "kept": True, "from": "token4", "reason": "x"}
         return {"switched": "token5", "from": "token6", "reason": "y"}
 
-    monkeypatch.setattr(dispatcher, "_emergency_account_switch", fake_switch)
+    monkeypatch.setattr(recovery, "emergency_account_switch", fake_switch)
 
     async def fake_run_agent(**kwargs):
         calls.append(1)
@@ -287,7 +287,7 @@ async def test_dispatcher_stops_when_walled_account_comes_back(monkeypatch):
         seen.append(run_account)
         return {"switched": "token6", "kept": True, "from": run_account, "reason": "x"}
 
-    monkeypatch.setattr(dispatcher, "_emergency_account_switch", fake_switch)
+    monkeypatch.setattr(recovery, "emergency_account_switch", fake_switch)
 
     async def fake_run_agent(**kwargs):
         calls.append(1)
@@ -303,8 +303,8 @@ async def test_dispatcher_unknown_account_switches_only_once(monkeypatch):
     bot, session = _bot(), _session()
     seen, calls = [], []
     monkeypatch.setattr(
-        dispatcher,
-        "_emergency_account_switch",
+        recovery,
+        "emergency_account_switch",
         lambda run_account="", exclude=(), tier="": (
             seen.append(run_account) or {"switched": "b", "from": "a", "reason": "x"}
         ),
@@ -334,7 +334,7 @@ async def test_same_switch_dms_owner_once_across_concurrent_tasks(monkeypatch):
         }
 
     seen = []
-    monkeypatch.setattr(dispatcher, "_emergency_account_switch", fake_switch)
+    monkeypatch.setattr(recovery, "emergency_account_switch", fake_switch)
 
     bots = []
     for _ in range(3):
@@ -361,9 +361,9 @@ async def test_same_switch_dms_owner_once_across_concurrent_tasks(monkeypatch):
 
 def _bot_keep_dedup():
     """同 _bot()，但不清切号去重记录（模拟同一进程里并发的另一个任务）。"""
-    saved = dict(dispatcher._SWITCH_NOTIFY_SENT)
+    saved = dict(recovery._SWITCH_NOTIFY_SENT)
     bot = _bot()
-    dispatcher._SWITCH_NOTIFY_SENT.update(saved)
+    recovery._SWITCH_NOTIFY_SENT.update(saved)
     return bot
 
 
@@ -373,10 +373,10 @@ async def test_switch_dm_uses_configured_notify_profile(monkeypatch):
     owner_bot = _bot()
     owner_bot.profile.name = "main"
     monkeypatch.setenv("QUOTA_NOTIFY_PROFILE", "main")
-    monkeypatch.setattr(dispatcher, "_bots", {"main": owner_bot})
+    monkeypatch.setattr(shared, "bots", {"main": owner_bot})
     monkeypatch.setattr(
-        dispatcher,
-        "_emergency_account_switch",
+        recovery,
+        "emergency_account_switch",
         lambda run_account="", exclude=(), tier="": {"switched": "b", "from": "a", "reason": "x"},
     )
     calls = []

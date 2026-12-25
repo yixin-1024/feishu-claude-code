@@ -18,6 +18,7 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import telegram_client as tc
+from relay import stopping
 from telegram_client import TelegramApiError, TelegramClient, make_key
 from tg_md import SPLIT_LIMIT, render_html, split_md
 
@@ -279,9 +280,8 @@ async def test_final_write_should_win_over_a_late_stream_frame(client):
 @pytest.mark.asyncio
 async def test_http_timeout_exceeds_dispatcher_push_timeout(client):
     """审计 #3 的成因证据：只要 _HTTP_TIMEOUT >= push 的 wait_for，就存在孤儿窗口。"""
-    import dispatcher
 
-    assert tc._HTTP_TIMEOUT >= dispatcher._PUSH_TIMEOUT
+    assert tc._HTTP_TIMEOUT >= stopping.PUSH_TIMEOUT
 
 
 # ══════════════════════════════════════════════════════════════════

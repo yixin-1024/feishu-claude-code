@@ -18,10 +18,12 @@ os.environ.setdefault("FEISHU_APP_SECRET", "test-app-secret")
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+import agent_runner
 import dispatcher
 import scheduler
 from bot_config import Profile
 from bot_instance import BotInstance
+from relay import recovery
 
 
 def _bot() -> BotInstance:
@@ -39,7 +41,7 @@ def _bot() -> BotInstance:
     bot.store.on_agent_response = mock.AsyncMock()
     bot.store.set_model_override = mock.AsyncMock()
     # 切号私聊 owner 有按次去重，别让上一个用例的记录挡住这个用例
-    dispatcher._SWITCH_NOTIFY_SENT.clear()
+    recovery._SWITCH_NOTIFY_SENT.clear()
     return bot
 
 
@@ -57,7 +59,7 @@ def _limit_exc(session_id="sid_rl", text="You've hit your session limit · reset
 
 
 async def _run(bot, session, fake_run_agent, chat_id="c1", text="帮我查一下余额"):
-    with mock.patch.object(dispatcher, "run_agent", fake_run_agent):
+    with mock.patch.object(agent_runner, "run_agent", fake_run_agent):
         await dispatcher._run_and_display(
             bot,
             user_id="u1",
@@ -101,7 +103,7 @@ async def test_rate_limit_switches_account_and_resumes_same_session(monkeypatch)
         switch_calls.append(1)
         return {"switched": "reg", "from": "mar", "reason": "5h 已用 12% / 7d 已用 40%", "current_reset_epoch": None}
 
-    monkeypatch.setattr(dispatcher, "_emergency_account_switch", fake_switch)
+    monkeypatch.setattr(recovery, "emergency_account_switch", fake_switch)
 
     async def fake_run_agent(**kwargs):
         calls.append((kwargs["message"], kwargs["session_id"]))
@@ -113,7 +115,7 @@ async def test_rate_limit_switches_account_and_resumes_same_session(monkeypatch)
 
     assert switch_calls == [1]
     assert len(calls) == 2, "撞墙后应切账户并自动续跑"
-    assert calls[1][1] == "sid_rl" and calls[1][0] == dispatcher._LIMIT_RESUME_NUDGE
+    assert calls[1][1] == "sid_rl" and calls[1][0] == recovery.LIMIT_RESUME_NUDGE
     # 话题里不再另发切号消息，改为私聊 owner 一条
     assert not any("用量墙" in t for t in _notices(bot)), _notices(bot)
     dms = _owner_dms(bot)
@@ -130,8 +132,8 @@ async def test_runs_log_counts_usage_wall_hits(monkeypatch):
 
     bot = _bot()
     monkeypatch.setattr(
-        dispatcher,
-        "_emergency_account_switch",
+        recovery,
+        "emergency_account_switch",
         lambda *_a, **_k: {"switched": "reg", "from": "mar", "reason": "ok", "current_reset_epoch": None},
     )
     calls = []
@@ -161,8 +163,8 @@ async def test_rate_limit_without_spare_account_schedules_wake_at_reset(monkeypa
     reset_at = time.time() + 30 * 60
 
     monkeypatch.setattr(
-        dispatcher,
-        "_emergency_account_switch",
+        recovery,
+        "emergency_account_switch",
         lambda *_a, **_k: {"switched": None, "from": "mar", "reason": "无可切换账户", "current_reset_epoch": reset_at},
     )
     wakes = []
@@ -193,8 +195,8 @@ async def test_rate_limit_wake_falls_back_to_parsing_reset_text(monkeypatch):
     bot = _bot()
     session = _session()
     monkeypatch.setattr(
-        dispatcher,
-        "_emergency_account_switch",
+        recovery,
+        "emergency_account_switch",
         lambda *_a, **_k: {"switched": None, "from": None, "reason": "没有 saved 账户", "current_reset_epoch": None},
     )
     wakes = []
@@ -213,8 +215,8 @@ async def test_rate_limit_in_private_chat_has_no_wake(monkeypatch):
     bot = _bot()
     session = _session()
     monkeypatch.setattr(
-        dispatcher,
-        "_emergency_account_switch",
+        recovery,
+        "emergency_account_switch",
         lambda *_a, **_k: {"switched": None, "from": "mar", "reason": "x", "current_reset_epoch": time.time() + 600},
     )
     called = []
@@ -234,19 +236,19 @@ def test_parse_reset_minutes():
 
     tz = ZoneInfo("Asia/Shanghai")
     now = datetime(2026, 9, 2, 11, 0, tzinfo=tz).timestamp()
-    assert dispatcher._parse_reset_minutes("hit your session limit · resets 12:20pm (Asia/Shanghai)", now) == 82
-    assert dispatcher._parse_reset_minutes("resets 11pm", now) == 12 * 60 + 2
+    assert recovery._parse_reset_minutes("hit your session limit · resets 12:20pm (Asia/Shanghai)", now) == 82
+    assert recovery._parse_reset_minutes("resets 11pm", now) == 12 * 60 + 2
     # 已过的时间点 → 明天同一时刻
-    assert dispatcher._parse_reset_minutes("resets 10am", now) == 23 * 60 + 2
-    assert dispatcher._parse_reset_minutes("no reset info here", now) is None
+    assert recovery._parse_reset_minutes("resets 10am", now) == 23 * 60 + 2
+    assert recovery._parse_reset_minutes("no reset info here", now) is None
     # 超 24h（weekly limit 带日期）→ None，不排 wake
-    assert dispatcher._parse_reset_minutes("resets Sep 5 at 3pm", now) is None
+    assert recovery._parse_reset_minutes("resets Sep 5 at 3pm", now) is None
 
 
 def test_rate_limit_detection():
-    assert dispatcher._is_rate_limit_error(_limit_exc())
-    assert not dispatcher._is_rate_limit_error(RuntimeError("API Error: Connection closed mid-response."))
-    assert dispatcher._limit_detail(_limit_exc()).startswith("You've hit your session limit")
+    assert recovery.is_rate_limit_error(_limit_exc())
+    assert not recovery.is_rate_limit_error(RuntimeError("API Error: Connection closed mid-response."))
+    assert recovery.limit_detail(_limit_exc()).startswith("You've hit your session limit")
 
 
 def _auth_exc(
@@ -273,7 +275,7 @@ async def test_auth_failure_switches_account_and_resumes_same_session(monkeypatc
         switch_calls.append(1)
         return {"switched": "info", "from": "mar", "reason": "5h 已用 3% / 7d 已用 1%", "current_reset_epoch": None}
 
-    monkeypatch.setattr(dispatcher, "_emergency_account_switch", fake_switch)
+    monkeypatch.setattr(recovery, "emergency_account_switch", fake_switch)
 
     async def fake_run_agent(**kwargs):
         calls.append((kwargs["message"], kwargs["session_id"]))
@@ -285,7 +287,7 @@ async def test_auth_failure_switches_account_and_resumes_same_session(monkeypatc
 
     assert switch_calls == [1]
     assert len(calls) == 2, "凭证失效后应切账户并自动续跑"
-    assert calls[1][1] == "sid_auth" and calls[1][0] == dispatcher._AUTH_RESUME_NUDGE
+    assert calls[1][1] == "sid_auth" and calls[1][0] == recovery.AUTH_RESUME_NUDGE
     assert not any("凭证已失效" in t for t in _notices(bot)), _notices(bot)
     dms = _owner_dms(bot)
     assert len(dms) == 1 and "`info`" in dms[0][1] and "凭证已失效" in dms[0][1], dms
@@ -300,7 +302,7 @@ async def test_auth_failure_does_not_switch_when_credentials_pinned(monkeypatch)
     session = _session()
     calls, switch_calls = [], []
     monkeypatch.setattr(
-        dispatcher, "_emergency_account_switch", lambda *_a, **_k: switch_calls.append(1) or {"switched": "info"}
+        recovery, "emergency_account_switch", lambda *_a, **_k: switch_calls.append(1) or {"switched": "info"}
     )
 
     async def fake_run_agent(**kwargs):
@@ -319,8 +321,8 @@ async def test_auth_failure_without_spare_account_hints_sync(monkeypatch):
     bot = _bot()
     session = _session()
     monkeypatch.setattr(
-        dispatcher,
-        "_emergency_account_switch",
+        recovery,
+        "emergency_account_switch",
         lambda *_a, **_k: {"switched": None, "from": "mar", "reason": "无可切换账户", "current_reset_epoch": None},
     )
     wakes = []
@@ -337,16 +339,16 @@ async def test_auth_failure_without_spare_account_hints_sync(monkeypatch):
 
 
 def test_auth_failure_detection(monkeypatch):
-    assert dispatcher._is_auth_failure_error(_auth_exc())
-    assert dispatcher._is_auth_failure_error(RuntimeError("400 Refresh token not found or invalid"))
-    assert not dispatcher._is_auth_failure_error(_limit_exc())
-    assert not dispatcher._is_rate_limit_error(_auth_exc())
+    assert recovery.is_auth_failure_error(_auth_exc())
+    assert recovery.is_auth_failure_error(RuntimeError("400 Refresh token not found or invalid"))
+    assert not recovery.is_auth_failure_error(_limit_exc())
+    assert not recovery.is_rate_limit_error(_auth_exc())
     monkeypatch.delenv("CLAUDE_CODE_OAUTH_TOKEN", raising=False)
     monkeypatch.delenv("ANTHROPIC_AUTH_TOKEN", raising=False)
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
-    assert not dispatcher._account_pool_pinned(None)
+    assert not recovery.account_pool_pinned(None)
     monkeypatch.setenv("ANTHROPIC_AUTH_TOKEN", "sk-relay")
-    assert dispatcher._account_pool_pinned(None)
+    assert recovery.account_pool_pinned(None)
 
 
 async def test_codex_unsupported_model_falls_back_and_resends(monkeypatch):

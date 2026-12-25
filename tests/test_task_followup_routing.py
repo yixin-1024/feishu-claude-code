@@ -11,7 +11,9 @@ import pytest
 import cc_mcp_server
 import dispatcher
 import http_server
+import run_control
 import task_routes
+from relay import shared
 from run_control import ActiveRunRegistry
 from session_store import SessionStore
 
@@ -50,7 +52,7 @@ class Bot:
 @pytest.fixture
 async def setup(monkeypatch):
     caller, target = Bot("spx", "claude"), Bot("agy", "agy")
-    monkeypatch.setattr(dispatcher, "_bots", {"spx": caller, "agy": target})
+    monkeypatch.setattr(shared, "bots", {"spx": caller, "agy": target})
     monkeypatch.setattr(dispatcher, "_DISPATCH_TASKS", set())
     monkeypatch.setattr(dispatcher, "_DISPATCH_CHILDREN", {})
     monkeypatch.setattr(dispatcher, "_DISPATCH_PARENTS", {})
@@ -133,7 +135,7 @@ async def test_steer_stops_only_target_registry(setup, monkeypatch):
         return True
 
     stopper = AsyncMock(side_effect=stop)
-    monkeypatch.setattr(dispatcher, "stop_run", stopper)
+    monkeypatch.setattr(run_control, "stop_run", stopper)
     result = await append(caller, stop=True)
     await drain()
     assert result["stopped"] is True
@@ -153,7 +155,7 @@ async def test_steer_does_not_stop_replacement_run_after_notice_await(setup, mon
 
     target.feishu.reply_post.side_effect = replace_run
     stopper = AsyncMock()
-    monkeypatch.setattr(dispatcher, "stop_run", stopper)
+    monkeypatch.setattr(run_control, "stop_run", stopper)
     await append(caller, stop=True)
     await drain()
     stopper.assert_not_awaited()
@@ -164,7 +166,7 @@ async def test_stop_failure_does_not_execute_followup(setup, monkeypatch):
     caller, target, execute, _ = setup
     bind()
     target.active_runs.start_run("ou_agy", KEY, "om_running")
-    monkeypatch.setattr(dispatcher, "stop_run", AsyncMock(side_effect=RuntimeError("stop failed")))
+    monkeypatch.setattr(run_control, "stop_run", AsyncMock(side_effect=RuntimeError("stop failed")))
     await append(caller, stop=True)
     await drain()
     execute.assert_not_awaited()
@@ -201,7 +203,7 @@ async def test_unresolved_ownership_fails_without_post_stop_or_session_creation(
     caller, target, execute, root = setup
     if problem == "missing_bot":
         bind()
-        monkeypatch.setattr(dispatcher, "_bots", {"spx": caller})
+        monkeypatch.setattr(shared, "bots", {"spx": caller})
     elif problem == "corrupt_store":
         Path(task_routes._path()).write_text("{bad")
     elif problem == "wrong_group":
@@ -252,7 +254,7 @@ async def test_legacy_unshared_owner_comes_from_target_bucket(setup):
     target = Bot("agy", "agy", shared=False)
     target.store._data = {"ou_agy": {"private": {}}}
     await target.store.get_current("ou_actual_owner", KEY)
-    dispatcher._bots["agy"] = target
+    shared.bots["agy"] = target
     result = await append(caller)
     await drain()
     assert result["ok"]
@@ -265,7 +267,7 @@ async def test_ambiguous_unshared_users_never_fall_back_to_primary(setup):
     target.store._data = {"ou_agy": {"private": {}}}
     await target.store.get_current("ou_first", KEY)
     await target.store.get_current("ou_second", KEY)
-    dispatcher._bots["agy"] = target
+    shared.bots["agy"] = target
     assert not (await append(caller))["ok"]
     execute.assert_not_awaited()
 
@@ -322,7 +324,7 @@ async def test_binding_write_failure_prevents_worker_start(setup, monkeypatch):
 async def test_mcp_http_dispatcher_session_integration(setup, monkeypatch, stop):
     caller, target, execute, _ = setup
     bind()
-    monkeypatch.setattr(http_server, "_bots", dispatcher._bots)
+    monkeypatch.setattr(http_server, "_bots", shared.bots)
     monkeypatch.setattr(http_server, "_bot_loop", asyncio.get_running_loop())
     monkeypatch.setattr(http_server, "_handlers", NS(steer_thread=dispatcher.steer_or_append_thread))
     monkeypatch.setattr(http_server, "_control_token", "test-route-token")
@@ -362,7 +364,7 @@ async def test_assigned_executor_matrix(setup, monkeypatch, runner, mode, legacy
     name = f"assigned_{runner}"
     owner = f"ou_{name}"
     target = Bot(name, runner)
-    dispatcher._bots[name] = target
+    shared.bots[name] = target
     session = await target.store.get_current_raw(owner, KEY)
     session["session_id"] = f"{runner}-original-session"
     root.sender.id = target.profile.app_id
@@ -383,7 +385,7 @@ async def test_assigned_executor_matrix(setup, monkeypatch, runner, mode, legacy
             return True
 
         stopper.side_effect = stop
-    monkeypatch.setattr(dispatcher, "stop_run", stopper)
+    monkeypatch.setattr(run_control, "stop_run", stopper)
 
     result = await append(caller, stop=mode == "busy_steer")
     assert result["ok"] and result["agent"] == name

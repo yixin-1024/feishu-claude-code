@@ -18,6 +18,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import thread_delivery
 
 import scheduler
+from relay import run_text
 
 
 class _Feishu:
@@ -296,10 +297,9 @@ def test_cancel_wake_prevents_firing_if_job_executed(monkeypatch):
 
 
 def test_dispatcher_turn_header_wake_reminder(monkeypatch):
-    import dispatcher
 
     # 1) 没有 pending wake 时，只包含消息 ID 和提问者
-    header_none = dispatcher._turn_header("om_123", "ou_456", thread_id="omt_empty")
+    header_none = run_text.turn_header("om_123", "ou_456", thread_id="omt_empty")
     assert "om_123" in header_none
     assert "ou_456" in header_none
     assert "待办唤醒提醒" not in header_none
@@ -319,7 +319,7 @@ def test_dispatcher_turn_header_wake_reminder(monkeypatch):
         note="等待CI跑完",
     )
 
-    header_with = dispatcher._turn_header("om_123", "ou_456", thread_id="omt_with_wake")
+    header_with = run_text.turn_header("om_123", "ou_456", thread_id="omt_with_wake")
     assert "【⏰ 待办唤醒提醒】" in header_with
     assert "等待CI跑完" in header_with
     assert "cancel_wake" in header_with

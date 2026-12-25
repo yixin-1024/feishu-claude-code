@@ -22,11 +22,14 @@ os.environ.setdefault("FEISHU_APP_SECRET", "test_app_secret")
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO)
 
+import agent_runner
 import hot_restart
 import process_exit
 import resume_store
 import run_host
 import session_store
+import user_acl
+from relay import resume_records, shared
 
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="POSIX only")
 
@@ -658,16 +661,16 @@ async def test_preflight_failure_cancels_restart(monkeypatch):
         return True
 
     monkeypatch.setattr(dispatcher, "_send_restart_notice", fake_notice)
-    monkeypatch.setattr(dispatcher.user_acl, "is_admin", lambda profile, uid: True)
+    monkeypatch.setattr(user_acl, "is_admin", lambda profile, uid: True)
     monkeypatch.setattr(hot_restart, "preflight", lambda: (False, "SyntaxError: boom"))
-    monkeypatch.setattr(dispatcher, "_restart_in_progress", False)
+    monkeypatch.setattr(shared, "restart_in_progress", False)
 
     class _B:
         class profile:
             name = "main"
 
     assert await dispatcher._handle_restart_request(_B(), "ou_x", False, "om_1") is False
-    assert dispatcher._restart_in_progress is False
+    assert shared.restart_in_progress is False
     assert notices and "SyntaxError: boom" in notices[-1] and "没有重启" in notices[-1]
 
 
@@ -714,7 +717,7 @@ async def test_hot_restart_packs_hot_runs_and_interrupts_the_rest(tmp_path, monk
         pid = 0
 
     cold.proc = _Pi()
-    monkeypatch.setattr(dispatcher, "_bots", {"main": bot})
+    monkeypatch.setattr(shared, "bots", {"main": bot})
     notices, interrupted, execd = [], [], []
 
     async def fake_notice(b, user_id, is_group, message_id, text, **kw):
@@ -733,7 +736,7 @@ async def test_hot_restart_packs_hot_runs_and_interrupts_the_rest(tmp_path, monk
     monkeypatch.setattr(dispatcher, "_send_restart_notice", fake_notice)
     monkeypatch.setattr(dispatcher, "_handle_restart_command", fake_interrupt)
     monkeypatch.setattr(hot_restart, "exec_self", fake_exec)
-    monkeypatch.setattr(dispatcher, "_restart_committed", False)
+    monkeypatch.setattr(shared, "restart_committed", False)
 
     with pytest.raises(_Execd):
         await dispatcher._try_hot_restart(bot, "ou_a", True, "om_cmd", "")
@@ -751,7 +754,7 @@ async def test_hot_restart_packs_hot_runs_and_interrupts_the_rest(tmp_path, monk
         "om_card_hot",
         "rk_hot",
     )
-    assert dispatcher._restart_committed is True
+    assert shared.restart_committed is True
 
 
 async def test_adopt_handoff_reattaches_running_tasks(tmp_path, monkeypatch):
@@ -759,7 +762,7 @@ async def test_adopt_handoff_reattaches_running_tasks(tmp_path, monkeypatch):
 
     bot = _bot_ns()
     bot.store.get_current.return_value = type("S", (), {"runner": "claude"})()
-    monkeypatch.setattr(dispatcher, "_bots", {"main": bot})
+    monkeypatch.setattr(shared, "bots", {"main": bot})
     monkeypatch.setattr(dispatcher, "build_lark_system_prompt", lambda *a, **k: "SYS")
     cmd = [sys.executable, "-c", "import time; time.sleep(60)"]
     live = await run_host.spawn(cmd, cwd=str(tmp_path), env=None, kind="claude", stdin=False)
@@ -851,7 +854,7 @@ async def test_adopted_run_continues_the_same_card(monkeypatch):
     bot.store = mock.AsyncMock()
     run = bot.active_runs.start_run("u1", "c1", "card_1")
     recorded = []
-    monkeypatch.setattr(dispatcher, "_record_resume", lambda *a, **k: recorded.append(a))
+    monkeypatch.setattr(resume_records, "record_resume", lambda *a, **k: recorded.append(a))
     runner_pack = {"kind": "claude", "host_dir": "/x", "offset": 1}
     rec = {
         "runner": runner_pack,
@@ -878,7 +881,7 @@ async def test_adopted_run_continues_the_same_card(monkeypatch):
     session = mock.Mock(
         session_id="sid_1", model=None, effort=None, cwd="/tmp", permission_mode="bypassPermissions", runner="claude"
     )
-    with mock.patch.object(dispatcher, "run_agent", fake_run_agent):
+    with mock.patch.object(agent_runner, "run_agent", fake_run_agent):
         await dispatcher._run_and_display(
             bot,
             user_id="u1",
@@ -912,7 +915,7 @@ async def test_adopted_run_keeps_the_first_output_time(tmp_path, monkeypatch):
 
     log_path = tmp_path / "runs-adopt.jsonl"
     monkeypatch.setenv("CC_LARK_RUNS_LOG", str(log_path))
-    monkeypatch.setattr(dispatcher, "_record_resume", lambda *a, **k: None)
+    monkeypatch.setattr(resume_records, "record_resume", lambda *a, **k: None)
 
     async def adopt_once(display):
         bot = BotInstance.__new__(BotInstance)
@@ -946,7 +949,7 @@ async def test_adopted_run_keeps_the_first_output_time(tmp_path, monkeypatch):
             runner="claude",
         )
         rec = {"runner": {"kind": "claude", "host_dir": "/x", "offset": 1}, "resume_key": "rk_hot", "display": display}
-        with mock.patch.object(dispatcher, "run_agent", fake_run_agent):
+        with mock.patch.object(agent_runner, "run_agent", fake_run_agent):
             await dispatcher._run_and_display(
                 bot,
                 user_id="u1",

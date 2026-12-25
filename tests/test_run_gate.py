@@ -23,6 +23,7 @@ os.environ.setdefault("FEISHU_APP_SECRET", "test-app-secret")
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+import agent_runner
 import dispatcher
 import run_control
 from bot_config import Profile
@@ -244,7 +245,7 @@ def _cards(bot, card_msg_id: str) -> list[str]:
 
 async def test_second_run_waits_and_shows_queued_card(monkeypatch):
     """上限 1 时第二条消息不该被丢，而是卡片显示"排队中"、等前面跑完再执行。"""
-    monkeypatch.setattr(dispatcher, "RUN_GATE", RunGate(1))
+    monkeypatch.setattr(run_control, "RUN_GATE", RunGate(1))
     bot = _bot()
     gate1 = asyncio.Event()
     started: list[str] = []
@@ -256,7 +257,7 @@ async def test_second_run_waits_and_shows_queued_card(monkeypatch):
             await gate1.wait()
         return "干完了", "sid", False
 
-    monkeypatch.setattr(dispatcher, "run_agent", fake_run_agent)
+    monkeypatch.setattr(agent_runner, "run_agent", fake_run_agent)
     first = asyncio.create_task(_run(bot, "c1"))
     await _until(lambda: started)
     second = asyncio.create_task(_run(bot, "c2"))
@@ -270,12 +271,12 @@ async def test_second_run_waits_and_shows_queued_card(monkeypatch):
     assert await first == "干完了"
     assert await second == "干完了", "排队的任务必须在额度腾出来后照跑，不能丢"
     assert len(started) == 2
-    assert dispatcher.RUN_GATE.running == 0
+    assert run_control.RUN_GATE.running == 0
 
 
 async def test_stop_while_queued_cancels_before_it_starts(monkeypatch):
     """排队中的任务能被 /stop 掉：不占额度、不进 agent、卡片说明未执行。"""
-    monkeypatch.setattr(dispatcher, "RUN_GATE", RunGate(1))
+    monkeypatch.setattr(run_control, "RUN_GATE", RunGate(1))
     bot = _bot()
     gate1 = asyncio.Event()
     started: list[str] = []
@@ -287,11 +288,11 @@ async def test_stop_while_queued_cancels_before_it_starts(monkeypatch):
             await gate1.wait()
         return "干完了", "sid", False
 
-    monkeypatch.setattr(dispatcher, "run_agent", fake_run_agent)
+    monkeypatch.setattr(agent_runner, "run_agent", fake_run_agent)
     first = asyncio.create_task(_run(bot, "c1"))
     await _until(lambda: started)
     second = asyncio.create_task(_run(bot, "c2"))
-    await _until(lambda: dispatcher.RUN_GATE.waiting)
+    await _until(lambda: run_control.RUN_GATE.waiting)
 
     assert await stop_run(bot.active_runs, "u1", "c2") is True
     async with asyncio.timeout(10):
@@ -302,5 +303,5 @@ async def test_stop_while_queued_cancels_before_it_starts(monkeypatch):
     # 排队者退场不能带走额度
     gate1.set()
     assert await first == "干完了"
-    assert dispatcher.RUN_GATE.running == 0
-    assert not dispatcher.RUN_GATE.full()
+    assert run_control.RUN_GATE.running == 0
+    assert not run_control.RUN_GATE.full()

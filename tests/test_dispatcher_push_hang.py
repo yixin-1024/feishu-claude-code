@@ -25,16 +25,18 @@ os.environ.setdefault("FEISHU_APP_SECRET", "test-app-secret")
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+import agent_runner
 import card_pusher
 import dispatcher
 from bot_config import Profile
 from bot_instance import BotInstance
+from relay import stopping
 
 
 @pytest.fixture(autouse=True)
 def _fast_push(monkeypatch):
     """把看门狗和失败退避的秒数压小，别让单测真等 20s / 30s。"""
-    monkeypatch.setattr(dispatcher, "_PUSH_TIMEOUT", 0.2)
+    monkeypatch.setattr(stopping, "PUSH_TIMEOUT", 0.2)
     monkeypatch.setattr(card_pusher, "MIN_INTERVAL", 0.0)
     monkeypatch.setattr(card_pusher, "FAIL_BASE", 0.1)
     monkeypatch.setattr(card_pusher, "HOLD_MAX", 0.2)
@@ -67,7 +69,7 @@ def _session():
 
 
 async def _run(bot, fake_run_agent):
-    with mock.patch.object(dispatcher, "run_agent", fake_run_agent):
+    with mock.patch.object(agent_runner, "run_agent", fake_run_agent):
         await dispatcher._run_and_display(
             bot,
             user_id="u1",
@@ -123,7 +125,7 @@ async def test_stop_card_writes_even_when_lock_is_wedged():
     active_run.last_body = "已经跑了一半"
     await active_run.card_update_lock.acquire()  # 模拟被挂死的 push 占住
 
-    await asyncio.wait_for(dispatcher._announce_stopped_run(bot, active_run), timeout=5.0)
+    await asyncio.wait_for(stopping.announce_stopped_run(bot, active_run), timeout=5.0)
 
     bot.feishu.update_card_final.assert_awaited()
     content = bot.feishu.update_card_final.await_args.args[1]

@@ -30,6 +30,7 @@ import run_control
 import scheduler
 from bot_config import Profile
 from bot_instance import BotInstance
+from relay import recovery, run_metrics, shared
 
 USER, OWNER, SELF = "ou_user", "ou_admin", "ou_self"
 GROUP, TOPIC = "oc_group", "omt_topic"
@@ -409,13 +410,19 @@ class Rig:
 
     def reset(self):
         """进程级的全局状态归零。（搬家后这里跟着改模块名。）"""
-        self.mp.setattr(dispatcher, "_restart_in_progress", False)
-        self.mp.setattr(dispatcher, "_restart_committed", False)
-        for table in ("_seen_messages", "_INJECTED_BY_MSG", "_SWITCH_NOTIFY_SENT", "_DISPATCH_PARENTS", "_RUN_CRON"):
-            getattr(dispatcher, table).clear()
+        self.mp.setattr(shared, "restart_in_progress", False)
+        self.mp.setattr(shared, "restart_committed", False)
+        for table in (
+            dispatcher._seen_messages,
+            dispatcher._INJECTED_BY_MSG,
+            recovery._SWITCH_NOTIFY_SENT,
+            dispatcher._DISPATCH_PARENTS,
+            run_metrics.RUN_CRON,
+        ):
+            table.clear()
         self.mp.setattr(dispatcher, "WAVE_DEBOUNCE_SEC", 6)
         self.gate = run_control.RunGate(4)
-        self.mp.setattr(dispatcher, "RUN_GATE", self.gate)
+        self.mp.setattr(run_control, "RUN_GATE", self.gate)
         pending_start._ENTRIES.clear()
         dispatcher.configure(bot_loop=asyncio.get_running_loop(), bots={self.bot.profile.name: self.bot})
 

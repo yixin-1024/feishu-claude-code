@@ -20,11 +20,13 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import thread_delivery
 
+import commands
 import dispatcher
 import hot_restart
 import pending_start
 import resume_store
 import scheduler
+from relay import resume_records, shared
 from tests.test_hot_restart import _bot_ns, _Execd, _hosted
 
 CHAT = "oc_1:omt_1"
@@ -41,8 +43,8 @@ WAKE = dict(
 @pytest.fixture
 def env(monkeypatch):
     """真的 dispatcher 入口，只把「真正起进程」和拼系统提示换掉。"""
-    monkeypatch.setattr(dispatcher, "_restart_in_progress", False)
-    monkeypatch.setattr(dispatcher, "_restart_committed", False)
+    monkeypatch.setattr(shared, "restart_in_progress", False)
+    monkeypatch.setattr(shared, "restart_committed", False)
     monkeypatch.setattr(dispatcher, "build_lark_system_prompt", lambda *a, **k: "")
     pending_start._ENTRIES.clear()
     runs = []
@@ -90,7 +92,7 @@ async def _die(*tasks):
 
 async def test_wake_at_the_restart_gate_runs_after_restart_on_the_same_card(env):
     old = _bot()
-    env.mp.setattr(dispatcher, "_restart_in_progress", True)
+    env.mp.setattr(shared, "restart_in_progress", True)
     task = asyncio.create_task(dispatcher.wake_thread_announced(old, **WAKE))
     await _spin()
     assert env.runs == [] and not task.done()
@@ -102,7 +104,7 @@ async def test_wake_at_the_restart_gate_runs_after_restart_on_the_same_card(env)
     recs = resume_store.load_all()
     assert [(r["reason"], r["card_msg_id"], r["anchor"]) for r in recs] == [("pending", "om_card", "om_announce")]
 
-    env.mp.setattr(dispatcher, "_restart_in_progress", False)
+    env.mp.setattr(shared, "restart_in_progress", False)
     new = _bot(card="om_should_not_be_used")
     await dispatcher.replay_pending_start(new, recs[0])
     assert len(env.runs) == 1
@@ -132,13 +134,13 @@ async def test_wake_still_reading_history_is_not_lost(env):
 
 async def test_cancelled_restart_lets_the_waiting_task_run_once(env):
     bot = _bot()
-    env.mp.setattr(dispatcher, "_restart_in_progress", True)
+    env.mp.setattr(shared, "restart_in_progress", True)
     task = asyncio.create_task(dispatcher.wake_thread_announced(bot, **WAKE))
     await _spin()
     keys = dispatcher._save_pending_starts()
     assert len(keys) == 1
     dispatcher._forget_pending_starts(keys)  # execve 没成
-    env.mp.setattr(dispatcher, "_restart_in_progress", False)
+    env.mp.setattr(shared, "restart_in_progress", False)
     assert await asyncio.wait_for(task, 2) is True
     assert [r.card for r in env.runs] == ["om_card"]
     assert resume_store.load_all() == [] and pending_start.snapshot() == []
@@ -153,7 +155,7 @@ async def test_restart_waits_for_a_card_being_sent(env):
         return "om_slow"
 
     bot.feishu.reply_card.side_effect = slow_card
-    env.mp.setattr(dispatcher, "_restart_in_progress", True)
+    env.mp.setattr(shared, "restart_in_progress", True)
     task = asyncio.create_task(dispatcher.wake_thread_announced(bot, **WAKE))
     await _spin()
     settle = asyncio.create_task(dispatcher._wait_starts_settled())
@@ -172,11 +174,11 @@ async def test_hot_restart_saves_it_without_touching_the_running_task_of_that_to
     bot = _bot()
     hot = bot.active_runs.start_run("ou_a", CHAT, "om_hot")
     hot.prompt, hot.anchor_msg_id, hot.is_group, hot.thread_id = "正在干的活", "om_x", True, "omt_1"
-    dispatcher._record_resume(bot, hot)
+    resume_records.record_resume(bot, hot)
     hot.proc = _hosted(lambda: {"kind": "claude", "host_dir": "/x", "offset": 1})
     hot.hot_display = dict
     await bot._ensure_chat_lock(CHAT).acquire()
-    env.mp.setattr(dispatcher, "_bots", {"main": bot})
+    env.mp.setattr(shared, "bots", {"main": bot})
     task = asyncio.create_task(dispatcher.wake_thread_announced(bot, **WAKE))
     await _spin()
 
@@ -184,7 +186,7 @@ async def test_hot_restart_saves_it_without_touching_the_running_task_of_that_to
         raise _Execd()
 
     env.mp.setattr(hot_restart, "exec_self", fake_exec)
-    env.mp.setattr(dispatcher, "_restart_in_progress", True)
+    env.mp.setattr(shared, "restart_in_progress", True)
     with pytest.raises(_Execd):
         await dispatcher._try_hot_restart(bot, "ou_a", True, "om_cmd", "")
     await _die(task)
@@ -248,7 +250,7 @@ async def test_commands_are_not_replayed(env):
         started.set()
         await go.wait()
 
-    env.mp.setattr(dispatcher, "handle_command", slow_command)
+    env.mp.setattr(commands, "handle_command", slow_command)
     msg = _user_msg("@_user_1 /new")
 
     async def enter():
@@ -308,7 +310,7 @@ async def test_message_injected_into_a_running_task_is_not_replayed(env, written
 
 async def test_subtask_keeps_its_model_and_full_prompt(env):
     bot = _bot()
-    env.mp.setattr(dispatcher, "_restart_in_progress", True)
+    env.mp.setattr(shared, "restart_in_progress", True)
     prompt = "长任务说明。" * 2000
     task = asyncio.create_task(
         dispatcher.handle_spawn(
@@ -326,7 +328,7 @@ async def test_subtask_keeps_its_model_and_full_prompt(env):
     dispatcher._save_pending_starts()
     await _die(task)
     (rec,) = resume_store.load_all()
-    env.mp.setattr(dispatcher, "_restart_in_progress", False)
+    env.mp.setattr(shared, "restart_in_progress", False)
     new = _bot()
     await dispatcher.replay_pending_start(new, rec)
     assert [(r.chat, r.text, r.card) for r in env.runs] == [("oc_1:omt_9", prompt, "om_card")]
@@ -348,7 +350,7 @@ async def test_second_restart_during_replay_keeps_the_original_text(env):
     resume_store.record_pending([rec])
     (saved,) = resume_store.load_all()
     bot = _bot()
-    env.mp.setattr(dispatcher, "_restart_in_progress", True)
+    env.mp.setattr(shared, "restart_in_progress", True)
     task = asyncio.create_task(dispatcher.replay_pending_start(bot, saved))
     await _spin()
     dispatcher._save_pending_starts()

@@ -895,9 +895,9 @@ def test_thinking_shown_on_card_but_not_in_result(monkeypatch, sessions):
     shown = "".join(chunks)
     assert shown == "💭 Let me look at the workspace first.\n\n💭 Found it, now answer.\n\n搞定"
     # 收尾卡片能拆出「过程」= 两行思考、「结论」= 正文
-    from dispatcher import _split_process_and_result
+    from relay.run_text import split_process_and_result
 
-    assert _split_process_and_result(shown, text) == (
+    assert split_process_and_result(shown, text) == (
         "💭 Let me look at the workspace first.\n\n💭 Found it, now answer.",
         "搞定",
     )

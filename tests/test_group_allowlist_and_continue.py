@@ -10,6 +10,7 @@ import dispatcher
 import group_allowlist
 import task_routes
 from command_handlers import access
+from relay import shared
 
 
 class _Profile:
@@ -148,7 +149,7 @@ def followups(monkeypatch):
         calls.append((bot, kwargs))
 
     monkeypatch.setattr(dispatcher, "_deliver_followup", _fake)
-    monkeypatch.setattr(dispatcher, "_bots", {})
+    monkeypatch.setattr(shared, "bots", {})
     return calls
 
 
@@ -161,7 +162,7 @@ async def _run(coro):
 
 def test_continue_task_posts_into_topic_and_resumes_owner_session(followups):
     bot = _CBot()
-    dispatcher._bots["main"] = bot
+    shared.bots["main"] = bot
     task_routes.bind(chat_id="oc_p", thread_id="omt_1", profile="main", user_id="ou_owner", anchor="om_root")
     res = asyncio.run(
         _run(
@@ -200,7 +201,7 @@ def test_continue_task_refuses_unowned_thread(followups):
 
 def test_continue_task_resolves_om_anchor_record(followups):
     bot = _CBot()
-    dispatcher._bots["main"] = bot
+    shared.bots["main"] = bot
     # 派单时 thread_id 没解析出来，记录里存的是 om_ 根消息
     task_routes.bind(chat_id="oc_p", thread_id="om_root", profile="main", user_id="ou_owner", anchor="om_root")
     res = asyncio.run(

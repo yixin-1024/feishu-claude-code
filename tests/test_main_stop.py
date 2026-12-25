@@ -10,9 +10,12 @@ os.environ.setdefault("FEISHU_APP_SECRET", "test-app-secret")
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+import agent_runner
 import dispatcher
+import run_control
 from bot_config import Profile
 from bot_instance import BotInstance
+from relay import stopping
 
 
 def _bot() -> BotInstance:
@@ -30,22 +33,22 @@ def _bot() -> BotInstance:
 async def test_no_active_run():
     bot = _bot()
     bot.active_runs.get_run.return_value = None
-    reply = await dispatcher._handle_stop_command(bot, "user-1", "chat-1")
+    reply = await stopping.handle_stop_command(bot, "user-1", "chat-1")
     assert "没有正在运行" in reply
 
 
 async def test_active_run_already_stopping():
     bot = _bot()
     bot.active_runs.get_run.return_value = mock.Mock(stop_requested=True)
-    reply = await dispatcher._handle_stop_command(bot, "user-1", "chat-1")
+    reply = await stopping.handle_stop_command(bot, "user-1", "chat-1")
     assert "正在停止" in reply
 
 
 async def test_active_run_stopped_successfully():
     bot = _bot()
     bot.active_runs.get_run.return_value = mock.Mock(stop_requested=False)
-    with mock.patch.object(dispatcher, "stop_run", mock.AsyncMock(return_value=True)) as stop_run:
-        reply = await dispatcher._handle_stop_command(bot, "user-1", "chat-1")
+    with mock.patch.object(run_control, "stop_run", mock.AsyncMock(return_value=True)) as stop_run:
+        reply = await stopping.handle_stop_command(bot, "user-1", "chat-1")
     stop_run.assert_awaited_once()
     assert "已发送停止请求" in reply
 
@@ -54,8 +57,8 @@ async def test_active_run_already_terminated_between_check_and_call():
     """race: get_run 返回 active，但 stop_run 拿不到（已结束）。"""
     bot = _bot()
     bot.active_runs.get_run.return_value = mock.Mock(stop_requested=False)
-    with mock.patch.object(dispatcher, "stop_run", mock.AsyncMock(return_value=False)):
-        reply = await dispatcher._handle_stop_command(bot, "user-1", "chat-1")
+    with mock.patch.object(run_control, "stop_run", mock.AsyncMock(return_value=False)):
+        reply = await stopping.handle_stop_command(bot, "user-1", "chat-1")
     assert "没有正在运行" in reply
 
 
@@ -82,7 +85,7 @@ async def test_late_stream_chunk_after_manual_stop_is_ignored():
         await kwargs["on_text_chunk"]("━━━━━━━ 🔁 自动续跑 · 第 2 轮 ━━━━━━━")
         return "迟到结果", "thread_1", False
 
-    with mock.patch.object(dispatcher, "run_agent", fake_run_agent):
+    with mock.patch.object(agent_runner, "run_agent", fake_run_agent):
         await dispatcher._run_and_display(
             bot,
             user_id="u1",
@@ -139,7 +142,7 @@ async def test_heartbeat_does_not_overwrite_error_card_on_watchdog_kill():
         await asyncio.sleep(2.5)
         raise RuntimeError("Claude 客户端疑似 hung：90s 三信号全 0 增长")
 
-    with mock.patch.object(dispatcher, "run_agent", fake_run_agent):
+    with mock.patch.object(agent_runner, "run_agent", fake_run_agent):
         await dispatcher._run_and_display(
             bot,
             user_id="u1",

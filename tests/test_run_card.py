@@ -46,8 +46,8 @@ def env(monkeypatch):
     bot.feishu.reply_card.side_effect = reply_card
     bot.feishu.send_card_to_user.side_effect = reply_card
     bot.feishu.update_card_final.side_effect = update_card_final
-    monkeypatch.setattr(dispatcher, "build_thread_context", history)
-    monkeypatch.setattr(dispatcher, "build_chat_context", history)
+    monkeypatch.setattr(thread_context, "build_thread_context", history)
+    monkeypatch.setattr(thread_context, "build_chat_context", history)
     monkeypatch.setattr(dispatcher, "_peer_work_block", AsyncMock(return_value=""))
     monkeypatch.setattr(dispatcher, "build_lark_system_prompt", lambda *a, **k: "")
     monkeypatch.setattr(dispatcher, "_run_and_display", run)
@@ -161,7 +161,7 @@ async def test_restart_waits_for_the_early_card_and_records_it(env, monkeypatch)
         return env.history
 
     env.bot.feishu.reply_card.side_effect = held_card
-    monkeypatch.setattr(dispatcher, "build_thread_context", held_history)
+    monkeypatch.setattr(thread_context, "build_thread_context", held_history)
     with pending_start.track(env.bot, chat_id="oc_1:omt_1", user_id="ou_a", raw={"x": 1}) as rec:
         task = asyncio.create_task(env.send())
         await _until(lambda: {"发占位卡", "开始拉历史"} <= set(env.log))

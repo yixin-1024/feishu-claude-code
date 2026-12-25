@@ -28,6 +28,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from fake_bot_api import FakeBotAPI
 
+import agent_runner
 import dispatcher
 import telegram_client
 import telegram_gateway as gw
@@ -134,7 +135,7 @@ async def test_bot_identity_and_command_menu(live):
 
 async def test_private_message_full_round_trip(live):
     calls = []
-    with mock.patch.object(dispatcher, "run_agent", stub_runner(calls, "在的，说吧")):
+    with mock.patch.object(agent_runner, "run_agent", stub_runner(calls, "在的，说吧")):
         live.api.user_message(text="在吗", chat={"id": DM, "type": "private"})
         await live.texts(DM, 1)
         await live.wait_for(lambda: "在的，说吧" in texts_now(live, DM), what="终态正文落到那条消息里")
@@ -162,7 +163,7 @@ def texts_now(live, chat_id):
 
 async def test_group_message_without_mention_is_ignored(live):
     calls = []
-    with mock.patch.object(dispatcher, "run_agent", stub_runner(calls)):
+    with mock.patch.object(agent_runner, "run_agent", stub_runner(calls)):
         live.api.user_message(text="我们晚点聊支付那块")
         await live.settle()
     assert calls == []
@@ -171,7 +172,7 @@ async def test_group_message_without_mention_is_ignored(live):
 
 async def test_group_mention_replies_in_thread_and_streams_in_place(live):
     calls = []
-    with mock.patch.object(dispatcher, "run_agent", stub_runner(calls, "看完了，没问题")):
+    with mock.patch.object(agent_runner, "run_agent", stub_runner(calls, "看完了，没问题")):
         msg = live.api.user_message(text="@SPX_STG_bot 看一下")
         await live.wait_for(lambda: "看完了，没问题" in texts_now(live, GROUP), what="群里出现终态回复")
     placeholder = live.api.method_calls("sendMessage")[0]
@@ -183,7 +184,7 @@ async def test_group_mention_replies_in_thread_and_streams_in_place(live):
 
 async def test_context_watermark_across_turns(live):
     calls = []
-    with mock.patch.object(dispatcher, "run_agent", stub_runner(calls, "收到")):
+    with mock.patch.object(agent_runner, "run_agent", stub_runner(calls, "收到")):
         live.api.user_message(text="SGB 开户失败了")
         live.api.user_message(text="报错是 address 缺字段", from_user={"id": 888, "first_name": "Charlie"})
         live.api.user_message(text="@SPX_STG_bot 帮我看看")
@@ -204,7 +205,7 @@ async def test_context_watermark_across_turns(live):
 
 async def test_slash_command_answers_without_calling_the_agent(live):
     calls = []
-    with mock.patch.object(dispatcher, "run_agent", stub_runner(calls)):
+    with mock.patch.object(agent_runner, "run_agent", stub_runner(calls)):
         live.api.user_message(text="/ws", entities=[{"type": "bot_command", "offset": 0, "length": 3}])
         await live.wait_for(lambda: live.api.texts_of(GROUP), what="/ws 的回复")
     assert calls == []
@@ -216,7 +217,7 @@ async def test_slash_command_answers_without_calling_the_agent(live):
 
 async def test_long_answer_is_split_into_continuation_messages(live):
     long_reply = "\n".join(f"### 第 {i} 节\n正文 **{i}** 与 `code{i}`" for i in range(300))
-    with mock.patch.object(dispatcher, "run_agent", stub_runner([], long_reply)):
+    with mock.patch.object(agent_runner, "run_agent", stub_runner([], long_reply)):
         live.api.user_message(text="@SPX_STG_bot 出个长报告")
         # 续段是一条条发出去的，会切成几段取决于分页预算。只等「≥2 条」会在末段落地前
         # 就断言（实测切 3 段时第 3 段还在路上）；只等末节也不行——流式预览阶段占位
@@ -240,7 +241,7 @@ async def test_long_answer_is_split_into_continuation_messages(live):
 
 async def test_rate_limit_on_edit_is_survived(live):
     live.api.fail_once("editMessageText", 429, "Too Many Requests", retry_after=0.2)
-    with mock.patch.object(dispatcher, "run_agent", stub_runner([], "撞了限流也要送到")):
+    with mock.patch.object(agent_runner, "run_agent", stub_runner([], "撞了限流也要送到")):
         live.api.user_message(text="@SPX_STG_bot hi")
         await live.wait_for(
             lambda: "撞了限流也要送到" in texts_now(live, GROUP), timeout=25, what="429 之后终态仍然落地"
@@ -251,7 +252,7 @@ async def test_placeholder_send_failure_does_not_wedge_the_poller(live):
     """占位消息发失败（例如 bot 被踢出群）不能让轮询线程死掉——下一条还得能处理。"""
     live.api.fail_once("sendMessage", 403, "Forbidden: bot was kicked from the group")
     calls = []
-    with mock.patch.object(dispatcher, "run_agent", stub_runner(calls, "第二条 OK")):
+    with mock.patch.object(agent_runner, "run_agent", stub_runner(calls, "第二条 OK")):
         live.api.user_message(text="@SPX_STG_bot 第一条")
         await live.settle(2.0)
         live.api.user_message(text="@SPX_STG_bot 第二条")
@@ -262,7 +263,7 @@ async def test_placeholder_send_failure_does_not_wedge_the_poller(live):
 
 
 async def test_button_click_round_trip(live):
-    with mock.patch.object(dispatcher, "run_agent", stub_runner([])):
+    with mock.patch.object(agent_runner, "run_agent", stub_runner([])):
         live.api.user_message(text="/mode", entities=[{"type": "bot_command", "offset": 0, "length": 5}])
         await live.wait_for(
             lambda: any(m.get("reply_markup") for m in live.api.sent), what="/mode 渲染出 inline keyboard"
@@ -295,7 +296,7 @@ async def test_incoming_photo_is_downloaded_and_path_reaches_the_agent(live, tmp
     png.write_bytes(b"\x89PNG\r\n\x1a\nFAKE")
     live.api.files["photo-file-1"] = str(png)
     calls = []
-    with mock.patch.object(dispatcher, "run_agent", stub_runner(calls, "图看到了")):
+    with mock.patch.object(agent_runner, "run_agent", stub_runner(calls, "图看到了")):
         live.api.user_message(
             caption="@SPX_STG_bot 这个报错什么意思", photo=[{"file_id": "photo-file-1", "file_size": 999}]
         )
@@ -310,7 +311,7 @@ async def test_incoming_photo_is_downloaded_and_path_reaches_the_agent(live, tmp
 
 async def test_voice_without_asr_reports_a_clear_error(live):
     live.api.files["voice-1"] = "/dev/null"
-    with mock.patch.object(dispatcher, "run_agent", stub_runner([])):
+    with mock.patch.object(agent_runner, "run_agent", stub_runner([])):
         live.api.user_message(voice={"file_id": "voice-1", "duration": 3})
         # 语音在有会话记录的话题里不需要 @（和 Lark 一致），所以先建一条记录
         await live.wait_for(lambda: live.api.texts_of(GROUP) or True, what="轮询一轮")

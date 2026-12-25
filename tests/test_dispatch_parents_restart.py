@@ -18,6 +18,7 @@ import pytest
 
 import dispatcher
 import task_results
+from relay import shared
 
 
 @pytest.fixture
@@ -25,9 +26,9 @@ def env(monkeypatch, tmp_path):
     bot = mock.Mock()
     bot.profile.name = "main"
     bot.feishu = mock.AsyncMock()
-    monkeypatch.setattr(dispatcher, "_bots", {"main": bot})
+    monkeypatch.setattr(shared, "bots", {"main": bot})
     monkeypatch.setattr(dispatcher, "WAVE_DEBOUNCE_SEC", 0)
-    monkeypatch.setattr(dispatcher, "_restart_committed", False)
+    monkeypatch.setattr(shared, "restart_committed", False)
     woke = []
 
     async def fake_wake(grp):
@@ -97,7 +98,7 @@ async def test_child_stopped_by_restart_is_left_for_next_process(env, monkeypatc
         "children": {"omt_b": {"title": "B", "chat": "oc_c"}},
     }
     # 再次重启中：这一轮因重启停掉 → 不交差，留给下一个进程
-    monkeypatch.setattr(dispatcher, "_restart_committed", True)
+    monkeypatch.setattr(shared, "restart_committed", True)
     dispatcher._RESTORED_CHILDREN["oc_c:omt_b"] = {"ptid": "omt_parent", "title": "B", "thread": "omt_b"}
     dispatcher._finish_restored_child("oc_c:omt_b", None)
     assert "oc_c:omt_b" in dispatcher._RESTORED_CHILDREN

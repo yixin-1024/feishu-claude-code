@@ -19,6 +19,7 @@ os.environ.setdefault("FEISHU_APP_SECRET", "test-app-secret")
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+import agent_runner
 import dispatcher
 from bot_config import Profile
 from bot_instance import BotInstance
@@ -64,7 +65,7 @@ async def test_slow_card_patch_does_not_degrade_to_one_delta_per_frame():
         return "done", "sess_1", False
 
     t0 = time.monotonic()
-    with mock.patch.object(dispatcher, "run_agent", fake_run_agent):
+    with mock.patch.object(agent_runner, "run_agent", fake_run_agent):
         await dispatcher._run_and_display(
             bot,
             user_id="u1",

@@ -20,10 +20,12 @@ os.environ.setdefault("FEISHU_APP_SECRET", "test-app-secret")
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+import agent_runner
 import claude_runner
 import dispatcher
 from bot_config import Profile
 from bot_instance import BotInstance
+from relay import recovery
 
 
 def _bot() -> BotInstance:
@@ -69,7 +71,7 @@ def _safeguards_exc(session_id="sid_sg"):
 
 
 async def _run(bot, session, fake_run_agent, text="帮我查一下余额"):
-    with mock.patch.object(dispatcher, "run_agent", fake_run_agent):
+    with mock.patch.object(agent_runner, "run_agent", fake_run_agent):
         await dispatcher._run_and_display(
             bot,
             user_id="u1",
@@ -106,7 +108,7 @@ async def test_safeguards_switches_model_and_resumes_same_session():
     # 第二轮必须换成降级模型、resume 崩溃前那个 session、带 safeguards 续跑提示
     assert calls[1][2] == "opus[1m]"
     assert calls[1][1] == "sid_sg"
-    assert calls[1][0] == dispatcher._SAFEGUARDS_RESUME_NUDGE
+    assert calls[1][0] == recovery.SAFEGUARDS_RESUME_NUDGE
     # override 落盘（不动 session），本对话后续轮次也用降级模型
     bot.store.set_model_override.assert_awaited_once_with("u1", "c1", "opus[1m]")
     # 显式独立消息告知用户切换原因
@@ -159,7 +161,7 @@ async def test_safeguards_already_on_fallback_reports_immediately():
     final = bot.feishu.update_card_final.await_args
     body = final.args[1] if len(final.args) > 1 else final.kwargs.get("content", "")
     assert "上下文已保留" not in body
-    assert dispatcher._SAFEGUARDS_FINAL_HINT.split("：", 1)[0] in body
+    assert recovery.SAFEGUARDS_FINAL_HINT.split("：", 1)[0] in body
 
 
 async def test_safeguards_write_op_resumes_with_verify_nudge(monkeypatch):
@@ -178,7 +180,7 @@ async def test_safeguards_write_op_resumes_with_verify_nudge(monkeypatch):
     await _run(bot, session, fake_run_agent, text="用 spxpay-sgb-va-onboarding 给客户开户")
 
     assert len(calls) == 2
-    assert calls[1] == dispatcher._SAFEGUARDS_RESUME_NUDGE_WRITE
+    assert calls[1] == recovery.SAFEGUARDS_RESUME_NUDGE_WRITE
 
 
 async def test_safeguards_without_session_resends_original_text():

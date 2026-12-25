@@ -7,10 +7,12 @@ from unittest.mock import AsyncMock, MagicMock, Mock
 
 import pytest
 
+import agent_runner
 import dispatcher
 from bot_config import Profile
 from display_pages import publish_full_display, split_display_pages
 from feishu_client import _card_json
+from relay import run_text
 
 
 def unlabel(text):
@@ -61,7 +63,7 @@ async def exercise(monkeypatch, process, result="最终完成。", *, runner="ag
         await kwargs["on_text_chunk"](result)
         return result, "sid", False
 
-    monkeypatch.setattr(dispatcher, "run_agent", run)
+    monkeypatch.setattr(agent_runner, "run_agent", run)
     await dispatcher._run_and_display(
         bot,
         user_id="u",
@@ -122,7 +124,7 @@ async def test_failed_continuation_is_saved_and_does_not_claim_success(monkeypat
 
 
 async def test_buttons_are_attached_to_last_page(monkeypatch):
-    monkeypatch.setattr(dispatcher, "_extract_options", lambda _: [("确定", "yes")])
+    monkeypatch.setattr(run_text, "extract_options", lambda _: [("确定", "yes")])
     client = await exercise(monkeypatch, "长过程\n" * 2000)
     call = client.update_card_with_buttons.await_args
     assert call.args[0] == "continuation"

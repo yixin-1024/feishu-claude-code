@@ -15,8 +15,8 @@ from agent_alias import AGENT_RUNNER_ALIASES, alias_doc
 from agent_runner import run_agent
 from bot_config import Profile, is_model_compatible_with_runner, normalize_model_for_runner
 from commands import handle_command
-from dispatcher import _format_usage_footer
 from lark_prompts import render_lark_prompt
+from relay.run_text import format_usage_footer
 from session_store import SessionStore
 
 
@@ -205,7 +205,7 @@ async def test_effort_levels_for_kiro(store):
 
 def test_footer_shows_tokens_window_and_credits():
     usage = {"_context_ratio": 0.0888, "_context_window": 1_000_000, "_context_tokens": 88800, "_turn_credits": 0.0387}
-    footer = _format_usage_footer(usage, "auto")
+    footer = format_usage_footer(usage, "auto")
     assert footer.startswith(("— 📊 上下文 88.8k / 1M", "— 📊 上下文 88.8k / 1000k"))
     assert "本轮 0.04 credits" in footer
 

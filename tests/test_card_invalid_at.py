@@ -22,9 +22,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import pytest
 
 import card_ui
-import dispatcher
 import feishu_client
 from feishu_client import FeishuApiError, defuse_at_text, defuse_card_ats, literal_at_text
+from relay import tool_trace
 
 BAD = "ou_…"
 BAD2 = "ou_from_another_app"
@@ -120,15 +120,15 @@ def test_defuse_card_ats_returns_a_new_card():
 def test_tool_step_cannot_mention_anyone():
     # 命令里自带反引号：行内代码被提前闭合，后面的标签落在代码外面
     cmd = f"cat > t.py <<'EOF' 教子 agent 写 `<at user_id=\"{BAD}\">西门富贵</at>` 被解析 EOF"
-    line = dispatcher._format_tool("Bash", {"command": cmd})
+    line = tool_trace.format_tool("Bash", {"command": cmd})
     assert not _PARSEABLE.search(line)
     assert "西门富贵" in line and BAD in line  # 原文还看得出来
-    assert line.replace("＜", "<") == dispatcher._format_tool_raw("Bash", {"command": cmd})
+    assert line.replace("＜", "<") == tool_trace._format_tool_raw("Bash", {"command": cmd})
 
 
 def test_tool_step_without_at_is_unchanged():
     for name, inp in [("Bash", {"command": "ls -la | grep a"}), ("Read", {"file_path": "/tmp/x"})]:
-        assert dispatcher._format_tool(name, inp) == dispatcher._format_tool_raw(name, inp)
+        assert tool_trace.format_tool(name, inp) == tool_trace._format_tool_raw(name, inp)
 
 
 # ── 被拒之后：降成纯文字重发 ─────────────────────────────────────────

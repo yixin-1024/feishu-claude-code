@@ -20,8 +20,8 @@ os.environ.setdefault("FEISHU_APP_SECRET", "test-app-secret")
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import account_switcher as accs
-import dispatcher
 from command_handlers import claude_accounts, claude_usage
+from relay import recovery
 
 TOK_A = "sk-ant-oat01-aaaa"
 TOK_B = "sk-ant-oat01-bbbb"
@@ -210,9 +210,9 @@ def test_single_token_pool_keeps_old_pinned_behavior(monkeypatch):
 
 
 def test_dispatcher_knows_pool_is_switchable():
-    assert dispatcher._env_token_pool_switchable() is False
+    assert recovery.env_token_pool_switchable() is False
     _pool_ab()
-    assert dispatcher._env_token_pool_switchable() is True
+    assert recovery.env_token_pool_switchable() is True
 
 
 # ── /usage 卡片 + 按钮 + /switch ──────────────────────────────────

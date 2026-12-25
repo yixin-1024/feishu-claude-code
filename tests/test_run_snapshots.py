@@ -25,6 +25,7 @@ import run_host
 from auto_continue import IncompleteTaskError
 from claude_runner import ClaudeConfigError
 from feishu_client import FeishuClient
+from relay import shared
 from tests.fake_lark_cards import FakeLark
 from tests.fake_lark_cards import client as fake_client
 from tests.run_rig import CHAT, OWNER, USER, Rig, lines, said, until
@@ -980,21 +981,21 @@ async def restart_hot_takes_back_every_part_of_the_card(rig):
 @case
 async def restart_gate_when_auto_resume_is_off(rig):
     rig.mp.setenv("CC_LARK_RESUME_AFTER_RESTART", "0")
-    rig.mp.setattr(rig.dispatcher, "_restart_in_progress", True)
+    rig.mp.setattr(shared, "restart_in_progress", True)
     await rig.play(text="赶上重启的消息")
 
 
 @case
 async def restart_keeps_what_has_not_started(rig):
     """收到了、还没开跑（卡在重启闸门前）：落盘的那条就是重启后接着跑的依据。"""
-    rig.mp.setattr(rig.dispatcher, "_restart_in_progress", True)
+    rig.mp.setattr(shared, "restart_in_progress", True)
     rig.scripts.append(answer)
     rig.send("赶上重启的消息")
     await until(lambda: any("几秒后自动开始" in str(x) for x in rig.trace), "提示")
     keys = rig.dispatcher._save_pending_starts()
     rig.note("落盘", _resume_records())
     rig.dispatcher._forget_pending_starts(keys)
-    rig.mp.setattr(rig.dispatcher, "_restart_in_progress", False)
+    rig.mp.setattr(shared, "restart_in_progress", False)
     await rig.settle()
 
 

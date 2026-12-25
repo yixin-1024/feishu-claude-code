@@ -20,18 +20,20 @@ import thread_delivery
 
 import dispatcher
 import resume_store
+import run_control
 import scheduler
+from relay import resume_records, shared
 
 
 @pytest.fixture(autouse=True)
 def _reset_dispatcher_state():
-    old_bots = dispatcher._bots
-    dispatcher._restart_in_progress = False
-    dispatcher._restart_committed = False
+    old_bots = shared.bots
+    shared.restart_in_progress = False
+    shared.restart_committed = False
     yield
-    dispatcher._restart_in_progress = False
-    dispatcher._restart_committed = False
-    dispatcher._bots = old_bots
+    shared.restart_in_progress = False
+    shared.restart_committed = False
+    shared.bots = old_bots
 
 
 def _bot(profile="test"):
@@ -64,23 +66,23 @@ def _run(**kw):
 
 def test_record_then_drop_leaves_no_trace():
     bot, run = _bot(), _run()
-    key = dispatcher._record_resume(bot, run)
+    key = resume_records.record_resume(bot, run)
 
     assert key and run.resume_key == key
     assert [r["key"] for r in resume_store.load_all()] == [key]
 
-    dispatcher._drop_resume(bot, run)
+    resume_records.drop_resume(bot, run)
     assert resume_store.load_all() == []
 
 
 def test_interrupted_record_survives_run_cleanup():
     """/restart 打过标的记录不能被 run 的 finally 删掉——那是续跑的唯一凭据。"""
     bot, run = _bot(), _run()
-    dispatcher._record_resume(bot, run)
+    resume_records.record_resume(bot, run)
     run.last_body = "🔧 Bash(ls)\n\n跑到一半"
-    dispatcher._record_resume(bot, run, reason="restart", interrupted=True)
+    resume_records.record_resume(bot, run, reason="restart", interrupted=True)
 
-    dispatcher._drop_resume(bot, run)  # run 的 finally 照常调用
+    resume_records.drop_resume(bot, run)  # run 的 finally 照常调用
 
     recs = resume_store.load_all()
     assert len(recs) == 1
@@ -93,7 +95,7 @@ def test_record_is_disabled_by_env(monkeypatch):
     monkeypatch.setenv("CC_LARK_RESUME_AFTER_RESTART", "0")
     bot, run = _bot(), _run()
 
-    assert dispatcher._record_resume(bot, run) == ""
+    assert resume_records.record_resume(bot, run) == ""
     assert resume_store.load_all() == []
 
 
@@ -119,9 +121,9 @@ async def test_restart_marks_active_runs_for_resume():
     run.thread_id = "omt_t"
     run.last_body = "已经开到第 3 个"
     run.resume_key = "test::ou_user::oc_chat:omt_t"  # 已进 _execute_run
-    dispatcher._bots = {"test": bot}
+    shared.bots = {"test": bot}
 
-    with patch.object(dispatcher, "stop_run", AsyncMock(return_value=True)):
+    with patch.object(run_control, "stop_run", AsyncMock(return_value=True)):
         affected = await dispatcher._handle_restart_command(bot)
 
     assert affected == 1
@@ -144,9 +146,9 @@ async def test_restart_marks_queued_run_as_queued_not_midway():
     run = registry.start_run("ou_user", "oc_chat:omt_t", "om_card")
     run.prompt = "生成周报"
     run.is_group = True
-    dispatcher._bots = {"test": bot}
+    shared.bots = {"test": bot}
 
-    with patch.object(dispatcher, "stop_run", AsyncMock(return_value=True)):
+    with patch.object(run_control, "stop_run", AsyncMock(return_value=True)):
         await dispatcher._handle_restart_command(bot)
 
     assert resume_store.load_all()[0]["reason"] == "queued"
@@ -161,13 +163,13 @@ async def test_restart_card_tells_user_it_will_auto_resume():
     run = registry.start_run("ou_user", "oc_chat", "om_card")
     run.prompt = "干活"
     run.last_body = "跑了一半"
-    dispatcher._bots = {"test": bot}
+    shared.bots = {"test": bot}
 
     async def stop_and_announce(_registry, _user, _chat, *, on_stopped, grace_seconds):
         await on_stopped(run)
         return True
 
-    with patch.object(dispatcher, "stop_run", side_effect=stop_and_announce):
+    with patch.object(run_control, "stop_run", side_effect=stop_and_announce):
         await dispatcher._handle_restart_command(bot)
 
     _, content = bot.feishu.update_card_final.await_args.args
@@ -446,10 +448,10 @@ def test_fired_job_end_to_end_injects_synthetic_message(_sched_state, monkeypatc
 def test_resumed_run_inherits_attempt_counter():
     """续跑起来的 run 落新记录时要带上已累计的次数，否则计数永远归零、拦不住死循环。"""
     bot, run = _bot(), _run(chat_id="oc_group:omt_t")
-    key = dispatcher._record_resume(bot, run)
+    key = resume_records.record_resume(bot, run)
     resume_store.bump_attempt(key)
 
-    dispatcher._record_resume(bot, run)  # 新进程里同一条 chat 重新开跑
+    resume_records.record_resume(bot, run)  # 新进程里同一条 chat 重新开跑
 
     assert resume_store.load_all()[0]["attempt"] == 1
 
@@ -457,12 +459,12 @@ def test_resumed_run_inherits_attempt_counter():
 def test_second_interruption_stores_original_prompt_not_nested_resume_text():
     """续跑起来的 run 再被打断时，落盘要存最初那句指令 —— 否则 prompt 层层套娃。"""
     bot, run = _bot(), _run(chat_id="oc_group:omt_t", prompt="把报表跑完")
-    key = dispatcher._record_resume(bot, run)
+    key = resume_records.record_resume(bot, run)
     fired = resume_store.build_resume_prompt(resume_store.load_all()[0])
     resume_store.bump_attempt(key, "把报表跑完")  # 投递续跑（scheduler 做的事）
 
     run.prompt = fired  # 续跑起来的新 run，输入是那段续跑指令
-    dispatcher._record_resume(bot, run)
+    resume_records.record_resume(bot, run)
 
     stored = resume_store.load_all()[0]
     assert stored["prompt"] == "把报表跑完"

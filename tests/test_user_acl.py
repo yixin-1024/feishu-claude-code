@@ -23,6 +23,7 @@ import group_allowlist
 import user_acl
 from bot_config import Profile
 from bot_instance import BotInstance
+from relay import shared
 
 ADMIN = "ou_admin"
 ALICE = "ou_alice"
@@ -313,7 +314,7 @@ async def test_unlisted_user_is_silently_ignored():
     bot = _make_bot(_profile(admin_open_ids={ADMIN}, chat_allowed_open_ids={G1: {ALICE}}))
     with (
         patch("dispatcher._process_message", new_callable=AsyncMock) as proc,
-        patch("dispatcher.handle_command", new_callable=AsyncMock) as hc,
+        patch("commands.handle_command", new_callable=AsyncMock) as hc,
     ):
         await dispatcher.handle_message_async(bot, _event("帮我查一下", BOB))
         await dispatcher.handle_message_async(bot, _event("/usage", BOB, msg_id="om_2"))
@@ -325,7 +326,7 @@ async def test_unlisted_user_is_silently_ignored():
 
 async def test_dm_off_ignores_non_admin():
     bot = _make_bot(_profile(admin_open_ids={ADMIN}, allow_p2p=False))
-    with patch("dispatcher.handle_command", new_callable=AsyncMock) as hc:
+    with patch("commands.handle_command", new_callable=AsyncMock) as hc:
         hc.return_value = "📊"
         await dispatcher.handle_message_async(bot, _event("/usage", BOB, chat_id="oc_dm", chat_type="p2p"))
         hc.assert_not_awaited()
@@ -348,7 +349,7 @@ async def test_restart_requires_admin():
     with patch("command_handlers.supervisor.trigger_restart") as trig:
         await dispatcher.handle_message_async(bot, _event("/restart", ALICE))
     trig.assert_not_called()
-    assert not dispatcher._restart_in_progress
+    assert not shared.restart_in_progress
     bot.feishu.reply_text.assert_awaited_once()
     assert "管理员" in bot.feishu.reply_text.await_args.args[1]
 

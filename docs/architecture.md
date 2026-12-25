@@ -10,7 +10,7 @@
 | 层 | 管什么 | 主要模块 |
 |---|---|---|
 | 入口 | 进程启动、收外部请求 | `main`、`http_server`、`telegram_gateway`，以及单独运行的小程序（如 `cc_mcp_server`） |
-| 分发 | 一条消息从收到到回完的全过程、卡片按钮、派活 | `dispatcher` |
+| 分发 | 一条消息从收到到回完的全过程、卡片按钮、派活 | `dispatcher`、`relay/` |
 | 命令 | `/xxx` 斜杠命令 | `commands`、`command_handlers/` |
 | 会话与调度 | 会话存储、并发闸门、定时任务、长连接、后台监控、系统提示 | `session_store`、`bot_instance`、`run_control`、`scheduler`、`runtime`、`lark_prompts` |
 | 平台客户端 / runner | 和聊天平台、各 agent CLI、它们的账号打交道 | `feishu_client`、`telegram_client`、`agent_runner`、`*_runner`、`*_account_switcher` |

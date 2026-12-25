@@ -15,6 +15,8 @@ from unittest.mock import AsyncMock
 import pytest
 
 import all_autorefresh as aar
+import card_security
+import commands
 import dispatcher
 
 OWNER = "ou_owner"
@@ -196,7 +198,7 @@ def _reply():
 
 async def test_all_sent_in_p2p_is_tracked_but_not_in_groups_or_other_commands(monkeypatch):
     bot = _bot()
-    monkeypatch.setattr(dispatcher, "handle_command", AsyncMock(side_effect=lambda *a, **k: _reply()))
+    monkeypatch.setattr(commands, "handle_command", AsyncMock(side_effect=lambda *a, **k: _reply()))
     monkeypatch.setattr(dispatcher, "_send_command_reply", AsyncMock(return_value="om_card"))
 
     await dispatcher._run_lock_free_command(bot, OWNER, "oc_group:omt_1", True, "all", "", "om_msg")
@@ -209,7 +211,7 @@ async def test_all_sent_in_p2p_is_tracked_but_not_in_groups_or_other_commands(mo
 
 async def test_failed_send_is_not_tracked(monkeypatch):
     bot = _bot()
-    monkeypatch.setattr(dispatcher, "handle_command", AsyncMock(side_effect=lambda *a, **k: _reply()))
+    monkeypatch.setattr(commands, "handle_command", AsyncMock(side_effect=lambda *a, **k: _reply()))
     monkeypatch.setattr(dispatcher, "_send_command_reply", AsyncMock(side_effect=RuntimeError("x")))
     await dispatcher._run_lock_free_command(bot, OWNER, OWNER, False, "all", "", "om_msg")
     assert aar.tracked() == {}
@@ -218,8 +220,8 @@ async def test_failed_send_is_not_tracked(monkeypatch):
 async def test_refresh_all_card_reruns_all_as_p2p_and_patches_in_place(monkeypatch):
     bot = _bot()
     handle = AsyncMock(side_effect=lambda *a, **k: _reply())
-    monkeypatch.setattr(dispatcher, "handle_command", handle)
-    monkeypatch.setattr(dispatcher, "card_action_allowed", lambda profile, uid, cid: True)
+    monkeypatch.setattr(commands, "handle_command", handle)
+    monkeypatch.setattr(card_security, "card_action_allowed", lambda profile, uid, cid: True)
 
     await dispatcher.refresh_all_card(bot, OWNER, "om_card")
 
@@ -233,8 +235,8 @@ async def test_refresh_all_card_reruns_all_as_p2p_and_patches_in_place(monkeypat
 
 async def test_refresh_all_card_raises_so_the_loop_can_count_failures(monkeypatch):
     bot = _bot()
-    monkeypatch.setattr(dispatcher, "handle_command", AsyncMock(side_effect=lambda *a, **k: _reply()))
-    monkeypatch.setattr(dispatcher, "card_action_allowed", lambda profile, uid, cid: True)
+    monkeypatch.setattr(commands, "handle_command", AsyncMock(side_effect=lambda *a, **k: _reply()))
+    monkeypatch.setattr(card_security, "card_action_allowed", lambda profile, uid, cid: True)
     bot.feishu.update_card_with_buttons.side_effect = RuntimeError("patch 卡片失败")
     with pytest.raises(RuntimeError):
         await dispatcher.refresh_all_card(bot, OWNER, "om_card")
@@ -243,8 +245,8 @@ async def test_refresh_all_card_raises_so_the_loop_can_count_failures(monkeypatc
 async def test_refresh_all_card_stops_for_someone_removed_from_the_allowlist(monkeypatch):
     bot = _bot()
     handle = AsyncMock()
-    monkeypatch.setattr(dispatcher, "handle_command", handle)
-    monkeypatch.setattr(dispatcher, "card_action_allowed", lambda profile, uid, cid: False)
+    monkeypatch.setattr(commands, "handle_command", handle)
+    monkeypatch.setattr(card_security, "card_action_allowed", lambda profile, uid, cid: False)
     with pytest.raises(PermissionError):
         await dispatcher.refresh_all_card(bot, OWNER, "om_card")
     handle.assert_not_awaited()
@@ -255,7 +257,7 @@ async def test_button_click_and_auto_refresh_do_not_overwrite_each_other(monkeyp
     """自动刷新算到一半时点了卡上的「切号」：点的那次必须排在后面算、后面写，
     不然自动刷新的旧结果晚到一步，会把刚切的号盖回去。"""
     bot = _bot()
-    monkeypatch.setattr(dispatcher, "card_action_allowed", lambda profile, uid, cid: True)
+    monkeypatch.setattr(card_security, "card_action_allowed", lambda profile, uid, cid: True)
     gate = asyncio.Event()
     order = []
 
@@ -266,7 +268,7 @@ async def test_button_click_and_auto_refresh_do_not_overwrite_each_other(monkeyp
         order.append(f"end:{args or 'auto'}")
         return _reply()
 
-    monkeypatch.setattr(dispatcher, "handle_command", handle)
+    monkeypatch.setattr(commands, "handle_command", handle)
 
     auto = asyncio.create_task(dispatcher.refresh_all_card(bot, OWNER, "om_card"))
     await asyncio.sleep(0)
@@ -281,7 +283,7 @@ async def test_button_click_and_auto_refresh_do_not_overwrite_each_other(monkeyp
 
 async def test_menu_command_on_other_cards_is_unchanged(monkeypatch):
     bot = _bot()
-    monkeypatch.setattr(dispatcher, "handle_command", AsyncMock(return_value="纯文本结果"))
+    monkeypatch.setattr(commands, "handle_command", AsyncMock(return_value="纯文本结果"))
     await dispatcher.handle_menu_command(bot, OWNER, OWNER, "/status", "om_card")
     bot.feishu.update_card.assert_awaited_once_with("om_card", "纯文本结果")
 

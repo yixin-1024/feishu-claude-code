@@ -13,6 +13,7 @@ os.environ.setdefault("FEISHU_APP_SECRET", "test-app-secret")
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import session_branch
+import session_store
 
 
 @pytest.fixture(autouse=True)
@@ -206,7 +207,7 @@ async def test_rewind_command_sets_option_and_stacks(tmp_path, monkeypatch):
             _a("a3", "u3"),
         ],
     )
-    monkeypatch.setattr(dispatcher, "_find_session_file", lambda sid: str(f))
+    monkeypatch.setattr(session_store, "_find_session_file", lambda sid: str(f))
     bot = _bot(mock.Mock(runner="claude", session_id="S", cwd="/tmp"))
     reply = await dispatcher._handle_rewind(bot, "ou", "oc:omt", "")
     assert "退回 1 轮" in reply and "三" in reply
@@ -227,7 +228,7 @@ async def test_rewind_needs_claude_session():
 async def test_fork_creates_topic_and_binds_new_session(tmp_path, monkeypatch):
     import dispatcher
 
-    monkeypatch.setattr(dispatcher, "_find_session_file", lambda sid: "/x.jsonl")
+    monkeypatch.setattr(session_store, "_find_session_file", lambda sid: "/x.jsonl")
     bot = _bot(mock.Mock(runner="claude", session_id="OLD", cwd="/work"))
     bot.feishu.send_post_to_chat = mock.AsyncMock(return_value="om_root")
     bot.feishu.get_message_thread_id = mock.AsyncMock(return_value="omt_new")

@@ -11,9 +11,9 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import dispatcher
 from bot_config import Profile
 from lark_prompts import render_lark_prompt
+from relay import run_text
 
 
 def _profile(**kw):
@@ -94,6 +94,6 @@ def test_timeout_rules_are_rendered_from_config(monkeypatch):
 
 
 def test_turn_header_carries_message_id_and_asker():
-    h = dispatcher._turn_header("om_x", "ou_y")
+    h = run_text.turn_header("om_x", "ou_y")
     assert h.startswith("【本轮") and "om_x" in h and "ou_y" in h and h.endswith("\n\n")
-    assert dispatcher._turn_header("", "") == ""
+    assert run_text.turn_header("", "") == ""

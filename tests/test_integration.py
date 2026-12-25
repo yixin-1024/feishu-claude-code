@@ -32,6 +32,7 @@ import session_store as session_store_module
 from bot_config import Profile
 from bot_instance import BotInstance
 from dispatcher import handle_message_async
+from relay import shared
 from session_store import SessionStore
 
 # ── fixtures ─────────────────────────────────────────────────
@@ -224,8 +225,8 @@ async def test_group_systemd_restart_reports_supervisor_and_triggers(isolated_se
     bot = _make_bot(allowed_groups={"*"})
     mention = _make_mention()
     event = _make_event(chat_id="oc_any_group", chat_type="group", text="/restart @_user_1", mentions=[mention])
-    dispatcher._restart_in_progress = False
-    dispatcher._restart_committed = False
+    shared.restart_in_progress = False
+    shared.restart_committed = False
     try:
         with (
             patch("command_handlers.supervisor.restart_strategy", return_value="systemd"),
@@ -234,8 +235,8 @@ async def test_group_systemd_restart_reports_supervisor_and_triggers(isolated_se
         ):
             await handle_message_async(bot, event)
     finally:
-        dispatcher._restart_in_progress = False
-        dispatcher._restart_committed = False
+        shared.restart_in_progress = False
+        shared.restart_committed = False
 
     trigger.assert_called_once_with()
     bot.feishu.reply_text.assert_awaited_once()
@@ -271,7 +272,7 @@ async def test_stop_with_trailing_text_only_stops_and_never_starts_followup(isol
     event = _make_event(text="/stop 这是说明，不要自动续跑")
 
     with (
-        patch("dispatcher._handle_stop_command", new_callable=AsyncMock, return_value="已发送停止请求") as stop,
+        patch("relay.stopping.handle_stop_command", new_callable=AsyncMock, return_value="已发送停止请求") as stop,
         patch("dispatcher._deliver_followup", new_callable=AsyncMock) as followup,
         patch("dispatcher._process_message", new_callable=AsyncMock) as proc,
     ):

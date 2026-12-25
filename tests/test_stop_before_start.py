@@ -10,6 +10,7 @@ import pytest
 import pending_start
 import resume_store
 import run_control
+from relay import shared
 from tests.run_rig import CHAT, GROUP, TOPIC, USER, Rig, until
 
 
@@ -147,7 +148,7 @@ async def test_stopping_a_resumed_task_drops_its_record(rig):
 
 
 async def test_stop_at_the_restart_gate(rig):
-    rig.mp.setattr(rig.dispatcher, "_restart_in_progress", True)
+    rig.mp.setattr(shared, "restart_in_progress", True)
     rig.send("赶上重启的消息")
     await until(lambda: _said(rig, "几秒后自动开始"))
     await rig.send("/stop")
@@ -224,7 +225,7 @@ async def test_stopped_queued_task_does_not_take_the_freed_slot(rig):
 async def test_queued_task_cut_by_a_restart_is_recorded_as_not_started(rig):
     """记录要写明「一行都没跑过」：起来后从头执行，而不是接着做。"""
     await _queued(rig)
-    rig.mp.setattr(rig.dispatcher, "_restart_committed", True)
+    rig.mp.setattr(shared, "restart_committed", True)
     rig.gate.release()
     await rig.settle()
     assert not _said(rig, "起 claude")

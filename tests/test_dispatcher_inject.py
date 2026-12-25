@@ -17,6 +17,7 @@ import dispatcher
 import run_control
 from bot_config import Profile
 from bot_instance import BotInstance
+from relay import run_text
 from run_control import ActiveRunRegistry
 
 CHAT = "oc_group:omt_thread"
@@ -136,7 +137,7 @@ async def test_steer_without_input_stops_then_resumes(no_ctx, monkeypatch):
     _running(bot, None)
     stop = mock.AsyncMock(return_value=True)
     started = mock.AsyncMock()
-    monkeypatch.setattr(dispatcher, "stop_run", stop)
+    monkeypatch.setattr(run_control, "stop_run", stop)
     monkeypatch.setattr(dispatcher, "_start_agent_run", started)
     assert await _call(bot, _msg("！换个方向")) is True
     stop.assert_awaited_once()
@@ -163,7 +164,7 @@ async def test_thread_context_with_attachments_is_injected(monkeypatch):
 
 async def test_compose_multi_turn_keeps_every_answer():
     acc = "先看下文件。完整的第一轮回答\n\n📩 **插话**：天气呢\n\n今天晴"
-    proc, result = dispatcher._compose_multi_turn(acc, ["完整的第一轮回答", "今天晴"])
+    proc, result = run_text.compose_multi_turn(acc, ["完整的第一轮回答", "今天晴"])
     assert "完整的第一轮回答" in result and "今天晴" in result
     assert result.index("完整的第一轮回答") < result.index("插话的回复") < result.index("今天晴")
     assert "先看下文件。" in proc and "📩 **插话**：天气呢" in proc

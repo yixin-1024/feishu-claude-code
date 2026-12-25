@@ -13,8 +13,10 @@ import sys
 from collections import defaultdict
 from pathlib import Path
 
+import hot_restart
+
 REPO = Path(__file__).parent.parent
-PACKAGES = ("command_handlers",)
+PACKAGES = ("command_handlers", "relay")
 
 # 从下到上。新模块要登记到其中一层
 LAYERS: dict[str, set[str]] = {
@@ -45,7 +47,7 @@ LAYERS: dict[str, set[str]] = {
         "thread_context",
     },
     "命令": {"commands", "command_handlers"},  # 包里的模块都算
-    "分发": {"dispatcher"},
+    "分发": {"dispatcher", "relay"},
     "入口": {
         *("http_server", "main", "telegram_gateway"),
         # 单独运行的小程序
@@ -122,7 +124,8 @@ RANK = {module: i for i, members in enumerate(LAYERS.values()) for module in mem
 
 
 def _rank(module: str) -> int:
-    return RANK["command_handlers"] if module.startswith("command_handlers.") else RANK[module]
+    package = module.partition(".")[0]
+    return RANK[package if package in PACKAGES else module]
 
 
 def _find_cycle(graph: dict[str, set[str]]) -> list[str]:
@@ -152,7 +155,7 @@ def _find_cycle(graph: dict[str, set[str]]) -> list[str]:
 def test_every_module_belongs_to_exactly_one_layer():
     listed = [m for members in LAYERS.values() for m in members]
     assert len(listed) == len(set(listed)), "有模块登记了两层"
-    actual = {m for m in MODULES if not m.startswith("command_handlers.")}
+    actual = {m for m in MODULES if m.partition(".")[0] not in PACKAGES or m in PACKAGES}
     assert actual - set(listed) == set(), "新模块还没登记到 LAYERS"
     assert set(listed) - actual == set(), "LAYERS 里有已经不存在的模块"
 
@@ -177,6 +180,11 @@ def test_runners_do_not_depend_on_each_other():
     peers = {(m, d) for m in runners for d in GRAPH[m] & runners} - RUNNER_PARTS
     assert not peers - ALLOWED_RUNNER_PEERS, "后端之间新加了依赖，共用的放到下层模块"
     assert not ALLOWED_RUNNER_PEERS - peers, "这些例外已经不存在了，从 ALLOWED_RUNNER_PEERS 里删掉"
+
+
+def test_the_restart_preflight_covers_every_relay_module():
+    """热重启前先试着 import 新代码（hot_restart.preflight）；分发层改得最多，一个都不能漏。"""
+    assert {m for m in MODULES if m.startswith("relay.")} <= set(hot_restart._PREFLIGHT_MODULES)
 
 
 def test_the_checks_notice_hidden_imports():

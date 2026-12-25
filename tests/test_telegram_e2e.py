@@ -14,6 +14,7 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+import agent_runner
 import dispatcher
 import telegram_gateway as gw
 from bot_config import Profile
@@ -93,7 +94,7 @@ async def _deliver(bot, msg: dict):
 
 async def test_group_message_without_mention_does_not_run(bot):
     calls = []
-    with mock.patch.object(dispatcher, "run_agent", _fake_agent(calls)):
+    with mock.patch.object(agent_runner, "run_agent", _fake_agent(calls)):
         await _deliver(bot, _msg(1, "我们晚点聊支付那块"))
     assert calls == []
     assert bot.feishu._post_sync.of("sendMessage") == []
@@ -101,7 +102,7 @@ async def test_group_message_without_mention_does_not_run(bot):
 
 async def test_mention_runs_and_streams_into_one_message(bot):
     calls = []
-    with mock.patch.object(dispatcher, "run_agent", _fake_agent(calls)):
+    with mock.patch.object(agent_runner, "run_agent", _fake_agent(calls)):
         await _deliver(bot, _msg(2, "@spx_bot 现在怎么样"))
 
     transport = bot.feishu._post_sync
@@ -123,7 +124,7 @@ async def test_mention_runs_and_streams_into_one_message(bot):
 
 async def test_private_message_needs_no_mention(bot):
     calls = []
-    with mock.patch.object(dispatcher, "run_agent", _fake_agent(calls)):
+    with mock.patch.object(agent_runner, "run_agent", _fake_agent(calls)):
         await _deliver(bot, _msg(3, "在吗", chat={"id": 777, "type": "private"}))
     assert len(calls) == 1
     assert "在吗" in calls[0]["message"]
@@ -131,7 +132,7 @@ async def test_private_message_needs_no_mention(bot):
 
 async def test_unauthorized_user_in_allowed_group_is_ignored(bot):
     calls = []
-    with mock.patch.object(dispatcher, "run_agent", _fake_agent(calls)):
+    with mock.patch.object(agent_runner, "run_agent", _fake_agent(calls)):
         await _deliver(bot, _msg(4, "@spx_bot 帮我删库", uid=888))
     assert calls == []
 
@@ -141,7 +142,7 @@ async def test_unauthorized_user_in_allowed_group_is_ignored(bot):
 
 async def test_unseen_group_messages_are_injected_as_context(bot):
     calls = []
-    with mock.patch.object(dispatcher, "run_agent", _fake_agent(calls)):
+    with mock.patch.object(agent_runner, "run_agent", _fake_agent(calls)):
         # 三条闲聊没 @ bot（不触发，但要进上下文）
         await _deliver(bot, _msg(10, "SGB 那个开户失败了"))
         await _deliver(bot, _msg(11, "报错是 address 缺字段", uid=888))
@@ -158,7 +159,7 @@ async def test_unseen_group_messages_are_injected_as_context(bot):
 async def test_second_turn_only_carries_new_messages(bot):
     """last_seen 水位线：第二轮不该把第一轮已经读过的消息再喂一遍。"""
     calls = []
-    with mock.patch.object(dispatcher, "run_agent", _fake_agent(calls)):
+    with mock.patch.object(agent_runner, "run_agent", _fake_agent(calls)):
         await _deliver(bot, _msg(20, "第一条背景"))
         await _deliver(bot, _msg(21, "@spx_bot 先看这个"))
         await _deliver(bot, _msg(22, "补充一句新的"))
@@ -171,7 +172,7 @@ async def test_second_turn_only_carries_new_messages(bot):
 
 async def test_bot_own_answer_is_visible_to_later_context(bot):
     calls = []
-    with mock.patch.object(dispatcher, "run_agent", _fake_agent(calls, "答案是 42")):
+    with mock.patch.object(agent_runner, "run_agent", _fake_agent(calls, "答案是 42")):
         await _deliver(bot, _msg(30, "@spx_bot 问题一"))
         await _deliver(bot, _msg(31, "还有别的吗", uid=888))
         await _deliver(bot, _msg(32, "@spx_bot 问题二"))
@@ -183,7 +184,7 @@ async def test_bot_own_answer_is_visible_to_later_context(bot):
 
 async def test_each_group_gets_its_own_workspace_and_session(bot):
     calls = []
-    with mock.patch.object(dispatcher, "run_agent", _fake_agent(calls)):
+    with mock.patch.object(agent_runner, "run_agent", _fake_agent(calls)):
         await _deliver(bot, _msg(40, "@spx_bot a", chat=-100123))
         await _deliver(bot, _msg(41, "@spx_bot b", chat=-100999))
     assert calls[0]["cwd"] == "/tmp/proj-a"
@@ -199,7 +200,7 @@ async def test_each_group_gets_its_own_workspace_and_session(bot):
 
 async def test_same_group_second_turn_resumes_session(bot):
     calls = []
-    with mock.patch.object(dispatcher, "run_agent", _fake_agent(calls)):
+    with mock.patch.object(agent_runner, "run_agent", _fake_agent(calls)):
         await _deliver(bot, _msg(50, "@spx_bot 一"))
         await _deliver(bot, _msg(51, "@spx_bot 二"))
     assert calls[1]["session_id"] == "sess-1"
@@ -210,7 +211,7 @@ async def test_same_group_second_turn_resumes_session(bot):
 
 async def test_slash_command_runs_without_calling_agent(bot):
     calls = []
-    with mock.patch.object(dispatcher, "run_agent", _fake_agent(calls)):
+    with mock.patch.object(agent_runner, "run_agent", _fake_agent(calls)):
         await _deliver(bot, _msg(60, "/ws", entities=[{"type": "bot_command", "offset": 0, "length": 3}]))
     assert calls == []
     sends = bot.feishu._post_sync.of("sendMessage")
@@ -220,7 +221,7 @@ async def test_slash_command_runs_without_calling_agent(bot):
 
 async def test_ws_set_changes_this_group_only(bot):
     calls = []
-    with mock.patch.object(dispatcher, "run_agent", _fake_agent(calls)):
+    with mock.patch.object(agent_runner, "run_agent", _fake_agent(calls)):
         await _deliver(bot, _msg(61, "@spx_bot /ws set /tmp"))
         await _deliver(bot, _msg(62, "@spx_bot 干活"))
         await _deliver(bot, _msg(63, "@spx_bot 干活", chat=-100999))
@@ -229,7 +230,7 @@ async def test_ws_set_changes_this_group_only(bot):
 
 
 async def test_stop_command_is_answered_outside_the_queue(bot):
-    with mock.patch.object(dispatcher, "run_agent", _fake_agent([])):
+    with mock.patch.object(agent_runner, "run_agent", _fake_agent([])):
         await _deliver(bot, _msg(70, "/stop", entities=[{"type": "bot_command", "offset": 0, "length": 5}]))
     sends = bot.feishu._post_sync.of("sendMessage")
     assert len(sends) == 1
@@ -241,7 +242,7 @@ async def test_stop_command_is_answered_outside_the_queue(bot):
 
 async def test_system_prompt_is_the_telegram_flavour(bot):
     calls = []
-    with mock.patch.object(dispatcher, "run_agent", _fake_agent(calls)):
+    with mock.patch.object(agent_runner, "run_agent", _fake_agent(calls)):
         await _deliver(bot, _msg(80, "@spx_bot hi"))
     sys_prompt = calls[0]["append_system_prompt"]
     assert "你正在通过 Telegram 与用户对话" in sys_prompt
@@ -255,7 +256,7 @@ async def test_system_prompt_is_the_telegram_flavour(bot):
 
 async def test_wake_context_points_at_this_telegram_chat(bot):
     calls = []
-    with mock.patch.object(dispatcher, "run_agent", _fake_agent(calls)):
+    with mock.patch.object(agent_runner, "run_agent", _fake_agent(calls)):
         await _deliver(bot, _msg(90, "@spx_bot hi"))
     ctx = calls[0]["wake_context"]
     assert ctx["CC_LARK_CHAT_ID"] == "-100123"
@@ -298,7 +299,7 @@ async def test_reply_to_a_dispatch_child_lands_in_the_child_session(bot):
     anchor_mid = int(result["anchor_message_id"].split(":")[1])
 
     calls = []
-    with mock.patch.object(dispatcher, "run_agent", _fake_agent(calls)):
+    with mock.patch.object(agent_runner, "run_agent", _fake_agent(calls)):
         await _deliver(bot, _msg(100, "换个方向", reply_to_message={"message_id": anchor_mid, "from": {"id": 42}}))
     assert calls, "回复子会话的消息应该触发（回复 bot 等于 @ 它）"
     ctx = calls[0]["wake_context"]

@@ -20,10 +20,12 @@ os.environ.setdefault("FEISHU_APP_SECRET", "test-app-secret")
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+import agent_runner
 import dispatcher
 from bot_config import Profile
 from bot_instance import BotInstance
 from claude_runner import COMPACTING_LABEL, run_claude
+from relay import resume_records, run_text
 
 # ── runner：把 CLI 的事件翻成 on_status ─────────────────────────────
 
@@ -320,7 +322,7 @@ def _session():
 
 
 async def _run(bot, fake_run_agent):
-    with mock.patch.object(dispatcher, "run_agent", fake_run_agent):
+    with mock.patch.object(agent_runner, "run_agent", fake_run_agent):
         await dispatcher._run_and_display(
             bot,
             user_id="u1",
@@ -348,7 +350,7 @@ async def test_card_says_compacting_instead_of_no_output(monkeypatch, next_frame
     marks = {}
     real_time = time.time
     skew = [0.0]
-    monkeypatch.setattr(dispatcher.time, "time", lambda: real_time() + skew[0])
+    monkeypatch.setattr(time, "time", lambda: real_time() + skew[0])
 
     async def fake_run_agent(**kwargs):
         await kwargs["on_status"]("compact", COMPACTING_LABEL)
@@ -386,7 +388,7 @@ async def test_idle_warning_is_hidden_while_compacting(monkeypatch, next_frame):
     bot = _bot()
     real_time = time.time
     skew = [0.0]
-    monkeypatch.setattr(dispatcher.time, "time", lambda: real_time() + skew[0])
+    monkeypatch.setattr(time, "time", lambda: real_time() + skew[0])
     marks = {}
 
     async def fake_run_agent(**kwargs):
@@ -432,7 +434,7 @@ async def test_unfinished_compaction_still_counts_when_run_fails(monkeypatch):
     bot = _bot()
     real_time = time.time
     skew = [0.0]
-    monkeypatch.setattr(dispatcher.time, "time", lambda: real_time() + skew[0])
+    monkeypatch.setattr(time, "time", lambda: real_time() + skew[0])
 
     async def dies(**kwargs):
         await kwargs["on_status"]("compact", COMPACTING_LABEL)
@@ -458,7 +460,7 @@ def _final_text(bot) -> str:
 def _skewed_clock(monkeypatch):
     real_time = time.time
     skew = [0.0]
-    monkeypatch.setattr(dispatcher.time, "time", lambda: real_time() + skew[0])
+    monkeypatch.setattr(time, "time", lambda: real_time() + skew[0])
     return skew
 
 
@@ -549,7 +551,7 @@ async def test_ordinary_turn_has_no_compaction_note_and_zero_count():
 
 
 def test_compaction_note_rule():
-    note = dispatcher._compact_footer_note
+    note = run_text.compact_footer_note
     assert note(0, 0.0, 600) == ""
     assert note(1, 75, 3600) == ""  # 长任务里顺带压一次
     assert note(1, 75, 300) == "🗜 压缩 1 次 1m15s"  # 占了四分之一
@@ -560,7 +562,7 @@ def test_compaction_note_rule():
 
 def test_context_tokens_match_the_card_footer():
     """runs.jsonl 的 context_tokens 和卡片上的「上下文 X」是同一个数。"""
-    ctx = dispatcher._usage_context_tokens
+    ctx = run_text.usage_context_tokens
     assert ctx(None) == 0 and ctx({}) == 0
     assert (
         ctx(
@@ -575,7 +577,7 @@ def test_context_tokens_match_the_card_footer():
     )
     assert ctx({"_context_tokens": 138_800, "_context_ratio": 0.694}) == 138_800  # qoder 只有估算值
     usage = {"input_tokens": 1000, "output_tokens": 500}
-    assert dispatcher._format_usage_footer(usage, "opus").startswith("— 📊 上下文 1.5k / ")
+    assert run_text.format_usage_footer(usage, "opus").startswith("— 📊 上下文 1.5k / ")
 
 
 # ── 热重启：重启前压过的不能清零 ────────────────────────────────────
@@ -611,7 +613,7 @@ async def test_adopted_run_continues_the_compaction_count(monkeypatch):
     """接上面：旧进程压完 1 次、第 2 次压到 30 秒时重启；接管后 runner 补报，再压 60 秒。"""
     bot = _bot()
     skew = _skewed_clock(monkeypatch)
-    monkeypatch.setattr(dispatcher, "_record_resume", lambda *a, **k: None)
+    monkeypatch.setattr(resume_records, "record_resume", lambda *a, **k: None)
     rec = {
         "runner": {"kind": "claude", "host_dir": "/x", "offset": 1},
         "resume_key": "rk_hot",
@@ -632,7 +634,7 @@ async def test_adopted_run_continues_the_compaction_count(monkeypatch):
         await kwargs["on_text_chunk"]("好了")
         return "好了", "sid_1", False
 
-    with mock.patch.object(dispatcher, "run_agent", fake_run_agent):
+    with mock.patch.object(agent_runner, "run_agent", fake_run_agent):
         await dispatcher._run_and_display(
             bot,
             user_id="u1",

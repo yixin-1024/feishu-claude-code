@@ -19,6 +19,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import dispatcher
 import peer_transcripts as pt
+import thread_context
+from relay import shared
 from session_store import SHARED_THREAD_UID, SessionStore
 
 CHAT = "oc_group:omt_thread"
@@ -502,12 +504,12 @@ async def test_attach_thread_context_appends_peer_block(monkeypatch, store, code
     me = types.SimpleNamespace(
         profile=types.SimpleNamespace(name="main", lark_cli_profile="main"), store=store, feishu=mock.AsyncMock()
     )
-    monkeypatch.setattr(dispatcher, "_bots", {"main": me, "gptbot": _gpt_bot()})
+    monkeypatch.setattr(shared, "bots", {"main": me, "gptbot": _gpt_bot()})
 
     async def fake_build(*a, **k):
         return "【话题历史 · 1 条】\n[1] GPT: 结论见上", [], None
 
-    monkeypatch.setattr(dispatcher, "build_thread_context", fake_build)
+    monkeypatch.setattr(thread_context, "build_thread_context", fake_build)
     msg = mock.Mock(message_id="om_1")
 
     text = await dispatcher._attach_thread_context(me, "ou_a", CHAT, "omt_thread", msg, "/fable 接着做")
@@ -524,7 +526,7 @@ async def test_attach_thread_context_appends_peer_block(monkeypatch, store, code
 
 async def test_peer_block_failure_never_blocks_message(monkeypatch, store):
     me = types.SimpleNamespace(profile=types.SimpleNamespace(name="main"), store=store)
-    monkeypatch.setattr(dispatcher, "_bots", {"main": me})
+    monkeypatch.setattr(shared, "bots", {"main": me})
 
     def boom(*a, **k):
         raise RuntimeError("disk gone")

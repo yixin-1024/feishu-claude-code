@@ -19,16 +19,18 @@ os.environ.setdefault("FEISHU_APP_SECRET", "test-app-secret")
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+import agent_runner
 import dispatcher
 import scheduler
 from bot_config import Profile
 from bot_instance import BotInstance
+from relay import recovery
 
 
 @pytest.fixture(autouse=True)
 def _no_cooldown(monkeypatch):
     """把递增冷却压成 0，别让单测真睡 10/30/60 秒。"""
-    monkeypatch.setattr(dispatcher, "_STALL_COOLDOWNS", (0, 0, 0))
+    monkeypatch.setattr(recovery, "STALL_COOLDOWNS", (0, 0, 0))
 
 
 def _bot() -> BotInstance:
@@ -69,7 +71,7 @@ def _stall_exc(session_id="sid_stall"):
 
 
 async def _run(bot, session, fake_run_agent, text="帮我查一下余额", chat_id="c1"):
-    with mock.patch.object(dispatcher, "run_agent", fake_run_agent):
+    with mock.patch.object(agent_runner, "run_agent", fake_run_agent):
         await dispatcher._run_and_display(
             bot,
             user_id="u1",
@@ -98,7 +100,7 @@ async def test_stall_auto_resumes_same_session_and_recovers():
     assert len(calls) == 2, "上游中断后没有自动续跑"
     # 第二轮必须 resume 崩溃前那个 session，并带「继续」提示
     assert calls[1][1] == "sid_stall"
-    assert calls[1][0] == dispatcher._STALL_RESUME_NUDGE
+    assert calls[1][0] == recovery.STALL_RESUME_NUDGE
     # 最终卡片是恢复出来的完整回复，不是 ❌
     final = bot.feishu.update_card_final.await_args
     assert final is not None
@@ -173,7 +175,7 @@ async def test_upstream_content_flag_without_partial_output_gets_the_same_hint()
 
 
 def test_upstream_content_flag_detection_is_narrow():
-    flag = dispatcher._is_upstream_content_flag
+    flag = recovery.is_upstream_content_flag
     assert flag(RuntimeError(_CODEX_FLAGGED))
     assert flag(RuntimeError("This content was flagged for possible biosecurity risk."))
     assert not flag(None)
@@ -235,7 +237,7 @@ async def test_stall_in_write_op_context_resumes_with_verify_nudge(monkeypatch):
     await _run(bot, session, fake_run_agent, text="用 spxpay-sgb-va-onboarding 给客户开户")
 
     assert len(calls) == 2
-    assert calls[1] == dispatcher._STALL_RESUME_NUDGE_WRITE
+    assert calls[1] == recovery.STALL_RESUME_NUDGE_WRITE
 
 
 async def test_stall_without_session_in_write_op_context_does_not_retry(monkeypatch):
@@ -388,7 +390,7 @@ async def test_wake_retry_exhausted_tells_the_owner_once():
     notify = mock.AsyncMock(return_value=True)
     with (
         mock.patch.object(scheduler, "schedule_wake_retry", retry),
-        mock.patch.object(dispatcher, "_notify_owner_account_switch", notify),
+        mock.patch.object(recovery, "notify_owner_account_switch", notify),
     ):
         await _run(bot, _session("sid"), mock.AsyncMock(side_effect=RuntimeError("boom")), _WAKE_PROMPT, _THREAD_CHAT)
 
@@ -407,7 +409,7 @@ async def test_wake_retry_not_scheduled_when_one_is_already_pending():
     notify = mock.AsyncMock()
     with (
         mock.patch.object(scheduler, "schedule_wake_retry", retry),
-        mock.patch.object(dispatcher, "_notify_owner_account_switch", notify),
+        mock.patch.object(recovery, "notify_owner_account_switch", notify),
     ):
         await _run(bot, _session("sid"), mock.AsyncMock(side_effect=RuntimeError("boom")), _WAKE_PROMPT, _THREAD_CHAT)
 

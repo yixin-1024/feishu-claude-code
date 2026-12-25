@@ -19,7 +19,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import compact_window
 import workspace_isolation
 from claude_runner import run_claude
-from dispatcher import _format_usage_footer
+from relay.run_text import format_usage_footer
 from tests.test_compact_status import _INIT, _Proc, _text
 
 
@@ -128,7 +128,7 @@ def test_card_footer_end_to_end(home, monkeypatch, settings, tail):
         got.append(usage)
 
     asyncio.run(run_claude("hi", on_usage=on_usage))
-    assert _format_usage_footer(got[-1], "fable[1m]") == f"— 📊 上下文 {tail}"
+    assert format_usage_footer(got[-1], "fable[1m]") == f"— 📊 上下文 {tail}"
 
 
 def test_isolated_workspace_compacts_at_the_same_point():

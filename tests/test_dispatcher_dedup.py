@@ -88,7 +88,7 @@ def test_cleanup_only_evicts_expired(monkeypatch):
 def test_every_platform_redelivery_is_caught(monkeypatch):
     """没确认的事件按 15 秒 / 5 分钟 / 1 小时 / 6 小时的间隔重推，最后一次离第一次 7 小时零 5 分。"""
     now = [1000.0]
-    monkeypatch.setattr(dispatcher.time, "time", lambda: now[0])
+    monkeypatch.setattr(time, "time", lambda: now[0])
     assert dispatcher._is_duplicate_event("om_aaa", "main") is False
     for gap in (15, 300, 3600, 6 * 3600):
         now[0] += gap

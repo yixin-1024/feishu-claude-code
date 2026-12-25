@@ -15,8 +15,8 @@ from agent_alias import AGENT_RUNNER_ALIASES, alias_doc
 from agent_runner import run_agent
 from bot_config import Profile, is_model_compatible_with_runner, normalize_model_for_runner
 from commands import handle_command
-from dispatcher import _format_usage_footer
 from lark_prompts import render_lark_prompt
+from relay.run_text import format_usage_footer
 from session_store import SessionStore
 
 
@@ -201,10 +201,10 @@ def test_footer_shows_turn_cost():
         "_turn_tokens": 90_000,
         "_turn_cost_usd": 0.0304,
     }
-    footer = _format_usage_footer(usage, "google/gemini-3.8-flash")
+    footer = format_usage_footer(usage, "google/gemini-3.8-flash")
     assert "/ 1M" in footer
     assert "本轮 $0.03" in footer
-    small = _format_usage_footer({**usage, "_turn_cost_usd": 0.0046}, "google/gemini-3.8-flash")
+    small = format_usage_footer({**usage, "_turn_cost_usd": 0.0046}, "google/gemini-3.8-flash")
     assert "本轮 $0.0046" in small
 
 

@@ -19,8 +19,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import account_switcher as accs
 import claude_runner
-import dispatcher
 from command_handlers import claude_accounts, claude_usage, overview
+from relay import recovery
 
 KEY = "CLAUDE_CODE_OAUTH_TOKEN"
 TOK = {n: f"sk-ant-oat01-{n}" for n in ("a", "b", "c")}
@@ -279,7 +279,7 @@ async def test_dispatcher_passes_tier_and_labels_fable_switch(monkeypatch):
             "reason": "5h 已用 无 / 7d 已用 39% / Fable 已用 22%",
         }
 
-    monkeypatch.setattr(dispatcher, "_emergency_account_switch", fake_switch)
+    monkeypatch.setattr(recovery, "emergency_account_switch", fake_switch)
 
     async def fake_run_agent(**kwargs):
         calls.append(1)

@@ -10,9 +10,11 @@ from unittest import mock
 
 import pytest
 
+import agent_runner
 import dispatcher
 from bot_config import Profile
 from bot_instance import BotInstance
+from relay import recovery, stopping
 from run_control import ActiveRunRegistry
 
 _FRAME = 0.3  # 一帧在路上要这么久
@@ -55,7 +57,7 @@ async def _run(bot, agent, runner="claude"):
     session = mock.Mock(
         session_id=None, model="opus[1m]", effort=None, cwd="/tmp", permission_mode="bypassPermissions", runner=runner
     )
-    with mock.patch.object(dispatcher, "run_agent", agent):
+    with mock.patch.object(agent_runner, "run_agent", agent):
         await dispatcher._run_and_display(
             bot,
             user_id="u1",
@@ -142,7 +144,7 @@ async def test_stop_card_lands_last_and_keeps_the_latest_progress():
 
     task = asyncio.create_task(_run(bot, agent))
     await started.wait()
-    await dispatcher._handle_stop_command(bot, "u1", "oc_c:omt_t")
+    await stopping.handle_stop_command(bot, "u1", "oc_c:omt_t")
     await task
     await asyncio.sleep(_FRAME + 0.2)
     assert [k for k, _ in lark.landed] == ["live", "final"]  # 在途那帧 + 停止卡
@@ -154,7 +156,7 @@ async def test_stop_card_lands_last_and_keeps_the_latest_progress():
 
 async def test_retry_notice_is_not_overwritten_by_an_old_frame(monkeypatch):
     lark = SlowCard()
-    monkeypatch.setattr(dispatcher, "_STALL_COOLDOWNS", (0.5,))
+    monkeypatch.setattr(recovery, "STALL_COOLDOWNS", (0.5,))
     calls = []
 
     async def agent(**kw):

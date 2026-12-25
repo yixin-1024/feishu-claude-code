@@ -124,7 +124,7 @@ async def test_usage_answers_while_a_run_holds_the_lock():
     lock = bot._ensure_chat_lock("group_a")
 
     with (
-        patch("dispatcher.handle_command", new_callable=AsyncMock) as hc,
+        patch("commands.handle_command", new_callable=AsyncMock) as hc,
         patch("dispatcher._process_message", new_callable=AsyncMock) as proc,
     ):
         hc.return_value = "📊 5h 12%"
@@ -172,7 +172,7 @@ async def test_usage_runs_in_parallel_with_a_slow_run():
         finished_order.append("usage")
         return "📊 ok"
 
-    with patch("dispatcher.handle_command", new=fake_cmd):
+    with patch("commands.handle_command", new=fake_cmd):
         holder = asyncio.create_task(slow_hold())
         await asyncio.sleep(0.05)
         await asyncio.wait_for(dispatcher.handle_message_async(bot, _make_event("/status", "m3")), timeout=1)
@@ -187,7 +187,7 @@ async def test_group_still_requires_mention():
     ev = _make_event("/usage", "m4")
     ev.event.message.mentions[0].id.open_id = "some_other_bot"
 
-    with patch("dispatcher.handle_command", new_callable=AsyncMock) as hc:
+    with patch("commands.handle_command", new_callable=AsyncMock) as hc:
         await dispatcher.handle_message_async(bot, ev)
 
     hc.assert_not_awaited()
@@ -198,7 +198,7 @@ async def test_lock_free_command_error_is_reported_not_swallowed():
     """只读命令炸了要把错误回给用户，不能静默（它已经不在外层 try 里了）。"""
     bot = _make_bot()
 
-    with patch("dispatcher.handle_command", new_callable=AsyncMock) as hc:
+    with patch("commands.handle_command", new_callable=AsyncMock) as hc:
         hc.side_effect = RuntimeError("keychain 读不到")
         await dispatcher.handle_message_async(bot, _make_event("/usage", "m5"))
 

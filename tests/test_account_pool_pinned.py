@@ -20,8 +20,8 @@ os.environ.setdefault("FEISHU_APP_SECRET", "test-app-secret")
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import account_switcher as accs
-import dispatcher
 from account_switcher import Account
+from relay import recovery
 
 
 def _clear_pins(monkeypatch):
@@ -140,7 +140,7 @@ def _sh_epoch(text: str) -> float:
 def test_parse_reset_minutes_honours_utc_suffix():
     # 北京 2026-09-14 13:49 = UTC 05:49；文案说 UTC 05:50 → 应是 1 分钟后，
     # 按北京解释则会变成次日 05:50（~960 分钟）。
-    mins = dispatcher._parse_reset_minutes(
+    mins = recovery._parse_reset_minutes(
         "You've hit your session limit · resets 5:50am (UTC)", now=_sh_epoch("2026-09-14 13:49:00")
     )
     assert mins is not None and mins <= 5, f"UTC 文案被当成本地时间了：{mins} 分钟"
@@ -148,5 +148,5 @@ def test_parse_reset_minutes_honours_utc_suffix():
 
 def test_parse_reset_minutes_local_text_unchanged():
     """没有 UTC 后缀的老文案仍按 Asia/Shanghai。"""
-    mins = dispatcher._parse_reset_minutes("resets 12:20pm", now=_sh_epoch("2026-09-14 11:00:00"))
+    mins = recovery._parse_reset_minutes("resets 12:20pm", now=_sh_epoch("2026-09-14 11:00:00"))
     assert mins is not None and 75 <= mins <= 85, mins

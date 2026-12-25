@@ -5,21 +5,24 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+import agent_runner
 import commands
 import dispatcher
+import run_control
 from command_handlers import supervisor
+from relay import shared
 
 
 @pytest.fixture(autouse=True)
 def reset_restart_state():
-    old_bots = dispatcher._bots
-    old_committed = dispatcher._restart_committed
-    dispatcher._restart_in_progress = False
-    dispatcher._restart_committed = False
+    old_bots = shared.bots
+    old_committed = shared.restart_committed
+    shared.restart_in_progress = False
+    shared.restart_committed = False
     yield
-    dispatcher._restart_in_progress = False
-    dispatcher._restart_committed = old_committed
-    dispatcher._bots = old_bots
+    shared.restart_in_progress = False
+    shared.restart_committed = old_committed
+    shared.bots = old_bots
 
 
 def _bot(active_runs=1):
@@ -28,7 +31,7 @@ def _bot(active_runs=1):
         feishu=AsyncMock(),
         active_runs=SimpleNamespace(_runs={f"run-{i}": object() for i in range(active_runs)}, start_run=MagicMock()),
     )
-    dispatcher._bots = {"test": bot}
+    shared.bots = {"test": bot}
     return bot
 
 
@@ -158,7 +161,7 @@ async def test_restart_writes_the_interrupted_card_as_final():
         await on_stopped(run)
         return True
 
-    with patch.object(dispatcher, "stop_run", side_effect=stop_and_announce):
+    with patch.object(run_control, "stop_run", side_effect=stop_and_announce):
         affected = await dispatcher._handle_restart_command(bot)
 
     assert affected == 1
@@ -194,7 +197,7 @@ async def test_bare_process_refuses_restart():
         restarted = await dispatcher._handle_restart_request(bot, "ou_user", False, "om_restart")
 
     assert restarted is False
-    assert dispatcher._restart_in_progress is False
+    assert shared.restart_in_progress is False
     drain.assert_not_awaited()
     trigger.assert_not_called()
 
@@ -209,7 +212,7 @@ async def test_trigger_failure_reopens_restart_gate():
         restarted = await dispatcher._handle_restart_request(bot, "ou_user", False, "om_restart")
 
     assert restarted is False
-    assert dispatcher._restart_in_progress is False
+    assert shared.restart_in_progress is False
     assert "触发重启失败" in bot.feishu.send_text_to_user.await_args_list[-1].args[1]
 
 
@@ -224,20 +227,20 @@ async def test_cancelled_restart_probe_reopens_restart_gate():
         return "systemd"
 
     with (
-        patch.object(dispatcher.asyncio, "to_thread", new=slow_probe),
+        patch.object(asyncio, "to_thread", new=slow_probe),
         patch.object(supervisor, "trigger_restart") as trigger,
         patch.object(dispatcher, "_handle_restart_command", new_callable=AsyncMock) as drain,
     ):
         restart_task = asyncio.create_task(dispatcher._handle_restart_request(bot, "ou_user", False, "om_restart"))
         await probe_started.wait()
-        assert dispatcher._restart_in_progress is True
+        assert shared.restart_in_progress is True
 
         restart_task.cancel()
         with pytest.raises(asyncio.CancelledError):
             await restart_task
 
-    assert dispatcher._restart_in_progress is False
-    assert dispatcher._restart_committed is False
+    assert shared.restart_in_progress is False
+    assert shared.restart_committed is False
     drain.assert_not_awaited()
     trigger.assert_not_called()
 
@@ -255,7 +258,7 @@ async def test_new_run_is_rejected_during_restart_when_auto_resume_is_off(monkey
     """自动续跑开着时改成等重启完接着跑，见 test_pending_start.py。"""
     monkeypatch.setenv("CC_LARK_RESUME_AFTER_RESTART", "0")
     bot = _bot()
-    dispatcher._restart_in_progress = True
+    shared.restart_in_progress = True
 
     await dispatcher._run_and_display(bot, "ou_user", "oc_group", True, "do work", "om_card", MagicMock(), "om_anchor")
 
@@ -278,7 +281,7 @@ async def test_stopped_runner_partial_result_cannot_overwrite_interrupt_notice()
         active_run.stop_requested = True
         return "partial output", "sid-partial", False
 
-    with patch.object(dispatcher, "run_agent", side_effect=stopped_with_partial):
+    with patch.object(agent_runner, "run_agent", side_effect=stopped_with_partial):
         result = await dispatcher._run_and_display(
             bot, "ou_user", "ou_user", False, "do work", "om_card", session, "om_anchor"
         )
@@ -305,12 +308,12 @@ async def test_restart_during_final_card_update_suppresses_success_notice():
     bot, _active_run, session = _display_test_context()
 
     async def restart_while_patching(_message_id, _content, **_kw):
-        dispatcher._restart_in_progress = True
-        dispatcher._restart_committed = True
+        shared.restart_in_progress = True
+        shared.restart_committed = True
 
     # 终态写现在走 update_card_final（收尾确认写，抗飞书 patch 乱序）。
     bot.feishu.update_card_final.side_effect = restart_while_patching
-    with patch.object(dispatcher, "run_agent", new=AsyncMock(return_value=("finished", "sid-finished", False))):
+    with patch.object(agent_runner, "run_agent", new=AsyncMock(return_value=("finished", "sid-finished", False))):
         result = await dispatcher._run_and_display(
             bot, "ou_user", "ou_user", False, "do work", "om_card", session, "om_anchor"
         )
@@ -325,12 +328,12 @@ async def test_restart_during_error_card_update_suppresses_error_notice():
     bot, _active_run, session = _display_test_context()
 
     async def restart_while_patching(_message_id, _content, **_kw):
-        dispatcher._restart_in_progress = True
-        dispatcher._restart_committed = True
+        shared.restart_in_progress = True
+        shared.restart_committed = True
 
     # 报错终态卡也走 update_card_final。
     bot.feishu.update_card_final.side_effect = restart_while_patching
-    with patch.object(dispatcher, "run_agent", new=AsyncMock(side_effect=ValueError("runner failed"))):
+    with patch.object(agent_runner, "run_agent", new=AsyncMock(side_effect=ValueError("runner failed"))):
         result = await dispatcher._run_and_display(
             bot, "ou_user", "ou_user", False, "do work", "om_card", session, "om_anchor"
         )
@@ -345,12 +348,12 @@ async def test_restart_during_failed_card_update_suppresses_result_fallback():
     bot, _active_run, session = _display_test_context()
 
     async def fail_as_restart_starts(_message_id, _content, **_kw):
-        dispatcher._restart_in_progress = True
-        dispatcher._restart_committed = True
+        shared.restart_in_progress = True
+        shared.restart_committed = True
         raise RuntimeError("card request interrupted")
 
     bot.feishu.update_card_final.side_effect = fail_as_restart_starts
-    with patch.object(dispatcher, "run_agent", new=AsyncMock(return_value=("finished", "sid-finished", False))):
+    with patch.object(agent_runner, "run_agent", new=AsyncMock(return_value=("finished", "sid-finished", False))):
         result = await dispatcher._run_and_display(
             bot, "ou_user", "ou_user", False, "do work", "om_card", session, "om_anchor"
         )
@@ -378,7 +381,7 @@ async def test_cancelled_restart_probe_does_not_swallow_existing_run_result():
         return "bare"
 
     with (
-        patch.object(dispatcher, "run_agent", side_effect=runner_finishes_during_probe),
+        patch.object(agent_runner, "run_agent", side_effect=runner_finishes_during_probe),
         patch.object(supervisor, "restart_strategy", side_effect=slow_bare_probe),
         patch.object(supervisor, "trigger_restart") as trigger,
     ):
@@ -389,8 +392,8 @@ async def test_cancelled_restart_probe_does_not_swallow_existing_run_result():
 
         restart_task = asyncio.create_task(dispatcher._handle_restart_request(bot, "ou_user", False, "om_restart"))
         assert await asyncio.to_thread(probe_started.wait, 1.0)
-        assert dispatcher._restart_in_progress is True
-        assert dispatcher._restart_committed is False
+        assert shared.restart_in_progress is True
+        assert shared.restart_committed is False
 
         finish_agent.set()
         result = await display_task
@@ -399,8 +402,8 @@ async def test_cancelled_restart_probe_does_not_swallow_existing_run_result():
 
     assert result == "finished during probe"
     assert restarted is False
-    assert dispatcher._restart_in_progress is False
-    assert dispatcher._restart_committed is False
+    assert shared.restart_in_progress is False
+    assert shared.restart_committed is False
     bot.feishu.update_card_final.assert_awaited_once()
     assert bot.feishu.update_card_final.await_args.args == ("om_card", "finished during probe")
     assert any(call.args[1] == "✅" for call in bot.feishu.send_text_to_user.await_args_list)

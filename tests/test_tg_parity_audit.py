@@ -21,6 +21,7 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+import agent_runner
 import dispatcher
 import lark_prompts
 import run_control
@@ -29,6 +30,7 @@ import telegram_client as tgc
 import telegram_gateway as gw
 from bot_config import Profile
 from bot_instance import BotInstance
+from relay import stopping
 from run_control import RunGate
 
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -174,7 +176,7 @@ async def test_stop_in_group_keeps_progress_and_appends_marker(bot):
     """群里 /stop：卡片保留停止前流式出来的进度，并追加「任务已被停止」。"""
     gate = asyncio.Event()
     calls = []
-    with mock.patch.object(dispatcher, "run_agent", _agent(calls, gate=gate, chunk_text="已经查到 SGB 开户失败原因")):
+    with mock.patch.object(agent_runner, "run_agent", _agent(calls, gate=gate, chunk_text="已经查到 SGB 开户失败原因")):
         task = asyncio.create_task(_deliver(bot, _msg("@spx_bot 查一下")))
         await _until(lambda: calls)
         await _deliver(bot, _cmd("/stop"))
@@ -191,7 +193,7 @@ async def test_stop_in_group_keeps_progress_and_appends_marker(bot):
 async def test_stop_in_private_chat(bot):
     gate = asyncio.Event()
     calls = []
-    with mock.patch.object(dispatcher, "run_agent", _agent(calls, gate=gate, chunk_text="私聊进度 ABC")):
+    with mock.patch.object(agent_runner, "run_agent", _agent(calls, gate=gate, chunk_text="私聊进度 ABC")):
         task = asyncio.create_task(_deliver(bot, _msg("干活", chat=PRIVATE)))
         await _until(lambda: calls)
         await _deliver(bot, _cmd("/stop", chat=PRIVATE))
@@ -207,13 +209,13 @@ async def test_no_dead_zone_between_queue_and_stop(bot):
     """「队列说在跑、/stop 说没在跑」的死区：收尾阶段 /stop 仍要认得这个 run。"""
     gate = asyncio.Event()
     calls = []
-    with mock.patch.object(dispatcher, "run_agent", _agent(calls, gate=gate)):
+    with mock.patch.object(agent_runner, "run_agent", _agent(calls, gate=gate)):
         task = asyncio.create_task(_deliver(bot, _msg("@spx_bot 长任务")))
         await _until(lambda: calls)
         # 队列视角：锁被占住 → 第二条消息会收到排队回执
         assert bot._ensure_chat_lock("-100123:c-100123").locked()
         # /stop 视角：必须认得这个 run
-        reply = await dispatcher._handle_stop_command(bot, "777", "-100123:c-100123")
+        reply = await stopping.handle_stop_command(bot, "777", "-100123:c-100123")
         assert reply == "已发送停止请求", f"死区：队列说在跑，/stop 说 {reply!r}"
         gate.set()
         await task
@@ -241,7 +243,7 @@ async def test_stop_card_is_not_overwritten_by_late_stream_frames(bot):
         await cb("停止之后才到的迟到内容")
         return "done", "sess-1", False
 
-    with mock.patch.object(dispatcher, "run_agent", run_agent):
+    with mock.patch.object(agent_runner, "run_agent", run_agent):
         task = asyncio.create_task(_deliver(bot, _msg("@spx_bot go")))
         # 等任务真的跑起来再停：固定睡 50ms 的话，机器忙时 /stop 会先到，没东西可停
         # （12-24 全量并行跑、load 16 时挂过一次）
@@ -280,7 +282,7 @@ async def test_second_message_same_chat_is_queued_and_serialized(bot):
             await gate.wait()
         return "ok", "sess-1", False
 
-    with mock.patch.object(dispatcher, "run_agent", run_agent):
+    with mock.patch.object(agent_runner, "run_agent", run_agent):
         t1 = asyncio.create_task(_deliver(bot, _msg("@spx_bot 第一件")))
         await _until(lambda: order)
         t2 = asyncio.create_task(_deliver(bot, _msg("@spx_bot 第二件")))
@@ -309,7 +311,7 @@ async def test_different_chats_do_not_block_each_other(bot):
         done.append(body)
         return "ok", "sess-1", False
 
-    with mock.patch.object(dispatcher, "run_agent", run_agent):
+    with mock.patch.object(agent_runner, "run_agent", run_agent):
         slow = asyncio.create_task(_deliver(bot, _msg("@spx_bot 慢活", chat=-100123)))
         await _until(lambda: started)
         await _deliver(bot, _msg("@spx_bot 快活", chat=-100999))
@@ -332,7 +334,7 @@ async def test_private_and_group_are_separate_queues(bot):
         done.append(body)
         return "ok", "s", False
 
-    with mock.patch.object(dispatcher, "run_agent", run_agent):
+    with mock.patch.object(agent_runner, "run_agent", run_agent):
         slow = asyncio.create_task(_deliver(bot, _msg("@spx_bot 群里的慢活")))
         await _until(lambda: started)
         await _deliver(bot, _msg("私聊的活", chat=PRIVATE))
@@ -347,7 +349,7 @@ async def test_private_and_group_are_separate_queues(bot):
 
 
 async def test_gate_full_shows_queued_card_then_runs(bot, monkeypatch):
-    monkeypatch.setattr(dispatcher, "RUN_GATE", RunGate(1))
+    monkeypatch.setattr(run_control, "RUN_GATE", RunGate(1))
     gate = asyncio.Event()
     started: list[str] = []
 
@@ -357,7 +359,7 @@ async def test_gate_full_shows_queued_card_then_runs(bot, monkeypatch):
             await gate.wait()
         return "干完了", "sid", False
 
-    with mock.patch.object(dispatcher, "run_agent", run_agent):
+    with mock.patch.object(agent_runner, "run_agent", run_agent):
         t1 = asyncio.create_task(_deliver(bot, _msg("@spx_bot 甲", chat=-100123)))
         await _until(lambda: started)
         t2 = asyncio.create_task(_deliver(bot, _msg("@spx_bot 乙", chat=-100999)))
@@ -371,11 +373,11 @@ async def test_gate_full_shows_queued_card_then_runs(bot, monkeypatch):
         gate.set()
         await asyncio.gather(t1, t2)
     assert started == ["甲", "乙"], "排队的任务必须在额度腾出来后照跑"
-    assert dispatcher.RUN_GATE.running == 0
+    assert run_control.RUN_GATE.running == 0
 
 
 async def test_gate_timeout_abandons_with_explanation(bot, monkeypatch):
-    monkeypatch.setattr(dispatcher, "RUN_GATE", RunGate(1, max_wait=0.05))
+    monkeypatch.setattr(run_control, "RUN_GATE", RunGate(1, max_wait=0.05))
     gate = asyncio.Event()
     started: list[str] = []
 
@@ -385,7 +387,7 @@ async def test_gate_timeout_abandons_with_explanation(bot, monkeypatch):
             await gate.wait()
         return "干完了", "sid", False
 
-    with mock.patch.object(dispatcher, "run_agent", run_agent):
+    with mock.patch.object(agent_runner, "run_agent", run_agent):
         t1 = asyncio.create_task(_deliver(bot, _msg("@spx_bot 甲", chat=-100123)))
         await _until(lambda: started)
         await _deliver(bot, _msg("@spx_bot 乙", chat=-100999))
@@ -394,11 +396,11 @@ async def test_gate_timeout_abandons_with_explanation(bot, monkeypatch):
         assert any("没拿到并发额度" in t for t in texts), f"超时放弃没写卡片：{texts}"
         gate.set()
         await t1
-    assert not dispatcher.RUN_GATE.full(), "超时放弃漏了额度"
+    assert not run_control.RUN_GATE.full(), "超时放弃漏了额度"
 
 
 async def test_stop_while_queued_cancels_before_start(bot, monkeypatch):
-    monkeypatch.setattr(dispatcher, "RUN_GATE", RunGate(1))
+    monkeypatch.setattr(run_control, "RUN_GATE", RunGate(1))
     gate = asyncio.Event()
     started: list[str] = []
 
@@ -408,11 +410,11 @@ async def test_stop_while_queued_cancels_before_start(bot, monkeypatch):
             await gate.wait()
         return "干完了", "sid", False
 
-    with mock.patch.object(dispatcher, "run_agent", run_agent):
+    with mock.patch.object(agent_runner, "run_agent", run_agent):
         t1 = asyncio.create_task(_deliver(bot, _msg("@spx_bot 甲", chat=-100123)))
         await _until(lambda: started)
         t2 = asyncio.create_task(_deliver(bot, _msg("@spx_bot 乙", chat=-100999)))
-        await _until(lambda: dispatcher.RUN_GATE.waiting)  # /stop 抢在排队之前到的话，t2 会一直等下去
+        await _until(lambda: run_control.RUN_GATE.waiting)  # /stop 抢在排队之前到的话，t2 会一直等下去
 
         # 排队态也要能被 /stop（走真实的 Telegram 入站路径）
         await _deliver(bot, _cmd("/stop", chat=-100999))
@@ -425,7 +427,7 @@ async def test_stop_while_queued_cancels_before_start(bot, monkeypatch):
         assert any(("已取消" in t) or ("已停止" in t) for t in texts), f"取消后没收尾卡片：{texts}"
         gate.set()
         await t1
-    assert dispatcher.RUN_GATE.running == 0 and not dispatcher.RUN_GATE.full()
+    assert run_control.RUN_GATE.running == 0 and not run_control.RUN_GATE.full()
 
 
 # ══════════════════════════════════════════════════════════════
@@ -444,7 +446,7 @@ async def test_agent_exception_is_written_into_that_message(bot):
         await kwargs["on_text_chunk"]("已经跑到一半")
         raise RuntimeError("上游炸了")
 
-    with mock.patch.object(dispatcher, "run_agent", run_agent):
+    with mock.patch.object(agent_runner, "run_agent", run_agent):
         await _deliver(bot, _msg("@spx_bot 干活"))
 
     body = _last_body(bot)
@@ -463,7 +465,7 @@ async def test_error_card_is_not_overwritten_by_heartbeat(bot):
         await asyncio.sleep(1.2)  # 让心跳至少推一帧
         raise RuntimeError("炸")
 
-    with mock.patch.object(dispatcher, "run_agent", run_agent):
+    with mock.patch.object(agent_runner, "run_agent", run_agent):
         await _deliver(bot, _msg("@spx_bot 干活"))
 
     edits = bot.feishu._post_sync.texts("editMessageText")
@@ -479,7 +481,7 @@ async def test_card_patch_failure_falls_back_to_text(bot):
         bot.feishu._post_sync.fail["editMessageText"] = _api_error()
         return "最终答案 42", "sess-1", False
 
-    with mock.patch.object(dispatcher, "run_agent", run_agent):
+    with mock.patch.object(agent_runner, "run_agent", run_agent):
         await _deliver(bot, _msg("@spx_bot 干活"))
 
     sends = [p["text"] for p in bot.feishu._post_sync.of("sendMessage")]
@@ -497,7 +499,7 @@ async def test_text_fallback_failure_lands_in_outbox(bot, tmp_path, monkeypatch)
         bot.feishu._post_sync.fail["sendMessage"] = _api_error("sendMessage")
         return "这段结果必须被保住", "sess-1", False
 
-    with mock.patch.object(dispatcher, "run_agent", run_agent):
+    with mock.patch.object(agent_runner, "run_agent", run_agent):
         await _deliver(bot, _msg("@spx_bot 干活"))
 
     path = _outbox.outbox_path("tg")
@@ -509,7 +511,7 @@ async def test_placeholder_card_failure_is_reported(bot):
     """连占位卡都发不出去时也要给用户一句话（不能静默）。"""
     bot.feishu._post_sync.fail["sendMessage"] = _api_error("sendMessage")
     calls = []
-    with mock.patch.object(dispatcher, "run_agent", _agent(calls)):
+    with mock.patch.object(agent_runner, "run_agent", _agent(calls)):
         await _deliver(bot, _msg("@spx_bot 干活"))
     assert calls == [], "占位卡都失败了还去跑 agent"
     # 报错本身也发不出去（同一个通道），至少不能把整个 handler 掀翻
@@ -549,7 +551,7 @@ def _document(name="report.pdf", caption="", **kw) -> dict:
 async def test_image_download_failure_is_reported_not_silent(bot):
     bot.feishu._post_sync.fail["getFile"] = _api_error("getFile", "Bad Request: file not found")
     calls = []
-    with mock.patch.object(dispatcher, "run_agent", _agent(calls)):
+    with mock.patch.object(agent_runner, "run_agent", _agent(calls)):
         await _deliver(bot, _photo())
     assert calls == []
     sends = [p["text"] for p in bot.feishu._post_sync.of("sendMessage")]
@@ -559,7 +561,7 @@ async def test_image_download_failure_is_reported_not_silent(bot):
 async def test_file_download_failure_is_reported_not_silent(bot):
     bot.feishu._post_sync.fail["getFile"] = _api_error("getFile", "Bad Request: file is too big")
     calls = []
-    with mock.patch.object(dispatcher, "run_agent", _agent(calls)):
+    with mock.patch.object(agent_runner, "run_agent", _agent(calls)):
         await _deliver(bot, _document())
     assert calls == []
     sends = [p["text"] for p in bot.feishu._post_sync.of("sendMessage")]
@@ -571,7 +573,7 @@ async def test_voice_without_asr_proxy_says_why(bot, monkeypatch):
     monkeypatch.setattr(bot.feishu, "_download_sync", lambda *a, **k: "/tmp/fake-voice.oga")
     assert bot.feishu.asr_client is None
     calls = []
-    with mock.patch.object(dispatcher, "run_agent", _agent(calls)):
+    with mock.patch.object(agent_runner, "run_agent", _agent(calls)):
         await _deliver(bot, _voice())
     assert calls == []
     sends = [p["text"] for p in bot.feishu._post_sync.of("sendMessage")]
@@ -585,7 +587,7 @@ async def test_voice_with_asr_proxy_goes_through(bot, monkeypatch):
     asr.speech_to_text = mock.AsyncMock(return_value="把 SGB 的开户日志拉出来")
     bot.feishu.asr_client = asr
     calls = []
-    with mock.patch.object(dispatcher, "run_agent", _agent(calls)):
+    with mock.patch.object(agent_runner, "run_agent", _agent(calls)):
         await _deliver(bot, _voice())
     assert len(calls) == 1, "有 ASR 代理时语音应该照常触发"
     assert "把 SGB 的开户日志拉出来" in calls[0]["message"]
@@ -595,7 +597,7 @@ async def test_voice_with_asr_proxy_goes_through(bot, monkeypatch):
 async def test_photo_with_caption_carries_both_text_and_image(bot, monkeypatch):
     monkeypatch.setattr(bot.feishu, "_download_sync", lambda *a, **k: "/tmp/fake-img.jpg")
     calls = []
-    with mock.patch.object(dispatcher, "run_agent", _agent(calls)):
+    with mock.patch.object(agent_runner, "run_agent", _agent(calls)):
         await _deliver(bot, _photo(caption="看看这张报错截图"))
     assert len(calls) == 1
     prompt = calls[0]["message"]
@@ -605,7 +607,7 @@ async def test_photo_with_caption_carries_both_text_and_image(bot, monkeypatch):
 async def test_document_caption_reaches_the_prompt(bot, monkeypatch):
     monkeypatch.setattr(bot.feishu, "_download_sync", lambda *a, **k: "/tmp/fake-doc.pdf")
     calls = []
-    with mock.patch.object(dispatcher, "run_agent", _agent(calls)):
+    with mock.patch.object(agent_runner, "run_agent", _agent(calls)):
         await _deliver(bot, _document(caption="重点看第 3 页"))
     assert len(calls) == 1
     prompt = calls[0]["message"]
@@ -715,7 +717,7 @@ def cli_session(tmp_path, monkeypatch):
 
 async def test_resume_command_renders_inline_keyboard(bot, cli_session):
     calls = []
-    with mock.patch.object(dispatcher, "run_agent", _agent(calls)):
+    with mock.patch.object(agent_runner, "run_agent", _agent(calls)):
         await _deliver(bot, _msg("@spx_bot 先跑一轮建个 session"))
     await _deliver(bot, _cmd("/resume"))
     kb = _keyboard_of(bot)
@@ -812,7 +814,7 @@ async def test_callback_run_cmd_reaches_handle_menu_command(bot):
 
 async def test_callback_resume_session_reaches_handler(bot, cli_session):
     calls = []
-    with mock.patch.object(dispatcher, "run_agent", _agent(calls)):
+    with mock.patch.object(agent_runner, "run_agent", _agent(calls)):
         await _deliver(bot, _msg("@spx_bot 建个 session"))
     await _deliver(bot, _cmd("/resume"))
     kb = _keyboard_of(bot)
@@ -929,7 +931,7 @@ async def test_read_thread_returns_transcript_of_the_child_thread(bot):
 
     # 用户在子会话里追一句 + bot 在子会话里回一句
     calls = []
-    with mock.patch.object(dispatcher, "run_agent", _agent(calls, reply="子会话的结论 XYZ")):
+    with mock.patch.object(agent_runner, "run_agent", _agent(calls, reply="子会话的结论 XYZ")):
         await _deliver(bot, _msg("补充一点", reply_to_message={"message_id": anchor_mid, "from": {"id": 42}}))
 
     out = await dispatcher.read_thread(bot, thread_id=thread)
@@ -1024,7 +1026,7 @@ def _section(text: str, head: str) -> str:
 
 async def test_telegram_prompt_is_the_telegram_flavour(bot):
     calls = []
-    with mock.patch.object(dispatcher, "run_agent", _agent(calls)):
+    with mock.patch.object(agent_runner, "run_agent", _agent(calls)):
         await _deliver(bot, _msg("@spx_bot hi"))
     sp = calls[0]["append_system_prompt"]
     assert "你正在通过 Telegram 与用户对话" in sp
@@ -1182,7 +1184,7 @@ async def test_duplicate_update_is_deduped_by_composite_key(bot):
     """Telegram 重投（同一 update 再来一次）不能跑两遍 agent。"""
     calls = []
     m = _msg("@spx_bot 只跑一次")
-    with mock.patch.object(dispatcher, "run_agent", _agent(calls)):
+    with mock.patch.object(agent_runner, "run_agent", _agent(calls)):
         await _deliver(bot, m)
         await _deliver(bot, dict(m))
     assert len(calls) == 1, "同一条消息被处理了两遍"
@@ -1191,7 +1193,7 @@ async def test_duplicate_update_is_deduped_by_composite_key(bot):
 async def test_same_message_id_in_two_chats_is_not_deduped(bot):
     """复合 key 的意义：两个群各有 message_id=4242，不能互相把对方判成重复。"""
     calls = []
-    with mock.patch.object(dispatcher, "run_agent", _agent(calls)):
+    with mock.patch.object(agent_runner, "run_agent", _agent(calls)):
         await _deliver(bot, _msg("@spx_bot 甲群", chat=-100123, mid=4242))
         await _deliver(bot, _msg("@spx_bot 乙群", chat=-100999, mid=4242))
     assert len(calls) == 2, "两个群里同号消息被误判成重复（复合 key 失效）"
@@ -1199,7 +1201,7 @@ async def test_same_message_id_in_two_chats_is_not_deduped(bot):
 
 async def test_long_answer_is_split_without_losing_content(bot):
     long_text = "\n".join(f"第 {i} 行 内容内容内容内容内容内容" for i in range(400))
-    with mock.patch.object(dispatcher, "run_agent", _agent([], reply=long_text)):
+    with mock.patch.object(agent_runner, "run_agent", _agent([], reply=long_text)):
         await _deliver(bot, _msg("@spx_bot 出个长报告"))
     tr = bot.feishu._post_sync
     blob = "".join(tr.texts("editMessageText")) + "".join(p.get("text", "") for p in tr.of("sendMessage"))
@@ -1212,7 +1214,7 @@ async def test_stop_card_lands_even_under_real_throttle(bot, monkeypatch):
     monkeypatch.setattr(tgc, "_EDIT_MIN_INTERVAL", 1.5)
     gate = asyncio.Event()
     calls = []
-    with mock.patch.object(dispatcher, "run_agent", _agent(calls, gate=gate, chunk_text="节流下的进度 QQQ")):
+    with mock.patch.object(agent_runner, "run_agent", _agent(calls, gate=gate, chunk_text="节流下的进度 QQQ")):
         task = asyncio.create_task(_deliver(bot, _msg("@spx_bot 干活")))
         await _until(lambda: calls)
         await _deliver(bot, _cmd("/stop"))
@@ -1231,7 +1233,7 @@ async def test_history_image_attachment_is_downloaded_into_context(bot, monkeypa
     photo["chat"] = {"id": -100123, "type": "supergroup"}
     assert gw.build_event(bot, photo) is not None
     calls = []
-    with mock.patch.object(dispatcher, "run_agent", _agent(calls)):
+    with mock.patch.object(agent_runner, "run_agent", _agent(calls)):
         await _deliver(bot, _msg("@spx_bot 看下上面那张图"))
     assert len(calls) == 1
     assert "/tmp/history-img.jpg" in calls[0]["message"], f"历史图片没被带进上下文：{calls[0]['message']!r}"
@@ -1239,7 +1241,7 @@ async def test_history_image_attachment_is_downloaded_into_context(bot, monkeypa
 
 async def test_group_message_without_mention_still_feeds_context(bot):
     calls = []
-    with mock.patch.object(dispatcher, "run_agent", _agent(calls)):
+    with mock.patch.object(agent_runner, "run_agent", _agent(calls)):
         await _deliver(bot, _msg("SGB 开户又失败了", uid=888))
         await _deliver(bot, _msg("@spx_bot 怎么回事"))
     assert len(calls) == 1
@@ -1251,7 +1253,7 @@ async def test_dispatch_batch_completion_wakes_the_parent_on_telegram(bot):
     身份，必须落到 wake_thread_internal 兜底上，不能就此断链。"""
     with mock.patch.object(dispatcher, "_resolve_bot_open_id", new_callable=mock.AsyncMock, return_value=""):
         calls = []
-        with mock.patch.object(dispatcher, "run_agent", _agent(calls)):
+        with mock.patch.object(agent_runner, "run_agent", _agent(calls)):
             await dispatcher._dispatch_wake_parent(
                 {
                     "bot": bot,

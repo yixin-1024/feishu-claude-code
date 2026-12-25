@@ -1350,13 +1350,13 @@ def test_run_agy_suppresses_leaked_system_notification_streaming(monkeypatch):
 
 
 def test_dispatcher_split_process_and_result_cleans_leaked_output():
-    from dispatcher import _split_process_and_result
+    from relay.run_text import split_process_and_result
 
     leaked = "收到来自系统的新消息：\nCommand execution finished:\nExit code: 0\nOutput:\n552 passed\n\n已完成优化。"
     clean = "已完成优化。"
 
     # 当 accumulated 含有泄漏内容时，应被自动净化且不产生虚假的「过程」区
-    proc, res = _split_process_and_result(leaked, clean)
+    proc, res = split_process_and_result(leaked, clean)
     assert proc == ""
     assert res == clean
 
