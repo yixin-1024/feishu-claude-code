@@ -7,6 +7,8 @@
 
 from __future__ import annotations
 
+import os
+
 import pytest
 
 from bot_config import Profile
@@ -16,6 +18,9 @@ from external_watcher.lark_user_api import LarkCliError
 from external_watcher.state import WatcherState
 from tests.fake_lark_user_api import FakeLarkUserApi
 from tests.test_external_watcher import OTHER, OWNER, mention, msg
+
+_PERSONA = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "prompts", "external_user.md")
+pytestmark = pytest.mark.skipif(not os.path.exists(_PERSONA), reason="外部人设提示词只在本机，不进仓库")
 
 GROUP = GroupConfig(chat_id="oc_g", name="外部群", runner="agy", cwd="/tmp")
 

@@ -682,7 +682,26 @@ async def test_model_command_renders_inline_keyboard(bot):
     assert any(v["cmd"].startswith("/model ") for v in vals)
 
 
-async def test_resume_command_renders_inline_keyboard(bot):
+@pytest.fixture
+def cli_session(tmp_path, monkeypatch):
+    """/resume 列的是本机 Claude 会话：造一个，别去扫（也别依赖）真的 ~/.claude。"""
+    d = tmp_path / "projects" / "-tmp-demo"
+    d.mkdir(parents=True)
+    (d / "0a1b2c3d-0000-4000-8000-000000000001.jsonl").write_text(
+        json.dumps(
+            {
+                "type": "user",
+                "timestamp": "2026-12-25T00:00:00Z",
+                "cwd": "/tmp/demo",
+                "message": {"role": "user", "content": "历史会话的第一句"},
+            }
+        )
+        + "\n"
+    )
+    monkeypatch.setattr("session_store.CLAUDE_PROJECTS_DIR", str(tmp_path / "projects"))
+
+
+async def test_resume_command_renders_inline_keyboard(bot, cli_session):
     calls = []
     with mock.patch.object(dispatcher, "run_agent", _agent(calls)):
         await _deliver(bot, _msg("@spx_bot 先跑一轮建个 session"))
@@ -779,7 +798,7 @@ async def test_callback_run_cmd_reaches_handle_menu_command(bot):
     assert any("当前模式" in t for t in edits[before:]), f"run_cmd 按钮没原地重渲染：{edits}"
 
 
-async def test_callback_resume_session_reaches_handler(bot):
+async def test_callback_resume_session_reaches_handler(bot, cli_session):
     calls = []
     with mock.patch.object(dispatcher, "run_agent", _agent(calls)):
         await _deliver(bot, _msg("@spx_bot 建个 session"))

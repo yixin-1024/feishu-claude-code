@@ -24,6 +24,4 @@ jobs:
           cache-dependency-path: pyproject.toml
       - run: pip install -r requirements.txt "pytest>=8" "pytest-asyncio>=0.23" "pytest-xdist>=3.5" "ruff==0.17.8"
       - run: ruff check . && ruff format --check .
-      # 这份提示词只在本机有，不进仓库；测试只要它存在
-      - run: mkdir -p prompts && [ -e prompts/external_user.md ] || echo "test" > prompts/external_user.md
       - run: python -m pytest -q -n 4
