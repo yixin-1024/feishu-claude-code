@@ -1,4 +1,4 @@
-"""Claude / Codex / OpenCode / MiMo / Grok / Maka / agy / Qoder / Kiro / pi / Dots 后端分发入口。"""
+"""Claude / Codex / OpenCode / MiMo / Grok / Maka / agy / Qoder / Kiro / pi 后端分发入口。"""
 
 from __future__ import annotations
 
@@ -11,7 +11,6 @@ from bot_config import Profile, _profile_env_prefix, claude_context_dir, load_cl
 from claude_context import build_claude_context_brief
 from claude_runner import run_claude
 from codex_runner import codex_loaded_claude_mds, codex_transport, run_codex
-from dots_runner import run_dots
 from grok_runner import run_grok
 from kiro_runner import run_kiro
 from maka_runner import run_maka
@@ -134,20 +133,6 @@ async def run_agent(
         wake_context = {**(wake_context or {}), **isolation_env(iso_root)}
         brief = isolation_brief(iso_root, backend)
         append_system_prompt = f"{append_system_prompt}\n\n{brief}" if append_system_prompt else brief
-    if backend == "dots":
-        # Dots 是网页里的 OpenAI Dot，不是本地 CLI：模型/工具/系统提示词都是它自己的，
-        # 只递用户说的话；wake_context 用来把晚到的回复绑回本话题（见 dots_runner 跟随器）。
-        return await run_dots(
-            message=message,
-            session_id=session_id,
-            on_text_chunk=on_text_chunk,
-            on_tool_use=on_tool_use,
-            on_process_start=on_process_start,
-            should_stop=should_stop,
-            profile_name=profile.name,
-            wake_context=wake_context,
-        )
-
     if backend == "opencode":
         return await run_opencode(
             message=message,

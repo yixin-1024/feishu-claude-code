@@ -135,9 +135,6 @@ MODEL_ALIASES = {
     "pi-hydrogen": "google/gemini-4-hydrogen",
     "pi-carbon": "google/gemini-4-carbon",
     "pi-argon": "google/gemini-4-argon",
-    # OpenAI Dots（网页里的 Dot）：模型由 Dot 自己决定，只有一个占位名
-    "dots": "dots",
-    "dot": "dots",
 }
 
 

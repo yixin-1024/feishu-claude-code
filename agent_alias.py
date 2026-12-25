@@ -31,8 +31,6 @@ AGENT_RUNNER_ALIASES: dict[str, str] = {
     "kiro-cli": "kiro",
     "pi": "pi",
     "pi-agent": "pi",
-    "dots": "dots",
-    "dot": "dots",
 }
 
 # runner → 给模型看的说明。顺序即工具说明里的呈现顺序。
@@ -51,7 +49,6 @@ RUNNER_HINTS: list[tuple[str, str, str]] = [
     ),
     ("mimo", '"mimo"', "MiMo Code"),
     ("maka", '"maka"', "Apache Maka"),
-    ("dots", '"dots"/"dot"', "OpenAI Dots（网页里的 Dot，只收发消息，不执行本机命令）"),
 ]
 
 

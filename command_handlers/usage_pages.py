@@ -46,24 +46,6 @@ class _UsageView:
         return {"text": text, "buttons": buttons} if buttons else text
 
 
-async def _usage_dots(view: _UsageView) -> str:
-    # Dot 的额度算在 ChatGPT 账号上，这里查不到；顺手做一次连通性体检更有用
-    import dots_runner
-
-    profile_name = view.ctx.profile_name
-    lines = ["🫧 **OpenAI Dots 连接状态**", ""]
-    try:
-        st = await dots_runner.run_driver_oneshot(profile_name, "status")
-        lines.append(f"Dot：`{st.get('name') or '?'}`（房间 `{(st.get('room') or '?')[:12]}…`）")
-        lines.append("状态：" + (f"忙（{st.get('label')}）" if st.get("busy") else "空闲"))
-    except Exception as e:
-        lines.append(f"❌ 连不上 Dots 页面：{e}")
-    relay = "运行中" if dots_runner.relay_running(profile_name) else "没在跑"
-    lines.append(f"回复转发器：{relay}（豆包说的每一条都转到私聊）")
-    lines.append("额度：算在 ChatGPT 账号上，cc-lark 这边查不到。")
-    return "\n".join(lines)
-
-
 async def _usage_codex(view: _UsageView) -> Reply:
     chat_id = view.ctx.chat_id
     model = view.model()
@@ -286,7 +268,6 @@ async def _usage_agy(view: _UsageView) -> Reply:
 
 
 _USAGE_PAGES = {
-    "dots": _usage_dots,
     "codex": _usage_codex,
     "qoder": _usage_qoder,
     "kiro": _usage_kiro,

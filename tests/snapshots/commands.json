@@ -59,9 +59,6 @@
    "text": "👤 codex 账号全景"
   }
  },
- "accounts@dots": {
-  "reply": "📋 **Claude Max 账户全景**\n\n● **work** · 5h `40%` (重置 <倒计时>) · 7d `55%` · score `0.52` ✅\n  **home** · 5h `?` (重置 ?) · 7d `10%` · score `0.89` ✅\n  **dead** — ⚠️ token 失效\n  **full** · 5h `20%` (重置 <倒计时>) · 7d `100%` · score `0.00` ❌\n   └ 7d 100% ≥ 98% hard limit\n\n● 当前 active · score 越高越优先 · 自动切换由 cc-lark 后台决定"
- },
  "accounts@grok": {
   "reply": "📋 **Claude Max 账户全景**\n\n● **work** · 5h `40%` (重置 <倒计时>) · 7d `55%` · score `0.52` ✅\n  **home** · 5h `?` (重置 ?) · 7d `10%` · score `0.89` ✅\n  **dead** — ⚠️ token 失效\n  **full** · 5h `20%` (重置 <倒计时>) · 7d `100%` · score `0.00` ❌\n   └ 7d 100% ≥ 98% hard limit\n\n● 当前 active · score 越高越优先 · 自动切换由 cc-lark 后台决定"
  },
@@ -2922,23 +2919,6 @@
    "text": "📊 **Codex 账号**\n\n● `c1` 剩 **60%** · 01/01 08:00 重置 (<倒计时>)\n`c2` ⚠️ 查不到：401"
   }
  },
- "all@dots": {
-  "reply": {
-   "after": "🖥 server compact=True",
-   "buttons": [
-    {
-     "text": "🔄 刷新",
-     "value": {
-      "action": "run_cmd",
-      "cid": "oc_group:omt_topic",
-      "cmd": "/all"
-     }
-    }
-   ],
-   "corner": "<时刻> 刷新",
-   "text": "🫧 **OpenAI Dots 连接状态**\n\nDot：`豆包`（房间 `room-0123456…`）\n状态：忙（想）\n回复转发器：运行中（豆包说的每一条都转到私聊）\n额度：算在 ChatGPT 账号上，cc-lark 这边查不到。"
-  }
- },
  "all@grok": {
   "reply": {
    "after": "🖥 server compact=True",
@@ -3876,9 +3856,6 @@
    "text": "当前 runner：**codex**\n当前模型：**gpt-6.3-astra**\n当前推理强度：**CLI 默认**（跟随默认）\nprofile 默认：**CLI 默认**\n可用档位受当前模型能力限制。"
   }
  },
- "effort@dots": {
-  "reply": "❌ 当前 runner `dots` 暂不支持 `/effort`；请先切换到 `claude`、`codex`、`grok`、`maka`、`agy`、`qoder`、`kiro` 或 `pi`。"
- },
  "effort@grok": {
   "reply": {
    "buttons": [
@@ -4257,9 +4234,6 @@
  },
  "help": {
   "reply": "📖 **可用命令**\n\n**Bot 管理：**\n`/help` — 显示此帮助\n`/stop` — 停止当前正在运行的任务（请单独发送；同条消息后的文字不会执行）\n`/new` 或 `/clear` — 开始新 session\n`/defaults` — 新开 session，并把当前 chat 参数重置为配置默认值\n`/resume` — 查看历史 sessions / `/resume [序号]` 恢复\n`/runner [codex|claude|opencode|mimo|grok|maka|agy|qoder|kiro|pi]` — 切换当前 chat 使用 Codex / Claude Code / opencode / MiMo Code / Grok CLI / Apache Maka / Antigravity / Qoder CLI / Kiro CLI / pi\n`/model [名称]` — 切换当前 bot 后端支持的模型（也可填完整 ID；会重开 session；后端专属名不用带前缀，如 agy 上 `/model carbon`）\n`/fable` `/opus` `/sonnet` `/haiku` `[指令]` — 快捷切模型并**直接执行后面的指令**，沿用当前 session 不丢上下文（例：`/opus 帮我查一下数据库`；仅 claude runner 可用）\n`/flash` `/neon` `/hydrogen` `/carbon` `/argon` `[指令]` — 同上，快捷切到 Gemini 3.8 Flash / Gemini 4 Neon / Hydrogen / Carbon / Argon（仅 agy runner 可用；例：`/carbon 帮我查一下数据库`）\n`/effort [级别]` — 设置当前对话推理强度（default / low / medium / high / xhigh / max / ultra）\n`/low` `/medium` `/high` `/xhigh` `/max` `[指令]` — 快捷切推理强度并**直接执行后面的指令**，沿用当前 session（例：`/max 帮我查一下数据库`；单发只切档）\n`/mode [模式]` — 切换权限模式（default / plan / acceptEdits / bypassPermissions）\n`/status` — 显示当前 session 信息\n`/cd [路径]` — 切换工具执行的工作目录\n`/ls [路径]` — 查看当前工作目录下的文件/目录\n`/exec <命令>` — 在当前 cwd 执行 shell 命令（30s 超时）\n`/workspace` 或 `/ws` — 保存/切换群组工作空间\n\n**查看能力：**\n`/skills` — 列出已安装的 Claude Skills\n`/mcp` — 列出已配置的 MCP Servers\n`/usage` — 查看当前 runner 的上下文/用量信息\n`/accounts` — 账户全景（Claude runner：Max 用量 + 智能切换状态；agy runner：Antigravity 账号；codex runner：ChatGPT 账号的套餐 / 7 天用量 / 重置时间）\n`/switch <账户>` — 切换本机全局账户，只限管理员（Claude Code；agy runner 下切 Antigravity 账号，`/switch save [名字]` 存当前号；codex runner 下切 ChatGPT 账号，本机所有 codex bot 共用，`/switch add` 手机设备码登录加新号、`/switch remove <名字>` 删快照）\n`/server` 或 `/sys` — 本机 CPU / 负载 / 内存 / 磁盘 / 进程一屏看\n`/cron` — 本群的定时任务，卡片上直接暂停 / 恢复 / 删除\n`/all` — 用量 + 服务器状态一张卡（刷新按钮两块一起刷）；管理员还能在卡上一键换默认模型（Fable / Opus / Sonnet / Haiku）和默认推理强度（Low ~ Max）：**私聊里改全局**（所有 Claude bot），**群里改只对本群生效**（有「跟随全局」按钮）；也可发 `/all model fable`、`/all effort high`、`/all model global`\n\n**审计：**\n`/verify [关注点]` — 在话题群里开新 session，审上方整段对话（既审 bot 的回答也审代码改动）\n\n**服务管理：**\n`/restart` — 热重启：换上新代码，正在跑的 Claude / Codex / agy 任务不中断（群聊需 @ 当前 bot）；新代码起不来就不重启。`/restart cold` 冷重启（打断任务、起来后自动续跑），`/restart force` 冷重启且跳过预检\n`/group add <chat_id> [cwd]` — 把群加白名单并设默认 cwd（实时生效 + 持久化到 .env）\n`/acl` — 操作者名单：`/acl add @某人`、`/acl remove @某人`、`/acl clear`、`/acl dm on|off`（只有管理员能用）\n\n\n**对话控制（Claude）：**\n`/btw <问题>` — 任务在跑时顺便问一句：马上单独回答，**不打断任务、不写进主对话**（没任务在跑就当普通消息）\n`/rewind [轮数]` — 对话退回 1 轮（或 N 轮），下一条消息从那之前接着聊；只退对话，改过的文件不会撤销\n`/fork [标题]` — 在本群新开一个话题，带着到现在为止的对话分叉出去，原话题不受影响（仅话题群）\n`/goal <条件>` — 没达到条件就不让它停（如「测试全过」）；`/goal clear` 取消\n`/context` — 看上下文都被什么占了 · `/recap` — 一句话总结本会话 · `/skill-doctor` — 找出白占上下文的技能 · `/compact` — 压缩上下文\n任务在跑时撤回刚插的话：还没被处理的会一并取消\n\n**Runner Skills / Slash 透传：**\n`/commit` — 提交代码\n其他 `/xxx` — 自动转发给当前 runner 处理\n\n**MCP 工具：** 已配置的 MCP servers 自动可用，直接对话即可调用。\n\n**发送任意普通消息即可与当前 runner 对话。**"
- },
- "low-on-dots": {
-  "reply": "❌ 当前 runner `dots` 暂不支持 `/effort`；请先切换到 `claude`、`codex`、`grok`、`maka`、`agy`、`qoder`、`kiro` 或 `pi`。\n这条消息**没有执行**；去掉 `/low` 前缀重发即可。"
  },
  "ls": {
   "reply": "📁 **目录内容**\n请求路径：`.`\n绝对路径：`<TMP>/work`\n\n`sub/`\n`a.txt`\n`B.txt`"
@@ -4883,9 +4857,6 @@
    },
    "text": "当前 runner：**codex**\n当前模型：**gpt-6.3-astra** （跟随默认）\nprofile 默认：**gpt-6.3-astra**"
   }
- },
- "model@dots": {
-  "reply": "当前 runner：**dots**（网页版 OpenAI Dots）\n模型由 Dot 自己决定，这里没有可切换的模型。"
  },
  "model@grok": {
   "reply": {
@@ -5745,10 +5716,7 @@
   "reply": "✅ 已切换 runner 为 `claude`，模型 `opus[1m]`。已开始新 session。"
  },
  "runner-alias-dot": {
-  "changed": {
-   "session.session_id": null
-  },
-  "reply": "✅ 已切换 runner 为 `dots`，模型 `dots`。已开始新 session。"
+  "reply": "❌ 未知 runner：`dot`\n可选：`codex`、`claude`（Claude Code）、`opencode`、`mimo`（MiMo Code）、`grok`（Grok CLI）、`maka`（Apache Maka）、`agy`（Antigravity CLI）、`qoder`（Qoder CLI）、`kiro`（Kiro CLI）、`pi`（earendil-works/pi）"
  },
  "runner-alias-kirocli": {
   "changed": {
@@ -5788,6 +5756,9 @@
   },
   "reply": "✅ 已切换 runner 为 `grok`，模型 `wow-gpt`。已开始新 session。"
  },
+ "runner-removed": {
+  "reply": "❌ 未知 runner：`dots`\n可选：`codex`、`claude`（Claude Code）、`opencode`、`mimo`（MiMo Code）、`grok`（Grok CLI）、`maka`（Apache Maka）、`agy`（Antigravity CLI）、`qoder`（Qoder CLI）、`kiro`（Kiro CLI）、`pi`（earendil-works/pi）"
+ },
  "runner-to-agy": {
   "changed": {
    "session.session_id": null
@@ -5806,12 +5777,6 @@
    "session.session_id": null
   },
   "reply": "✅ 已切换 runner 为 `codex`，模型 `gpt-6.3-astra`。已开始新 session。"
- },
- "runner-to-dots": {
-  "changed": {
-   "session.session_id": null
-  },
-  "reply": "✅ 已切换 runner 为 `dots`，模型 `dots`。已开始新 session。"
  },
  "runner-to-grok": {
   "changed": {
@@ -5858,7 +5823,7 @@
   "reply": "✅ 已切换 runner 为 `qoder`，模型 `Qwen3.8-Flash`。已开始新 session。"
  },
  "runner-unknown": {
-  "reply": "❌ 未知 runner：`nope`\n可选：`codex`、`claude`（Claude Code）、`opencode`、`mimo`（MiMo Code）、`grok`（Grok CLI）、`maka`（Apache Maka）、`agy`（Antigravity CLI）、`qoder`（Qoder CLI）、`kiro`（Kiro CLI）、`pi`（earendil-works/pi）、`dots`（网页版 OpenAI Dots）"
+  "reply": "❌ 未知 runner：`nope`\n可选：`codex`、`claude`（Claude Code）、`opencode`、`mimo`（MiMo Code）、`grok`（Grok CLI）、`maka`（Apache Maka）、`agy`（Antigravity CLI）、`qoder`（Qoder CLI）、`kiro`（Kiro CLI）、`pi`（earendil-works/pi）"
  },
  "runner@agy": {
   "reply": {
@@ -5941,14 +5906,6 @@
       "action": "run_cmd",
       "cid": "oc_group:omt_topic",
       "cmd": "/runner pi"
-     }
-    },
-    {
-     "text": "OpenAI Dots",
-     "value": {
-      "action": "run_cmd",
-      "cid": "oc_group:omt_topic",
-      "cmd": "/runner dots"
      }
     }
    ],
@@ -6037,14 +5994,6 @@
       "cid": "oc_group:omt_topic",
       "cmd": "/runner pi"
      }
-    },
-    {
-     "text": "OpenAI Dots",
-     "value": {
-      "action": "run_cmd",
-      "cid": "oc_group:omt_topic",
-      "cmd": "/runner dots"
-     }
     }
    ],
    "text": "当前 runner：**claude**\n当前模型：**opus[1m]**"
@@ -6132,112 +6081,9 @@
       "cid": "oc_group:omt_topic",
       "cmd": "/runner pi"
      }
-    },
-    {
-     "text": "OpenAI Dots",
-     "value": {
-      "action": "run_cmd",
-      "cid": "oc_group:omt_topic",
-      "cmd": "/runner dots"
-     }
     }
    ],
    "text": "当前 runner：**codex**\n当前模型：**gpt-6.3-astra**"
-  }
- },
- "runner@dots": {
-  "reply": {
-   "buttons": [
-    {
-     "text": "Codex",
-     "value": {
-      "action": "run_cmd",
-      "cid": "oc_group:omt_topic",
-      "cmd": "/runner codex"
-     }
-    },
-    {
-     "text": "Claude Code",
-     "value": {
-      "action": "run_cmd",
-      "cid": "oc_group:omt_topic",
-      "cmd": "/runner claude"
-     }
-    },
-    {
-     "text": "opencode",
-     "value": {
-      "action": "run_cmd",
-      "cid": "oc_group:omt_topic",
-      "cmd": "/runner opencode"
-     }
-    },
-    {
-     "text": "MiMo Code",
-     "value": {
-      "action": "run_cmd",
-      "cid": "oc_group:omt_topic",
-      "cmd": "/runner mimo"
-     }
-    },
-    {
-     "text": "Grok CLI",
-     "value": {
-      "action": "run_cmd",
-      "cid": "oc_group:omt_topic",
-      "cmd": "/runner grok"
-     }
-    },
-    {
-     "text": "Maka",
-     "value": {
-      "action": "run_cmd",
-      "cid": "oc_group:omt_topic",
-      "cmd": "/runner maka"
-     }
-    },
-    {
-     "text": "Antigravity",
-     "value": {
-      "action": "run_cmd",
-      "cid": "oc_group:omt_topic",
-      "cmd": "/runner agy"
-     }
-    },
-    {
-     "text": "Qoder",
-     "value": {
-      "action": "run_cmd",
-      "cid": "oc_group:omt_topic",
-      "cmd": "/runner qoder"
-     }
-    },
-    {
-     "text": "Kiro",
-     "value": {
-      "action": "run_cmd",
-      "cid": "oc_group:omt_topic",
-      "cmd": "/runner kiro"
-     }
-    },
-    {
-     "text": "pi",
-     "value": {
-      "action": "run_cmd",
-      "cid": "oc_group:omt_topic",
-      "cmd": "/runner pi"
-     }
-    },
-    {
-     "text": "OpenAI Dots",
-     "value": {
-      "action": "run_cmd",
-      "cid": "oc_group:omt_topic",
-      "cmd": "/runner dots"
-     }
-    }
-   ],
-   "text": "当前 runner：**dots**\n当前模型：**dots**"
   }
  },
  "runner@grok": {
@@ -6321,14 +6167,6 @@
       "action": "run_cmd",
       "cid": "oc_group:omt_topic",
       "cmd": "/runner pi"
-     }
-    },
-    {
-     "text": "OpenAI Dots",
-     "value": {
-      "action": "run_cmd",
-      "cid": "oc_group:omt_topic",
-      "cmd": "/runner dots"
      }
     }
    ],
@@ -6417,14 +6255,6 @@
       "cid": "oc_group:omt_topic",
       "cmd": "/runner pi"
      }
-    },
-    {
-     "text": "OpenAI Dots",
-     "value": {
-      "action": "run_cmd",
-      "cid": "oc_group:omt_topic",
-      "cmd": "/runner dots"
-     }
     }
    ],
    "text": "当前 runner：**kiro**\n当前模型：**auto**"
@@ -6511,14 +6341,6 @@
       "action": "run_cmd",
       "cid": "oc_group:omt_topic",
       "cmd": "/runner pi"
-     }
-    },
-    {
-     "text": "OpenAI Dots",
-     "value": {
-      "action": "run_cmd",
-      "cid": "oc_group:omt_topic",
-      "cmd": "/runner dots"
      }
     }
    ],
@@ -6607,14 +6429,6 @@
       "cid": "oc_group:omt_topic",
       "cmd": "/runner pi"
      }
-    },
-    {
-     "text": "OpenAI Dots",
-     "value": {
-      "action": "run_cmd",
-      "cid": "oc_group:omt_topic",
-      "cmd": "/runner dots"
-     }
     }
    ],
    "text": "当前 runner：**mimo**\n当前模型：**quotio/claude-opus-4-8**"
@@ -6701,14 +6515,6 @@
       "action": "run_cmd",
       "cid": "oc_group:omt_topic",
       "cmd": "/runner pi"
-     }
-    },
-    {
-     "text": "OpenAI Dots",
-     "value": {
-      "action": "run_cmd",
-      "cid": "oc_group:omt_topic",
-      "cmd": "/runner dots"
      }
     }
    ],
@@ -6797,14 +6603,6 @@
       "cid": "oc_group:omt_topic",
       "cmd": "/runner pi"
      }
-    },
-    {
-     "text": "OpenAI Dots",
-     "value": {
-      "action": "run_cmd",
-      "cid": "oc_group:omt_topic",
-      "cmd": "/runner dots"
-     }
     }
    ],
    "text": "当前 runner：**pi**\n当前模型：**google/gemini-3.8-flash**"
@@ -6891,14 +6689,6 @@
       "action": "run_cmd",
       "cid": "oc_group:omt_topic",
       "cmd": "/runner pi"
-     }
-    },
-    {
-     "text": "OpenAI Dots",
-     "value": {
-      "action": "run_cmd",
-      "cid": "oc_group:omt_topic",
-      "cmd": "/runner dots"
      }
     }
    ],
@@ -7709,89 +7499,6 @@
    ],
    "buttons": [],
    "text": "📊 **当前 Session 状态**\nSession ID: `cur-session`\nRunner: `codex`\n模型: `gpt-6.3-astra`\n推理强度: `CLI 默认`（跟随默认）\n权限模式: `default`\n工作空间: `（未绑定）`\n工作目录: `<TMP>/work`\n开始时间: 2026-12-25 10:20\n全局并发: 0/4 在跑\n上下文: `1.1k / 100k (1.1%)`\nCodex 配额（最近任务上报）: `7天 12.0%`"
-  }
- },
- "status@dots": {
-  "reply": {
-   "body": [
-    {
-     "content": "📊 **当前 Session 状态**",
-     "tag": "markdown"
-    },
-    {
-     "columns": [
-      {
-       "background_style": "grey",
-       "elements": [
-        {
-         "content": "<font color='grey'>模型</font>",
-         "tag": "markdown",
-         "text_size": "notation"
-        },
-        {
-         "content": "**<font color='blue'>dots</font>**",
-         "tag": "markdown",
-         "text_size": "heading"
-        }
-       ],
-       "padding": "6px 8px 6px 8px",
-       "tag": "column",
-       "vertical_spacing": "2px",
-       "weight": 1,
-       "width": "weighted"
-      },
-      {
-       "background_style": "grey",
-       "elements": [
-        {
-         "content": "<font color='grey'>上下文</font>",
-         "tag": "markdown",
-         "text_size": "notation"
-        },
-        {
-         "content": "**<font color='green'>—</font>**",
-         "tag": "markdown",
-         "text_size": "heading"
-        }
-       ],
-       "padding": "6px 8px 6px 8px",
-       "tag": "column",
-       "vertical_spacing": "2px",
-       "weight": 1,
-       "width": "weighted"
-      },
-      {
-       "background_style": "grey",
-       "elements": [
-        {
-         "content": "<font color='grey'>Runner</font>",
-         "tag": "markdown",
-         "text_size": "notation"
-        },
-        {
-         "content": "**<font color='default'>dots</font>**",
-         "tag": "markdown",
-         "text_size": "heading"
-        }
-       ],
-       "padding": "6px 8px 6px 8px",
-       "tag": "column",
-       "vertical_spacing": "2px",
-       "weight": 1,
-       "width": "weighted"
-      }
-     ],
-     "flex_mode": "bisect",
-     "horizontal_spacing": "8px",
-     "tag": "column_set"
-    },
-    {
-     "content": "<font color='grey'>Session ID</font>　`cur-session`\n<font color='grey'>权限模式</font>　`default`\n<font color='grey'>工作空间</font>　`（未绑定）`\n<font color='grey'>工作目录</font>　`<TMP>/work`\n<font color='grey'>开始时间</font>　2026-12-25 10:20\n<font color='grey'>全局并发</font>　0/4 在跑",
-     "tag": "markdown"
-    }
-   ],
-   "buttons": [],
-   "text": "📊 **当前 Session 状态**\nSession ID: `cur-session`\nRunner: `dots`\n模型: `dots`\n权限模式: `default`\n工作空间: `（未绑定）`\n工作目录: `<TMP>/work`\n开始时间: 2026-12-25 10:20\n全局并发: 0/4 在跑\n上下文: （暂无数据，发一条消息后可见）"
   }
  },
  "status@grok": {
@@ -8924,9 +8631,6 @@
    "text": "👤 **切换 codex（ChatGPT）账号**\n当前账号：`c1`（c*@example.com）\n本机所有 codex bot（GPT / codex）共用这一份登录，切号对它们一起生效；新起的任务用新号，正在跑的不受影响。"
   }
  },
- "switch@dots": {
-  "reply": "⚠️ `/switch` 只用于 Claude Code / agy / codex 账号切换。\n当前 chat runner 是 `dots`；可先发送 `/runner claude` 或 `/runner agy`。"
- },
  "switch@grok": {
   "reply": "⚠️ `/switch` 只用于 Claude Code / agy / codex 账号切换。\n当前 chat runner 是 `grok`；可先发送 `/runner claude` 或 `/runner agy`。"
  },
@@ -9895,9 +9599,6 @@
    ],
    "text": "📊 **Codex 用量**\n\n上下文: `1.1k / 100k (1.1%)`\n\n**Codex 配额（最近任务上报）**\n\n**7天窗口**\n██░░░░░░░░░░░░░░░░░░ 12.0%\n重置时间：01/01 08:00（<倒计时>）\n\n账号：`c1`（c*@example.com）· 本机所有 codex bot（GPT / codex）共用这一份登录，切号对它们一起生效\n\nRunner: `codex`\n模型: `gpt-6.3-astra`\n👇 点按钮切 codex 账号（只影响新任务）"
   }
- },
- "usage@dots": {
-  "reply": "🫧 **OpenAI Dots 连接状态**\n\nDot：`豆包`（房间 `room-0123456…`）\n状态：忙（想）\n回复转发器：运行中（豆包说的每一条都转到私聊）\n额度：算在 ChatGPT 账号上，cc-lark 这边查不到。"
  },
  "usage@grok": {
   "reply": {

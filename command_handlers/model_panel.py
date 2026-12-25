@@ -44,8 +44,6 @@ def _runner_default_model(bot, runner: str) -> str:
         from pi_runner import default_model as pi_default_model
 
         return pi_default_model(getattr(profile, "name", "") if profile else "")
-    if runner == "dots":
-        return "dots"
     return "sonnet[1m]"
 
 
@@ -61,7 +59,6 @@ _RUNNER_BUTTONS = (
     ("Qoder", "qoder"),
     ("Kiro", "kiro"),
     ("pi", "pi"),
-    ("OpenAI Dots", "dots"),
 )
 
 # `/runner` 认的别的叫法（下划线已换成连字符）
@@ -77,9 +74,6 @@ _RUNNER_ALIASES = {
     "apache-maka": "maka",
     "antigravity": "agy",
     "antigravity-cli": "agy",
-    "dot": "dots",
-    "openai-dots": "dots",
-    "openai-dot": "dots",
     "qodercli": "qoder",
     "qoder-cli": "qoder",
     "kiro-cli": "kiro",
@@ -110,7 +104,7 @@ async def handle_runner(ctx: CommandContext) -> Reply:
     from bot_config import RUNNERS
 
     if requested not in RUNNERS:
-        return f"❌ 未知 runner：`{ctx.args}`\n可选：`codex`、`claude`（Claude Code）、`opencode`、`mimo`（MiMo Code）、`grok`（Grok CLI）、`maka`（Apache Maka）、`agy`（Antigravity CLI）、`qoder`（Qoder CLI）、`kiro`（Kiro CLI）、`pi`（earendil-works/pi）、`dots`（网页版 OpenAI Dots）"
+        return f"❌ 未知 runner：`{ctx.args}`\n可选：`codex`、`claude`（Claude Code）、`opencode`、`mimo`（MiMo Code）、`grok`（Grok CLI）、`maka`（Apache Maka）、`agy`（Antigravity CLI）、`qoder`（Qoder CLI）、`kiro`（Kiro CLI）、`pi`（earendil-works/pi）"
     model = _runner_default_model(ctx.bot, requested)
     await ctx.store.set_runner(ctx.user_id, ctx.chat_id, requested, model=model)
     return f"✅ 已切换 runner 为 `{requested}`，模型 `{model}`。已开始新 session。"
@@ -288,8 +282,6 @@ async def _model_panel(ctx: CommandContext) -> Reply:
     raw = await store.get_current_raw(ctx.user_id, chat_id)
     overridden = bool(raw.get("model_override"))
     runner = ctx.runner_or_default(getattr(cur, "runner", ""))
-    if runner == "dots":
-        return "当前 runner：**dots**（网页版 OpenAI Dots）\n模型由 Dot 自己决定，这里没有可切换的模型。"
     choices, hint = await _model_choices(ctx, runner, cur.model)
     buttons = [card_buttons.run_cmd_button(text, f"/model {arg}", chat_id) for text, arg in choices]
     # 清除 override、回到 profile 默认（仅在已覆盖时给按钮）

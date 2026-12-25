@@ -57,8 +57,6 @@ ignore = [
 
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["B905", "E402", "E731", "E741", "C901", "C408", "RUF059", "UP031", "ASYNC", "PLE2502", "PLE2515", "RUF012", "SIM115", "SIM117", "B018"]
-# 在 browser-harness 里 exec：cdp() 等由它注入；往 JS 源码里填值用 % 才不用转义花括号
-"dots_driver.py" = ["F821", "UP031"]
 # 要先改 sys.path / 环境变量才能 import 其余模块的入口脚本
 "main.py" = ["E402"]
 "cc_mcp_server.py" = ["E402"]

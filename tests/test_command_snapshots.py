@@ -26,7 +26,6 @@ import bot_instance
 import codex_account_switcher
 import commands
 import cron_store
-import dots_runner
 import group_allowlist
 import kiro_runner
 import pi_runner
@@ -45,7 +44,7 @@ UPDATE = os.environ.get("UPDATE_SNAPSHOTS") == "1"
 ADMIN, USER = "ou_admin", "ou_user"
 GROUP = "oc_group:omt_topic"
 RESET = 4102444800  # 2100-01-01，永远在未来
-RUNNERS = ("claude", "codex", "opencode", "mimo", "grok", "maka", "agy", "qoder", "kiro", "pi", "dots")
+RUNNERS = ("claude", "codex", "opencode", "mimo", "grok", "maka", "agy", "qoder", "kiro", "pi")
 MODELS = {
     "claude": "opus[1m]",
     "codex": "gpt-6.3-astra",
@@ -57,7 +56,6 @@ MODELS = {
     "qoder": "Qwen3.8-Flash",
     "kiro": "auto",
     "pi": "google/gemini-3.8-flash",
-    "dots": "dots",
 }
 
 # ── 用例表 ────────────────────────────────────────────────────────────────
@@ -135,6 +133,7 @@ def _cases():
         ("ws-unknown", "/ws frob x", {}),
         ("ws-quote", '/ws save "x', {}),
         # 模型 / 强度 / runner
+        ("runner-removed", "/runner dots", {}),
         ("model-bad", "/model gpt-6.3-astra", {}),
         ("model-set", "/model sonnet", {}),
         ("model-full-id", "/model claude-opus-5[1m]", {}),
@@ -164,7 +163,6 @@ def _cases():
         ("opus-on-agy", "/opus", {"runner": "agy"}),
         ("max", "/max", {}),
         ("max-on-agy", "/max", {"runner": "agy"}),
-        ("low-on-dots", "/low", {"runner": "dots"}),
         # 状态 / 用量 / 账号
         ("status-nochat", "/status", {"chat": ""}),
         ("status-override", "/status", {"raw": {"effort_override": "low", "model_override": "haiku"}}),
@@ -446,11 +444,6 @@ def _backends(mp, opt):
     mp.setattr(pi_runner, "local_balance_lines", lambda: ["💰 Venice 余额 $3"] if opt.get("balance") else [])
     mp.setattr(pi_runner, "_gemini_key_available", lambda: True)
 
-    async def dot(profile_name, action, **kw):
-        return {"name": "豆包", "room": "room-0123456789abcdef", "busy": True, "label": "想"}
-
-    mp.setattr(dots_runner, "run_driver_oneshot", dot)
-    mp.setattr(dots_runner, "relay_running", lambda name: True)
     if opt.get("agy_live"):
         import agy_runner
 

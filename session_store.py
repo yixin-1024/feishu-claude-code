@@ -25,6 +25,7 @@ from bot_config import (
     SWITCHABLE_RUNNERS,
     THREAD_SHARED_SESSION,
 )
+from log_util import log
 from session_journal import SNAPSHOT_KEY, SessionJournal
 
 # 话题群共享 session 的哨兵用户桶：thread 复合 chat_id（"oc_xxx:omt_yyy"）
@@ -861,6 +862,13 @@ class SessionStore:
         # 以前没有这个标记，/runner 切完下一条消息就被这里打回 profile runner，等于没切。
         pinned = bool(current.get("runner_pinned")) and stored_runner in SWITCHABLE_RUNNERS
         if stored_runner != self._default_runner and not pinned:
+            if stored_runner and stored_runner not in RUNNERS:
+                log(
+                    self.profile,
+                    "session",
+                    "warn",
+                    f"会话记的 runner {stored_runner!r} 已经没有了，改用 {self._default_runner} chat={(chat_key or '')[:24]}",
+                )
             # runner 跟 profile 配置不一致（多为改了配置）：回到 profile 默认 runner，
             # 并清掉为旧 runner 选的模型 override，让模型回落到 profile 默认。
             current["runner"] = self._default_runner
@@ -925,8 +933,6 @@ class SessionStore:
                     pass  # 没有事件循环（同步调用/测试）：摘要以后由批量补摘要兜底
         chat_data["current"] = self._default_current(chat_key=chat_key, user_id=user_id)
         try:
-            from log_util import log
-
             log(
                 self.profile,
                 "session",
@@ -963,8 +969,6 @@ class SessionStore:
             return False
         cur["cwd"] = target
         try:
-            from log_util import log
-
             log(
                 self.profile,
                 "session",
@@ -1370,8 +1374,6 @@ class SessionStore:
             normalized = "mimo"
         if normalized in {"antigravity", "antigravity-cli", "gemini"}:
             normalized = "agy"
-        if normalized in {"dot", "openai-dots", "openai-dot"}:
-            normalized = "dots"
         if normalized in {"qodercli", "qoder-cli"}:
             normalized = "qoder"
         if normalized in {"kiro-cli", "kirocli"}:
@@ -1380,7 +1382,7 @@ class SessionStore:
             normalized = "pi"
         if normalized not in RUNNERS:
             raise ValueError(
-                "runner must be 'claude', 'codex', 'opencode', 'mimo', 'grok', 'maka', 'agy', 'qoder', 'kiro', 'pi' or 'dots'"
+                "runner must be 'claude', 'codex', 'opencode', 'mimo', 'grok', 'maka', 'agy', 'qoder', 'kiro' or 'pi'"
             )
         chat_data = await self._ensure_chat_data(user_id, chat_id)
         cur = chat_data["current"]

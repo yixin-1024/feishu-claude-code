@@ -153,6 +153,28 @@ async def test_stale_pinned_model_ignored_follows_default_opencode(tmp_path, mon
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("pinned", [False, True])
+async def test_session_of_a_removed_runner_falls_back(tmp_path, monkeypatch, capsys, pinned):
+    """会话里记着已经删掉的后端：换回 bot 的默认后端重新开始，记一行日志，不抛异常。"""
+    monkeypatch.setattr("session_store.SESSIONS_DIR", str(tmp_path))
+    current = {"session_id": "s_gone", "runner": "gone", "runner_pinned": pinned, "model_override": "gone-1"}
+    history = [{"session_id": "h_gone", "runner": "gone", "started_at": "2026-01-01T00:00:00", "preview": "旧的"}]
+    saved = {"u": {"oc_g": {"current": current, "history": history}}}
+    (tmp_path / "sessions-p.json").write_text(json.dumps(saved), encoding="utf-8")
+
+    store = SessionStore(profile="p", default_runner="codex", default_model="gpt-6.3-astra")
+    session = await store.get_current("u", "oc_g")
+
+    assert (session.runner, session.model, session.session_id) == ("codex", "gpt-6.3-astra", None)
+    assert "'gone' 已经没有了，改用 codex" in capsys.readouterr().out
+    # 历史里的旧会话接不回来，但列表和 /resume 都不能炸
+    assert [h["session_id"] for h in await store.list_sessions("u", "oc_g")] == ["h_gone"]
+    assert await store.resume_session("u", "oc_g", "h_gone") == (None, "")
+    await store.get_current("u", "oc_g")
+    assert "已经没有了" not in capsys.readouterr().out, "只在换的那次记日志"
+
+
+@pytest.mark.asyncio
 async def test_default_model_change_propagates_to_old_session(tmp_path, monkeypatch):
     """核心诉求：改 config 默认模型 + 重启，旧 session（无显式 override）立即跟随。"""
     monkeypatch.setattr("session_store.SESSIONS_DIR", str(tmp_path))

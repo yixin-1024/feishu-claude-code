@@ -128,7 +128,7 @@ QODER_MODEL_PREFIXES = ("qwen", "kimi-", "glm-", "deepseek-v", "deepseek-flash",
 
 # 所有 runner 名（profile 的 RUNNER、会话的 runner 都只能是这几个）。新后端加这里，
 # session_store / commands 的校验都引用它，别再各写一份集合。
-RUNNERS = frozenset({"claude", "codex", "opencode", "mimo", "grok", "maka", "agy", "qoder", "kiro", "pi", "dots"})
+RUNNERS = frozenset({"claude", "codex", "opencode", "mimo", "grok", "maka", "agy", "qoder", "kiro", "pi"})
 
 # 不用专门开 bot、任何 bot 的话题里都能换成它跑的后端（本机实测过的才放进来）：
 #   · 话题里 /runner 切过去会钉住（session_store 的 runner_pinned），不会被打回 profile runner；
@@ -295,10 +295,6 @@ def is_model_compatible_with_runner(model: str, runner: str) -> bool:
         # 加上本机配了的本地模型（PI_LOCAL_MODELS）
         bare = low[len("google/") :] if low.startswith("google/") else low
         return bare in PI_MODELS or pi_local_model_id(low) is not None
-
-    if runner == "dots":
-        # dots: 模型是 Dot 自己的（服务端决定），这里只认占位名
-        return low in {"dots", "dot"}
 
     if runner == "maka":
         # maka: deepseek-*, nemotron-*, maka
@@ -818,7 +814,7 @@ def _load_profile(name: str) -> Profile:  # noqa: C901
     runner = env("RUNNER", "claude").strip().lower()
     if runner not in RUNNERS:
         raise ValueError(
-            f"profile {name!r} 的 {prefix}_RUNNER 必须是 claude / codex / opencode / mimo / grok / maka / agy / qoder / kiro / pi / dots，"
+            f"profile {name!r} 的 {prefix}_RUNNER 必须是 claude / codex / opencode / mimo / grok / maka / agy / qoder / kiro / pi，"
             f"当前: {runner}"
         )
     claude_runner = env("CLAUDE_RUNNER").strip().lower()

@@ -14,6 +14,10 @@ LEFTOVERS = {
     "ALPHA_COURT_CHAT_ID": "oc_court",
     "BOSS_OPEN_ID": "ou_boss",
     "YUSHITAI_OPEN_ID": "ou_yushitai",
+    # dots
+    "DOTS_NAME": "x",
+    "DOTS_FOLLOW": "1",
+    "ALPHA_DOTS_ROOM_ID": "room",
 }
 SCRIPT = """
 import dataclasses, json, main, bot_config

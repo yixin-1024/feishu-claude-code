@@ -61,20 +61,13 @@ ALLOWED_UPWARD: set[tuple[str, str]] = set()
 # 没在用、等着删的功能：不算进任何一层，只查还有谁在引用它们。引用只许减少，
 # 删掉一块就把它从这里去掉
 PENDING_REMOVAL: dict[str, set[str]] = {
-    "dots": {"dots_runner", "dots_driver"},
     "external_watcher": {
         *("run_external_watcher", "external_watcher.config", "external_watcher.dispatcher_bridge"),
         *("external_watcher.feishu_im_pb2", "external_watcher.lark_user_api", "external_watcher.session_manager"),
         *("external_watcher.state", "external_watcher.thread_context", "external_watcher.watcher"),
-    },
+    }
 }
-PENDING_REFERENCES = {
-    ("agent_runner", "dots_runner"),
-    ("command_handlers.usage_pages", "dots_runner"),
-    ("dispatcher", "dots_runner"),
-    ("main", "dots_runner"),
-    ("main", "external_watcher.watcher"),
-}
+PENDING_REFERENCES = {("main", "external_watcher.watcher")}
 
 # 后端之间不互相依赖；共用的东西放到下层模块。claude / codex / pi 各由两个文件组成，不算
 RUNNER_PARTS = {("claude_runner", "claude_pty"), ("codex_runner", "codex_app_server"), ("pi_runner", "pi_rpc")}

@@ -67,7 +67,7 @@ async def _status_quota_line(runner: str, session_id: str | None) -> str:
     """额度一行：codex 和 Claude 有，其它后端没有可查的地方。"""
     if runner == "codex":
         return await asyncio.to_thread(codex_quota.format_codex_rate_line, session_id)
-    if runner in {"opencode", "mimo", "grok", "maka", "agy", "qoder", "kiro", "pi", "dots"}:
+    if runner in {"opencode", "mimo", "grok", "maka", "agy", "qoder", "kiro", "pi"}:
         return ""
     return await asyncio.to_thread(claude_usage.get_quota_compact)
 
