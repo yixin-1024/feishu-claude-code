@@ -178,6 +178,17 @@ _PI_MCP_ADAPTER = (
     "**它们是真能用的**，别因为名字对不上就当成不存在。\n\n"
 )
 
+# pi 主要跑 DeepSeek：不提要求时它在工具之间一个字正文都不写（12-26 统计 9400 多条带工具调用的
+# 消息只有 0.8% 有正文），用户在卡片上只看得到截断的思考。放在整份提示词最后，离对话最近。
+_PI_PROGRESS_NOTES = (
+    "\n\n【边做边说进度（每次调用工具都要）】\n"
+    "用户只看得到你写在**正文**里的字，看不到你的思考。所以每次调用工具，都在**同一条消息**里先写一两句正文，"
+    "再发工具调用：刚才查到了什么（带上关键数字或结论）、接下来做什么、为什么。用用户的语言，说人话，"
+    "别复述命令，也别把思考整段搬出来。\n"
+    "只写说明、不带工具调用，等于宣布本轮结束：活没干完就必须把工具调用一起发出去。"
+    "最后一条回复照常写完整结论，不能指望用户翻前面的进度说明。\n"
+)
+
 _AGY_SYSTEM_NOTIFICATION_GUARD = (
     "【后台任务与系统通知处理规范】\n"
     "- 当收到后台异步任务（run_command 等 background task）或系统消息完成的回执通知时（如包含 `Command execution finished`、"
@@ -394,22 +405,26 @@ def render_lark_prompt(
         **timeout_ctx,
     }
 
+    progress_notes = _PI_PROGRESS_NOTES if backend == "pi" else ""
     if profile.is_telegram:
         # Telegram 渠道有自己的一套"手脚"（tg-cli）和渲染限制，模板另开一份；
         # 运行时 MCP / 运行环境约束两段仍与 Lark 共用。
-        return render(
-            "telegram",
-            {
-                **base_ctx,
-                "tg_cli": os.path.join(os.path.dirname(PROMPTS_DIR), "tg-cli"),
-                "bot_username": bot_username or "bot",
-                "profile_name": profile.name,
-                "location_block": _build_tg_location_block(
-                    raw_chat_id, thread_id, is_group, bot_username, profile.name
-                ),
-            },
+        return (
+            render(
+                "telegram",
+                {
+                    **base_ctx,
+                    "tg_cli": os.path.join(os.path.dirname(PROMPTS_DIR), "tg-cli"),
+                    "bot_username": bot_username or "bot",
+                    "profile_name": profile.name,
+                    "location_block": _build_tg_location_block(
+                        raw_chat_id, thread_id, is_group, bot_username, profile.name
+                    ),
+                },
+            )
+            + progress_notes
         )
-    return render("default", base_ctx)
+    return render("default", base_ctx) + progress_notes
 
 
 # ── 自检 ───────────────────────────────────────────────────────────

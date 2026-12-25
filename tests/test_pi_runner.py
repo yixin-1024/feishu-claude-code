@@ -7,6 +7,8 @@
 import asyncio
 import json
 import os
+import shutil
+import subprocess
 import sys
 
 import pytest
@@ -903,21 +905,30 @@ def test_thinking_shown_on_card_but_not_in_result(monkeypatch, sessions):
     )
 
 
-def test_thinking_after_text_gets_blank_line(monkeypatch, sessions):
+def test_thinking_skipped_when_message_has_text(monkeypatch, sessions):
+    """OpenAI 兼容接口的 thinking_end 排在正文后面：这条消息写了正文就不再贴「💭」，
+    下一条没写正文的照样贴。"""
     stream = [
         STREAM[0],
         STREAM[3],
-        _delta("先看看"),
-        _thinking_end("hmm"),
-        _delta("好"),
-        _end("stop", "先看看好"),
+        _delta("先看看目录"),
+        _thinking_end("look at the dir"),
+        _end("toolUse", "先看看目录"),
+        STREAM[3],
+        _thinking_end("silent step"),
+        _end("toolUse", ""),
+        STREAM[3],
+        _delta("好了"),
+        _thinking_end("done"),
+        _end("stop", "好了"),
         STREAM[-2],
         STREAM[-1],
     ]
     chunks = []
     _patch_exec(monkeypatch, [FakeProc(stream)], {})
-    _run(sessions, on_text_chunk=chunks.append)
-    assert "".join(chunks) == "先看看\n\n💭 hmm\n\n好"
+    text, _, _ = _run(sessions, on_text_chunk=chunks.append)
+    assert text == "好了"
+    assert "".join(chunks) == "先看看目录\n\n💭 silent step\n\n好了"
 
 
 def test_thinking_hidden_when_disabled(monkeypatch, sessions):
@@ -1060,3 +1071,50 @@ def test_transport_switch(monkeypatch):
     assert pi_runner.pi_transport("wufeng") == "json" and pi_runner.pi_transport("main") == "rpc"
     monkeypatch.setenv("PI_TRANSPORT", "nonsense")
     assert pi_runner.pi_transport("main") == "rpc"
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="要用 node 真跑扩展")
+def test_extension_reminder_kept_only_where_followed(local):
+    """最后一条工具结果总是带提醒。模型照做了（写了正文）就原样留着，前缀不变、缓存不丢；没照做就去掉。"""
+    cfg = pi_runner.local_provider_config()
+    script = """
+    import ext from %s;
+    const hooks = [];
+    ext({ on: (n, f) => n === "before_provider_request" && hooks.push(f), registerProvider() {}, registerMcpServer() {} });
+    const run = (payload, provider) =>
+      hooks.reduce((p, f) => f({ payload: p }, { model: { provider, id: "m" } }) || p, payload);
+    const tools = [{}];
+    const first = [
+      { role: "system", content: "s" }, { role: "user", content: "u" },
+      { role: "assistant", content: null }, { role: "tool", content: "r1" }, { role: "tool", content: "r2" },
+    ];
+    const last = { role: "tool", content: [{ type: "text", text: "r3" }] };
+    const second = [...first, { role: "assistant", content: "a" }, last];
+    const silent = [...first, { role: "assistant", content: "" }, last];
+    const P = %s;
+    console.log(JSON.stringify({
+      a: run({ tools, messages: first }, P).messages,
+      b: run({ tools, messages: second }, P).messages,
+      silent: run({ tools, messages: silent }, P).messages,
+      noTools: run({ messages: first }, P).messages,
+      other: run({ tools, messages: first }, "someone-else").messages,
+      first,
+    }));
+    """ % (json.dumps("file://" + pi_runner.EXTENSION_PATH), json.dumps(cfg["provider"]))
+    proc = subprocess.run(
+        ["node", "--no-warnings", "--experimental-strip-types", "--input-type=module", "-e", script],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        env={"PATH": os.environ["PATH"], "CC_LARK_PI_PROVIDER": json.dumps([cfg])},
+    )
+    assert proc.returncode == 0, proc.stderr
+    out = json.loads(proc.stdout)
+    note = pi_runner.PROGRESS_REMINDER
+    assert [m["content"] for m in out["a"]] == ["s", "u", None, "r1", "r2" + note]
+    assert out["b"][: len(out["a"])] == out["a"]
+    assert out["b"][-1]["content"] == [{"type": "text", "text": "r3"}, {"type": "text", "text": note}]
+    assert out["silent"][: len(out["first"])] == out["first"]
+    assert out["silent"][-1] == out["b"][-1]
+    assert out["noTools"] == out["first"] and out["other"] == out["first"]

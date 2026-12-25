@@ -71,6 +71,8 @@ CC_LARK_PI_CLAUDE_CONTEXT=0 关掉。
 会在工具之间写叙述，卡片和收尾的「🔍 过程」靠的就是它；pi 这边以前不转思考，于是跑完只剩结论。
 现在每段思考结束（thinking_end）时压成一行「💭 …」（最多 THINKING_PREVIEW_CHARS 字）走
 on_text_chunk 上卡片，不进返回的正文。CC_LARK_PI_SHOW_THINKING=0 关掉。
+12-26 起提示词要求它每次调用工具前先在正文里说一两句进度（lark_prompts._PI_PROGRESS_NOTES），
+「💭」只在那条消息没写正文时兜底。
 
 环境变量：bot 进程自己的密钥（各 bot 的 APP_SECRET、Claude 登录 token、对外接口密钥）不传给 pi，
 它跑的多是第三方托管的模型，一条 `env` 就会把这些发出去（child_env.py；登录 token 只有 pi 剔）。模型要用的
@@ -171,6 +173,13 @@ _TOOL_DISPLAY = {"find": "glob", "ls": "list_dir"}
 
 # 每段思考在卡片上最多显示多少字（11-24 实测 DeepSeek 一段思考中位数约 390 字、p90 约 1600 字）
 THINKING_PREVIEW_CHARS = 200
+
+# 本地 / OpenAI 兼容模型：工具结果末尾带的一句（扩展在发请求时加，不进会话）。只靠系统提示不够：
+# 12-26 实测系统提示一长，DeepSeek 只有三分之一的步骤写进度
+PROGRESS_REMINDER = (
+    "\n\n[系统提醒，不是用户说的话，不用回应：接下来如果还要调用工具，先在正文里用一两句话告诉用户刚查到了什么、"
+    "接下来做什么，再在同一条消息里发出工具调用；如果已经做完，就直接写完整结论。]"
+)
 
 
 def resolve_pi_bin(configured: str | None = None) -> str:
@@ -347,6 +356,7 @@ def local_provider_config(provider: str | None = None) -> dict | None:
             "models": models,
         },
     }
+    out["progressReminder"] = PROGRESS_REMINDER
     extra = _local_extra_body(prov)
     if extra:
         out["extraBody"] = extra
@@ -1091,7 +1101,9 @@ async def run_pi(  # noqa: C901
                             chunk = chunk.lstrip("\n")
                             st.thought_shown_last = False
                         await _fire_callback(on_text_chunk, chunk)
-                    elif ev.get("type") == "thinking_end" and show_thinking:
+                    elif ev.get("type") == "thinking_end" and show_thinking and not st.text_started:
+                        # 这条消息已经有正文就不贴思考：OpenAI 兼容接口的 thinking_end 要等整条消息
+                        # 收完才来，贴上去会排在正文后面，内容还重复
                         line = _thinking_line(ev.get("content"))
                         if line:
                             # 只上卡片（成为收尾「🔍 过程」的一部分），不进返回的正文

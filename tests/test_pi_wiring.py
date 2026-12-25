@@ -222,6 +222,18 @@ def test_pi_prompt_uses_claude_runtime_mcp_section_with_adapter():
     assert "本后端（pi）怎么调下面这些工具" in out
     assert "mcp__cc_lark__wake_me_in" in out
     assert "本后端无运行时 MCP 工具" not in out
+    # 12-26：DeepSeek 不提要求就不在工具之间写正文，进度要求放在整份提示词最后；别的后端不带
+    assert "边做边说进度" in out[-600:]
+    other = render_lark_prompt(
+        profile=_profile(),
+        raw_chat_id="oc_1",
+        thread_id="omt_1",
+        user_message_id="om_1",
+        is_group=True,
+        asker_open_id="ou_1",
+        runner="claude",
+    )
+    assert "边做边说进度" not in other
 
 
 def test_dispatch_falls_back_to_same_bot_for_pi():

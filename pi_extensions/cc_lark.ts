@@ -51,6 +51,33 @@ export default function (pi: any) {
         return { ...payload, ...extraBody };
       });
     }
+    const reminder = typeof provider.progressReminder === "string" ? provider.progressReminder : "";
+    if (reminder) {
+      // 工具结果末尾补一句提醒，只改发出去的请求，不进会话文件。最后一条总是带；更早的只在模型当时照做
+      // （下一条写了正文）时保留。别改成每条都带：12-26 实测历史里全是「提醒了也没照做」，模型就跟着不写
+      // （19 步只写 1 步）。提示缓存不受影响：6 万 token 的对话里，最坏情况每步多算约 50 token。
+      // 压缩上下文的请求不带工具，不补。
+      const hasText = (content: any) =>
+        typeof content === "string"
+          ? content.trim() !== ""
+          : Array.isArray(content) && content.some((b: any) => b && b.type === "text" && String(b.text || "").trim());
+      pi.on("before_provider_request", (event: any, ctx: any) => {
+        const model = ctx && ctx.model;
+        if (!model || model.provider !== provider.provider) return undefined;
+        const payload = event && event.payload;
+        if (!payload || !Array.isArray(payload.tools) || !payload.tools.length) return undefined;
+        if (!Array.isArray(payload.messages)) return undefined;
+        const messages = payload.messages.map((msg: any, i: number, all: any[]) => {
+          if (!msg || msg.role !== "tool") return msg;
+          const next = all[i + 1];
+          if (next && !(next.role === "assistant" && hasText(next.content))) return msg;
+          if (typeof msg.content === "string") return { ...msg, content: msg.content + reminder };
+          if (Array.isArray(msg.content)) return { ...msg, content: [...msg.content, { type: "text", text: reminder }] };
+          return msg;
+        });
+        return { ...payload, messages };
+      });
+    }
     const xhighModels = new Set<string>(provider.xhighModels || []);
     if (xhighModels.size) {
       pi.on("before_provider_request", (event: any, ctx: any) => {
