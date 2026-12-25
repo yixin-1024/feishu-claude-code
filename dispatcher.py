@@ -929,7 +929,7 @@ async def _handle_verify_command(
         return
 
     if ctx_err:
-        log(tag, "verify", "error", f"拉 thread 历史失败（缺权限？）: {ctx_err}")
+        log(tag, "verify", "error", f"拉 thread 历史失败: {ctx_err}")
         try:
             await bot.feishu.reply_card(msg.message_id, content=_thread_ctx_error_hint(ctx_err), loading=False)
         except Exception:
@@ -2851,7 +2851,7 @@ async def _execute_run(  # noqa: C901
     pusher = CardPusher(
         name=bot.profile.name,
         render=_build_display,
-        write=lambda text, card: bot.feishu.update_card(card_msg_id, text, card=card),
+        write=lambda text, card, retry: bot.feishu.update_card(card_msg_id, text, card=card, retry=retry),
         lock=active_run.card_update_lock,
         should_stop=_stopping,
         timeout=_PUSH_TIMEOUT,
@@ -4339,7 +4339,7 @@ async def _attach_thread_context(
             # 拉历史失败（多半缺 im:message.group_msg 权限）。不再静默吞掉：
             # 结构化告警 + 告诉用户读不到历史。失败时【不推进 last_seen】，
             # 权限修好后下次仍能补全这段 backlog。
-            log(tag, "thread", "warn", f"拉取话题历史失败（缺权限？）: {ctx_err}")
+            log(tag, "thread", "warn", f"拉取话题历史失败: {ctx_err}")
             hint = _thread_ctx_error_hint(ctx_err)
             if text.strip():
                 text = f"{hint}\n\n【用户说】\n{text}"

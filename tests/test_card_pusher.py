@@ -18,6 +18,7 @@ class Rig:
         self.took = took
         self.writes: list[tuple[float, str]] = []
         self.done: list[str] = []
+        self.retries: list[bool] = []
         self.errors: list[Exception] = []  # 依次抛
         self.stopping = False
         self.active = self.max_active = 0
@@ -32,7 +33,8 @@ class Rig:
             timeout=timeout,
         )
 
-    async def _write(self, text, card):
+    async def _write(self, text, card, retry):
+        self.retries.append(retry)
         self.writes.append((time.monotonic() - self.t0, text))
         self.active += 1
         self.max_active = max(self.max_active, self.active)
@@ -164,6 +166,7 @@ async def test_restart_after_stop():
     await asyncio.sleep(0.15)
     await rig.pusher.stop()
     assert rig.texts == ["a", "🔄 重试中", "第二次"]
+    assert rig.retries == [False, True, False], "运行中的帧不重试，只发一次的提示照常重试"
     assert rig.max_active == 1
 
 
@@ -227,3 +230,21 @@ async def test_withdrawn_card_ends_the_pushing():
     await rig.pusher.push_now("🔄")
     assert rig.pusher.gone and rig.texts == ["a"]
     await rig.pusher.stop()
+
+
+async def test_message_rate_limit_pauses_the_card(monkeypatch):
+    """「单条消息更新太频繁」：直接停满 HOLD_MAX，不从 FAIL_BASE 开始试。"""
+    monkeypatch.setattr(card_pusher, "HOLD_MAX", 0.4)
+    monkeypatch.setattr(card_pusher, "FAIL_BASE", 0.01)
+    rig = Rig()
+    msg = "This operation triggers the frequency limit, ext=Update the single messages too frequently"
+    rig.errors = [FeishuApiError("patch 卡片失败", 230020, msg)]
+    rig.pusher.start()
+    rig.change("a")
+    await asyncio.sleep(0.05)
+    rig.change("b")
+    await asyncio.sleep(0.25)
+    assert rig.texts == ["a"]
+    await asyncio.sleep(0.25)
+    await rig.pusher.stop()
+    assert rig.texts == ["a", "b"]

@@ -6,8 +6,6 @@
 - #3 CardKit 流式卡（LARK_CARD_STREAMING=1）：按 message_id 路由，默认关闭走 PATCH。
 """
 
-import importlib
-
 import lark_oapi as lark
 import pytest
 
@@ -64,9 +62,10 @@ def test_save_outbox_uses_label(tmp_path, monkeypatch):
 # ── #2 额度码不可重试 ─────────────────────────────────────────
 
 
-def test_non_retryable_codes_default():
-    importlib.reload(fc)
-    assert 99991403 in fc.NON_RETRYABLE_CODES
+def test_non_retryable_codes_default(monkeypatch):
+    # 别 importlib.reload(fc)：会换掉 FeishuApiError 这个类，同进程后面的用例就认不出异常了
+    monkeypatch.delenv("LARK_NO_RETRY_CODES", raising=False)
+    assert 99991403 in fc._load_non_retryable_codes()
 
 
 def test_non_retryable_codes_env_override(monkeypatch):

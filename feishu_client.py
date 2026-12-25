@@ -179,7 +179,29 @@ NON_RETRYABLE_CODES = _load_non_retryable_codes()
 # 目标消息已经没了（被撤回 / 话题被删）：重试、换个方式再发都没有意义。
 # 不受 LARK_NO_RETRY_CODES 覆盖影响，永远短路。12-18 18 点一个话题被删，
 # 一小时里对着它 patch/回退了 76 次。
-MESSAGE_GONE_CODES = frozenset({230011})
+MESSAGE_GONE_CODES = frozenset(
+    {
+        230011,  # 消息已撤回
+        230110,  # 消息已删除
+        232009,  # 群已解散
+    }
+)
+
+# 原样重发必然还是这个结果的错（文档给的处理办法都是「改内容 / 补权限」），不重试。
+PERMANENT_CODES = frozenset(
+    {
+        230022,  # 内容含敏感信息
+        230025,  # 消息体太长
+        230027,  # 没有权限做这个操作
+        230028,  # 没过数据防泄漏审查
+        230031,  # 发出超过 14 天的消息不能再改
+        99991672,  # 应用没开通这个接口要的权限
+    }
+)
+
+# 撞上「单条消息更新太频繁」后每次重试前等多久（秒）。它要停一阵才放行：以前按 0.5 / 1 / 2 秒
+# 连试，110 次里 103 次四次全败；停 30 秒以上的都恢复了。
+_MESSAGE_LIMIT_DELAYS = (3.0, 8.0, 20.0)
 
 
 def _is_table_limit_error(err: BaseException) -> bool:
@@ -197,6 +219,11 @@ def is_message_gone(err: BaseException) -> bool:
         return int(code) in MESSAGE_GONE_CODES
     except (TypeError, ValueError):
         return False
+
+
+def is_message_rate_limited(err: BaseException) -> bool:
+    """同一条消息更新得太频繁（230020 的一种；另一种是整个群的限频，隔一两秒就过）。"""
+    return getattr(err, "code", None) == 230020 and "single message" in str(err)
 
 
 def _card_mode() -> str:
@@ -671,7 +698,7 @@ class FeishuClient:
 
         Args:
             coro_func: 返回 coroutine 的可调用对象
-            max_retries: 最多重试次数（不包括首次尝试）
+            max_retries: 最多重试次数（不包括首次尝试）；0 = 失败直接抛，由调用方记日志
             initial_delay: 初始延迟秒数
 
         Returns:
@@ -690,6 +717,8 @@ class FeishuClient:
                 return await coro_func()
             except Exception as e:
                 last_error = e
+                if max_retries <= 0:
+                    raise
                 # 额度耗尽等不可重试码：重试纯属白烧额度，立即放弃
                 code = getattr(e, "code", None)
                 if code is not None and code in MESSAGE_GONE_CODES:
@@ -697,6 +726,9 @@ class FeishuClient:
                     raise
                 if code is not None and code in NON_RETRYABLE_CODES:
                     print(f"[retry] 错误码 {code} 不可重试（如额度耗尽），立即放弃: {e}", flush=True)
+                    raise
+                if code is not None and code in PERMANENT_CODES:
+                    print(f"[retry] {op} 错误码 {code}，原样重发没用，不再重试: {e}", flush=True)
                     raise
                 if _is_table_limit_error(e):
                     # 内容本身超限，原样重发必然再被拒：交给调用方减表格（_patch_capping_tables）
@@ -714,6 +746,8 @@ class FeishuClient:
                 who = f"[{self.label}] " if getattr(self, "label", "") else ""
                 took = f"（{time.monotonic() - t_attempt:.1f}s）"
                 if attempt < max_retries:
+                    if is_message_rate_limited(e):
+                        delay = _MESSAGE_LIMIT_DELAYS[min(attempt, len(_MESSAGE_LIMIT_DELAYS) - 1)]
                     print(
                         f"[retry] {who}{op} 第 {attempt + 1} 次失败{took}，{delay:.1f}s 后重试: {_err_desc(e)}",
                         flush=True,
@@ -727,7 +761,7 @@ class FeishuClient:
 
         raise last_error
 
-    async def _patch_capping_tables(self, message_id: str, update, recap) -> None:
+    async def _patch_capping_tables(self, message_id: str, update, recap, *, max_retries: int = 3) -> None:
         """跑一次带重试的卡片 PATCH；Lark 嫌表格太多拒收时，让 recap() 把内容换成
         减过表格的版本（多出的降成代码块，见 card_ui.cap_tables）再发一次。
 
@@ -743,7 +777,7 @@ class FeishuClient:
             recap()
         while True:
             try:
-                await self._retry_with_backoff(update, max_retries=3)
+                await self._retry_with_backoff(update, max_retries=max_retries)
                 return
             except Exception as e:
                 # 每记一次毛病都往前走一步（表格只记一回；@ 最多 3 个 id，再不行全降），所以会停
@@ -868,14 +902,16 @@ class FeishuClient:
             self._remember_card_text(mid, content)
         return mid
 
-    async def update_card(self, message_id: str, content: str, *, card: dict | None = None):
+    async def update_card(self, message_id: str, content: str, *, card: dict | None = None, retry: bool = True):
         """更新已发送的卡片内容（带重试）。流式卡走 CardKit 增量推送，否则 PATCH。
+
+        retry=False：运行中的帧用。失败直接抛，下一帧马上带着更新的内容来，重发的只会是旧内容。
 
         card：同内容的富卡片（card_ui.card 拼的，带标题栏 / 折叠面板 / 停止按钮）。
         给了就按它渲染，content 只进文本快照；流式卡不支持这些排版，仍推 content。
         """
         if card is not None and message_id not in self._streaming_cards:
-            await self.patch_card(message_id, card, content)
+            await self.patch_card(message_id, card, content, retry=retry)
             return
         if message_id in self._streaming_cards:
             await self._stream_update_text(message_id, content)
@@ -893,14 +929,15 @@ class FeishuClient:
             if not resp.success():
                 raise FeishuApiError("patch 卡片失败", resp.code, resp.msg)
 
+        max_retries = 3 if retry else 0
         try:
-            await self._retry_with_backoff(_update, max_retries=3)
+            await self._retry_with_backoff(_update, max_retries=max_retries)
         except Exception as e:
             if not _is_invalid_at_error(e):
                 raise
             print(f"[card] 卡片里有无效的 @（{_invalid_at_value(e) or '?'}），@ 降成纯文字后重发", flush=True)
             content = literal_at_text(content)
-            await self._retry_with_backoff(_update, max_retries=3)
+            await self._retry_with_backoff(_update, max_retries=max_retries)
         self._remember_card_text(message_id, content)
 
     async def update_card_final(self, message_id: str, content: str, *, card: dict | None = None):
@@ -944,7 +981,7 @@ class FeishuClient:
         card["body"] = body
         return _serialize_card(card)
 
-    async def patch_card(self, message_id: str, card: dict, text: str):
+    async def patch_card(self, message_id: str, card: dict, text: str, *, retry: bool = True):
         """用一张完整的 2.0 卡片（card_ui.card 拼的）原地更新消息。
 
         text 是同内容的纯文字版：进文本快照（thread_context 读历史卡片用），
@@ -970,7 +1007,7 @@ class FeishuClient:
             nonlocal content
             content = self._render_rich(message_id, self._fix_card(message_id, card))
 
-        await self._patch_capping_tables(message_id, _update, _recap)
+        await self._patch_capping_tables(message_id, _update, _recap, max_retries=3 if retry else 0)
         self._remember_card_text(message_id, text)
 
     async def reply_rich_card(self, message_id: str, card: dict, text: str) -> str:
@@ -1417,6 +1454,19 @@ class FeishuClient:
 
         return await asyncio.to_thread(_http)
 
+    async def _read(self, action: str, call, req):
+        """调一个读接口（SDK 的 a* 方法），瞬时错误重试两次，返回成功的 resp。
+
+        以前读接口失败就抛：一次 2200 / 限频，这一轮就当「读不到话题历史」跑了。"""
+
+        async def read():
+            resp = await call(req)
+            if not resp.success():
+                raise FeishuApiError(action, resp.code, resp.msg)
+            return resp
+
+        return await self._retry_with_backoff(read, max_retries=2)
+
     async def list_thread_messages(
         self, thread_id: str, limit: int = 200, tail: bool = False, stop_at: str = ""
     ) -> list:
@@ -1440,10 +1490,7 @@ class FeishuClient:
             )
             if page_token:
                 builder = builder.page_token(page_token)
-            req = builder.build()
-            resp = await self.client.im.v1.message.alist(req)
-            if not resp.success():
-                raise RuntimeError(f"list thread messages 失败: {resp.code} {resp.msg}")
+            resp = await self._read("list thread messages 失败", self.client.im.v1.message.alist, builder.build())
             items = (resp.data.items or []) if resp.data else []
             messages.extend(items)
             if tail and stop_at and any((m.message_id or "") == stop_at for m in items):
@@ -1467,9 +1514,7 @@ class FeishuClient:
             .page_size(min(50, max(1, limit)))
             .build()
         )
-        resp = await self.client.im.v1.message.alist(req)
-        if not resp.success():
-            raise RuntimeError(f"list chat messages 失败: {resp.code} {resp.msg}")
+        resp = await self._read("list chat messages 失败", self.client.im.v1.message.alist, req)
         items = list((resp.data.items or []) if resp.data else [])[:limit]
         items.reverse()
         return items
@@ -1477,9 +1522,7 @@ class FeishuClient:
     async def get_message(self, message_id: str):
         """GET /im/v1/messages/{id}，返回 Message 对象；拿不到返回 None。"""
         req = GetMessageRequest.builder().message_id(message_id).build()
-        resp = await self.client.im.v1.message.aget(req)
-        if not resp.success():
-            raise RuntimeError(f"get message 失败: {resp.code} {resp.msg}")
+        resp = await self._read("get message 失败", self.client.im.v1.message.aget, req)
         items = (resp.data.items or []) if resp.data else []
         return items[0] if items else None
 

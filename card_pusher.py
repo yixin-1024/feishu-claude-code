@@ -22,7 +22,7 @@ import time
 from collections.abc import Awaitable, Callable
 
 import bg_tasks
-from feishu_client import _err_desc, is_message_gone
+from feishu_client import _err_desc, is_message_gone, is_message_rate_limited
 from log_util import log
 
 # 两帧之间至少隔多久（从上一帧发完算起）
@@ -50,7 +50,10 @@ def heartbeat_interval(idle: float) -> float:
 
 
 class CardPusher:
-    """一轮任务一个。render() 同步拼出当前这一帧；write(text, card) 真正发请求。
+    """一轮任务一个。render() 同步拼出当前这一帧；write(text, card, retry) 真正发请求。
+
+    运行中的帧 retry=False：失败不原样重发，过一会儿带着最新内容再推；push_now 的那句话只发一次，
+    retry=True。
 
     lock 是 ActiveRun.card_update_lock：和 /stop、/restart 的中断卡、终态卡共用。渲染和发送都在
     锁里、并且拿到锁后再看一次 should_stop，中断卡写完之后就不会再有运行中的帧。
@@ -61,7 +64,7 @@ class CardPusher:
         *,
         name: str,
         render: Callable[[], Frame],
-        write: Callable[[str, dict | None], Awaitable[None]],
+        write: Callable[[str, dict | None, bool], Awaitable[None]],
         lock: asyncio.Lock,
         should_stop: Callable[[], bool],
         timeout: float,
@@ -121,7 +124,7 @@ class CardPusher:
     async def push_now(self, text: str, card: dict | None = None) -> None:
         """当场推一句话（「🔄 重试中」之类）。只在 stop() 之后用。"""
         if not self.gone and not self._should_stop():
-            await self._send(lambda: (text, card))
+            await self._send(lambda: (text, card), retry=True)
 
     # ── 推送协程 ───────────────────────────────────────────
 
@@ -136,7 +139,7 @@ class CardPusher:
                     pass
                 continue
             self._dirty = False
-            if not await self._send(self._render):
+            if not await self._send(self._render, retry=False):
                 self._dirty = True  # 这一帧没上去，内容还欠着
             self._sent_at = time.monotonic()
 
@@ -150,7 +153,7 @@ class CardPusher:
             due = self._sent_at + heartbeat_interval(time.monotonic() - self._changed_at)
         return max(due, self._hold_until)
 
-    async def _send(self, frame: Callable[[], Frame]) -> bool:
+    async def _send(self, frame: Callable[[], Frame], *, retry: bool) -> bool:
         """拿锁、渲染、发一帧，成功返回 True。两步都有上限：一次永远回不来的请求既不能把锁
         占死，也不能让推送停住（2026-08-17 死连接事故）。"""
         try:
@@ -158,13 +161,14 @@ class CardPusher:
         except TimeoutError:
             log(self._name, "stream", "warn", f"push 跳过：上一帧仍未返回（等锁 >{self._timeout:.0f}s）")
             return False
+        began = time.monotonic()
         try:
             if self._should_stop():
                 return True
             text, card = frame()
-            await asyncio.wait_for(self._write(text, card), timeout=self._timeout)
+            await asyncio.wait_for(self._write(text, card, retry), timeout=self._timeout)
         except Exception as e:
-            self._on_failure(e)
+            self._on_failure(e, time.monotonic() - began)
             return False
         finally:
             self._lock.release()
@@ -172,7 +176,7 @@ class CardPusher:
         self._hold_until = 0.0
         return True
 
-    def _on_failure(self, err: Exception) -> None:
+    def _on_failure(self, err: Exception, took: float) -> None:
         if is_message_gone(err):
             self.gone = True
             log(
@@ -183,11 +187,14 @@ class CardPusher:
             )
             return
         self._failures += 1
-        hold = min(HOLD_MAX, FAIL_BASE * 2 ** min(self._failures - 1, 10))
+        if is_message_rate_limited(err):
+            hold = HOLD_MAX  # 要停一阵才放行，接着试只会一直被拒
+        else:
+            hold = min(HOLD_MAX, FAIL_BASE * 2 ** min(self._failures - 1, 10))
         self._hold_until = time.monotonic() + hold
         log(
             self._name,
             "stream",
             "warn",
-            f"push 失败 ({self._failures}): {_err_desc(err)}，{hold:.0f}s 后带最新内容再推",
+            f"push 失败 ({self._failures}，{took:.1f}s): {_err_desc(err)}，{hold:.0f}s 后带最新内容再推",
         )

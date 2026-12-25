@@ -674,10 +674,11 @@ class TelegramClient:
                 if self._flush_tasks.get(message_id) is me:
                     self._flush_tasks.pop(message_id, None)
 
-    async def update_card(self, message_id: str, content: str, *, card: dict | None = None):
+    async def update_card(self, message_id: str, content: str, *, card: dict | None = None, retry: bool = True):
         """一帧更新。间隔不够就攒着、由延迟任务补写（合并，不丢弃）。
 
-        card 是飞书富卡片（标题栏 / 折叠面板）的排版，Telegram 用不上，只认 content。"""
+        card 是飞书富卡片（标题栏 / 折叠面板）的排版，Telegram 用不上，只认 content。
+        retry 是飞书那边的开关，这里的重试由 _call 自己管。"""
         text = tail_md(content or "")
         seq = self._issue_and_prune(message_id)
         now = time.time()
@@ -844,7 +845,7 @@ class TelegramClient:
         await self._sync_continuations(message_id, chunks[1:])
 
     # ── 飞书富卡片接口的 Telegram 版：没有那些排版，退回纯文字 ───────────
-    async def patch_card(self, message_id: str, card: dict, text: str):
+    async def patch_card(self, message_id: str, card: dict, text: str, *, retry: bool = True):
         await self.update_card(message_id, text)
 
     async def reply_rich_card(self, message_id: str, card: dict, text: str) -> str:
