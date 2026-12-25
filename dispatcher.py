@@ -2398,6 +2398,10 @@ async def _run_and_display(
         await _push_queued_card(bot, active_run, card_msg_id)
 
     gate_state = await RUN_GATE.acquire(abort=_gate_aborted)
+    if gate_state == "ok" and _gate_aborted():
+        # 前面的任务刚好在被停 / 被重启打断的同时让出名额：闸门先认名额，这里再看一眼，别照样开跑
+        RUN_GATE.release()
+        gate_state = "aborted"
     if gate_state != "ok":
         log(bot.profile.name, "gate", "info", f"排队结束但未执行（{gate_state}） chat={chat_id[:24]}")
         # 排队中被重启掐掉的任务一行都没跑过，但用户的指令同样丢了 —— 也落一条

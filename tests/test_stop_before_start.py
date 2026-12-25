@@ -9,6 +9,7 @@ import pytest
 
 import pending_start
 import resume_store
+import run_control
 from tests.run_rig import CHAT, GROUP, TOPIC, USER, Rig, until
 
 
@@ -35,7 +36,7 @@ def _said(rig, text):
 
 def _assert_nothing_ran(rig, card="om_card1"):
     assert not _said(rig, "起 claude"), "agent 不该起来"
-    assert "任务已被停止" in rig.lark.cards[card]
+    assert "停止" in rig.lark.cards[card] and "⏹" in rig.lark.cards[card]
     assert rig.run_of() is None and not pending_start._ENTRIES and resume_store.load_all() == []
     assert (rig.gate.running, rig.gate.waiting) == (0, 0)
 
@@ -198,3 +199,33 @@ async def test_stop_leaves_other_topics_and_queued_messages_alone(rig):
     await rig.send("/stop")
     await rig.settle()
     assert _said(rig, "✅"), "/stop 停的是在跑的那条，排在后面的照常跑"
+
+
+# ── 排队时被停，名额刚好在这时让出来 ─────────────────────────────────────
+
+
+async def _queued(rig):
+    """一条排在并发闸门前的任务。停止请求每隔一会儿才查一次，这里调慢，让名额先到。"""
+    rig.mp.setattr(run_control, "_ABORT_POLL_INTERVAL_SECONDS", 2.9)
+    rig.gate.limit = 1
+    await rig.gate.acquire()
+    rig.send("排个队")
+    await until(lambda: rig.gate.waiting, "排队")
+
+
+async def test_stopped_queued_task_does_not_take_the_freed_slot(rig):
+    await _queued(rig)
+    await rig.send("/stop")
+    rig.gate.release()
+    await rig.settle()
+    _assert_nothing_ran(rig, card="om_card1")
+
+
+async def test_queued_task_cut_by_a_restart_is_recorded_as_not_started(rig):
+    """记录要写明「一行都没跑过」：起来后从头执行，而不是接着做。"""
+    await _queued(rig)
+    rig.mp.setattr(rig.dispatcher, "_restart_committed", True)
+    rig.gate.release()
+    await rig.settle()
+    assert not _said(rig, "起 claude")
+    assert [r["reason"] for r in resume_store.load_all()] == ["queued"]
