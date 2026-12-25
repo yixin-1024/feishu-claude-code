@@ -40,6 +40,7 @@ from collections.abc import Callable
 import user_acl
 from bot_instance import BotInstance
 from log_util import log
+from relay import card_actions
 from telegram_client import TelegramApiError, make_key, new_thread_id
 
 # 启动时 Telegram 可能还压着一堆离线期间的 update。比这个时间更老的一律丢掉
@@ -481,7 +482,6 @@ def acl_reject(profile, user_id: str, chat_id: str, is_group: bool) -> str:
 
 def handle_callback(bot: BotInstance, cq: dict, submit: Callable) -> None:
     """callback_query → 走 dispatcher 里那几个跟 Lark 卡片共用的 handler。"""
-    import dispatcher
 
     tag = bot.profile.name
     cq_id = str(cq.get("id") or "")
@@ -521,13 +521,13 @@ def handle_callback(bot: BotInstance, cq: dict, submit: Callable) -> None:
     if action == "set_mode":
         mode = value.get("mode", "")
         if mode:
-            submit(dispatcher.handle_set_mode(bot, user_id, chat_id, mode, card_key))
+            submit(card_actions.handle_set_mode(bot, user_id, chat_id, mode, card_key))
         ack(f"已切换: {mode}")
         return
     if action == "run_cmd":
         cmd_text = value.get("cmd", "")
         if cmd_text:
-            submit(dispatcher.handle_menu_command(bot, user_id, chat_id, cmd_text, card_key))
+            submit(card_actions.handle_menu_command(bot, user_id, chat_id, cmd_text, card_key))
         from command_handlers.overview import run_cmd_toast
 
         ack(run_cmd_toast(cmd_text))
@@ -540,7 +540,7 @@ def handle_callback(bot: BotInstance, cq: dict, submit: Callable) -> None:
             return
         name = value.get("name", "")
         if name:
-            submit(dispatcher.handle_switch_usage(bot, user_id, chat_id, name, card_key))
+            submit(card_actions.handle_switch_usage(bot, user_id, chat_id, name, card_key))
         from command_handlers.claude_accounts import switch_target_label
 
         ack(f"正在切换到 {switch_target_label(name)}…")
@@ -548,13 +548,13 @@ def handle_callback(bot: BotInstance, cq: dict, submit: Callable) -> None:
     if action == "resume_session":
         sid = value.get("sid", "")
         if sid:
-            submit(dispatcher.handle_resume_session(bot, user_id, chat_id, sid, card_key))
+            submit(card_actions.handle_resume_session(bot, user_id, chat_id, sid, card_key))
         ack("正在恢复…")
         return
 
     reply = value.get("reply", "")
     if reply:
-        submit(dispatcher.handle_button_reply(bot, user_id, chat_id, reply, card_key))
+        submit(card_actions.handle_button_reply(bot, user_id, chat_id, reply, card_key))
         ack(f"已发送: {reply}")
         return
     ack()

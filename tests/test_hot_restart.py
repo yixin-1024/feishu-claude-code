@@ -29,7 +29,7 @@ import resume_store
 import run_host
 import session_store
 import user_acl
-from relay import restarting, resume_records, run_entry, shared
+from relay import restarting, resume_records, run_entry, shared, takeover
 
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="POSIX only")
 
@@ -755,7 +755,6 @@ async def test_hot_restart_packs_hot_runs_and_interrupts_the_rest(tmp_path, monk
 
 
 async def test_adopt_handoff_reattaches_running_tasks(tmp_path, monkeypatch):
-    import dispatcher
 
     bot = _bot_ns()
     bot.store.get_current.return_value = type("S", (), {"runner": "claude"})()
@@ -791,7 +790,7 @@ async def test_adopt_handoff_reattaches_running_tasks(tmp_path, monkeypatch):
     )
     path = hot_restart.write_handoff([rec, gone], str(tmp_path / "h.json"))
     try:
-        adopted = await dispatcher.adopt_handoff(path)
+        adopted = await takeover.adopt_handoff(path)
         assert adopted == {"rk_1"}
         assert resume_store.is_adopted("rk_1") and not resume_store.is_adopted("rk_gone")
         await _until(lambda: seen, 5)

@@ -22,6 +22,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import external_api
 import http_server
+from relay import tasks
 
 SECRET = "0123456789abcdef0123456789abcdef"
 
@@ -706,10 +707,9 @@ def test_topic_body_template_and_validation(api, tmp_path, monkeypatch):
 
 
 def test_format_dispatch_body_hides_prompt():
-    import dispatcher
 
-    assert dispatcher._format_dispatch_body("长提示词", "一行", show_prompt=False) == "一行"
-    full = dispatcher._format_dispatch_body("长提示词", "一行")
+    assert tasks.format_dispatch_body("长提示词", "一行", show_prompt=False) == "一行"
+    full = tasks.format_dispatch_body("长提示词", "一行")
     assert "【完整任务提示词】" in full and "长提示词" in full
 
 

@@ -30,7 +30,7 @@ import run_control
 import scheduler
 from bot_config import Profile
 from bot_instance import BotInstance
-from relay import interject, recovery, run_metrics, shared
+from relay import batches, card_actions, interject, recovery, run_metrics, shared
 
 USER, OWNER, SELF = "ou_user", "ou_admin", "ou_self"
 GROUP, TOPIC = "oc_group", "omt_topic"
@@ -416,11 +416,11 @@ class Rig:
             dispatcher._seen_messages,
             interject._INJECTED_BY_MSG,
             recovery._SWITCH_NOTIFY_SENT,
-            dispatcher._DISPATCH_PARENTS,
+            batches.DISPATCH_PARENTS,
             run_metrics.RUN_CRON,
         ):
             table.clear()
-        self.mp.setattr(dispatcher, "WAVE_DEBOUNCE_SEC", 6)
+        self.mp.setattr(batches, "WAVE_DEBOUNCE_SEC", 6)
         self.gate = run_control.RunGate(4)
         self.mp.setattr(run_control, "RUN_GATE", self.gate)
         pending_start._ENTRIES.clear()
@@ -509,7 +509,7 @@ class Rig:
 
     def click(self, value, card, user=USER, chat=CHAT):
         self.note("👆", value)
-        toast = dispatcher.card_action_ext(
+        toast = card_actions.card_action_ext(
             self.bot, value["action"], value, user_id=user, chat_id=chat, clicked_msg_id=card
         )
         self.note("toast", list(toast))

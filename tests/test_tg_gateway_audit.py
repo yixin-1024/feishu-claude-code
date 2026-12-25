@@ -496,7 +496,7 @@ def test_bug_callback_token_can_be_replayed():
     def submit(coro):
         coro.close()
 
-    with mock.patch("dispatcher.handle_menu_command") as handler:
+    with mock.patch("relay.card_actions.handle_menu_command") as handler:
         gw.handle_callback(bot, cq, submit)
         gw.handle_callback(bot, cq, submit)
     assert handler.call_count == 1, f"同一个 token 执行了 {handler.call_count} 次"
@@ -517,7 +517,7 @@ def test_safe_callback_acl_and_owner_binding_hold():
             "from": {"id": user_id},
             "message": {"message_id": 9, "chat": chat or {"id": -100123, "type": "supergroup"}},
         }
-        with mock.patch("dispatcher.handle_menu_command") as handler:
+        with mock.patch("relay.card_actions.handle_menu_command") as handler:
             gw.handle_callback(bot, cq, submit)
         return handler.call_count
 
@@ -795,7 +795,7 @@ def test_safe_stale_callback_query_has_no_grace_but_fails_closed():
         ],
     )
     poller.submit = submit
-    with mock.patch("dispatcher.handle_menu_command") as handler:
+    with mock.patch("relay.card_actions.handle_menu_command") as handler:
         poller.poll_once()
     handler.assert_not_called()
     assert len(acked) == 1

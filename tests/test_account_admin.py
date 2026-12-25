@@ -6,12 +6,12 @@ from types import SimpleNamespace
 import pytest
 from lark_oapi.event.callback.model.p2_card_action_trigger import P2CardActionTrigger
 
-import dispatcher
 import http_server
 import main
 import telegram_gateway
 from card_security import sign_action_value
 from command_handlers import account_admin
+from relay import card_actions
 from tests.test_http_server import _card_payload, _request, _running
 
 ADMIN, USER = "ou_admin", "ou_user"
@@ -45,7 +45,7 @@ def switched(monkeypatch):
     async def handle_switch_usage(_bot, user_id, _chat_id, name, _msg_id):
         calls.append((user_id, name))
 
-    monkeypatch.setattr(dispatcher, "handle_switch_usage", handle_switch_usage)
+    monkeypatch.setattr(card_actions, "handle_switch_usage", handle_switch_usage)
     monkeypatch.setattr("card_security._seen_events", {})
     return calls
 
@@ -91,7 +91,7 @@ def test_ws_entry_is_the_guarded_one():
 @pytest.mark.parametrize(("admins", "user", "blocked"), CASES)
 def test_http_switch_button(monkeypatch, switched, admins, user, blocked):
     monkeypatch.setattr(http_server, "_bots", {"work": _bot(admins)})
-    monkeypatch.setattr(http_server, "_handlers", SimpleNamespace(handle_switch_usage=dispatcher.handle_switch_usage))
+    monkeypatch.setattr(http_server, "_handlers", SimpleNamespace(handle_switch_usage=card_actions.handle_switch_usage))
     monkeypatch.setattr(http_server, "_submit", _run)
     payload = _card_payload(_signed(user), event_id="evt")
     payload["header"]["app_id"] = "app_work"

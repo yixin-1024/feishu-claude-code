@@ -21,7 +21,7 @@
 
 - **下沉**：共用的定义挪到下层。例：模型别名在 `model_aliases`，配置、runner、命令都用它。
 - **注入**：下层声明需要什么，由 `main` 启动时传进来，或由上层模块来登记。例：定时唤醒到点后要把活送进话题，
-  `scheduler.ThreadDelivery` 列出要哪几个动作，`main` 用 `dispatcher` 的函数填上；`qoder_runner` 把实时模型表登记到 `model_aliases`。
+  `scheduler.ThreadDelivery` 列出要哪几个动作，`main` 用 `relay` 里的函数填上；`qoder_runner` 把实时模型表登记到 `model_aliases`。
 
 `command_handlers/` 里还有一条约定（模块之间怎么互相调用、为什么），写在包的说明里。
 
@@ -33,9 +33,23 @@
 4. **排队**：同一个会话一次只跑一个任务。前面的任务还在跑时，支持插话的后端直接把消息送进正在跑的进程，否则等会话锁。
 5. **命令还是任务**：是登记过的命令就由 `commands.handle_command` 查表执行；其余当作给 agent 的话。
 6. **跑**：补上话题上下文，发一张占位卡片，过全机并发闸门（`run_control.RUN_GATE`），再由 `agent_runner.run_agent` 按 runner 分给对应后端。
-7. **回**：后端通过回调报正文、工具调用和用量，`dispatcher` 边跑边刷卡片，结束后写成收尾卡，并把会话 ID 和用量存进 `session_store`。
+7. **回**：后端通过回调报正文、工具调用和用量，`relay.run_core` 边跑边刷卡片，结束后写成收尾卡，并把会话 ID 和用量存进 `session_store`。
 
-定时任务、自动唤醒、派出去的子任务也从第 6 步进来，只是消息由 `scheduler` 或 `dispatcher` 自己构造。
+定时任务、自动唤醒、派出去的子任务也从第 6 步进来，只是消息由 `scheduler` 或 `relay` 自己构造（`relay.wakeups`、`relay.spawning`）。
+
+## 分发层里面
+
+`dispatcher` 只管收：去重、查权限、当场答掉不用排队的命令、决定插话还是排队，然后交给 `relay/` 里的某个模块。依赖从上往下，没有环：
+
+| 环节 | 模块 |
+|---|---|
+| 收到点击 | `card_actions` |
+| 派活和唤醒 | `takeover`（重启后接着来）、`followups`（往已有话题追加）、`tasks`（派活、移交）、`batches`（一批子任务的收口）、`spawning`（开新会话）、`wakeups`（把一句话投进话题） |
+| 消息变成一轮任务 | `interject`（插话、改道、撤回）、`messages`（取正文、拼上下文）、`session_commands`、`command_cards` |
+| 跑一轮 | `run_entry`（各道闸门）、`run_core`（调后端、刷卡片、重试、收尾）、`restarting`（`/restart`）、`stopping`（`/stop`） |
+| 零件 | `recovery`（认错误、换号换模型）、`run_view`（卡片版式）、`run_text`、`tool_trace`、`run_metrics`、`resume_records`、`shared`（事件循环、bot 表、重启闸门） |
+
+下层要通知上层时由上层来登记：一轮跑完，`run_entry.AFTER_RUN` 里登记过的函数会被叫到（`batches` 靠它替重启前派出的子任务交差）。
 
 ## 热重启
 

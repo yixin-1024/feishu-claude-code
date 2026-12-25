@@ -16,9 +16,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import pytest
 
-import dispatcher
 import task_results
-from relay import shared
+from relay import batches, shared
 
 
 @pytest.fixture
@@ -27,19 +26,19 @@ def env(monkeypatch, tmp_path):
     bot.profile.name = "main"
     bot.feishu = mock.AsyncMock()
     monkeypatch.setattr(shared, "bots", {"main": bot})
-    monkeypatch.setattr(dispatcher, "WAVE_DEBOUNCE_SEC", 0)
+    monkeypatch.setattr(batches, "WAVE_DEBOUNCE_SEC", 0)
     monkeypatch.setattr(shared, "restart_committed", False)
     woke = []
 
     async def fake_wake(grp):
         woke.append(grp)
 
-    monkeypatch.setattr(dispatcher, "_dispatch_wake_parent", fake_wake)
-    dispatcher._DISPATCH_PARENTS.clear()
-    dispatcher._RESTORED_CHILDREN.clear()
+    monkeypatch.setattr(batches, "_dispatch_wake_parent", fake_wake)
+    batches.DISPATCH_PARENTS.clear()
+    batches._RESTORED_CHILDREN.clear()
     yield bot, woke, tmp_path
-    dispatcher._DISPATCH_PARENTS.clear()
-    dispatcher._RESTORED_CHILDREN.clear()
+    batches.DISPATCH_PARENTS.clear()
+    batches._RESTORED_CHILDREN.clear()
 
 
 def _snapshot(path, children: dict, pending: int, results=()):
@@ -68,13 +67,13 @@ async def test_adopted_child_finishing_after_restart_wakes_parent(env):
     task_results.finish("omt_a", ok=True, text="A 的结论")  # 重启前就跑完了一个
     _snapshot(None, {"omt_a": {"title": "A", "chat": "oc_c"}, "omt_b": {"title": "B", "chat": "oc_c"}}, pending=2)
 
-    assert dispatcher.restore_dispatch_parents() == 1
-    assert set(dispatcher._RESTORED_CHILDREN) == {"oc_c:omt_b"}  # A 已有结果，直接记上
-    grp = dispatcher._DISPATCH_PARENTS["omt_parent"]
+    assert batches.restore_dispatch_parents() == 1
+    assert set(batches._RESTORED_CHILDREN) == {"oc_c:omt_b"}  # A 已有结果，直接记上
+    grp = batches.DISPATCH_PARENTS["omt_parent"]
     assert grp["pending"] == 1 and grp["bot"] is bot
 
     # 接管的 B 在新进程里跑完（_run_and_display 返回最终文本）
-    dispatcher._finish_restored_child("oc_c:omt_b", "B 的结论：检查通过，但还没上线")
+    batches._finish_restored_child("oc_c:omt_b", "B 的结论：检查通过，但还没上线")
     await asyncio.sleep(0.05)
     assert len(woke) == 1
     texts = {r[0]: r[2] for r in woke[0]["results"]}
@@ -86,7 +85,7 @@ async def test_adopted_child_finishing_after_restart_wakes_parent(env):
 
 async def test_child_stopped_by_restart_is_left_for_next_process(env, monkeypatch):
     bot, _woke, _ = env
-    dispatcher._DISPATCH_PARENTS["omt_parent"] = {
+    batches.DISPATCH_PARENTS["omt_parent"] = {
         "bot": bot,
         "thread": "omt_parent",
         "anchor": "om_anchor",
@@ -99,16 +98,16 @@ async def test_child_stopped_by_restart_is_left_for_next_process(env, monkeypatc
     }
     # 再次重启中：这一轮因重启停掉 → 不交差，留给下一个进程
     monkeypatch.setattr(shared, "restart_committed", True)
-    dispatcher._RESTORED_CHILDREN["oc_c:omt_b"] = {"ptid": "omt_parent", "title": "B", "thread": "omt_b"}
-    dispatcher._finish_restored_child("oc_c:omt_b", None)
-    assert "oc_c:omt_b" in dispatcher._RESTORED_CHILDREN
-    assert dispatcher._DISPATCH_PARENTS["omt_parent"]["pending"] == 1
+    batches._RESTORED_CHILDREN["oc_c:omt_b"] = {"ptid": "omt_parent", "title": "B", "thread": "omt_b"}
+    batches._finish_restored_child("oc_c:omt_b", None)
+    assert "oc_c:omt_b" in batches._RESTORED_CHILDREN
+    assert batches.DISPATCH_PARENTS["omt_parent"]["pending"] == 1
     bot.feishu.reply_text.assert_not_awaited()
 
 
 async def test_duplicate_completion_does_not_double_count(env):
     bot, woke, _ = env
-    dispatcher._DISPATCH_PARENTS["omt_parent"] = {
+    batches.DISPATCH_PARENTS["omt_parent"] = {
         "bot": bot,
         "thread": "omt_parent",
         "anchor": "om_anchor",
@@ -120,7 +119,7 @@ async def test_duplicate_completion_does_not_double_count(env):
         "children": {"omt_a": {"title": "A", "chat": "oc_c"}, "omt_b": {"title": "B", "chat": "oc_c"}},
     }
     for _ in range(2):
-        dispatcher._dispatch_child_complete(
+        batches.dispatch_child_complete(
             "omt_parent",
             title="A",
             thread="omt_a",
@@ -131,7 +130,7 @@ async def test_duplicate_completion_does_not_double_count(env):
             notify=False,
         )
     await asyncio.sleep(0.05)
-    assert dispatcher._DISPATCH_PARENTS["omt_parent"]["pending"] == 1 and not woke
+    assert batches.DISPATCH_PARENTS["omt_parent"]["pending"] == 1 and not woke
 
 
 def test_stale_snapshot_is_ignored(env):
@@ -139,5 +138,5 @@ def test_stale_snapshot_is_ignored(env):
     snap = json.load(open(os.environ["CC_LARK_DISPATCH_PARENTS"]))
     snap["omt_parent"]["created_at"] = 1.0  # 两天以前的
     json.dump(snap, open(os.environ["CC_LARK_DISPATCH_PARENTS"], "w"))
-    assert dispatcher.restore_dispatch_parents() == 0
-    assert not dispatcher._RESTORED_CHILDREN
+    assert batches.restore_dispatch_parents() == 0
+    assert not batches._RESTORED_CHILDREN

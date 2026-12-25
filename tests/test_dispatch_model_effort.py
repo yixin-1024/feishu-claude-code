@@ -9,8 +9,8 @@ import asyncio
 
 import pytest
 
-import dispatcher
 from bot_config import normalize_effort, normalize_model
+from relay import spawning, tasks
 
 
 class _FakeFeishu:
@@ -53,10 +53,10 @@ def spawns(monkeypatch):
         calls.append(kwargs)
         return (True, "done")
 
-    monkeypatch.setattr(dispatcher, "handle_spawn", _fake_spawn)
-    dispatcher._DISPATCH_CHILDREN.clear()
+    monkeypatch.setattr(spawning, "handle_spawn", _fake_spawn)
+    tasks._DISPATCH_CHILDREN.clear()
     yield calls
-    dispatcher._DISPATCH_CHILDREN.clear()
+    tasks._DISPATCH_CHILDREN.clear()
 
 
 async def _drain():
@@ -66,7 +66,7 @@ async def _drain():
 
 
 async def _dispatch(bot, **kwargs):
-    res = await dispatcher.dispatch_task(
+    res = await tasks.dispatch_task(
         bot, user_id="ou_user", group_chat_id="oc_group", title="t", prompt="do something", **kwargs
     )
     await _drain()

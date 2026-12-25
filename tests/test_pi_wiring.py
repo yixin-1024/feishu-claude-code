@@ -16,7 +16,7 @@ from agent_runner import run_agent
 from bot_config import Profile, is_model_compatible_with_runner, normalize_model_for_runner
 from commands import handle_command
 from lark_prompts import render_lark_prompt
-from relay import run_entry
+from relay import run_entry, spawning
 from relay.run_text import format_usage_footer
 from session_store import SessionStore
 
@@ -243,7 +243,6 @@ def test_dispatch_falls_back_to_same_bot_for_pi():
 @pytest.mark.asyncio
 async def test_handle_spawn_switches_thread_runner(tmp_path, monkeypatch):
     """dispatch 回退时 handle_spawn 把子话题的 runner 换掉，不兼容的 profile 默认模型不塞给它。"""
-    import dispatcher
 
     s = _new_store(tmp_path, monkeypatch)
     seen = {}
@@ -273,7 +272,7 @@ async def test_handle_spawn_switches_thread_runner(tmp_path, monkeypatch):
 
     monkeypatch.setattr(run_entry, "run_and_display", fake_run_and_display)
     monkeypatch.setattr(run_entry, "build_lark_system_prompt", lambda *a, **k: "")
-    res = await dispatcher.handle_spawn(
+    res = await spawning.handle_spawn(
         bot,
         user_id="u",
         chat_id_raw="oc_1",

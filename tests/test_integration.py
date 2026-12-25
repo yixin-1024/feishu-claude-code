@@ -273,7 +273,7 @@ async def test_stop_with_trailing_text_only_stops_and_never_starts_followup(isol
 
     with (
         patch("relay.stopping.handle_stop_command", new_callable=AsyncMock, return_value="已发送停止请求") as stop,
-        patch("dispatcher._deliver_followup", new_callable=AsyncMock) as followup,
+        patch("relay.followups._deliver_followup", new_callable=AsyncMock) as followup,
         patch("relay.messages.process_message", new_callable=AsyncMock) as proc,
     ):
         await handle_message_async(bot, event)

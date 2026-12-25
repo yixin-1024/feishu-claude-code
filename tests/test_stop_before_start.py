@@ -10,7 +10,7 @@ import pytest
 import pending_start
 import resume_store
 import run_control
-from relay import restarting, shared
+from relay import restarting, shared, spawning, wakeups
 from tests.run_rig import CHAT, GROUP, TOPIC, USER, Rig, until
 
 
@@ -135,7 +135,7 @@ async def test_stopping_a_resumed_task_drops_its_record(rig):
     )
     inside, _ = _block(rig, "list_thread_messages")
     task = asyncio.ensure_future(
-        rig.dispatcher.resume_run_internal(
+        wakeups.resume_run_internal(
             rig.bot, user_id=USER, chat_id=CHAT, is_group=True, thread_id=TOPIC, anchor_msg_id="om_a", prompt="接着跑"
         )
     )
@@ -159,7 +159,7 @@ async def test_stop_at_the_restart_gate(rig):
 async def test_stop_a_dispatched_task_before_it_starts(rig):
     inside, release = _block(rig, "reply_card")
     task = asyncio.ensure_future(
-        rig.dispatcher.handle_spawn(
+        spawning.handle_spawn(
             rig.bot, USER, chat_id_raw=GROUP, thread_id=TOPIC, anchor_message_id="om_post", prompt="干活"
         )
     )

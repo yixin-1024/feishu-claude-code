@@ -9,9 +9,9 @@ from unittest import mock
 import lark_oapi as lark
 import pytest
 
-import dispatcher
 import feishu_client as fc
 from feishu_client import FeishuApiError, FeishuClient
+from relay import wakeups
 
 
 @pytest.fixture(autouse=True)
@@ -130,11 +130,11 @@ async def test_bot_open_id_is_asked_once_and_shared_with_the_dispatcher():
     c = _client(client_arequest=arequest)
     bot = NS(profile=NS(bot_open_id=""), feishu=c)
     assert await c.get_bot_open_id() == "ou_bot"
-    assert await dispatcher._resolve_bot_open_id(bot) == "ou_bot"
+    assert await wakeups._resolve_bot_open_id(bot) == "ou_bot"
     assert arequest.await_count == 1
     assert arequest.await_args.args[0].uri == "/open-apis/bot/v3/info"
     bot.profile.bot_open_id = "ou_env"
-    assert await dispatcher._resolve_bot_open_id(bot) == "ou_env"
+    assert await wakeups._resolve_bot_open_id(bot) == "ou_env"
 
 
 async def test_bot_open_id_failure_is_not_cached():

@@ -9,11 +9,10 @@ from unittest.mock import AsyncMock
 import pytest
 
 import cc_mcp_server
-import dispatcher
 import http_server
 import run_control
 import task_routes
-from relay import run_entry, shared
+from relay import batches, followups, run_entry, shared, spawning, tasks
 from run_control import ActiveRunRegistry
 from session_store import SessionStore
 
@@ -53,9 +52,9 @@ class Bot:
 async def setup(monkeypatch):
     caller, target = Bot("spx", "claude"), Bot("agy", "agy")
     monkeypatch.setattr(shared, "bots", {"spx": caller, "agy": target})
-    monkeypatch.setattr(dispatcher, "_DISPATCH_TASKS", set())
-    monkeypatch.setattr(dispatcher, "_DISPATCH_CHILDREN", {})
-    monkeypatch.setattr(dispatcher, "_DISPATCH_PARENTS", {})
+    monkeypatch.setattr(batches, "DISPATCH_TASKS", set())
+    monkeypatch.setattr(tasks, "_DISPATCH_CHILDREN", {})
+    monkeypatch.setattr(batches, "DISPATCH_PARENTS", {})
     monkeypatch.setattr(run_entry, "build_lark_system_prompt", lambda *a, **kw: f"owner={a[0].name}")
     execute = AsyncMock(return_value="done")
     monkeypatch.setattr(run_entry, "run_and_display", execute)
@@ -63,12 +62,12 @@ async def setup(monkeypatch):
     caller.feishu.list_thread_messages.return_value = [root]
     await target.store.get_current("ou_agy", KEY)
     yield caller, target, execute, root
-    tasks = list(dispatcher._DISPATCH_TASKS)
-    for task in tasks:
+    pending = list(batches.DISPATCH_TASKS)
+    for task in pending:
         if not task.done():
             task.cancel()
-    if tasks:
-        await asyncio.gather(*tasks, return_exceptions=True)
+    if pending:
+        await asyncio.gather(*pending, return_exceptions=True)
 
 
 def bind():
@@ -76,13 +75,13 @@ def bind():
 
 
 async def append(caller, *, stop=False, thread=THREAD, chat=CHAT):
-    return await dispatcher.steer_or_append_thread(
+    return await followups.steer_or_append_thread(
         caller, user_id="ou_spx", group_chat_id=chat, thread_id=thread, instruction="next step", stop_first=stop
     )
 
 
 async def drain():
-    await asyncio.wait_for(asyncio.gather(*list(dispatcher._DISPATCH_TASKS)), 2)
+    await asyncio.wait_for(asyncio.gather(*list(batches.DISPATCH_TASKS)), 2)
 
 
 @pytest.mark.parametrize("stop", [False, True])
@@ -298,11 +297,11 @@ async def test_dispatch_binds_before_worker_runs(setup, monkeypatch):
         seen.append(task_routes.get(CHAT, THREAD))
         return True, "ok"
 
-    monkeypatch.setattr(dispatcher, "handle_spawn", spawn)
-    result = await dispatcher.dispatch_task(
+    monkeypatch.setattr(spawning, "handle_spawn", spawn)
+    result = await tasks.dispatch_task(
         caller, user_id="ou_spx", group_chat_id=CHAT, title="t", prompt="p", target_bot=target
     )
-    children = list(dispatcher._DISPATCH_CHILDREN.get(CHAT, set()))
+    children = list(tasks._DISPATCH_CHILDREN.get(CHAT, set()))
     await asyncio.gather(*children)
     assert result["ok"]
     assert seen[0]["profile"] == "agy" and seen[0]["user_id"] == "ou_agy"
@@ -311,9 +310,9 @@ async def test_dispatch_binds_before_worker_runs(setup, monkeypatch):
 async def test_binding_write_failure_prevents_worker_start(setup, monkeypatch):
     caller, target, _, _ = setup
     worker = AsyncMock()
-    monkeypatch.setattr(dispatcher, "handle_spawn", worker)
+    monkeypatch.setattr(spawning, "handle_spawn", worker)
     Path(task_routes._path()).write_text("broken")
-    result = await dispatcher.dispatch_task(
+    result = await tasks.dispatch_task(
         caller, user_id="ou_spx", group_chat_id=CHAT, title="t", prompt="p", target_bot=target
     )
     assert not result["ok"]
@@ -326,7 +325,7 @@ async def test_mcp_http_dispatcher_session_integration(setup, monkeypatch, stop)
     bind()
     monkeypatch.setattr(http_server, "_bots", shared.bots)
     monkeypatch.setattr(http_server, "_bot_loop", asyncio.get_running_loop())
-    monkeypatch.setattr(http_server, "_handlers", NS(steer_thread=dispatcher.steer_or_append_thread))
+    monkeypatch.setattr(http_server, "_handlers", NS(steer_thread=followups.steer_or_append_thread))
     monkeypatch.setattr(http_server, "_control_token", "test-route-token")
     server = http_server.start_control_server(0)
     monkeypatch.setenv("CC_LARK_CONTROL_PORT", str(server.server_address[1]))

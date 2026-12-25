@@ -301,7 +301,7 @@ def test_button_bound_to_another_user_is_rejected():
     token = bot.feishu._register_callback(
         {"action": "run_cmd", "cmd": "/new", "profile": "tg", "_cc_uid": "777"}, "-100123:9"
     )
-    with mock.patch("dispatcher.handle_menu_command") as handler:
+    with mock.patch("relay.card_actions.handle_menu_command") as handler:
         _callback(bot, token, user_id="888")
     handler.assert_not_called()
 
@@ -311,7 +311,7 @@ def test_run_cmd_button_goes_to_menu_handler():
     token = bot.feishu._register_callback(
         {"action": "run_cmd", "cmd": "/new", "cid": "-100123:c-100123", "profile": "tg", "_cc_uid": "777"}, "-100123:9"
     )
-    with mock.patch("dispatcher.handle_menu_command") as handler:
+    with mock.patch("relay.card_actions.handle_menu_command") as handler:
         _callback(bot, token)
     handler.assert_called_once()
     args = handler.call_args[0]
@@ -323,7 +323,7 @@ def test_reply_button_goes_to_button_reply_handler():
     token = bot.feishu._register_callback(
         {"reply": "1", "cid": "-100123:c-100123", "profile": "tg", "_cc_uid": "777"}, "-100123:9"
     )
-    with mock.patch("dispatcher.handle_button_reply") as handler:
+    with mock.patch("relay.card_actions.handle_button_reply") as handler:
         _callback(bot, token)
     handler.assert_called_once()
     assert handler.call_args[0][3] == "1"
@@ -428,7 +428,7 @@ def test_poll_once_routes_callback_query():
         ],
         started_at=1700000000,
     )
-    with mock.patch("dispatcher.handle_menu_command") as handler:
+    with mock.patch("relay.card_actions.handle_menu_command") as handler:
         poller.poll_once()
     handler.assert_called_once()
 

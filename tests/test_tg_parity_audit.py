@@ -30,7 +30,7 @@ import telegram_client as tgc
 import telegram_gateway as gw
 from bot_config import Profile
 from bot_instance import BotInstance
-from relay import command_cards, stopping
+from relay import batches, card_actions, command_cards, spawning, stopping, tasks, wakeups
 from run_control import RunGate
 
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -821,7 +821,7 @@ async def test_callback_resume_session_reaches_handler(bot, cli_session):
     token = next(t for t in _tokens(kb) if _peek(bot, t)["value"].get("action") == "resume_session")
     key, mid = _last_card_key(bot)
 
-    with mock.patch.object(dispatcher, "handle_resume_session", new_callable=mock.AsyncMock) as h:
+    with mock.patch.object(card_actions, "handle_resume_session", new_callable=mock.AsyncMock) as h:
         pending: list = []
         gw.handle_callback(bot, _cq(bot, token, mid), _submitter(pending))
         await asyncio.gather(*pending)
@@ -903,8 +903,8 @@ async def test_menu_stop_button_updates_card_under_real_throttle(bot, monkeypatc
 
 
 async def test_dispatch_task_creates_top_post_with_its_own_thread(bot):
-    with mock.patch.object(dispatcher, "handle_spawn", new_callable=mock.AsyncMock) as spawn:
-        result = await dispatcher.dispatch_task(
+    with mock.patch.object(spawning, "handle_spawn", new_callable=mock.AsyncMock) as spawn:
+        result = await tasks.dispatch_task(
             bot, user_id="777", group_chat_id="-100123", title="查余额", prompt="去查一下 uqpay 余额"
         )
     assert result["ok"] is True
@@ -922,8 +922,8 @@ async def test_dispatch_task_creates_top_post_with_its_own_thread(bot):
 
 
 async def test_read_thread_returns_transcript_of_the_child_thread(bot):
-    with mock.patch.object(dispatcher, "handle_spawn", new_callable=mock.AsyncMock):
-        result = await dispatcher.dispatch_task(
+    with mock.patch.object(spawning, "handle_spawn", new_callable=mock.AsyncMock):
+        result = await tasks.dispatch_task(
             bot, user_id="777", group_chat_id="-100123", title="子任务甲", prompt="去把 A 查清楚"
         )
     thread = result["thread_id"]
@@ -934,7 +934,7 @@ async def test_read_thread_returns_transcript_of_the_child_thread(bot):
     with mock.patch.object(agent_runner, "run_agent", _agent(calls, reply="子会话的结论 XYZ")):
         await _deliver(bot, _msg("补充一点", reply_to_message={"message_id": anchor_mid, "from": {"id": 42}}))
 
-    out = await dispatcher.read_thread(bot, thread_id=thread)
+    out = await tasks.read_thread(bot, thread_id=thread)
     assert out["ok"] is True, out
     assert out["count"] >= 2
     assert "去把 A 查清楚" in out["transcript"]
@@ -943,7 +943,7 @@ async def test_read_thread_returns_transcript_of_the_child_thread(bot):
 
 
 async def test_read_thread_on_unknown_thread_is_graceful(bot):
-    out = await dispatcher.read_thread(bot, thread_id="tnope")
+    out = await tasks.read_thread(bot, thread_id="tnope")
     assert out["ok"] is True and out["count"] == 0
     assert "暂无消息" in out["transcript"]
 
@@ -1251,10 +1251,10 @@ async def test_group_message_without_mention_still_feeds_context(bot):
 async def test_dispatch_batch_completion_wakes_the_parent_on_telegram(bot):
     """子任务批次跑完 → 唤醒父 agent 并把结果内联。Telegram 没有 lark-cli 的 user
     身份，必须落到 wake_thread_internal 兜底上，不能就此断链。"""
-    with mock.patch.object(dispatcher, "_resolve_bot_open_id", new_callable=mock.AsyncMock, return_value=""):
+    with mock.patch.object(wakeups, "_resolve_bot_open_id", new_callable=mock.AsyncMock, return_value=""):
         calls = []
         with mock.patch.object(agent_runner, "run_agent", _agent(calls)):
-            await dispatcher._dispatch_wake_parent(
+            await batches._dispatch_wake_parent(
                 {
                     "bot": bot,
                     "thread": "c-100123",
@@ -1272,9 +1272,9 @@ async def test_dispatch_batch_completion_wakes_the_parent_on_telegram(bot):
 async def test_wake_as_user_gives_up_at_once_on_a_telegram_profile(bot):
     """Telegram 没有 user 身份：不查 open_id、不起 lark-cli，直接落到 wake_thread_internal 兜底。"""
     with (
-        mock.patch.object(dispatcher, "_resolve_bot_open_id", new_callable=mock.AsyncMock) as resolve,
+        mock.patch.object(wakeups, "_resolve_bot_open_id", new_callable=mock.AsyncMock) as resolve,
         mock.patch("asyncio.create_subprocess_exec", new_callable=mock.AsyncMock) as spawn,
     ):
-        assert await dispatcher.wake_thread_as_user(bot, "-100123:900", "醒醒") is False
+        assert await wakeups.wake_thread_as_user(bot, "-100123:900", "醒醒") is False
     resolve.assert_not_awaited()
     spawn.assert_not_awaited()

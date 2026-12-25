@@ -6,11 +6,10 @@ import stat
 
 import pytest
 
-import dispatcher
 import group_allowlist
 import task_routes
 from command_handlers import access
-from relay import shared
+from relay import followups, shared
 
 
 class _Profile:
@@ -142,13 +141,13 @@ class _CBot:
 
 
 @pytest.fixture
-def followups(monkeypatch):
+def resumed(monkeypatch):
     calls = []
 
     async def _fake(bot, **kwargs):
         calls.append((bot, kwargs))
 
-    monkeypatch.setattr(dispatcher, "_deliver_followup", _fake)
+    monkeypatch.setattr(followups, "_deliver_followup", _fake)
     monkeypatch.setattr(shared, "bots", {})
     return calls
 
@@ -160,13 +159,13 @@ async def _run(coro):
     return res
 
 
-def test_continue_task_posts_into_topic_and_resumes_owner_session(followups):
+def test_continue_task_posts_into_topic_and_resumes_owner_session(resumed):
     bot = _CBot()
     shared.bots["main"] = bot
     task_routes.bind(chat_id="oc_p", thread_id="omt_1", profile="main", user_id="ou_owner", anchor="om_root")
     res = asyncio.run(
         _run(
-            dispatcher.continue_task(
+            followups.continue_task(
                 bot,
                 group_chat_id="oc_p",
                 thread_id="omt_1",
@@ -184,28 +183,28 @@ def test_continue_task_posts_into_topic_and_resumes_owner_session(followups):
     assert mid == "om_root" and "合作方进件" in title and "round 2 please" in body and "hdr" in body
     # cwd 按 route 钉死，会话归属人取派单时记的 owner（不是调用方）
     assert bot.store.cwd == [("ou_owner", "oc_p:omt_1", "/w/partner", "partner-onboarding")]
-    fbot, kwargs = followups[-1]
+    fbot, kwargs = resumed[-1]
     assert fbot is bot and kwargs["user_id"] == "ou_owner"
     assert kwargs["chat_id"] == "oc_p:omt_1" and kwargs["anchor_message_id"] == "om_reply"
     assert kwargs["instruction"] == "round 2 please" and kwargs["stop_first"] is False
 
 
-def test_continue_task_refuses_unowned_thread(followups):
+def test_continue_task_refuses_unowned_thread(resumed):
     bot = _CBot()
     res = asyncio.run(
-        _run(dispatcher.continue_task(bot, group_chat_id="oc_p", thread_id="omt_none", title="t", prompt="x"))
+        _run(followups.continue_task(bot, group_chat_id="oc_p", thread_id="omt_none", title="t", prompt="x"))
     )
     assert res["ok"] is False and "归属" in res["error"]
-    assert bot.feishu.replies == [] and followups == []
+    assert bot.feishu.replies == [] and resumed == []
 
 
-def test_continue_task_resolves_om_anchor_record(followups):
+def test_continue_task_resolves_om_anchor_record(resumed):
     bot = _CBot()
     shared.bots["main"] = bot
     # 派单时 thread_id 没解析出来，记录里存的是 om_ 根消息
     task_routes.bind(chat_id="oc_p", thread_id="om_root", profile="main", user_id="ou_owner", anchor="om_root")
     res = asyncio.run(
-        _run(dispatcher.continue_task(bot, group_chat_id="oc_p", thread_id="om_root", title="t", prompt="x"))
+        _run(followups.continue_task(bot, group_chat_id="oc_p", thread_id="om_root", title="t", prompt="x"))
     )
     assert res["ok"] and res["thread_id"] == "omt_real"
-    assert followups[-1][1]["chat_id"] == "oc_p:omt_real"
+    assert resumed[-1][1]["chat_id"] == "oc_p:omt_real"

@@ -20,9 +20,9 @@ from unittest.mock import AsyncMock
 import pytest
 
 import cc_mcp_server
-import dispatcher
 import http_server
 import workspaces
+from relay import batches, spawning, tasks
 
 CALLER_CHAT = "oc_cclark"  # 调用方（主 agent）所在的群
 KYT_CHAT = "oc_kyt"  # 另一个工作域的群
@@ -427,22 +427,22 @@ def fake_dispatch_world(monkeypatch):
         spawns.append({"bot": _bot, **kwargs})
         return (True, "done")
 
-    monkeypatch.setattr(dispatcher, "handle_spawn", _fake_spawn)
+    monkeypatch.setattr(spawning, "handle_spawn", _fake_spawn)
     # 批次 debounce 归零 + 收口唤醒打桩，否则每个用例都要白等 6 秒
-    monkeypatch.setattr(dispatcher, "WAVE_DEBOUNCE_SEC", 0)
-    monkeypatch.setattr(dispatcher, "_dispatch_wake_parent", AsyncMock())
-    monkeypatch.setattr(dispatcher, "_DISPATCH_TASKS", set())
-    monkeypatch.setattr(dispatcher, "_DISPATCH_CHILDREN", {})
-    monkeypatch.setattr(dispatcher, "_DISPATCH_PARENTS", {})
+    monkeypatch.setattr(batches, "WAVE_DEBOUNCE_SEC", 0)
+    monkeypatch.setattr(batches, "_dispatch_wake_parent", AsyncMock())
+    monkeypatch.setattr(batches, "DISPATCH_TASKS", set())
+    monkeypatch.setattr(tasks, "_DISPATCH_CHILDREN", {})
+    monkeypatch.setattr(batches, "DISPATCH_PARENTS", {})
     yield NS(spawns=spawns)
-    dispatcher._DISPATCH_CHILDREN.clear()
-    dispatcher._DISPATCH_PARENTS.clear()
+    tasks._DISPATCH_CHILDREN.clear()
+    batches.DISPATCH_PARENTS.clear()
 
 
 async def _drain():
     for _ in range(6):
         await asyncio.sleep(0)
-    pending = [t for t in dispatcher._DISPATCH_TASKS if not t.done()]
+    pending = [t for t in batches.DISPATCH_TASKS if not t.done()]
     if pending:
         await asyncio.wait_for(asyncio.gather(*pending), 2)
 
@@ -453,7 +453,7 @@ async def test_end_to_end_dispatch_lands_in_the_other_groups_workspace(
     bot = _Bot()
     monkeypatch.setattr(http_server, "_bots", {"spx": bot})
     monkeypatch.setattr(http_server, "_bot_loop", asyncio.get_running_loop())
-    monkeypatch.setattr(http_server, "_handlers", NS(dispatch_task=dispatcher.dispatch_task))
+    monkeypatch.setattr(http_server, "_handlers", NS(dispatch_task=tasks.dispatch_task))
     monkeypatch.setattr(http_server, "_control_token", "test-ws-token")
     server = http_server.start_control_server(0)
     monkeypatch.setenv("CC_LARK_CONTROL_PORT", str(server.server_address[1]))
@@ -475,14 +475,14 @@ async def test_end_to_end_dispatch_lands_in_the_other_groups_workspace(
     assert spawn["chat_id_raw"] == KYT_CHAT
     assert spawn["cwd"] == ws_file.kyt_dir and spawn["workspace"] == "kyt"
     # 并发闸门按**目标群**计数（别把配额记到调用方那个群头上）
-    assert set(dispatcher._DISPATCH_CHILDREN) <= {KYT_CHAT}
+    assert set(tasks._DISPATCH_CHILDREN) <= {KYT_CHAT}
 
 
 async def test_parent_batch_is_tracked_in_the_callers_group_not_the_targets(monkeypatch, ws_file, fake_dispatch_world):
     """跨群派发时父 thread 仍在调用方的群里：批次收口要 resume 的是父 session，
     chat 取成子会话那个群就会拼出一个不存在的 chat_key，父 agent 永远醒不过来。"""
     bot = _Bot()
-    result = await dispatcher.dispatch_task(
+    result = await tasks.dispatch_task(
         bot,
         user_id="ou_me",
         group_chat_id=KYT_CHAT,
@@ -496,7 +496,7 @@ async def test_parent_batch_is_tracked_in_the_callers_group_not_the_targets(monk
     )
     assert result["ok"] is True
     # 批次登记在返回时就已落下（子会话还没跑完，条目还在）
-    grp = dispatcher._DISPATCH_PARENTS[PARENT_THREAD]
+    grp = batches.DISPATCH_PARENTS[PARENT_THREAD]
     assert grp["chat"] == CALLER_CHAT
     assert grp["thread"] == PARENT_THREAD
     await _drain()
@@ -505,7 +505,7 @@ async def test_parent_batch_is_tracked_in_the_callers_group_not_the_targets(monk
 async def test_parent_chat_defaults_to_the_target_group(monkeypatch, fake_dispatch_world):
     """不传 parent_chat（同群派发 / 老调用方）时行为与从前逐字一致。"""
     bot = _Bot()
-    await dispatcher.dispatch_task(
+    await tasks.dispatch_task(
         bot,
         user_id="ou_me",
         group_chat_id=CALLER_CHAT,
@@ -514,7 +514,7 @@ async def test_parent_chat_defaults_to_the_target_group(monkeypatch, fake_dispat
         parent_thread=PARENT_THREAD,
         parent_anchor=PARENT_ANCHOR,
     )
-    assert dispatcher._DISPATCH_PARENTS[PARENT_THREAD]["chat"] == CALLER_CHAT
+    assert batches.DISPATCH_PARENTS[PARENT_THREAD]["chat"] == CALLER_CHAT
     await _drain()
 
 

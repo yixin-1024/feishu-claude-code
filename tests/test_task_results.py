@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 import task_results
+from relay import batches, spawning, tasks
 
 
 def test_owner_and_terminal_idempotency():
@@ -36,7 +37,6 @@ def test_missing_record_does_not_claim_completion():
     ],
 )
 async def test_dispatch_callback_without_parent_notifications(monkeypatch, outcome, status, text):
-    import dispatcher
 
     bot = NS(
         profile=NS(name="spx", runner="claude", dispatch_model="", default_cwd="/tmp", default_model=""),
@@ -53,10 +53,10 @@ async def test_dispatch_callback_without_parent_notifications(monkeypatch, outco
             raise outcome
         return outcome
 
-    monkeypatch.setattr(dispatcher, "handle_spawn", spawn)
-    monkeypatch.setattr(dispatcher, "_dispatch_safe_reply", AsyncMock())
-    monkeypatch.setattr(dispatcher, "_DISPATCH_CHILDREN", {})
-    r = await dispatcher.dispatch_task(
+    monkeypatch.setattr(spawning, "handle_spawn", spawn)
+    monkeypatch.setattr(batches, "dispatch_safe_reply", AsyncMock())
+    monkeypatch.setattr(tasks, "_DISPATCH_CHILDREN", {})
+    r = await tasks.dispatch_task(
         bot,
         user_id="ou_owner",
         group_chat_id="oc_child",
@@ -71,7 +71,7 @@ async def test_dispatch_callback_without_parent_notifications(monkeypatch, outco
         await asyncio.sleep(0)
     result = task_results.get(r["thread_id"], profile="spx", user_id="ou_owner")
     assert (result["status"], result["result"]) == (status, text)
-    dispatcher._dispatch_safe_reply.assert_not_called()
+    batches.dispatch_safe_reply.assert_not_called()
 
 
 def test_mcp_result_is_structured_and_owner_checked(monkeypatch):
@@ -103,16 +103,15 @@ def test_finish_keeps_long_results_and_flags_truncation(tmp_path, monkeypatch):
 
 
 def test_wave_inline_keeps_tail_conclusion():
-    import dispatcher
 
     text = "过程" * 6000 + "检查通过，但还没上线"
-    body, cut = dispatcher._clip_head_tail(text, dispatcher._wave_inline_budget(3), "omt_x")
+    body, cut = batches._clip_head_tail(text, batches._wave_inline_budget(3), "omt_x")
     assert cut == len(text)
     assert body.endswith("检查通过，但还没上线")
     assert 'get_task_result(thread_id="omt_x")' in body
-    short, cut2 = dispatcher._clip_head_tail("短结果", 2500, "omt_y")
+    short, cut2 = batches._clip_head_tail("短结果", 2500, "omt_y")
     assert short == "短结果" and cut2 == 0
     # 批次越大每条越短，但不低于下限
-    assert dispatcher._wave_inline_budget(1) == dispatcher._WAVE_INLINE_MAX
-    assert dispatcher._wave_inline_budget(15) == dispatcher._WAVE_INLINE_TOTAL // 15
-    assert dispatcher._wave_inline_budget(100) == dispatcher._WAVE_INLINE_MIN
+    assert batches._wave_inline_budget(1) == batches._WAVE_INLINE_MAX
+    assert batches._wave_inline_budget(15) == batches._WAVE_INLINE_TOTAL // 15
+    assert batches._wave_inline_budget(100) == batches._WAVE_INLINE_MIN

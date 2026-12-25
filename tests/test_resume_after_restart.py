@@ -18,11 +18,10 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import thread_delivery
 
-import dispatcher
 import resume_store
 import run_control
 import scheduler
-from relay import messages, restarting, resume_records, shared
+from relay import messages, restarting, resume_records, shared, wakeups
 
 
 @pytest.fixture(autouse=True)
@@ -222,7 +221,7 @@ async def test_resume_run_internal_replays_into_same_thread(monkeypatch):
 
     monkeypatch.setattr(messages, "process_message", fake_process)
 
-    ok = await dispatcher.resume_run_internal(
+    ok = await wakeups.resume_run_internal(
         bot,
         user_id="ou_user",
         chat_id="oc_group:omt_t",
@@ -249,7 +248,7 @@ async def test_resume_run_internal_supports_private_chat(monkeypatch):
 
     monkeypatch.setattr(messages, "process_message", fake_process)
 
-    ok = await dispatcher.resume_run_internal(
+    ok = await wakeups.resume_run_internal(
         bot,
         user_id="ou_user",
         chat_id="ou_user",
@@ -272,7 +271,7 @@ async def test_resume_run_internal_reports_failure(monkeypatch):
     monkeypatch.setattr(messages, "process_message", boom)
 
     assert (
-        await dispatcher.resume_run_internal(
+        await wakeups.resume_run_internal(
             bot, user_id="ou_user", chat_id="oc:omt", is_group=True, thread_id="omt", anchor_msg_id="om", prompt="x"
         )
         is False

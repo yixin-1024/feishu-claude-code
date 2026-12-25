@@ -25,7 +25,7 @@ import run_host
 from auto_continue import IncompleteTaskError
 from claude_runner import ClaudeConfigError
 from feishu_client import FeishuClient
-from relay import restarting, shared
+from relay import card_actions, restarting, shared, takeover, tasks
 from tests.fake_lark_cards import FakeLark
 from tests.fake_lark_cards import client as fake_client
 from tests.run_rig import CHAT, OWNER, USER, Rig, lines, said, until
@@ -573,12 +573,12 @@ async def agy_error_keeps_the_whole_process(rig):
 @case
 async def button_reply_runs_like_a_message(rig):
     """点了答案里的选项：在那张卡下面接着跑；前面有任务在跑就排队。"""
-    first = rig.dispatcher.handle_button_reply(rig.bot, USER, CHAT, "先修 bug", "om_clicked")
+    first = card_actions.handle_button_reply(rig.bot, USER, CHAT, "先修 bug", "om_clicked")
     rig.scripts += [answer, answer, answer]
     await first
-    await rig.dispatcher.handle_button_reply(rig.bot, USER, USER, "先重构", "om_clicked")
+    await card_actions.handle_button_reply(rig.bot, USER, USER, "先重构", "om_clicked")
     async with rig.bot._ensure_chat_lock(CHAT):
-        waiting = asyncio.ensure_future(rig.dispatcher.handle_button_reply(rig.bot, USER, CHAT, "再来", "om_clicked"))
+        waiting = asyncio.ensure_future(card_actions.handle_button_reply(rig.bot, USER, CHAT, "再来", "om_clicked"))
         await until(lambda: any("排队中" in str(x) for x in rig.trace), "排队提示")
     await waiting
 
@@ -586,7 +586,7 @@ async def button_reply_runs_like_a_message(rig):
 @case
 async def button_reply_card_cannot_be_sent(rig):
     rig.lark.fail["reply_card"] = [RuntimeError("额度用完")]
-    await rig.dispatcher.handle_button_reply(rig.bot, USER, CHAT, "先修 bug", "om_clicked")
+    await card_actions.handle_button_reply(rig.bot, USER, CHAT, "先修 bug", "om_clicked")
 
 
 # ── 停止 ──────────────────────────────────────────────────────────────────
@@ -926,7 +926,7 @@ async def restart_hot_hands_over_and_takes_back(rig):
         return "做到一半，接着做完了", "sid-1", False
 
     rig.scripts.append(after)
-    rig.note("接回来的", len(await rig.dispatcher.adopt_handoff(handoffs[0])))
+    rig.note("接回来的", len(await takeover.adopt_handoff(handoffs[0])))
     await rig.settle()
 
 
@@ -974,7 +974,7 @@ async def restart_hot_takes_back_every_part_of_the_card(rig):
         return "第二轮的回答"
 
     rig.scripts.append(after)
-    await rig.dispatcher.adopt_handoff(hot_restart.write_handoff([record]))
+    await takeover.adopt_handoff(hot_restart.write_handoff([record]))
     await rig.settle()
 
 
@@ -1008,7 +1008,7 @@ async def dispatch_reports_back_and_wakes_the_parent(rig):
 
     async def parent(run):
         for title in ("查日志", "跑压测"):
-            got = await rig.dispatcher.dispatch_task(
+            got = await tasks.dispatch_task(
                 rig.bot,
                 user_id=USER,
                 group_chat_id="oc_group",

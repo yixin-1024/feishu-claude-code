@@ -7,10 +7,9 @@ import pytest
 
 import agent_runner
 import commands
-import dispatcher
 import run_control
 from command_handlers import supervisor
-from relay import restarting, run_entry, shared
+from relay import card_actions, restarting, run_entry, shared
 
 
 @pytest.fixture(autouse=True)
@@ -249,7 +248,7 @@ async def test_menu_restart_uses_same_orchestration():
     bot = _bot()
     bot.store = MagicMock()
     with patch.object(restarting, "handle_restart_request", new_callable=AsyncMock) as restart:
-        await dispatcher.handle_menu_command(bot, "ou_user", "oc_group", "/restart", "om_card")
+        await card_actions.handle_menu_command(bot, "ou_user", "oc_group", "/restart", "om_card")
 
     restart.assert_awaited_once_with(bot, "ou_user", True, "", card_msg_id="om_card")
 

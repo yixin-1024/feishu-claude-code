@@ -3,7 +3,8 @@
 各子模块职责：
     bot_config      多 profile 配置加载
     bot_instance    BotInstance：一个 profile 的运行时状态封装
-    dispatcher      消息分发 + 业务核心（handle_message_async / _process_message / 卡片回调 ...）
+    dispatcher      收消息：去重、查权限、决定归谁（handle_message_async）
+    relay/          一轮任务怎么跑、卡片按钮、派活、重启，一个模块管一件事
     http_server     卡片回调 + /spawn / /trigger / /reload / /handover 等本机控制端点
     runtime         事件循环 / 看门狗 / WS 启动 / 摘要后台 / scheduler
     lark_prompts    Prompt 模板加载器（prompts/）
@@ -55,7 +56,7 @@ import runtime
 import telegram_gateway
 from bot_instance import BotInstance, set_registry
 from command_handlers import account_admin
-from relay import interject
+from relay import card_actions, followups, interject, spawning, takeover, tasks, wakeups
 from scheduler import (
     ThreadDelivery,
     cancel_wake,
@@ -89,7 +90,7 @@ def _external_api_deps(bot_loop: asyncio.AbstractEventLoop) -> external_api.Exte
             )
             if target_bot is None:
                 return {"ok": False, "error": err}
-        return await dispatcher.dispatch_task(bot, target_bot=target_bot, **kwargs)
+        return await tasks.dispatch_task(bot, target_bot=target_bot, **kwargs)
 
     async def _check_membership(bot, chat_id: str):
         return await bot.feishu.is_bot_in_chat(chat_id)
@@ -101,9 +102,9 @@ def _external_api_deps(bot_loop: asyncio.AbstractEventLoop) -> external_api.Exte
     return external_api.ExternalApiDeps(
         bots=_bots,
         dispatch=_dispatch,
-        read_thread=dispatcher.read_thread,
+        read_thread=tasks.read_thread,
         run_coro=_run_coro,
-        continue_thread=dispatcher.continue_task,
+        continue_thread=followups.continue_task,
         check_membership=_check_membership,
         add_group=_add_group,
     )
@@ -112,11 +113,11 @@ def _external_api_deps(bot_loop: asyncio.AbstractEventLoop) -> external_api.Exte
 def _thread_delivery() -> ThreadDelivery:
     """定时唤醒 / 重启续跑到点后，由 dispatcher 把活送进话题。"""
     return ThreadDelivery(
-        wake_thread_announced=dispatcher.wake_thread_announced,
-        wake_thread_as_user=dispatcher.wake_thread_as_user,
-        resume_run_internal=dispatcher.resume_run_internal,
-        replay_pending_start=dispatcher.replay_pending_start,
-        notify_resume_skipped=dispatcher.notify_resume_skipped,
+        wake_thread_announced=wakeups.wake_thread_announced,
+        wake_thread_as_user=wakeups.wake_thread_as_user,
+        resume_run_internal=wakeups.resume_run_internal,
+        replay_pending_start=takeover.replay_pending_start,
+        notify_resume_skipped=wakeups.notify_resume_skipped,
         is_duplicate_event=dispatcher._is_duplicate_event,
     )
 
@@ -126,7 +127,7 @@ def _on_card_action(bot: BotInstance, data):
     value = data.event.action.value or {}
     if denied := account_admin.button_denied(bot, data.event.operator.open_id, value.get("action", "")):
         return P2CardActionTriggerResponse({"toast": {"type": "warning", "content": denied}})
-    return dispatcher.on_card_action(bot, data)
+    return card_actions.on_card_action(bot, data)
 
 
 def _make_reload_all(ext_cfg_path: str):
@@ -205,31 +206,31 @@ def main():  # noqa: C901
         bot_loop=bot_loop,
         bots=_bots,
         handlers=http_server.HttpHandlers(
-            handle_spawn=dispatcher.handle_spawn,
-            handle_handover=dispatcher.handle_handover,
-            handle_set_mode=dispatcher.handle_set_mode,
-            handle_menu_command=dispatcher.handle_menu_command,
-            handle_switch_usage=dispatcher.handle_switch_usage,
-            handle_resume_session=dispatcher.handle_resume_session,
-            handle_button_reply=dispatcher.handle_button_reply,
+            handle_spawn=spawning.handle_spawn,
+            handle_handover=spawning.handle_handover,
+            handle_set_mode=card_actions.handle_set_mode,
+            handle_menu_command=card_actions.handle_menu_command,
+            handle_switch_usage=card_actions.handle_switch_usage,
+            handle_resume_session=card_actions.handle_resume_session,
+            handle_button_reply=card_actions.handle_button_reply,
             fire_task=fire_task_now,
             list_tasks=list_tasks,
             reload_tasks=_make_reload_all(ext_cfg_path),
             schedule_wake=schedule_wake,
             cancel_wake=cancel_wake,
-            dispatch_task=dispatcher.dispatch_task,
-            read_thread=dispatcher.read_thread,
-            handover_task=dispatcher.handover_task,
-            steer_thread=dispatcher.steer_or_append_thread,
-            set_model_effort=dispatcher.set_thread_model_effort,
+            dispatch_task=tasks.dispatch_task,
+            read_thread=tasks.read_thread,
+            handover_task=tasks.handover_task,
+            steer_thread=followups.steer_or_append_thread,
+            set_model_effort=followups.set_thread_model_effort,
             schedule_cron=schedule_cron,
             list_crons=list_crons,
-            card_action_ext=dispatcher.card_action_ext,
+            card_action_ext=card_actions.card_action_ext,
         ),
         control_token=control_token,
     )
     # /cron 卡片上的暂停 / 恢复 / 删除按钮改完 yaml 后要重载（同 http /reload）
-    dispatcher.CRON_RELOAD = _make_reload_all(ext_cfg_path)
+    card_actions.CRON_RELOAD = _make_reload_all(ext_cfg_path)
 
     runtime.configure(
         bot_loop=bot_loop,
@@ -237,7 +238,7 @@ def main():  # noqa: C901
         bindings=runtime.RuntimeBindings(
             on_lark_message=dispatcher.handle_message_async,
             on_card_action=_on_card_action,
-            spawn_fn=dispatcher.handle_spawn,
+            spawn_fn=spawning.handle_spawn,
             on_lark_recall=interject.handle_recall_async,
             start_telegram_polling=telegram_gateway.start_polling,
         ),
@@ -309,7 +310,7 @@ def main():  # noqa: C901
     # 6.9) 热重启接管：在入站通道连上之前把上一个镜像交过来的任务接回去（先占住会话锁
     # 和并发额度，新消息进来时才会正确地排队 / 插话）；顺带清扫没人要的托管目录。
     try:
-        adopted = asyncio.run_coroutine_threadsafe(dispatcher.adopt_handoff(hot_handoff), bot_loop).result(timeout=60)
+        adopted = asyncio.run_coroutine_threadsafe(takeover.adopt_handoff(hot_handoff), bot_loop).result(timeout=60)
         if hot_handoff:
             print(f"♻️ 热重启：接回 {len(adopted)} 个任务")
     except Exception as e:
@@ -331,7 +332,7 @@ def main():  # noqa: C901
     # 8.2) /all 卡自动刷新：只跟 .env 里点了名的人私聊里最后一条 /all（见 all_autorefresh）
     auto_all = all_autorefresh.configured_profiles(_bots)
     if auto_all:
-        asyncio.run_coroutine_threadsafe(all_autorefresh.run_loop(_bots, dispatcher.refresh_all_card), bot_loop)
+        asyncio.run_coroutine_threadsafe(all_autorefresh.run_loop(_bots, card_actions.refresh_all_card), bot_loop)
         print(f"🔁 /all 卡自动刷新: 每 {all_autorefresh.interval_sec()}s（{', '.join(auto_all)}）")
 
     # 9) Claude Max 用量监控：跨阈值 / 窗口重置时主动给 owner 私聊通报

@@ -19,9 +19,9 @@ from unittest.mock import AsyncMock
 import pytest
 
 import cc_mcp_server
-import dispatcher
 import handover_store
 import http_server
+from relay import batches, spawning, tasks
 
 CHAT = "oc_handover"
 NEW_THREAD = "omt_successor"
@@ -66,27 +66,27 @@ def bots(monkeypatch):
 
     import scheduler
 
-    monkeypatch.setattr(dispatcher, "handle_spawn", _fake_spawn)
+    monkeypatch.setattr(spawning, "handle_spawn", _fake_spawn)
     monkeypatch.setattr(scheduler, "cancel_wake", _fake_cancel_wake)
-    monkeypatch.setattr(dispatcher, "_DISPATCH_TASKS", set())
-    monkeypatch.setattr(dispatcher, "_DISPATCH_CHILDREN", {})
-    monkeypatch.setattr(dispatcher, "_DISPATCH_PARENTS", {})
+    monkeypatch.setattr(batches, "DISPATCH_TASKS", set())
+    monkeypatch.setattr(tasks, "_DISPATCH_CHILDREN", {})
+    monkeypatch.setattr(batches, "DISPATCH_PARENTS", {})
     yield NS(caller=caller, target=target, spawns=spawns, cancelled=cancelled)
-    dispatcher._DISPATCH_CHILDREN.clear()
-    dispatcher._DISPATCH_PARENTS.clear()
+    tasks._DISPATCH_CHILDREN.clear()
+    batches.DISPATCH_PARENTS.clear()
 
 
 async def _drain():
     """等 fire-and-forget 的子会话 + 回报 task 全部落地（回报本该一个都没有）。"""
     for _ in range(6):
         await asyncio.sleep(0)
-    pending = [t for t in dispatcher._DISPATCH_TASKS if not t.done()]
+    pending = [t for t in batches.DISPATCH_TASKS if not t.done()]
     if pending:
         await asyncio.wait_for(asyncio.gather(*pending), 2)
 
 
 async def _handover(bots, brief=None, **kwargs):
-    result = await dispatcher.handover_task(
+    result = await tasks.handover_task(
         bots.caller,
         user_id="ou_spx",
         group_chat_id=CHAT,
@@ -154,7 +154,7 @@ async def test_handover_never_reports_back_to_predecessor(bots):
     result = await _handover(bots)
 
     assert result["ok"] is True and result["thread_id"] == NEW_THREAD
-    assert dispatcher._DISPATCH_PARENTS == {}  # 没有父批次 = 没有收口唤醒
+    assert batches.DISPATCH_PARENTS == {}  # 没有父批次 = 没有收口唤醒
     # 原话题只该收到那一条移交标记，子会话结束后不再有任何 🔔 完成通知
     notes = [call.args[1] for call in bots.caller.feishu.reply_text.await_args_list]
     assert len(notes) == 1 and notes[0].startswith("🔀")
@@ -362,7 +362,7 @@ def test_tool_surfaces_bot_rejection(monkeypatch, mcp_env):
 async def test_mcp_http_dispatcher_handover_integration(bots, monkeypatch, mcp_env):
     monkeypatch.setattr(http_server, "_bots", {"spx": bots.caller, "gpt": bots.target})
     monkeypatch.setattr(http_server, "_bot_loop", asyncio.get_running_loop())
-    monkeypatch.setattr(http_server, "_handlers", NS(handover_task=dispatcher.handover_task))
+    monkeypatch.setattr(http_server, "_handlers", NS(handover_task=tasks.handover_task))
     monkeypatch.setattr(http_server, "_control_token", "test-handover-token")
     server = http_server.start_control_server(0)
     monkeypatch.setenv("CC_LARK_CONTROL_PORT", str(server.server_address[1]))
@@ -380,5 +380,5 @@ async def test_mcp_http_dispatcher_handover_integration(bots, monkeypatch, mcp_e
     assert f"thread_id={NEW_THREAD}" in result["content"][0]["text"]
     assert bots.spawns[0]["bot"] is bots.target  # 跨 agent 落到 codex bot
     assert "由你负责" in bots.spawns[0]["prompt"]
-    assert dispatcher._DISPATCH_PARENTS == {}  # 全链路下也没有回报闭环
+    assert batches.DISPATCH_PARENTS == {}  # 全链路下也没有回报闭环
     assert bots.cancelled == [{"thread_id": OLD_THREAD, "chat_id": CHAT}]

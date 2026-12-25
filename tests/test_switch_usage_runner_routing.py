@@ -14,8 +14,8 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import dispatcher
 from command_handlers import agy_accounts, agy_quota, claude_accounts, claude_usage, context_usage
+from relay import card_actions
 
 
 class _FakeFeishu:
@@ -83,7 +83,7 @@ async def test_switch_usage_under_agy_runner_switches_agy_account(monkeypatch, t
     )
 
     bot = _fake_bot("agy")
-    await dispatcher.handle_switch_usage(bot, "ou_user", "oc_chat", "cactrinh383", "om_card")
+    await card_actions.handle_switch_usage(bot, "ou_user", "oc_chat", "cactrinh383", "om_card")
 
     assert switched == ["cactrinh383"]
     update = bot.feishu.updates[-1]
@@ -105,7 +105,7 @@ async def test_switch_usage_under_claude_runner_still_switches_claude(monkeypatc
     monkeypatch.setattr(claude_usage, "get_usage", lambda chat_id: {"text": "📊 Claude Max 用量", "buttons": []})
 
     bot = _fake_bot("claude")
-    await dispatcher.handle_switch_usage(bot, "ou_user", "oc_chat", "info", "om_card")
+    await card_actions.handle_switch_usage(bot, "ou_user", "oc_chat", "info", "om_card")
 
     update = bot.feishu.updates[-1]
     assert update["text"].startswith("✅ Claude Code 账户已切换为 `info`。")

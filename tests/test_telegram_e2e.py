@@ -19,6 +19,7 @@ import dispatcher
 import telegram_gateway as gw
 from bot_config import Profile
 from bot_instance import BotInstance
+from relay import spawning, tasks
 
 
 class FakeTransport:
@@ -271,8 +272,8 @@ async def test_wake_context_points_at_this_telegram_chat(bot):
 
 async def test_dispatch_task_child_runs_in_its_own_session(bot):
     """派单：顶楼消息自成一条 thread，子会话不和群里的主对话抢 session。"""
-    with mock.patch.object(dispatcher, "handle_spawn", new_callable=mock.AsyncMock) as spawn:
-        result = await dispatcher.dispatch_task(
+    with mock.patch.object(spawning, "handle_spawn", new_callable=mock.AsyncMock) as spawn:
+        result = await tasks.dispatch_task(
             bot, user_id="777", group_chat_id="-100123", title="查余额", prompt="去查一下 uqpay 余额"
         )
     assert result["ok"] is True
@@ -292,10 +293,8 @@ async def test_dispatch_task_child_runs_in_its_own_session(bot):
 
 async def test_reply_to_a_dispatch_child_lands_in_the_child_session(bot):
     """在子会话的消息上回复 = 继续跟子会话说话，不该串回群主线。"""
-    with mock.patch.object(dispatcher, "handle_spawn", new_callable=mock.AsyncMock):
-        result = await dispatcher.dispatch_task(
-            bot, user_id="777", group_chat_id="-100123", title="子任务", prompt="干活"
-        )
+    with mock.patch.object(spawning, "handle_spawn", new_callable=mock.AsyncMock):
+        result = await tasks.dispatch_task(bot, user_id="777", group_chat_id="-100123", title="子任务", prompt="干活")
     anchor_mid = int(result["anchor_message_id"].split(":")[1])
 
     calls = []

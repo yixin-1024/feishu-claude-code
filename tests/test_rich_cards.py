@@ -16,13 +16,13 @@ import agent_runner
 import ask_user
 import card_ui
 import claude_runner
-import dispatcher
 import feishu_client
+import run_control
 from bot_config import Profile
 from bot_instance import BotInstance
 from card_security import verify_action_value
 from command_handlers import crons, model_panel, session_status
-from relay import command_cards, run_entry, run_view, tool_trace
+from relay import batches, card_actions, command_cards, run_entry, run_view, tool_trace
 
 # ── card_ui ──────────────────────────────────────────────────────────
 
@@ -439,15 +439,13 @@ def test_stop_button_only_stops_its_own_run(monkeypatch):
     submitted = []
     monkeypatch.setattr(asyncio, "run_coroutine_threadsafe", lambda coro, loop: (submitted.append(coro), coro.close()))
     # 旧卡上的停止按钮：不能停掉后来的新任务
-    assert dispatcher.card_action_ext(bot, "stop_run", {}, user_id="ou_1", chat_id="oc_1", clicked_msg_id="om_old") == (
-        "info",
-        "这个任务已经结束了",
-    )
+    assert card_actions.card_action_ext(
+        bot, "stop_run", {}, user_id="ou_1", chat_id="oc_1", clicked_msg_id="om_old"
+    ) == ("info", "这个任务已经结束了")
     assert not submitted
-    assert dispatcher.card_action_ext(bot, "stop_run", {}, user_id="ou_1", chat_id="oc_1", clicked_msg_id="om_new") == (
-        "info",
-        "正在停止…",
-    )
+    assert card_actions.card_action_ext(
+        bot, "stop_run", {}, user_id="ou_1", chat_id="oc_1", clicked_msg_id="om_new"
+    ) == ("info", "正在停止…")
     assert len(submitted) == 1
 
 
@@ -457,13 +455,13 @@ def test_dropdown_option_must_be_in_signed_opts(monkeypatch):
     monkeypatch.setattr(asyncio, "run_coroutine_threadsafe", lambda coro, loop: (submitted.append(coro), coro.close()))
     val = {"opts": ["/model opus", "/model sonnet"]}
     assert (
-        dispatcher.card_action_ext(
+        card_actions.card_action_ext(
             bot, "run_cmd_select", val, user_id="u", chat_id="c", clicked_msg_id="m", option="/exec rm -rf /"
         )[0]
         == "warning"
     )
     assert not submitted
-    kind, _ = dispatcher.card_action_ext(
+    kind, _ = card_actions.card_action_ext(
         bot, "run_cmd_select", val, user_id="u", chat_id="c", clicked_msg_id="m", option="/model sonnet"
     )
     assert kind == "info" and len(submitted) == 1
@@ -476,7 +474,7 @@ async def test_ask_answer_callback_resolves_pending_question():
     try:
         r = await loop.run_in_executor(
             None,
-            lambda: dispatcher.card_action_ext(
+            lambda: card_actions.card_action_ext(
                 bot,
                 "ask_answer",
                 {"ask_id": ask.ask_id, "form": 1},
@@ -489,7 +487,7 @@ async def test_ask_answer_callback_resolves_pending_question():
         assert r[0] == "warning"  # 空表单
         r = await loop.run_in_executor(
             None,
-            lambda: dispatcher.card_action_ext(
+            lambda: card_actions.card_action_ext(
                 bot, "ask_answer", {"ask_id": ask.ask_id, "opt": 0}, user_id="ou_1", chat_id="oc_1", clicked_msg_id="m"
             ),
         )
@@ -497,14 +495,14 @@ async def test_ask_answer_callback_resolves_pending_question():
         assert await asyncio.wait_for(ask.future, 1) == {"用哪个方案？": "A"}
         r = await loop.run_in_executor(
             None,
-            lambda: dispatcher.card_action_ext(
+            lambda: card_actions.card_action_ext(
                 bot, "ask_answer", {"ask_id": ask.ask_id, "opt": 1}, user_id="ou_1", chat_id="oc_1", clicked_msg_id="m"
             ),
         )
         assert r == ("info", "已经回答过了")
     finally:
         ask_user.discard(ask.ask_id)
-    assert dispatcher.card_action_ext(
+    assert card_actions.card_action_ext(
         bot, "ask_answer", {"ask_id": "gone"}, user_id="ou_1", chat_id="oc_1", clicked_msg_id="m"
     ) == ("info", "这个问题已经失效了")
 
@@ -516,7 +514,7 @@ async def test_run_routes_ask_user_question_through_card(monkeypatch):
     monkeypatch.delenv("CC_LARK_ASK_USER", raising=False)
     bot = _bot()
     bot.feishu.reply_rich_card.return_value = "om_ask"
-    active_run = dispatcher.ActiveRun(user_id="u1", chat_id="oc_1:omt_1", card_msg_id="card_1")
+    active_run = run_control.ActiveRun(user_id="u1", chat_id="oc_1:omt_1", card_msg_id="card_1")
     bot.active_runs.start_run.return_value = active_run
     bot.active_runs.get_run.return_value = active_run
     session = mock.Mock(
@@ -579,7 +577,7 @@ def test_bind_card_values_adds_profile_and_requester():
 
 
 def test_dispatch_summary_card_lists_each_task():
-    card, text = dispatcher._dispatch_summary_card(
+    card, text = batches._dispatch_summary_card(
         [("查日志", "omt_a", "**没问题**，一切正常", True), ("跑测试", "omt_b", "（未完成）超时", False)], {"omt_a": 65}
     )
     assert card["header"]["template"] == "orange"

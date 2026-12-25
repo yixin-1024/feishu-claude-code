@@ -26,7 +26,7 @@ import hot_restart
 import pending_start
 import resume_store
 import scheduler
-from relay import messages, restarting, resume_records, run_core, run_entry, shared
+from relay import messages, restarting, resume_records, run_core, run_entry, shared, spawning, takeover, wakeups
 from tests.test_hot_restart import _bot_ns, _Execd, _hosted
 
 CHAT = "oc_1:omt_1"
@@ -93,7 +93,7 @@ async def _die(*tasks):
 async def test_wake_at_the_restart_gate_runs_after_restart_on_the_same_card(env):
     old = _bot()
     env.mp.setattr(shared, "restart_in_progress", True)
-    task = asyncio.create_task(dispatcher.wake_thread_announced(old, **WAKE))
+    task = asyncio.create_task(wakeups.wake_thread_announced(old, **WAKE))
     await _spin()
     assert env.runs == [] and not task.done()
     shown = old.feishu.update_card.await_args.args
@@ -106,7 +106,7 @@ async def test_wake_at_the_restart_gate_runs_after_restart_on_the_same_card(env)
 
     env.mp.setattr(shared, "restart_in_progress", False)
     new = _bot(card="om_should_not_be_used")
-    await dispatcher.replay_pending_start(new, recs[0])
+    await takeover.replay_pending_start(new, recs[0])
     assert len(env.runs) == 1
     run = env.runs[0]
     assert (run.chat, run.card, run.anchor) == (CHAT, "om_card", "om_announce")
@@ -118,7 +118,7 @@ async def test_wake_at_the_restart_gate_runs_after_restart_on_the_same_card(env)
 async def test_wake_still_reading_history_is_not_lost(env):
     old = _bot()
     old.ctx_gate = asyncio.Event()
-    task = asyncio.create_task(dispatcher.wake_thread_announced(old, **WAKE))
+    task = asyncio.create_task(wakeups.wake_thread_announced(old, **WAKE))
     await _spin()
     old.feishu.reply_card.assert_awaited_once()  # 占位卡和拉历史同时进行，这时已经发出去了
 
@@ -127,7 +127,7 @@ async def test_wake_still_reading_history_is_not_lost(env):
     (rec,) = resume_store.load_all()
     assert rec["card_msg_id"] == "om_card"
     new = _bot(card="om_should_not_be_used")
-    await dispatcher.replay_pending_start(new, rec)
+    await takeover.replay_pending_start(new, rec)
     assert [r.card for r in env.runs] == ["om_card"]
     new.feishu.reply_card.assert_not_awaited()
 
@@ -135,7 +135,7 @@ async def test_wake_still_reading_history_is_not_lost(env):
 async def test_cancelled_restart_lets_the_waiting_task_run_once(env):
     bot = _bot()
     env.mp.setattr(shared, "restart_in_progress", True)
-    task = asyncio.create_task(dispatcher.wake_thread_announced(bot, **WAKE))
+    task = asyncio.create_task(wakeups.wake_thread_announced(bot, **WAKE))
     await _spin()
     keys = restarting._save_pending_starts()
     assert len(keys) == 1
@@ -156,7 +156,7 @@ async def test_restart_waits_for_a_card_being_sent(env):
 
     bot.feishu.reply_card.side_effect = slow_card
     env.mp.setattr(shared, "restart_in_progress", True)
-    task = asyncio.create_task(dispatcher.wake_thread_announced(bot, **WAKE))
+    task = asyncio.create_task(wakeups.wake_thread_announced(bot, **WAKE))
     await _spin()
     settle = asyncio.create_task(restarting._wait_starts_settled())
     await _spin()
@@ -179,7 +179,7 @@ async def test_hot_restart_saves_it_without_touching_the_running_task_of_that_to
     hot.hot_display = dict
     await bot._ensure_chat_lock(CHAT).acquire()
     env.mp.setattr(shared, "bots", {"main": bot})
-    task = asyncio.create_task(dispatcher.wake_thread_announced(bot, **WAKE))
+    task = asyncio.create_task(wakeups.wake_thread_announced(bot, **WAKE))
     await _spin()
 
     def fake_exec(path, _flush_state):
@@ -238,7 +238,7 @@ async def test_user_message_waiting_for_the_topic_is_replayed_from_the_original(
     await _die(task)
     (rec,) = resume_store.load_all()
     assert not rec["prompt"] and rec["raw"]["message_id"] == "om_user"
-    await dispatcher.replay_pending_start(_bot(), rec)
+    await takeover.replay_pending_start(_bot(), rec)
     assert [(r.text, r.anchor) for r in env.runs] == [("帮我查一下报表", "om_user")]
 
 
@@ -313,7 +313,7 @@ async def test_subtask_keeps_its_model_and_full_prompt(env):
     env.mp.setattr(shared, "restart_in_progress", True)
     prompt = "长任务说明。" * 2000
     task = asyncio.create_task(
-        dispatcher.handle_spawn(
+        spawning.handle_spawn(
             bot,
             user_id="ou_a",
             chat_id_raw="oc_1",
@@ -330,7 +330,7 @@ async def test_subtask_keeps_its_model_and_full_prompt(env):
     (rec,) = resume_store.load_all()
     env.mp.setattr(shared, "restart_in_progress", False)
     new = _bot()
-    await dispatcher.replay_pending_start(new, rec)
+    await takeover.replay_pending_start(new, rec)
     assert [(r.chat, r.text, r.card) for r in env.runs] == [("oc_1:omt_9", prompt, "om_card")]
     new.store.set_model.assert_awaited_once_with("ou_a", "oc_1:omt_9", "opus")
     new.store.set_effort.assert_awaited_once_with("ou_a", "oc_1:omt_9", "xhigh")
@@ -351,7 +351,7 @@ async def test_second_restart_during_replay_keeps_the_original_text(env):
     (saved,) = resume_store.load_all()
     bot = _bot()
     env.mp.setattr(shared, "restart_in_progress", True)
-    task = asyncio.create_task(dispatcher.replay_pending_start(bot, saved))
+    task = asyncio.create_task(takeover.replay_pending_start(bot, saved))
     await _spin()
     restarting._save_pending_starts()
     await _die(task)
@@ -364,7 +364,7 @@ async def test_interrupted_resume_is_not_saved_twice(env):
     bot = _bot()
     bot.ctx_gate = asyncio.Event()
     task = asyncio.create_task(
-        dispatcher.resume_run_internal(
+        wakeups.resume_run_internal(
             bot,
             user_id="ou_a",
             chat_id=CHAT,

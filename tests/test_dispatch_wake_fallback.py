@@ -16,8 +16,7 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import dispatcher
-from relay import messages
+from relay import batches, messages, wakeups
 
 
 class _Profile:
@@ -80,10 +79,10 @@ async def test_batch_wake_announces_as_bot_then_injects_and_never_speaks_as_user
             prompt=json.loads(msg.content)["text"],
         )
 
-    monkeypatch.setattr(dispatcher, "wake_thread_as_user", fake_as_user)
+    monkeypatch.setattr(wakeups, "wake_thread_as_user", fake_as_user)
     monkeypatch.setattr(messages, "process_message", fake_process)
 
-    await dispatcher._dispatch_wake_parent(_grp(bot))
+    await batches._dispatch_wake_parent(_grp(bot))
 
     assert "as_user" not in calls, "默认路径不许再借 owner 身份 @bot"
     # 群里可见的只有一行人话公告，回到父 thread 的原锚点
@@ -114,7 +113,7 @@ async def test_batch_wake_still_injects_when_announcement_fails(monkeypatch):
         seen["anchor"] = msg.message_id
 
     monkeypatch.setattr(messages, "process_message", fake_process)
-    await dispatcher._dispatch_wake_parent(_grp(bot))
+    await batches._dispatch_wake_parent(_grp(bot))
     assert seen["anchor"] == "om_anchor"
 
 
@@ -131,9 +130,9 @@ async def test_batch_wake_falls_back_to_send_as_user_when_injection_fails(monkey
         calls["as_user"] = (anchor, prompt)
         return True
 
-    monkeypatch.setattr(dispatcher, "wake_thread_announced", fake_announced)
-    monkeypatch.setattr(dispatcher, "wake_thread_as_user", fake_as_user)
-    await dispatcher._dispatch_wake_parent(_grp(bot))
+    monkeypatch.setattr(wakeups, "wake_thread_announced", fake_announced)
+    monkeypatch.setattr(wakeups, "wake_thread_as_user", fake_as_user)
+    await batches._dispatch_wake_parent(_grp(bot))
 
     assert calls["as_user"][0] == "om_anchor"
     assert calls["as_user"][1] == calls["announced"]["prompt"]
@@ -149,9 +148,9 @@ async def test_batch_wake_both_paths_fail_does_not_raise(monkeypatch):
     async def fake_as_user(b, anchor, prompt):
         return False
 
-    monkeypatch.setattr(dispatcher, "wake_thread_announced", fake_announced)
-    monkeypatch.setattr(dispatcher, "wake_thread_as_user", fake_as_user)
-    await dispatcher._dispatch_wake_parent(_grp(bot))  # 只 log，不冒泡
+    monkeypatch.setattr(wakeups, "wake_thread_announced", fake_announced)
+    monkeypatch.setattr(wakeups, "wake_thread_as_user", fake_as_user)
+    await batches._dispatch_wake_parent(_grp(bot))  # 只 log，不冒泡
 
 
 @pytest.mark.asyncio
@@ -171,7 +170,7 @@ async def test_wake_thread_internal_resumes_thread_via_process_message(monkeypat
 
     monkeypatch.setattr(messages, "process_message", fake_process)
 
-    ok = await dispatcher.wake_thread_internal(
+    ok = await wakeups.wake_thread_internal(
         bot,
         user_id="ou_owner",
         chat_id_raw="oc_group",
@@ -208,7 +207,7 @@ async def test_wake_thread_internal_waits_for_busy_thread(monkeypatch):
 
     await lock.acquire()
     task = asyncio.create_task(
-        dispatcher.wake_thread_internal(
+        wakeups.wake_thread_internal(
             bot, user_id="u", chat_id_raw="oc_group", thread_id="omt_parent", anchor_msg_id="om_a", prompt="p"
         )
     )
@@ -224,7 +223,7 @@ async def test_wake_thread_internal_waits_for_busy_thread(monkeypatch):
 async def test_wake_thread_internal_missing_params_or_exception_returns_false(monkeypatch):
     bot = _Bot()
     assert (
-        await dispatcher.wake_thread_internal(
+        await wakeups.wake_thread_internal(
             bot, user_id="", chat_id_raw="oc", thread_id="omt", anchor_msg_id="om", prompt="p"
         )
         is False
@@ -235,7 +234,7 @@ async def test_wake_thread_internal_missing_params_or_exception_returns_false(mo
 
     monkeypatch.setattr(messages, "process_message", boom)
     assert (
-        await dispatcher.wake_thread_internal(
+        await wakeups.wake_thread_internal(
             bot, user_id="u", chat_id_raw="oc", thread_id="omt", anchor_msg_id="om", prompt="p"
         )
         is False

@@ -25,7 +25,7 @@ import codex_account_switcher as cas
 import codex_quota
 import commands
 from command_handlers import claude_accounts, claude_usage, codex_accounts, context_usage
-from relay import command_cards
+from relay import card_actions, command_cards
 
 
 def _b64(d: dict) -> str:
@@ -504,7 +504,6 @@ async def test_usage_card_has_codex_switch_buttons(home, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_switch_usage_button_under_codex_runner(home, monkeypatch, no_acl_reload):
-    import dispatcher
 
     monkeypatch.setattr(claude_accounts, "switch_claude_account", lambda _n: pytest.fail("codex 不该动 Claude"))
     monkeypatch.setattr(claude_usage, "get_usage", lambda *_a, **_k: pytest.fail("codex 不该渲染 Claude /usage"))
@@ -519,9 +518,9 @@ async def test_switch_usage_button_under_codex_runner(home, monkeypatch, no_acl_
     monkeypatch.setattr(commands, "handle_command", fake_usage)
     monkeypatch.setattr(command_cards, "command_card_layout", lambda *a, **k: {})
     bot = _bot()
-    await dispatcher.handle_switch_usage(bot, "ou_admin", "oc_chat", "bob", "om_card")
+    await card_actions.handle_switch_usage(bot, "ou_admin", "oc_chat", "bob", "om_card")
     assert switched == ["bob"]
-    await dispatcher.handle_switch_usage(bot, "ou_random", "oc_chat", "alice", "om_card")
+    await card_actions.handle_switch_usage(bot, "ou_random", "oc_chat", "alice", "om_card")
     assert switched == ["bob"], "非管理员点 /usage 底部按钮也不能切"
 
 

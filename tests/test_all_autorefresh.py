@@ -17,8 +17,7 @@ import pytest
 import all_autorefresh as aar
 import card_security
 import commands
-import dispatcher
-from relay import command_cards
+from relay import card_actions, command_cards
 
 OWNER = "ou_owner"
 T0 = 1_800_000_000.0
@@ -224,7 +223,7 @@ async def test_refresh_all_card_reruns_all_as_p2p_and_patches_in_place(monkeypat
     monkeypatch.setattr(commands, "handle_command", handle)
     monkeypatch.setattr(card_security, "card_action_allowed", lambda profile, uid, cid: True)
 
-    await dispatcher.refresh_all_card(bot, OWNER, "om_card")
+    await card_actions.refresh_all_card(bot, OWNER, "om_card")
 
     assert handle.await_args.args[:4] == ("all", "", OWNER, OWNER), "私聊的会话键就是 open_id"
     args, kwargs = bot.feishu.update_card_with_buttons.await_args
@@ -240,7 +239,7 @@ async def test_refresh_all_card_raises_so_the_loop_can_count_failures(monkeypatc
     monkeypatch.setattr(card_security, "card_action_allowed", lambda profile, uid, cid: True)
     bot.feishu.update_card_with_buttons.side_effect = RuntimeError("patch 卡片失败")
     with pytest.raises(RuntimeError):
-        await dispatcher.refresh_all_card(bot, OWNER, "om_card")
+        await card_actions.refresh_all_card(bot, OWNER, "om_card")
 
 
 async def test_refresh_all_card_stops_for_someone_removed_from_the_allowlist(monkeypatch):
@@ -249,7 +248,7 @@ async def test_refresh_all_card_stops_for_someone_removed_from_the_allowlist(mon
     monkeypatch.setattr(commands, "handle_command", handle)
     monkeypatch.setattr(card_security, "card_action_allowed", lambda profile, uid, cid: False)
     with pytest.raises(PermissionError):
-        await dispatcher.refresh_all_card(bot, OWNER, "om_card")
+        await card_actions.refresh_all_card(bot, OWNER, "om_card")
     handle.assert_not_awaited()
     bot.feishu.update_card_with_buttons.assert_not_awaited()
 
@@ -271,9 +270,9 @@ async def test_button_click_and_auto_refresh_do_not_overwrite_each_other(monkeyp
 
     monkeypatch.setattr(commands, "handle_command", handle)
 
-    auto = asyncio.create_task(dispatcher.refresh_all_card(bot, OWNER, "om_card"))
+    auto = asyncio.create_task(card_actions.refresh_all_card(bot, OWNER, "om_card"))
     await asyncio.sleep(0)
-    click = asyncio.create_task(dispatcher.handle_menu_command(bot, OWNER, OWNER, "/all switch M1", "om_card"))
+    click = asyncio.create_task(card_actions.handle_menu_command(bot, OWNER, OWNER, "/all switch M1", "om_card"))
     await asyncio.sleep(0)
     assert order == ["start:auto"], "自动刷新没写完之前，点的那次不开始算"
     gate.set()
@@ -285,8 +284,8 @@ async def test_button_click_and_auto_refresh_do_not_overwrite_each_other(monkeyp
 async def test_menu_command_on_other_cards_is_unchanged(monkeypatch):
     bot = _bot()
     monkeypatch.setattr(commands, "handle_command", AsyncMock(return_value="纯文本结果"))
-    await dispatcher.handle_menu_command(bot, OWNER, OWNER, "/status", "om_card")
+    await card_actions.handle_menu_command(bot, OWNER, OWNER, "/status", "om_card")
     bot.feishu.update_card.assert_awaited_once_with("om_card", "纯文本结果")
 
     bot.feishu.update_card.side_effect = RuntimeError("patch 失败")
-    await dispatcher.handle_menu_command(bot, OWNER, OWNER, "/status", "om_card")  # 只记日志，不抛
+    await card_actions.handle_menu_command(bot, OWNER, OWNER, "/status", "om_card")  # 只记日志，不抛

@@ -4,8 +4,8 @@ from types import SimpleNamespace
 import pytest
 from lark_oapi.event.callback.model.p2_card_action_trigger import P2CardActionTrigger
 
-import dispatcher
 from card_security import sign_action_value
+from relay import card_actions
 from run_control import ActiveRunRegistry
 
 
@@ -51,7 +51,7 @@ def test_ws_card_action_uses_bound_bot_and_rejects_value_rerouting(monkeypatch):
         message_id="om_card",
     )
 
-    response = dispatcher.on_card_action(bot, _event(value))
+    response = card_actions.on_card_action(bot, _event(value))
 
     assert response.toast.type == "warning"
     assert scheduled == []
@@ -74,8 +74,8 @@ def test_ws_card_action_dispatches_valid_signed_event_once(monkeypatch):
         message_id="om_card",
     )
 
-    first = dispatcher.on_card_action(bot, _event(value, event_id="evt_once"))
-    second = dispatcher.on_card_action(bot, _event(value, event_id="evt_once"))
+    first = card_actions.on_card_action(bot, _event(value, event_id="evt_once"))
+    second = card_actions.on_card_action(bot, _event(value, event_id="evt_once"))
 
     assert first.toast.type == "info"
     assert second.toast.content == "该操作已处理"
@@ -111,7 +111,7 @@ def test_ws_click_goes_to_its_handler_with_a_toast(monkeypatch, value, handler, 
     signed = sign_action_value(
         {**value, "cid": "oc_allowed", "profile": "work"}, "secret_work", user_id="ou_allowed", message_id="om_card"
     )
-    shown = dispatcher.on_card_action(bot, _event(signed)).toast
+    shown = card_actions.on_card_action(bot, _event(signed)).toast
     assert scheduled == ([handler] if handler else [])
     assert shown.type == toast[0]
     assert shown.content == toast[1] if toast[1] else "正在切换到" in shown.content

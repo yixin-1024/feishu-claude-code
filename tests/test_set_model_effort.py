@@ -13,10 +13,9 @@ from unittest.mock import AsyncMock
 import pytest
 
 import cc_mcp_server
-import dispatcher
 import http_server
 from command_handlers.quick_switch import apply_model_effort
-from relay import run_entry
+from relay import batches, followups, run_entry, tasks
 from run_control import ActiveRunRegistry
 from session_store import SessionStore
 
@@ -156,30 +155,30 @@ class Bot:
 @pytest.fixture
 async def bot(tmp_path, monkeypatch):
     b = Bot(tmp_path)
-    monkeypatch.setattr(dispatcher, "_DISPATCH_TASKS", set())
-    monkeypatch.setattr(dispatcher, "_DISPATCH_CHILD_THREADS", set())
-    monkeypatch.setattr(dispatcher, "_RETUNE_PENDING", {})
+    monkeypatch.setattr(batches, "DISPATCH_TASKS", set())
+    monkeypatch.setattr(tasks, "DISPATCH_CHILD_THREADS", set())
+    monkeypatch.setattr(followups, "_RETUNE_PENDING", {})
     monkeypatch.setattr(run_entry, "build_lark_system_prompt", lambda *a, **kw: "sys")
     b.execute = AsyncMock(return_value="done")
     monkeypatch.setattr(run_entry, "run_and_display", b.execute)
     yield b
-    tasks = list(dispatcher._DISPATCH_TASKS)
-    for task in tasks:
+    pending = list(batches.DISPATCH_TASKS)
+    for task in pending:
         if not task.done():
             task.cancel()
-    if tasks:
-        await asyncio.gather(*tasks, return_exceptions=True)
+    if pending:
+        await asyncio.gather(*pending, return_exceptions=True)
 
 
 async def _retune(bot, **kw):
     kw.setdefault("reason", "查理要求深度思考")
-    return await dispatcher.set_thread_model_effort(
+    return await followups.set_thread_model_effort(
         bot, user_id=USER, group_chat_id=CHAT, thread_id=THREAD, anchor_message_id="om_user_msg", **kw
     )
 
 
 async def _drain():
-    await asyncio.wait_for(asyncio.gather(*list(dispatcher._DISPATCH_TASKS)), 2)
+    await asyncio.wait_for(asyncio.gather(*list(batches.DISPATCH_TASKS)), 2)
 
 
 async def test_change_posts_notice_and_continues_after_current_turn(bot, monkeypatch):
@@ -202,10 +201,10 @@ async def test_change_posts_notice_and_continues_after_current_turn(bot, monkeyp
     args, _kwargs = bot.execute.await_args
     session = args[6]
     assert session.effort == "max" and session.session_id == "sid-1", "同一个会话、新档位"
-    assert args[4] == dispatcher._RETUNE_PROMPT
+    assert args[4] == followups._RETUNE_PROMPT
     assert args[7] == "om_notice", "续跑那轮的卡片挂在公告底下"
     bot.feishu.reply_card.assert_awaited_once_with("om_notice", loading=True)
-    assert dispatcher._RETUNE_PENDING == {}
+    assert followups._RETUNE_PENDING == {}
 
 
 async def test_two_calls_in_one_turn_continue_only_once(bot):
@@ -262,7 +261,7 @@ async def test_stopped_turn_is_not_continued(bot):
     bot.execute.assert_not_awaited()
     bot.feishu.reply_card.assert_not_awaited()
     assert (await bot.store.get_current(USER, KEY)).effort == "max"
-    assert dispatcher._RETUNE_PENDING == {}
+    assert followups._RETUNE_PENDING == {}
 
 
 async def test_unchanged_setting_does_nothing(bot, monkeypatch):
@@ -270,19 +269,19 @@ async def test_unchanged_setting_does_nothing(bot, monkeypatch):
     res = await _retune(bot, effort="max")
     assert res["ok"] and res["changed"] is False and res["continue_scheduled"] is False
     bot.feishu.reply_text.assert_not_awaited()
-    assert not dispatcher._DISPATCH_TASKS
+    assert not batches.DISPATCH_TASKS
 
 
 async def test_invalid_request_does_nothing(bot):
     res = await _retune(bot, effort="ludicrous")
     assert not res["ok"]
     bot.feishu.reply_text.assert_not_awaited()
-    assert not dispatcher._DISPATCH_TASKS
+    assert not batches.DISPATCH_TASKS
 
 
 async def test_dispatch_child_first_run_is_refused(bot):
     """子任务首轮结束 = 结果回报给派发方，不能让它用「结束本轮」来换档。"""
-    dispatcher._DISPATCH_CHILD_THREADS.add(THREAD)
+    tasks.DISPATCH_CHILD_THREADS.add(THREAD)
     res = await _retune(bot, effort="max")
     assert not res["ok"] and "dispatch_task" in res["error"]
     assert (await bot.store.get_current_raw(USER, KEY))["effort_override"] is None
@@ -298,7 +297,7 @@ async def test_notice_failure_still_continues(bot):
 
 
 async def test_requires_thread_context(bot):
-    res = await dispatcher.set_thread_model_effort(bot, user_id=USER, group_chat_id=CHAT, thread_id="", effort="max")
+    res = await followups.set_thread_model_effort(bot, user_id=USER, group_chat_id=CHAT, thread_id="", effort="max")
     assert not res["ok"]
 
 
@@ -413,7 +412,7 @@ async def test_http_endpoint_reaches_dispatcher(bot, monkeypatch):
     handler._respond = lambda code, payload: responses.append((code, payload))
     monkeypatch.setattr(http_server, "_bots", {"spx": bot})
     monkeypatch.setattr(http_server, "_bot_loop", asyncio.get_running_loop())
-    monkeypatch.setattr(http_server, "_handlers", NS(set_model_effort=dispatcher.set_thread_model_effort))
+    monkeypatch.setattr(http_server, "_handlers", NS(set_model_effort=followups.set_thread_model_effort))
     body = json.dumps(
         {
             "profile": "spx",
@@ -443,7 +442,7 @@ async def test_http_endpoint_reports_rejection_as_400(bot, monkeypatch):
     handler._respond = lambda code, payload: responses.append((code, payload))
     monkeypatch.setattr(http_server, "_bots", {"spx": bot})
     monkeypatch.setattr(http_server, "_bot_loop", asyncio.get_running_loop())
-    monkeypatch.setattr(http_server, "_handlers", NS(set_model_effort=dispatcher.set_thread_model_effort))
+    monkeypatch.setattr(http_server, "_handlers", NS(set_model_effort=followups.set_thread_model_effort))
     body = json.dumps(
         {"profile": "spx", "chat_id": CHAT, "thread_id": THREAD, "user_id": USER, "effort": "ludicrous", "reason": "x"}
     ).encode()
