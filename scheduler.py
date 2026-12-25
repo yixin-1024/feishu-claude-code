@@ -31,6 +31,7 @@ import asyncio
 import glob
 import json
 import os
+import re
 import threading
 import time
 import traceback
@@ -795,17 +796,41 @@ def cancel_wake(*, job_id: str | None = None, thread_id: str | None = None, chat
     return {"ok": True, "count": len(cancelled), "cancelled": cancelled}
 
 
+_WAKE_NOTE_HEAD = "你当时留下的待办 / 要检查的事：\n"
+_WAKE_NOTE_TAIL = "\n\n请据此继续；需要更多上下文可读本话题历史或相关文件。处理完按正常方式回复即可。"
+_WAKE_RETRY_RE = re.compile(r"这是第 (\d+) 次自动补跑")
+# 唤醒那一轮没跑成时隔多久补跑（分钟）；补到头还不成就不再排，由失败卡交回给人。
+WAKE_RETRY_DELAYS_MIN = (5, 15, 30)
+
+
 def _build_wake_prompt(rec: dict) -> str:
     minutes = rec.get("minutes")
     note = (rec.get("note") or "").strip()
     late = ""
     if rec.get("late_from"):
         late = f"（⚠️ bot 在原定时间 {rec['late_from']} 前重启过，这次唤醒是重启后的补跑，实际比原计划晚了一些）"
+    if rec.get("retry_n"):
+        late += (
+            f"（⚠️ 上一次唤醒那一轮没跑成：{rec.get('retry_why') or '出错了'}。"
+            f"这是第 {rec['retry_n']} 次自动补跑，比原计划晚了；"
+            "先看本话题最近的卡片，上一轮已经生效的写操作不要重复）"
+        )
     return (
-        f"[⏰ 自动唤醒] 你在大约 {minutes} 分钟前给自己排了这次唤醒。{late}\n"
-        f"你当时留下的待办 / 要检查的事：\n{note}\n\n"
-        f"请据此继续；需要更多上下文可读本话题历史或相关文件。处理完按正常方式回复即可。"
+        f"[⏰ 自动唤醒] 你在大约 {minutes} 分钟前给自己排了这次唤醒。{late}\n{_WAKE_NOTE_HEAD}{note}{_WAKE_NOTE_TAIL}"
     )
+
+
+def parse_wake_prompt(prompt: str) -> dict | None:
+    """_build_wake_prompt 的逆运算：取回 note 和已经补跑过几次；不是唤醒 prompt 返回 None。"""
+    head, sep, rest = (prompt or "").partition(_WAKE_NOTE_HEAD)
+    # 标记必须在开头（前面最多一个 @bot）：拼了话题历史的全文里也可能夹着上一次唤醒的原文
+    if not sep or "[⏰ 自动唤醒]" not in head[:40]:
+        return None
+    # note 里可能恰好有同样的结束语，取最后一处
+    note = rest.rpartition(_WAKE_NOTE_TAIL)[0] if _WAKE_NOTE_TAIL in rest else rest
+    # 报错原文排在次数前面，取最后一处
+    n = _WAKE_RETRY_RE.findall(head)
+    return {"note": note.strip(), "retry_n": int(n[-1]) if n else 0}
 
 
 def _build_wake_announce(rec: dict) -> str:
@@ -814,6 +839,8 @@ def _build_wake_announce(rec: dict) -> str:
     if len(note) > 180:
         note = note[:180] + "…"
     late = "（bot 重启后的补跑）" if rec.get("late_from") else ""
+    if rec.get("retry_n"):
+        return f"⏰ 自动唤醒{late}：上一次唤醒那一轮没跑成，这是第 {rec['retry_n']} 次自动补跑，我接着干 —— {note}"
     return f"⏰ 自动唤醒{late}：{rec.get('minutes')} 分钟前排的这次唤醒到点了，我接着干 —— {note}"
 
 
@@ -1119,7 +1146,16 @@ def _make_resume_fire(bot, bot_loop, rec: dict, job_id: str):
 
 
 def schedule_wake(
-    *, profile: str, chat_id: str, thread_id: str, anchor_message_id: str, user_id: str, minutes: int, note: str
+    *,
+    profile: str,
+    chat_id: str,
+    thread_id: str,
+    anchor_message_id: str,
+    user_id: str,
+    minutes: int,
+    note: str,
+    retry_n: int = 0,
+    retry_why: str = "",
 ) -> dict:
     """安排 N 分钟后在 (chat_id:thread_id) 这条话题里自动开一个新 turn 续上 note。
 
@@ -1177,6 +1213,10 @@ def schedule_wake(
         "fire_at": run_date.isoformat(),
         "created_at": datetime.now(tz).isoformat(),
     }
+    if retry_n:
+        # 上一次唤醒那一轮没跑成的补跑（schedule_wake_retry），prompt 和公告里会注明
+        rec["retry_n"] = int(retry_n)
+        rec["retry_why"] = " ".join((retry_why or "").split())[:200]
     try:
         _arm_wake(bot, rec, run_date, persist=True)
     except Exception as e:
@@ -1196,6 +1236,11 @@ def schedule_wake(
     announce = (
         f"⏰ 已排定自动唤醒：约 {minutes} 分钟后（{fire_local}）我会自己醒来继续本话题，在那之前无需再手动唤醒我。"
     )
+    if retry_n:
+        announce = (
+            f"⏰ 这次自动唤醒没跑成，已排定约 {minutes} 分钟后（{fire_local}）自动补跑"
+            f"（第 {retry_n} 次，最多 {len(WAKE_RETRY_DELAYS_MIN)} 次），不用手动唤醒。"
+        )
 
     async def _announce():
         try:
@@ -1209,6 +1254,44 @@ def schedule_wake(
         print(f"[scheduler/wake] ⚠️ {job_id} 唤醒公告提交失败: {type(e).__name__}: {e}", flush=True)
 
     return {"ok": True, "fire_at_local": fire_local, "job_id": job_id}
+
+
+def schedule_wake_retry(
+    *, profile: str, chat_id: str, thread_id: str, anchor_message_id: str, user_id: str, prompt: str, why: str
+) -> dict:
+    """唤醒那一轮没跑成时，把同一条待办隔几分钟再排一次（最多 len(WAKE_RETRY_DELAYS_MIN) 次）。
+
+    自己给自己接力的巡检靠每一轮末尾再排下一次唤醒，中间有一轮没跑成整条链就断了，而且
+    没有人在看（2026-12-25 20:41：~/.claude.json 坏了 4 分钟，SGB 值班巡检从此停了两小时）。
+    prompt 是没跑成那一轮收到的唤醒 prompt，待办和已补跑次数都从里面取，不依赖内存状态。
+
+    返回 {"ok": True, "fire_at_local", "attempt", "minutes"}；不排时 {"ok": False, "error"}，
+    其中补跑次数用完带 "gave_up": True。本话题已经有待触发的唤醒就不排（那一轮出错前
+    可能已经自己排好了下一次，再排一条会变成两条链）。
+    """
+    parsed = parse_wake_prompt(prompt)
+    if parsed is None or not parsed["note"]:
+        return {"ok": False, "error": "不是唤醒 prompt"}
+    attempt = parsed["retry_n"] + 1
+    if attempt > len(WAKE_RETRY_DELAYS_MIN):
+        return {"ok": False, "error": f"已自动补跑 {parsed['retry_n']} 次", "gave_up": True}
+    if get_pending_wakes_for_thread(thread_id, chat_id):
+        return {"ok": False, "error": "本话题已有待触发的唤醒"}
+    minutes = WAKE_RETRY_DELAYS_MIN[attempt - 1]
+    res = schedule_wake(
+        profile=profile,
+        chat_id=chat_id,
+        thread_id=thread_id,
+        anchor_message_id=anchor_message_id,
+        user_id=user_id,
+        minutes=minutes,
+        note=parsed["note"],
+        retry_n=attempt,
+        retry_why=why,
+    )
+    if res.get("ok"):
+        res.update(attempt=attempt, minutes=minutes)
+    return res
 
 
 def schedule_cron(

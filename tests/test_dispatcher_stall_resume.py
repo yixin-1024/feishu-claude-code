@@ -20,6 +20,7 @@ os.environ.setdefault("FEISHU_APP_SECRET", "test-app-secret")
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import dispatcher
+import scheduler
 from bot_config import Profile
 from bot_instance import BotInstance
 
@@ -67,12 +68,12 @@ def _stall_exc(session_id="sid_stall"):
     return exc
 
 
-async def _run(bot, session, fake_run_agent, text="帮我查一下余额"):
+async def _run(bot, session, fake_run_agent, text="帮我查一下余额", chat_id="c1"):
     with mock.patch.object(dispatcher, "run_agent", fake_run_agent):
         await dispatcher._run_and_display(
             bot,
             user_id="u1",
-            chat_id="c1",
+            chat_id=chat_id,
             is_group=True,
             text=text,
             card_msg_id="card_id_1",
@@ -288,3 +289,128 @@ async def test_stall_budget_zero_disables_auto_resume(monkeypatch):
     await _run(bot, session, fake_run_agent)
 
     assert len(calls) == 1
+
+
+# ── 自动唤醒那一轮没跑成：隔几分钟自动补跑（scheduler.schedule_wake_retry）──────────
+# 2026-12-25 20:41 ~/.claude.json 坏了 4 分钟，SGB 值班巡检的唤醒轮正好撞上：那一轮报错，
+# 下一次唤醒没人排，靠自己接力的巡检停了两小时才被发现。
+
+_WAKE_PROMPT = scheduler._build_wake_prompt({"minutes": 30, "note": "【值班巡检】跑 patrol.sh，跑完再排下一轮"})
+_THREAD_CHAT = "oc_c1:omt_t1"
+
+
+def _retry_ok():
+    return mock.Mock(return_value={"ok": True, "fire_at_local": "12/25 20:48", "attempt": 1, "minutes": 5})
+
+
+async def test_failed_wake_turn_schedules_a_retry_and_says_so_on_the_card():
+    bot = _bot()
+    session = _session("sid_previous")
+    retry = _retry_ok()
+    with mock.patch.object(scheduler, "schedule_wake_retry", retry):
+        await _run(bot, session, mock.AsyncMock(side_effect=dispatcher.ClaudeConfigError()), _WAKE_PROMPT, _THREAD_CHAT)
+
+    retry.assert_called_once()
+    kw = retry.call_args.kwargs
+    assert kw["prompt"] == _WAKE_PROMPT and kw["profile"] == "test"
+    assert (kw["chat_id"], kw["thread_id"], kw["anchor_message_id"], kw["user_id"]) == (
+        "oc_c1",
+        "omt_t1",
+        "msg_orig",
+        "u1",
+    )
+    assert "配置" in kw["why"]
+    body = bot.feishu.update_card_final.await_args.args[1]
+    assert "已排定 12/25 20:48 自动补跑这次唤醒（第 1 次）" in body
+
+
+async def test_failed_turn_that_is_not_a_wake_schedules_nothing():
+    bot = _bot()
+    retry = _retry_ok()
+    with mock.patch.object(scheduler, "schedule_wake_retry", retry):
+        await _run(bot, _session("sid"), mock.AsyncMock(side_effect=RuntimeError("boom")), chat_id=_THREAD_CHAT)
+        # 私聊 / 非话题里的唤醒 prompt 也不排：唤醒只在话题里有
+        await _run(bot, _session("sid"), mock.AsyncMock(side_effect=RuntimeError("boom")), _WAKE_PROMPT)
+
+    retry.assert_not_called()
+    assert "自动补跑" not in bot.feishu.update_card_final.await_args.args[1]
+
+
+async def test_wake_turn_blocked_for_content_is_not_retried():
+    """内容被拦截的，原样再来一遍还是被拦。"""
+    bot = _bot()
+    session = _session()
+    session.runner = "codex"
+    retry = _retry_ok()
+    with mock.patch.object(scheduler, "schedule_wake_retry", retry):
+        await _run(
+            bot,
+            session,
+            mock.AsyncMock(side_effect=dispatcher.IncompleteTaskError(_CODEX_FLAGGED, "sid-flagged")),
+            _WAKE_PROMPT,
+            _THREAD_CHAT,
+        )
+
+    retry.assert_not_called()
+
+
+async def test_wake_turn_with_write_op_and_no_session_is_not_retried(monkeypatch):
+    """没有会话可接的写操作：补跑等于从头重做，可能重复写。有会话可接就照常补跑。"""
+    monkeypatch.setenv("CC_LARK_WRITE_OP_MARKERS", "patrol.sh")
+    retry = _retry_ok()
+    with mock.patch.object(scheduler, "schedule_wake_retry", retry):
+        await _run(_bot(), _session(), mock.AsyncMock(side_effect=RuntimeError("boom")), _WAKE_PROMPT, _THREAD_CHAT)
+        retry.assert_not_called()
+        await _run(
+            _bot(),
+            _session("sid_previous"),
+            mock.AsyncMock(side_effect=RuntimeError("boom")),
+            _WAKE_PROMPT,
+            _THREAD_CHAT,
+        )
+        retry.assert_called_once()
+
+
+async def test_wake_retry_can_be_switched_off(monkeypatch):
+    monkeypatch.setenv("CC_LARK_WAKE_RETRY", "0")
+    retry = _retry_ok()
+    with mock.patch.object(scheduler, "schedule_wake_retry", retry):
+        await _run(
+            _bot(), _session("sid"), mock.AsyncMock(side_effect=RuntimeError("boom")), _WAKE_PROMPT, _THREAD_CHAT
+        )
+
+    retry.assert_not_called()
+
+
+async def test_wake_retry_exhausted_tells_the_owner_once():
+    bot = _bot()
+    retry = mock.Mock(return_value={"ok": False, "error": "已自动补跑 3 次", "gave_up": True})
+    notify = mock.AsyncMock(return_value=True)
+    with (
+        mock.patch.object(scheduler, "schedule_wake_retry", retry),
+        mock.patch.object(dispatcher, "_notify_owner_account_switch", notify),
+    ):
+        await _run(bot, _session("sid"), mock.AsyncMock(side_effect=RuntimeError("boom")), _WAKE_PROMPT, _THREAD_CHAT)
+
+    body = bot.feishu.update_card_final.await_args.args[1]
+    assert "已自动补跑 3 次仍没跑成，不再自动重排" in body
+    notify.assert_awaited_once()
+    key, text = notify.await_args.args[1:3]
+    assert key == "wake-gave-up:oc_c1:omt_t1"
+    assert "接力已中断" in text and "值班巡检" in text and "boom" in text
+
+
+async def test_wake_retry_not_scheduled_when_one_is_already_pending():
+    """那一轮出错前已经自己排好了下一次：不排、卡片上也不提。"""
+    bot = _bot()
+    retry = mock.Mock(return_value={"ok": False, "error": "本话题已有待触发的唤醒"})
+    notify = mock.AsyncMock()
+    with (
+        mock.patch.object(scheduler, "schedule_wake_retry", retry),
+        mock.patch.object(dispatcher, "_notify_owner_account_switch", notify),
+    ):
+        await _run(bot, _session("sid"), mock.AsyncMock(side_effect=RuntimeError("boom")), _WAKE_PROMPT, _THREAD_CHAT)
+
+    retry.assert_called_once()
+    notify.assert_not_awaited()
+    assert "唤醒" not in bot.feishu.update_card_final.await_args.args[1]

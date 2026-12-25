@@ -1375,6 +1375,71 @@ async def _schedule_limit_wake(
     return f"⏰ 已排定 {res.get('fire_at_local')} 配额恢复后自动续跑本话题，无需手动唤醒。"
 
 
+async def _schedule_failed_wake_retry(
+    bot: BotInstance,
+    raw_chat_id: str,
+    thread_id: str,
+    anchor: str,
+    user_id: str,
+    exc: BaseException | None,
+    wake_prompt: str,
+    *,
+    write_op: bool,
+    has_session: bool,
+) -> str:
+    """自动唤醒那一轮没跑成：隔几分钟把同一条待办再排一次（CC_LARK_WAKE_RETRY，默认开）。
+
+    唤醒轮没有人在看，靠它接力的巡检一轮失败整条链就断（2026-12-25 SGB 值班巡检停了
+    两小时才被发现）。返回写进错误卡片的一行说明；不排返回空串。补跑次数用完时私聊 owner。
+    """
+    if not (thread_id and _env_flag("CC_LARK_WAKE_RETRY")):
+        return ""
+    # 内容被拦截：原样再来一遍还是被拦
+    if _is_upstream_content_flag(exc) or is_safeguards_error_text(str(exc or "")):
+        return ""
+    # 涉及写操作又没有会话可接：补跑等于从头重做，可能重复写
+    if write_op and not has_session:
+        log(bot.profile.name, "wake", "warn", "唤醒轮失败但涉及写操作且无会话可接，不自动补跑")
+        return ""
+    why = _short_arg(_format_run_error(exc), 160)
+    try:
+        from scheduler import parse_wake_prompt, schedule_wake_retry
+
+        res = schedule_wake_retry(
+            profile=bot.profile.name,
+            chat_id=raw_chat_id,
+            thread_id=thread_id,
+            anchor_message_id=anchor or thread_id,
+            user_id=user_id,
+            prompt=wake_prompt,
+            why=why,
+        )
+    except Exception as e:
+        log(bot.profile.name, "wake", "warn", f"排唤醒补跑失败: {type(e).__name__}: {e}")
+        return ""
+    if res.get("ok"):
+        log(
+            bot.profile.name,
+            "wake",
+            "warn",
+            f"唤醒轮没跑成，已排第 {res.get('attempt')} 次补跑 +{res.get('minutes')}min → "
+            f"{res.get('fire_at_local')} thread={thread_id[:12]}...",
+        )
+        return f"⏰ 已排定 {res.get('fire_at_local')} 自动补跑这次唤醒（第 {res.get('attempt')} 次），无需手动唤醒。"
+    if not res.get("gave_up"):
+        log(bot.profile.name, "wake", "info", f"唤醒轮没跑成，不补跑：{res.get('error')}")
+        return ""
+    log(bot.profile.name, "wake", "warn", f"唤醒轮{res.get('error')}仍没跑成，不再重排 thread={thread_id[:12]}...")
+    note = ((parse_wake_prompt(wake_prompt) or {}).get("note") or "").replace("\n", " ")
+    await _notify_owner_account_switch(
+        bot,
+        f"wake-gave-up:{raw_chat_id}:{thread_id}",
+        f"⏰ 有一条自动唤醒{res.get('error')}仍没跑成，接力已中断，需要人来续（到那个话题发『继续』）。\n"
+        f"原因：{why}\n待办开头：{_short_arg(note, 120)}",
+    )
+    return f"⏰ 这次唤醒{res.get('error')}仍没跑成，不再自动重排；靠它接力的任务到此中断，发『继续』可手动接上。"
+
+
 # ── codex：模型不被当前账户支持（间歇性 400）→ 换 fallback 模型重发 ──
 # 实测 gpt-5.6-sol 在 ChatGPT 账户下大多数时候能跑，但会间歇性回
 # "The 'gpt-5.6-sol' model is not supported when using Codex with a ChatGPT account."
@@ -3530,6 +3595,20 @@ async def _execute_run(  # noqa: C901
             if _is_rate_limit_error(last_exc):
                 wake_line = await _schedule_limit_wake(
                     bot, raw_chat_id, thread_id, notify_msg_id, user_id, last_exc, limit_info, text
+                )
+                if wake_line:
+                    err_brief += "\n\n" + wake_line
+            elif _is_wake_turn(text, preview_text) and not _stopping():
+                wake_line = await _schedule_failed_wake_retry(
+                    bot,
+                    raw_chat_id,
+                    thread_id,
+                    notify_msg_id,
+                    user_id,
+                    last_exc,
+                    preview_text or text,
+                    write_op=_is_write_op_context(text, tool_history),
+                    has_session=bool(resumable_sid or session.session_id),
                 )
                 if wake_line:
                     err_brief += "\n\n" + wake_line

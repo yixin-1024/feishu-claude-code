@@ -324,3 +324,79 @@ def test_dispatcher_turn_header_wake_reminder(monkeypatch):
     assert "等待CI跑完" in header_with
     assert "cancel_wake" in header_with
     loop.close()
+
+
+# ── 唤醒那一轮没跑成：把同一条待办隔几分钟再排一次 ─────────────────────────
+
+
+def test_parse_wake_prompt_round_trips_note_and_retry_count():
+    note = "【值班巡检】跑 patrol.sh\n\n请据此继续；这句是待办自己写的\n- 第二行"
+    plain = scheduler._build_wake_prompt({"minutes": 30, "note": note})
+    assert scheduler.parse_wake_prompt(plain) == {"note": note, "retry_n": 0}
+    late = scheduler._build_wake_prompt({"minutes": 30, "note": note, "late_from": "12/25 20:41"})
+    assert scheduler.parse_wake_prompt(late) == {"note": note, "retry_n": 0}
+    retried = scheduler._build_wake_prompt({"minutes": 5, "note": note, "retry_n": 2, "retry_why": "配置坏了"})
+    assert scheduler.parse_wake_prompt(retried) == {"note": note, "retry_n": 2}
+    assert "配置坏了" in retried and "不要重复" in retried
+    # 报错原文里恰好有同样的话，次数也不能读错
+    odd = scheduler._build_wake_prompt({"minutes": 5, "note": note, "retry_n": 1, "retry_why": "这是第 9 次自动补跑"})
+    assert scheduler.parse_wake_prompt(odd) == {"note": note, "retry_n": 1}
+    # 不是唤醒 prompt：普通消息、话题历史里夹着上一次唤醒的原文
+    assert scheduler.parse_wake_prompt("继续") is None
+    assert scheduler.parse_wake_prompt("") is None
+    assert scheduler.parse_wake_prompt("（话题历史）" * 10 + "\n" + plain) is None
+    assert scheduler.parse_wake_prompt("@_user_1 " + plain) == {"note": note, "retry_n": 0}
+
+
+def test_wake_retry_backs_off_then_gives_up(monkeypatch):
+    loop = asyncio.new_event_loop()
+    sched = _Sched()
+    _state(monkeypatch, sched, {"spx": _Bot()}, loop)
+    target = {
+        "profile": "spx",
+        "chat_id": "oc_x",
+        "thread_id": "omt_patrol01",
+        "anchor_message_id": "om_a",
+        "user_id": "ou_u",
+    }
+    try:
+        prompt = scheduler._build_wake_prompt({"minutes": 30, "note": "巡检一遍"})
+        for attempt, minutes in enumerate(scheduler.WAKE_RETRY_DELAYS_MIN, start=1):
+            res = scheduler.schedule_wake_retry(**target, prompt=prompt, why="RuntimeError: 配置  坏了\n第二行")
+            assert res["ok"] is True and res["attempt"] == attempt and res["minutes"] == minutes
+            rec = _store()[res["job_id"]]
+            assert rec["note"] == "巡检一遍" and rec["minutes"] == minutes
+            assert rec["retry_n"] == attempt and rec["retry_why"] == "RuntimeError: 配置 坏了 第二行"
+            # 这条补跑到点后又没跑成：下一次从它自己的 prompt 里读出已经补过几次
+            prompt = scheduler._build_wake_prompt(rec)
+            assert f"第 {attempt} 次自动补跑" in scheduler._build_wake_announce(rec)
+            scheduler._unpersist_wake(res["job_id"])
+        res = scheduler.schedule_wake_retry(**target, prompt=prompt, why="还是不行")
+        assert res["ok"] is False and res["gave_up"] is True
+        assert len(sched.jobs) == len(scheduler.WAKE_RETRY_DELAYS_MIN)
+        assert _store() == {}
+    finally:
+        loop.close()
+
+
+def test_wake_retry_skips_when_thread_already_has_a_pending_wake(monkeypatch):
+    """那一轮出错前可能已经自己排好了下一次唤醒，再排一条会变成两条接力链。"""
+    loop = asyncio.new_event_loop()
+    sched = _Sched()
+    _state(monkeypatch, sched, {"spx": _Bot()}, loop)
+    target = {
+        "profile": "spx",
+        "chat_id": "oc_x",
+        "thread_id": "omt_patrol02",
+        "anchor_message_id": "om_a",
+        "user_id": "ou_u",
+    }
+    try:
+        assert scheduler.schedule_wake(**target, minutes=30, note="下一轮")["ok"] is True
+        prompt = scheduler._build_wake_prompt({"minutes": 30, "note": "这一轮"})
+        res = scheduler.schedule_wake_retry(**target, prompt=prompt, why="x")
+        assert res["ok"] is False and not res.get("gave_up")
+        assert len(sched.jobs) == 1
+        assert scheduler.schedule_wake_retry(**target, prompt="继续", why="x")["ok"] is False
+    finally:
+        loop.close()
