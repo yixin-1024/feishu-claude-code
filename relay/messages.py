@@ -192,7 +192,7 @@ async def extract_message_text(  # noqa: C901
 
     返回 (text, preview_text)；None = 不用处理（空消息，或已经向用户报过错）。
     群聊里只 @ 没正文时返回空 text：话题里由话题上下文补齐，普通群由群里最近的
-    消息补齐（_attach_chat_context）。
+    消息补齐（attach_chat_context）。
     """
     tag = bot.profile.name
     text = ""
@@ -424,7 +424,7 @@ async def attach_chat_context(bot: BotInstance, chat_id: str, msg, text: str) ->
     """普通群（非话题）里的 @：只 @ 没正文 → 拼上群里最近的消息；引用回复某条 → 拼上被引用的那条。
 
     以前普通群里单独补的一条 @、或引用回复只写 @，都被当空消息直接丢掉，发的人等不到任何回应。
-    拉不到上下文时原样返回，空正文由 _start_agent_run 回一句提示，不再静默。
+    拉不到上下文时原样返回，空正文由 start_agent_run 回一句提示，不再静默。
     """
     tag = bot.profile.name
     parent_id = getattr(msg, "parent_id", None)
@@ -476,7 +476,7 @@ async def start_agent_run(
     session=None,
     card: asyncio.Task[str] | None = None,
 ):
-    """开占位卡片（card = 已经在发的那张）、拼系统提示，交给 _run_and_display 跑。
+    """开占位卡片（card = 已经在发的那张）、拼系统提示，交给 run_entry.run_and_display 跑。
     调用方须已持有 per-chat lock。"""
     tag = bot.profile.name
     if session is None:

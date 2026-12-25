@@ -230,11 +230,11 @@ class ExternalApiDeps:
     """业务能力由 main.py 注入，避免和 dispatcher 循环 import。"""
 
     bots: dict  # profile 名 -> BotInstance
-    dispatch: Callable[..., Awaitable[dict]]  # dispatcher.dispatch_task
-    read_thread: Callable[..., Awaitable[dict]]  # dispatcher.read_thread
+    dispatch: Callable[..., Awaitable[dict]]  # tasks.dispatch_task
+    read_thread: Callable[..., Awaitable[dict]]  # tasks.read_thread
     run_coro: Callable[[Awaitable, float], Any]  # 把 coroutine 投到 bot_loop 并等结果
     # 以下三个只服务 dynamic_chat / thread_id；没注入时对应能力返回 501，老 route 不受影响
-    continue_thread: Callable[..., Awaitable[dict]] | None = None  # dispatcher.continue_task
+    continue_thread: Callable[..., Awaitable[dict]] | None = None  # followups.continue_task
     check_membership: Callable[..., Awaitable[tuple]] | None = None  # (bot, chat_id) -> (in_chat, detail)
     add_group: Callable[..., Awaitable[tuple]] | None = None  # (bot, chat_id, cwd) -> (changed, info)
 

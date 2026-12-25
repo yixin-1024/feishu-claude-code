@@ -154,7 +154,7 @@ AGY_SKILLS_SRC = os.path.expanduser("~/.claude/skills")
 # idle/stuck 检测，这里给个足够大的值别让 agy 自己先掐断。
 DEFAULT_PRINT_TIMEOUT = "24h"
 
-# Gemini 3.x 全系 1M 上下文；dispatcher 的 _context_window_for 不认 gemini 名字，
+# Gemini 3.x 全系 1M 上下文；run_text._context_window_for 不认 gemini 名字，
 # 所以由 runner 自己把窗口塞进 usage。
 _GEMINI_CONTEXT_WINDOW = 1_000_000
 

@@ -16,7 +16,7 @@ ngrok / 反代只转发 callback 端口；control 端口仅绑定 127.0.0.1 且�
 公网 listener 上除 `/callback` 只多出 `/api/v1/*`（外部事件触发），它自带 API key +
 可选 HMAC 鉴权，未配置时整个前缀直接 503 —— control 端点永远不会在公网侧出现。
 
-设计：本模块**不 import** dispatcher / business logic，所有业务回调通过
+设计：本模块**不 import** dispatcher / relay，所有业务回调通过
 `configure(...)` 注入，避免循环 import + 让单元测试只 mock callbacks 即可。
 """
 
@@ -76,7 +76,7 @@ class HttpHandlers:
     cancel_wake: Callable[..., dict] | None = None
     # async：agent 自己给本话题换模型 / 推理强度并续跑（cc_mcp_server 的 set_model_effort 后端）
     set_model_effort: Callable[..., Awaitable[dict]] | None = None
-    # 同步：停止按钮 / 下拉框 / 提问卡 / 定时任务按钮（dispatcher.card_action_ext）。
+    # 同步：停止按钮 / 下拉框 / 提问卡 / 定时任务按钮（card_actions.card_action_ext）。
     # 返回 (toast 类型, 文案)，不认识的动作返回 None。
     card_action_ext: Callable[..., tuple | None] | None = None
 

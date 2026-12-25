@@ -1,4 +1,4 @@
-"""codex 撞 ChatGPT 额度墙 → 自动换已存的另一个 codex 号并续跑本会话（_run_and_display 分支）。"""
+"""codex 撞 ChatGPT 额度墙 → 自动换已存的另一个 codex 号并续跑本会话（run_entry.run_and_display 分支）。"""
 
 import os
 import sys
@@ -109,7 +109,7 @@ async def test_codex_limit_without_spare_account_reports_error(monkeypatch):
 
 
 async def test_codex_limit_does_not_ping_pong(monkeypatch):
-    """切过去的号也撞墙：再切一次可以，但不会切回已撞墙的号，最多 _LIMIT_SWITCH_MAX 次。"""
+    """切过去的号也撞墙：再切一次可以，但不会切回已撞墙的号，最多 recovery.LIMIT_SWITCH_MAX 次。"""
     bot = _bot()
     session = _session(session_id="thr_1", model="gpt-5.5", runner="codex")
     seen_exclude = []

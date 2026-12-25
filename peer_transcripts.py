@@ -4,7 +4,7 @@
 `/fable 接着看`。接手的 bot 在这个话题里没有自己的会话，以前只能看到话题里显示出来的
 消息——前一个 bot 执行过的命令、查到的数据、中间说明全看不到，只能从结论重查一遍。
 
-做法：接手的 bot 处理话题消息时（dispatcher._attach_thread_context），找本机别的 bot 在
+做法：接手的 bot 处理话题消息时（messages.attach_thread_context），找本机别的 bot 在
 **同一话题**里的会话（各 bot 的 SessionStore 只读 peek），把它们的原始会话记录
 （codex rollout / claude projects jsonl / pi session）整理成一份可读的 markdown
 （用户指令、它说的话、它执行的命令 + 输出），放在 ~/.feishu-claude/peer-transcripts/，

@@ -98,7 +98,7 @@ def test_bug_forum_topic_thread_id_is_not_chat_scoped():
     """两个不同群的 topic 7 都被翻成 thread `f7`。
 
     thread id 是 TgBuffer 的**唯一**分桶键（tg_context.TgBuffer._threads），而
-    dispatcher 注入上下文时只按 thread_id 拉（dispatcher.py:2221 →
+    dispatcher 注入上下文时只按 thread_id 拉（messages.attach_thread_context →
     thread_context.build_thread_context → list_thread_messages(thread_id)），不带
     chat 过滤。于是 A 群 topic 7 说过的话会被当成 B 群 topic 7 的历史喂进 prompt。
 
@@ -472,7 +472,7 @@ def test_safe_channel_post_is_dropped():
 
 def test_bug_callback_token_can_be_replayed():
     """Lark 侧一次点击要过 verify_action_value（HMAC + 30 天 TTL + `_cc_mid`
-    绑定被点消息）再过 claim_event(event_id) 幂等门（dispatcher.py:2666）。
+    绑定被点消息）再过 claim_event(event_id) 幂等门（card_actions.on_card_action）。
     TG 侧 handle_callback 只查 token 存在 + profile + `_cc_uid`：
 
       * entry["ts"] 存了但从不校验 → 按钮永不过期（只被 _CALLBACK_MAX=800 淘汰）；
@@ -570,7 +570,7 @@ def test_bug_edited_message_is_unsubscribed_and_unhandled():
     → bot 一声不响，用户以为 bot 挂了。
 
     ⚠️ 修法有坑：edited_message 的 message_id 和原消息**相同**，直接当新消息投
-    会被 dispatcher._is_duplicate_event（TTL 120s，dispatcher.py:78）吞掉——改
+    会被 dispatcher._is_duplicate_event（TTL 7 小时）吞掉——改
     错字通常就在 120s 内。要么把去重键带上 edit_date，要么只回一句"检测到消息
     编辑，请重发一条"。
     """
@@ -806,8 +806,8 @@ def test_safe_stale_callback_query_has_no_grace_but_fails_closed():
 
 
 def test_safe_every_produced_type_has_a_dispatcher_branch():
-    """网关只会产出 text/image/post/audio/file 这 5 种；_extract_message_text（从
-    _process_message 拆出来的按类型取正文）的 else 分支是"直接 return"，多一种就是静默丢消息。"""
+    """网关只会产出 text/image/post/audio/file 这 5 种；messages.extract_message_text（从
+    messages.process_message 拆出来的按类型取正文）的 else 分支是"直接 return"，多一种就是静默丢消息。"""
     import inspect
 
     src = inspect.getsource(messages.extract_message_text)

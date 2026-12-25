@@ -217,7 +217,7 @@ def mark_interrupted(key: str, *, reason: str, progress: str = "") -> None:
 
 
 # 热重启接管回来的任务（key）：记录要留着（接管后再被打断还能续跑），但启动时别当成
-# 「被中断」再重投一遍——那就成了同一件事两个进程一起干。由 dispatcher.adopt_handoff 登记。
+# 「被中断」再重投一遍——那就成了同一件事两个进程一起干。由 takeover.adopt_handoff 登记。
 _ADOPTED: set[str] = set()
 
 

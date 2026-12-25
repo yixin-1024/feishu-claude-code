@@ -5,7 +5,7 @@
 跑的任务毫无关联，也不动 session —— 该并行。
 
 铁律（下面每条都有用例钉住）：
-  1) 只读命令在锁被占着时也能立刻出结果，且**不进** _process_message；
+  1) 只读命令在锁被占着时也能立刻出结果，且**不进** messages.process_message；
   2) 会写 session 的命令（/new、/model opus …）仍老老实实排队，绝不能并发改写
      store —— 正在跑的 run 结束时会把 session_id 写回去，并发写必串台；
   3) 群里仍要求 @ 到本 bot 才响应。
@@ -119,7 +119,7 @@ def test_mutating_commands_still_queue(cmd, args):
 
 
 async def test_usage_answers_while_a_run_holds_the_lock():
-    """锁被前一个任务占着，/usage 仍立刻出卡片，且不走 _process_message。"""
+    """锁被前一个任务占着，/usage 仍立刻出卡片，且不走 messages.process_message。"""
     bot = _make_bot()
     lock = bot._ensure_chat_lock("group_a")
 

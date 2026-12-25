@@ -25,7 +25,7 @@ def _runs_log_path() -> str:
 
 _WAKE_PROMPT_MARK = "[⏰ 自动唤醒]"  # scheduler._build_wake_prompt 的开头
 
-# 话题（oc:omt）-> 触发它的定时任务名。_handle_spawn 登记，这条话题的第一轮收尾时取走，
+# 话题（oc:omt）-> 触发它的定时任务名。spawning._handle_spawn 登记，这条话题的第一轮收尾时取走，
 # 写进 runs.jsonl 的 cron 列：哪条定时任务最费、是不是经常白跑，按这一列一加就知道。
 # 只放内存：热重启接管的那一轮会丢标记，按 thread 还能和同话题别的行对上。
 RUN_CRON: dict[str, str] = {}
@@ -34,7 +34,7 @@ RUN_CRON: dict[str, str] = {}
 def is_wake_turn(text: str, preview_text: str = "") -> bool:
     """这一轮是不是 wake_me_in 到点的自动唤醒。
 
-    text 进到 _execute_run 时前面已经拼好了话题上下文 / 别的 bot 的工作过程，唤醒标记
+    text 进到 run_core.execute_run 时前面已经拼好了话题上下文 / 别的 bot 的工作过程，唤醒标记
     常排在几千字之后——只看 text 开头会漏（2026-12-20 当天 58 次唤醒全记成了 False）。
     preview_text 是这条消息的原文，有它就只看它；全文搜不行，话题历史里上一次的唤醒
     消息会把普通轮次也算进去。

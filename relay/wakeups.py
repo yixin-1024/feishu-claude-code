@@ -73,7 +73,7 @@ async def wake_thread_as_user(bot: BotInstance, anchor_msg_id: str, prompt: str)
 
 
 class SyntheticMsg:
-    """进程内直投用的最小消息对象：只带 _process_message 真正会读的字段
+    """进程内直投用的最小消息对象：只带 messages.process_message 真正会读的字段
     （message_id / message_type / content / mentions），其余字段给个合理值防 getattr 踩空。"""
 
     def __init__(self, message_id: str, text: str, chat_id: str, thread_id: str):
@@ -93,7 +93,7 @@ async def wake_thread_internal(
     bot: BotInstance, *, user_id: str, chat_id_raw: str, thread_id: str, anchor_msg_id: str, prompt: str
 ) -> bool:
     """不经 Lark、在进程内把 prompt 当作「owner 在该 thread 里 @bot 说的一句话」直投给
-    _process_message：resume 该 thread 现有 session、忙时等 per-chat 锁（排队不丢）。
+    messages.process_message：resume 该 thread 现有 session、忙时等 per-chat 锁（排队不丢）。
 
     是 wake_thread_as_user 的兜底——后者靠 `lark-cli --as user` 发消息，要求对应 profile
     的 lark-cli 有 user 身份，线上只有 spx 有。与 handle_spawn 的区别：不开新 session
@@ -171,7 +171,7 @@ async def wake_thread_announced(
 async def resume_run_internal(
     bot: BotInstance, *, user_id: str, chat_id: str, is_group: bool, thread_id: str, anchor_msg_id: str, prompt: str
 ) -> bool:
-    """把一条续跑指令在进程内直投给 _process_message（群 / 私聊都支持）。
+    """把一条续跑指令在进程内直投给 messages.process_message（群 / 私聊都支持）。
 
     与 wake_thread_internal 的区别：那个只服务话题群（写死 is_group=True），而被
     重启打断的 run 也可能来自私聊。同样是"不经 Lark、resume 本会话、忙时等 per-chat

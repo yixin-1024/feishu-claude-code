@@ -40,7 +40,7 @@ _TOOL_PRIMARY_KEYS = (
 )
 
 
-# 折叠面板里要看完整命令：_format_tool_full 临时把 _short_arg 的截断放宽到这么长
+# 折叠面板里要看完整命令：format_tool_full 临时把 short_arg 的截断放宽到这么长
 _TOOL_ARG_LIMIT: contextvars.ContextVar[int] = contextvars.ContextVar("_TOOL_ARG_LIMIT", default=0)
 _TOOL_FULL_ARG_LIMIT = 300
 
@@ -182,7 +182,7 @@ def tool_identity(name: str, inp: dict) -> str:
 
 
 def format_tool_full(name: str, inp: dict) -> str:
-    """同 _format_tool，但入参不截到 96 字（运行卡折叠面板里看完整命令）。"""
+    """同 format_tool，但入参不截到 96 字（运行卡折叠面板里看完整命令）。"""
     token = _TOOL_ARG_LIMIT.set(_TOOL_FULL_ARG_LIMIT)
     try:
         return format_tool(name, inp)

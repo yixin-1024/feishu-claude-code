@@ -214,7 +214,7 @@ def _session():
 
 async def _run(bot, chat_id: str):
     """注意：run_agent 的 patch 必须由调用方在**所有**并发 run 之外套一层 ——
-    每个 run 各自 with 一次时，先结束的那个会把 dispatcher.run_agent 还原成真
+    每个 run 各自 with 一次时，先结束的那个会把 agent_runner.run_agent 还原成真
     实现，排在后面的 run 就会真的去拉一个 claude 进程。"""
     return await run_entry.run_and_display(
         bot,

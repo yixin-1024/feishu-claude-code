@@ -1,4 +1,4 @@
-"""用量墙紧急切账户 + resume、配额恢复自动唤醒、codex 模型被拒 fallback（_execute_run 分支）。
+"""用量墙紧急切账户 + resume、配额恢复自动唤醒、codex 模型被拒 fallback（run_core.execute_run 分支）。
 
 线上 7 天：spx 15 轮直接 ❌ 在 "Claude Max 用量已达上限"，用户手点 13 次切账户；
 regtank 3 轮全部 400 "gpt-5.6-sol model is not supported when using Codex with a

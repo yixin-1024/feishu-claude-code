@@ -166,7 +166,7 @@ PI_MODEL_BUTTONS: list[tuple[str, str]] = [
     ("pi-flash", "🚀 Gemini 3.8 Flash"),
 ]
 
-# pi 工具名 → 卡片认识的名字（dispatcher._format_tool 按名字挑图标和主参数）
+# pi 工具名 → 卡片认识的名字（tool_trace.format_tool 按名字挑图标和主参数）
 _TOOL_DISPLAY = {"find": "glob", "ls": "list_dir"}
 
 # 每段思考在卡片上最多显示多少字（11-24 实测 DeepSeek 一段思考中位数约 390 字、p90 约 1600 字）

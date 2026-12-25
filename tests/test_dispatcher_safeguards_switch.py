@@ -1,4 +1,4 @@
-"""模型 safeguards 拦截自动降级（_run_and_display 的 is_safeguards 分支）单测。
+"""模型 safeguards 拦截自动降级（run_entry.run_and_display 的 is_safeguards 分支）单测。
 
 复现的线上症状（2026-08-09 spx 群）：
     ❌ 自动重试 3 次后仍失败：RuntimeError: Claude API 错误（stream_error）：

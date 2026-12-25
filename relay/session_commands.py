@@ -41,7 +41,7 @@ async def handle_verify_command(
       2. 拉整个 thread 的消息（build_thread_context 已经默认保留 bot 消息和附件）。
       3. new_session + 强制 bypassPermissions（验证完可直接动手改）。
       4. 拼 prompt = prompts/verify.md 替换 ${focus} ${history}。
-      5. 走 _run_and_display 流式审计。
+      5. 走 run_entry.run_and_display 流式审计。
     """
     tag = bot.profile.name
 

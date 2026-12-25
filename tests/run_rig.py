@@ -409,7 +409,7 @@ class Rig:
         mp.setenv("LARK_CARD_HEADER", "1")
 
     def reset(self):
-        """进程级的全局状态归零。（搬家后这里跟着改模块名。）"""
+        """进程级的全局状态归零。"""
         self.mp.setattr(shared, "restart_in_progress", False)
         self.mp.setattr(shared, "restart_committed", False)
         for table in (

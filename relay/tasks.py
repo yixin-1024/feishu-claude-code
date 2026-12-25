@@ -84,7 +84,7 @@ async def dispatch_task(  # noqa: C901
     不阻塞本次调用。编排方用 read_thread(thread_id) 轮询拉结果。≤cap 并发保护。
 
     parent_thread/parent_anchor：派发方（主 agent）所在 thread + 其锚点消息。给了就启用
-    "子会话结束→回报父 thread + 批次全完→唤醒父 agent"的工程化闭环（见 _DISPATCH_PARENTS）。
+    "子会话结束→回报父 thread + 批次全完→唤醒父 agent"的工程化闭环（见 batches.DISPATCH_PARENTS）。
 
     parent_chat：派发方**自己所在的群**。同群派发时它等于 group_chat_id，可以省；但
     **跨群派发（workspace 路由）时两者不同**——子会话开在目标群，父 thread 仍在原群。
@@ -355,7 +355,7 @@ async def dispatch_task(  # noqa: C901
 # 与 dispatch_task 的区别只有一句话：**移交不要求回报**。
 #   dispatch_task = 派子任务，子会话跑完回报父 thread、整波跑完唤醒父 agent 收口；
 #   handover_task = 交所有权，上一个 agent 把手工压缩的简报交出去就收工，接手方
-#                   直接对用户负责，既不回报也不唤醒移交方（不登记 _DISPATCH_PARENTS）。
+#                   直接对用户负责，既不回报也不唤醒移交方（不登记 batches.DISPATCH_PARENTS）。
 # 所以实现上它复用 dispatch_task 建话题/并发 cap/跨 agent/model 的全套机械，只是
 # **不传 parent_thread / parent_anchor**，另外补三件移交独有的收尾：
 #   ① 简报落盘（接手方自己上下文再爆时能重读）

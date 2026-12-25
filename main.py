@@ -111,7 +111,7 @@ def _external_api_deps(bot_loop: asyncio.AbstractEventLoop) -> external_api.Exte
 
 
 def _thread_delivery() -> ThreadDelivery:
-    """定时唤醒 / 重启续跑到点后，由 dispatcher 把活送进话题。"""
+    """定时唤醒 / 重启续跑到点后，由 relay 把活送进话题。"""
     return ThreadDelivery(
         wake_thread_announced=wakeups.wake_thread_announced,
         wake_thread_as_user=wakeups.wake_thread_as_user,
@@ -123,7 +123,7 @@ def _thread_delivery() -> ThreadDelivery:
 
 
 def _on_card_action(bot: BotInstance, data):
-    """长连接的卡片点击：先拦非管理员的切号按钮，其余原样交给 dispatcher（验签、去重都在那边）。"""
+    """长连接的卡片点击：先拦非管理员的切号按钮，其余原样交给 card_actions（验签、去重都在那边）。"""
     value = data.event.action.value or {}
     if denied := account_admin.button_denied(bot, data.event.operator.open_id, value.get("action", "")):
         return P2CardActionTriggerResponse({"toast": {"type": "warning", "content": denied}})

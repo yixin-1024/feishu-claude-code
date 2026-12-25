@@ -28,12 +28,12 @@ DISPATCH_TASKS: set = set()  # 持回报/唤醒等辅助 task 引用，防被 GC
 DISPATCH_PARENTS: dict[str, dict] = {}
 
 # ── 父批次落盘：重启之后照样向父话题交差 ─────────────────────────────
-# 以前 _DISPATCH_PARENTS 只在内存里：热重启 execve 后子任务进程被接管、照常跑完，
+# 以前 DISPATCH_PARENTS 只在内存里：热重启 execve 后子任务进程被接管、照常跑完，
 # 但「它属于哪一批、还差几个、跑完叫醒谁」全丢了——父 agent 永远等不到汇总
 # （12-20 复盘：一条子任务结果记录停在 running 15 小时）。冷重启时子任务被停掉，
 # 旧进程还会把它们当「⚠️ 未完成」报给父话题，可续跑起来以后又没人管。
 # 现在每次变动都落盘；新进程启动时读回来，子话题里的任务（接管的 / 续跑的）
-# 跑完时由 _run_and_display 接着交差。
+# 跑完时由 run_entry.run_and_display 接着交差。
 _PARENT_KEYS = ("thread", "anchor", "chat", "user", "pending", "results", "durations", "t0", "children", "created_at")
 _RESTORED_CHILDREN: dict[str, dict] = {}  # 子会话 chat_key（oc:omt）-> {ptid, title, thread}
 _RESTORED_CHILD_GRACE_SEC = int(os.getenv("CC_LARK_RESTORED_CHILD_GRACE_SEC", str(6 * 3600)))
@@ -147,7 +147,7 @@ async def _expire_restored_children() -> None:
 
 
 def _finish_restored_child(chat_id: str, res) -> None:
-    """_run_and_display 跑完一轮：这个话题若是重启前派出的子任务，就替它交差。"""
+    """run_entry.run_and_display 跑完一轮：这个话题若是重启前派出的子任务，就替它交差。"""
     info = _RESTORED_CHILDREN.get(chat_id)
     if info is None or shared.restart_committed:
         return  # 又在重启：留给下一个进程
@@ -334,7 +334,7 @@ async def _dispatch_wake_parent(grp: dict) -> None:
     )
     if ok:
         return
-    # 直投没成（grp 缺 user/chat/thread，或 _process_message 抛了）→ 退回老路径
+    # 直投没成（grp 缺 user/chat/thread，或 messages.process_message 抛了）→ 退回老路径
     # send-as-user @bot。它要求该 profile 的 lark-cli 有 user 身份（线上只有 spx 有），
     # 所以多半也救不回来，但比让父 agent 永远不醒强（2026-09-03 16:07 有过实锤断链）。
     log(bot.profile.name, "dispatch", "warn", "批次完成唤醒父 agent：进程内直投未成功，回退 send-as-user")

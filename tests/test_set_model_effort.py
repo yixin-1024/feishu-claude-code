@@ -1,7 +1,7 @@
 """agent 自己给本话题换模型 / 推理强度（MCP set_model_effort）。
 
 - quick_switch.apply_model_effort：校验 + 落库（等于 /effort X 加不开新会话的 /model X）
-- dispatcher.set_thread_model_effort：发一行公告 + 排一轮续跑（等当前这轮结束再开）
+- followups.set_thread_model_effort：发一行公告 + 排一轮续跑（等当前这轮结束再开）
 - cc_mcp_server 的工具 → http_server 端点 → dispatcher 整条链
 """
 
@@ -137,7 +137,7 @@ async def test_needs_at_least_one_of_model_or_effort(tmp_path):
     assert not res["ok"]
 
 
-# ── dispatcher.set_thread_model_effort ──────────────────────────────────────
+# ── followups.set_thread_model_effort ──────────────────────────────────────
 
 
 class Bot:

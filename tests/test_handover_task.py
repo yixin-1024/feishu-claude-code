@@ -1,4 +1,4 @@
-"""会话移交（dispatcher.handover_task / MCP handover）：交所有权而不是派子任务。
+"""会话移交（tasks.handover_task / MCP handover）：交所有权而不是派子任务。
 
 ⚠️ 与 tests/test_handover.py 无关——那份测的是 handover.py，即"本机终端 CLI 会话被
 Lark bot 接管"（GET /handover）。这份测的是"把整项任务交给另一个 agent"（POST
@@ -7,7 +7,7 @@ Lark bot 接管"（GET /handover）。这份测的是"把整项任务交给另�
 移交与 dispatch_task 的分界就是这里要钉死的东西——**移交方不收回报**：
 子会话跑完不往原话题贴完成通知、不登记批次、不唤醒移交方；同时原话题挂着的
 定时唤醒要被清掉（否则老 agent 会带着爆掉的上下文醒回来抢同一件活）。
-这份用例覆盖：简报的渲染/落盘、dispatcher.handover_task 的行为、以及
+这份用例覆盖：简报的渲染/落盘、tasks.handover_task 的行为、以及
 MCP 工具 → HTTP control → dispatcher 整条链路。
 """
 
@@ -50,7 +50,7 @@ class _Bot:
 
 @pytest.fixture
 def bots(monkeypatch):
-    """真跑 dispatcher.handover_task/dispatch_task，只把子会话与 scheduler 换成假的。"""
+    """真跑 tasks.handover_task/dispatch_task，只把子会话与 scheduler 换成假的。"""
     caller, target = _Bot("spx", "claude"), _Bot("gpt", "codex")
     spawns = []
 
@@ -146,7 +146,7 @@ def test_append_target_records_successor_thread():
     assert NEW_THREAD in open(path, encoding="utf-8").read()
 
 
-# ── dispatcher.handover_task ──────────────────────────────────
+# ── tasks.handover_task ──────────────────────────────────
 
 
 async def test_handover_never_reports_back_to_predecessor(bots):

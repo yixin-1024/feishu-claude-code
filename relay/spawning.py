@@ -221,7 +221,7 @@ async def _handle_spawn(
             )
 
             # 返回子会话最终响应文本，供 dispatch_task 的 done-callback 内联进唤醒消息。
-            # _run_and_display：成功返回 full_text，错误/被停止路径返回 None。
+            # run_entry.run_and_display：成功返回 full_text，错误/被停止路径返回 None。
             res = await run_entry.run_and_display(
                 bot,
                 user_id,

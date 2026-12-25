@@ -45,7 +45,7 @@ async def _push_queued_card(bot: BotInstance, active_run, card_msg_id: str):
 async def _abandon_queued_run(bot: BotInstance, active_run, card_msg_id: str, state: str):
     """排队没排到就收尾卡片：aborted=被 /stop 或 /restart 取消，timeout=等太久放弃。
 
-    /stop 路径的 `_announce_stopped_run` 已经写过停止卡了，别覆盖它。
+    /stop 路径的 `stopping.announce_stopped_run` 已经写过停止卡了，别覆盖它。
     """
     if state == "aborted" and getattr(active_run, "stop_announced", False):
         return
@@ -107,7 +107,7 @@ async def run_and_display(
     adopt: dict | None = None,
     active_run: ActiveRun | None = None,
 ):
-    """入口层：重启闸门 → 注册 active run → **全局并发闸门** → 交给 _execute_run。
+    """入口层：重启闸门 → 注册 active run → **全局并发闸门** → 交给 run_core.execute_run。
 
     并发闸门只在这一层：整机同时真正在跑的 run 不超过 RUN_GATE.limit（默认 4，
     CC_LARK_MAX_CONCURRENT_RUNS 可调，0=不限）。超额的 run 在这里 FIFO 排队 ——

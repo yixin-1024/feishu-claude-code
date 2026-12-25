@@ -148,7 +148,7 @@ def assemble(parts: dict) -> dict:
 
 
 def _split_usage_footer(text: str) -> tuple[str, str]:
-    """把 _format_usage_footer 拼在末尾的「— 📊 上下文 …」拆出来，单独做成灰色小字。"""
+    """把 run_text.format_usage_footer 拼在末尾的「— 📊 上下文 …」拆出来，单独做成灰色小字。"""
     marker = "\n\n— 📊"
     i = text.rfind(marker)
     if i < 0:

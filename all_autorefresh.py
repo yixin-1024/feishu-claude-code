@@ -13,7 +13,7 @@
 过期或连续失败太多轮就不再跟，重新发一次 /all 即可。
 
 本模块只管「跟哪张卡、什么时候该刷」；真正重跑 /all、改卡片的是
-`dispatcher.refresh_all_card`（main.py 启动时传进来，避免循环 import）。
+`card_actions.refresh_all_card`（main.py 启动时传进来，避免循环 import）。
 """
 
 from __future__ import annotations

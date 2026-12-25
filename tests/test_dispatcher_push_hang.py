@@ -1,4 +1,4 @@
-"""卡片推送（_run_and_display 里的 push）的抗挂死单测。
+"""卡片推送（run_entry.run_and_display 里的 push）的抗挂死单测。
 
 复现的线上症状（2026-08-17 12:14，spx 群多个并行任务）：
 网络通路被掐断（同一时刻 6 条 WS 全 keepalive ping timeout 重连），已发出的

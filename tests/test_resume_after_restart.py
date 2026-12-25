@@ -119,7 +119,7 @@ async def test_restart_marks_active_runs_for_resume():
     run.is_group = True
     run.thread_id = "omt_t"
     run.last_body = "已经开到第 3 个"
-    run.resume_key = "test::ou_user::oc_chat:omt_t"  # 已进 _execute_run
+    run.resume_key = "test::ou_user::oc_chat:omt_t"  # 已进 run_core.execute_run
     shared.bots = {"test": bot}
 
     with patch.object(run_control, "stop_run", AsyncMock(return_value=True)):
@@ -136,7 +136,7 @@ async def test_restart_marks_active_runs_for_resume():
 
 
 async def test_restart_marks_queued_run_as_queued_not_midway():
-    """还在排队（没进 _execute_run，没有 resume_key）的任务续跑时该从头跑。"""
+    """还在排队（没进 run_core.execute_run，没有 resume_key）的任务续跑时该从头跑。"""
     from run_control import ActiveRunRegistry
 
     bot = _bot()
@@ -417,7 +417,7 @@ def test_fired_job_injects_resume_prompt_and_bumps_attempt(_sched_state, monkeyp
 
 
 def test_fired_job_end_to_end_injects_synthetic_message(_sched_state, monkeypatch):
-    """restore → fire → 进程内直投：落到 _process_message 的就是续跑指令本身。"""
+    """restore → fire → 进程内直投：落到 messages.process_message 的就是续跑指令本身。"""
     fake, bot = _sched_state
     _put()
     scheduler.restore_pending_resumes()

@@ -341,7 +341,7 @@ CANCEL_WAKE_TOOL = {
     },
 }
 
-# 每群子会话上限，与 dispatcher.DISPATCH_CONCURRENCY_CAP 同口径（本进程继承 bot 的 env）。
+# 每群子会话上限，与 tasks.DISPATCH_CONCURRENCY_CAP 同口径（本进程继承 bot 的 env）。
 try:
     _DISPATCH_CAP = int(str(os.getenv("DISPATCH_CONCURRENCY_CAP", "")).strip() or 7)
 except ValueError:

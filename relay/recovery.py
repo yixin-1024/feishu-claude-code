@@ -268,7 +268,7 @@ def emergency_account_switch(run_account: str = "", exclude: tuple = (), tier: s
     tier = 撞墙那轮的档位（runner 挂在 exc.cc_tier 上）：token 池分了 Fable / Opus 等两档，
     只切撞墙的那一档。
 
-    notify=False：切号通报统一由 dispatcher 私聊 owner 发（_notify_owner_account_switch），
+    notify=False：切号通报统一由 dispatcher 私聊 owner 发（notify_owner_account_switch），
     这里再发会和它重复。"""
     from account_switcher import TIER_MAIN, emergency_switch_on_limit
 

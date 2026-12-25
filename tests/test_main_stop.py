@@ -1,4 +1,4 @@
-"""_handle_stop_command 单测：BotInstance 携带 active_runs，签名是
+"""stopping.handle_stop_command 单测：BotInstance 携带 active_runs，签名是
 (bot, sender_open_id, chat_id) -> str。"""
 
 import os

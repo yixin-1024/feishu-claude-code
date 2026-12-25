@@ -84,9 +84,9 @@ def long_md(n_lines: int, tag: str = "seg") -> str:
 # 审计 #1：update_card 当终态写时砍头 + 不发续段（内容丢失）
 #
 # dispatcher 有一批调用点把 update_card 当**唯一的终态写**用：
-#   dispatcher.py:2778 handle_menu_command（/skills /ls /mcp /status 的输出）
-#   dispatcher.py:2815 handle_switch_usage（无按钮分支）
-#   dispatcher.py:163  _announce_stopped_run（停止卡 = 停止前的全部进度）
+#   handle_menu_command（/skills /ls /mcp /status 的输出）
+#   handle_switch_usage（无按钮分支）
+#   stopping.announce_stopped_run（停止卡 = 停止前的全部进度）
 # Lark 的 update_card 是整卡覆盖、内容一字不丢；Telegram 这边走 tail_md，
 # 超过 3800 字符就只剩尾巴 + "…（前文略）"，且不像 update_card_final 那样补续段。
 # ══════════════════════════════════════════════════════════════════
@@ -161,7 +161,7 @@ async def test_throttled_terminal_write_is_eventually_flushed(client, monkeypatc
     )
     tr(client).calls.clear()
 
-    # handle_menu_command 的唯一终态写（dispatcher.py:2778），此刻被节流
+    # handle_menu_command 的唯一终态写，此刻被节流
     await client.update_card(key, "📊 当前会话状态：model=opus, ws=/tmp")
     assert tr(client).of("editMessageText") == []
     assert client._pending[key][1].startswith("📊")  # (seq, text)
@@ -233,7 +233,7 @@ async def test_final_write_should_win_over_an_inflight_flush(client, monkeypatch
 # ══════════════════════════════════════════════════════════════════
 # 审计 #3：孤儿流式帧后到，把终态卡覆盖回流式快照（Lark 的历史教训重演）
 #
-# dispatcher.push() 用 wait_for(update_card, timeout=_PUSH_TIMEOUT=20) 包着，
+# run_core 的 push() 用 wait_for(update_card, timeout=stopping.PUSH_TIMEOUT=20) 包着，
 # 而 telegram_client 自己的 _HTTP_TIMEOUT=25（外加 call() 的 2 次重试，单次
 # update_card 最坏 ~76s）。wait_for 超时只能 cancel 协程，**cancel 不掉
 # asyncio.to_thread 里已经在跑的那个 POST**，于是：
@@ -245,7 +245,7 @@ async def test_final_write_should_win_over_an_inflight_flush(client, monkeypatch
 
 @pytest.mark.asyncio
 async def test_cancelled_stream_frame_cannot_land_after_the_final_write(client):
-    """dispatcher.push 超时被取消的那一帧，不能在终态之后落地。
+    """run_core 的 push 超时被取消的那一帧，不能在终态之后落地。
 
     push 的 wait_for 只能取消协程，取消不了已经在 to_thread 里跑着的 POST；
     per-key 串行让终态写必然排在它之后（真机上还有一次终态确认写兜底）。
@@ -647,7 +647,7 @@ async def test_5xx_is_retried_and_network_error_is_wrapped(client):
     ]
     key = await client.reply_card("-100:7", loading=True)
     # edit 只重试 1 次（2 次尝试）：单次 update_card 的最坏耗时必须小于 dispatcher 的
-    # _PUSH_TIMEOUT=20s，否则 push 先超时放锁、终态写进去，孤儿帧才落地覆盖终态。
+    # stopping.PUSH_TIMEOUT=20s，否则 push 先超时放锁、终态写进去，孤儿帧才落地覆盖终态。
     with pytest.raises(TelegramApiError):
         await client.update_card_final(key, "终态")
     assert len(tr(client).of("editMessageText")) == 2

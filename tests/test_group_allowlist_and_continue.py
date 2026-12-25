@@ -1,4 +1,4 @@
-"""群白名单共享写入口（/group add 与外部 API 共用）+ dispatcher.continue_task 的单测。"""
+"""群白名单共享写入口（/group add 与外部 API 共用）+ followups.continue_task 的单测。"""
 
 import asyncio
 import os
@@ -99,7 +99,7 @@ def test_live_group_cwd_reaches_session_store_even_when_mapping_started_empty():
     assert store._default_current("oc_other:omt_1")["cwd"] == "/home/default"
 
 
-# ── dispatcher.continue_task ──────────────────────────────────
+# ── followups.continue_task ──────────────────────────────────
 
 
 class _Feishu:

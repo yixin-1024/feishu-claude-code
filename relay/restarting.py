@@ -29,7 +29,7 @@ def _restart_tail(run) -> str:
 def _restart_card_content(run) -> str:
     """重启中断卡：保留中断前流式渲染出的进度，只在末尾追加重启说明。
 
-    与 /stop（_announce_stopped_run）和报错路径的"保留旧内容 + 追加"一致——
+    与 /stop（stopping.announce_stopped_run）和报错路径的"保留旧内容 + 追加"一致——
     整卡覆盖成一句"正在重启"会把用户已经看到的工具轨迹和半截回答全部抹掉。
     """
     body = (getattr(run, "last_body", "") or "").strip()
@@ -51,8 +51,8 @@ async def _handle_restart_command(originating_bot: BotInstance, runs: list | Non
 
     async def _stop_one(b: BotInstance, prof_name: str, run):
         # 必须在 stop_run 之前打标：stop_run 会杀掉 runner，run 的 finally 随即
-        # 跑到 _drop_resume——keep_resume 晚一步置位，记录就已经被删了。
-        # 还没进 _execute_run（= 没有 resume_key）的是排队中被掐掉的，一行都没跑过，
+        # 跑到 resume_records.drop_resume——keep_resume 晚一步置位，记录就已经被删了。
+        # 还没进 run_core.execute_run（= 没有 resume_key）的是排队中被掐掉的，一行都没跑过，
         # 续跑时该"从头执行"而不是"接着上一步"。
         resume_records.record_resume(
             b, run, reason="restart" if getattr(run, "resume_key", "") else "queued", interrupted=True
@@ -151,7 +151,7 @@ def _hot_classify(b: BotInstance, run) -> str:
         return "cold"
     proc = run.proc
     if proc is None:
-        # 已经进了 _execute_run（有续跑记录）、马上就要起进程：等一下；还在排队的：中断
+        # 已经进了 run_core.execute_run（有续跑记录）、马上就要起进程：等一下；还在排队的：中断
         return "wait" if getattr(run, "resume_key", "") else "cold"
     if (
         isinstance(proc, run_host.HostedProcess)
@@ -228,7 +228,7 @@ def _hot_runs() -> list:
 
 async def _try_hot_restart(bot: BotInstance, user_id: str, is_group: bool, message_id: str, card_msg_id: str) -> bool:
     """热重启。返回 False = 这次做不了热重启，调用方走冷重启；True = 已处理（只有出错
-    才会返回：成功时 execve 不返回）。闸门（_restart_in_progress）由调用方管。"""
+    才会返回：成功时 execve 不返回）。闸门（shared.restart_in_progress）由调用方管。"""
     import hot_restart
 
     tag = bot.profile.name

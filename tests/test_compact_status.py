@@ -21,7 +21,6 @@ os.environ.setdefault("FEISHU_APP_SECRET", "test-app-secret")
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import agent_runner
-import dispatcher
 from bot_config import Profile
 from bot_instance import BotInstance
 from claude_runner import COMPACTING_LABEL, run_claude
@@ -441,7 +440,6 @@ async def test_unfinished_compaction_still_counts_when_run_fails(monkeypatch):
         skew[0] += 50
         raise RuntimeError("boom")
 
-    monkeypatch.setattr(dispatcher, "_AUTO_RETRY_MAX", 0, raising=False)
     await _run(bot, dies)
     row = _runs_rows()[-1]
     assert row["ok"] is False

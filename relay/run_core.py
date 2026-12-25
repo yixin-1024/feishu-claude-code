@@ -46,7 +46,7 @@ async def execute_run(  # noqa: C901
 ):
     """调用 Claude 并流式展示结果。消息处理和按钮回复共用此函数。
 
-    调用方（_run_and_display）已经拿到并发额度、注册好 active_run。
+    调用方（run_entry.run_and_display）已经拿到并发额度、注册好 active_run。
 
     adopt：热重启接管（见 adopt_handoff）。卡片展示状态按交接包原样恢复，第一次调
     runner 时挂回原来那个托管进程，不起新进程；之后的重试 / 续跑照常。
@@ -584,13 +584,13 @@ async def execute_run(  # noqa: C901
         _AUTO_RETRY_MAX = 1
         _HUNG_MARKER = "客户端疑似 hung"
         _COOLDOWN_SECONDS = 10
-        # 上游中断续跑预算（次数 env 可调，冷却见模块常量 _STALL_COOLDOWNS）
+        # 上游中断续跑预算（次数 env 可调，冷却见模块常量 recovery.STALL_COOLDOWNS）
         _stall_max = shared.env_int("CC_LARK_STALL_RETRY_MAX", recovery.STALL_RETRY_MAX_DEFAULT)
         retry_count = 0
         stall_count = 0
         safeguards_switched = False
         limit_walled: set[str] = set()  # 本轮撞过用量墙的号，不再切回去（防来回切）
-        limit_attempts = 0  # 本轮用量墙切号次数，上限 _LIMIT_SWITCH_MAX
+        limit_attempts = 0  # 本轮用量墙切号次数，上限 recovery.LIMIT_SWITCH_MAX
         auth_switched = False  # 凭证失效紧急切账户，一轮只切一次
         limit_info: dict = {}  # 切换探测结果（含当前账户 5h 重置时刻）
         codex_model_switched = False  # codex 模型被拒 → fallback，一轮只换一次

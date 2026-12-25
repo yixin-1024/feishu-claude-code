@@ -866,7 +866,7 @@ async def run_claude(  # noqa: C901
         # 纯附加 + 全程 try/except：构造出任何问题都"跳过、不加 flag"，绝不阻断 spawn。
         # 用 --mcp-config（不带 --strict-mcp-config）→ 与用户既有 MCP server **合并**，
         # 不会顶掉 peekaboo/amap 等（已对 CLI 2.1.196 核实）。inline JSON 串，免临时文件。
-        # 上下文经 extra_env 的 CC_LARK_* 进来（dispatcher._run_and_display 注入），
+        # 上下文经 extra_env 的 CC_LARK_* 进来（run_entry.run_and_display 注入），
         # 原样写进 stdio server 的 env 块 → 模型无需也无法把 thread/@ 传错。
         # CC_LARK_WAKE_MCP=0 可一键关闭。
         if (extra_env or {}).get("CC_LARK_THREAD_ID") and os.getenv("CC_LARK_WAKE_MCP", "1") != "0":

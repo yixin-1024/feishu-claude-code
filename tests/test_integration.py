@@ -1,7 +1,7 @@
 """端到端集成测试（基于 BotInstance fixture）。
 
 覆盖：
-    - 私聊消息进 _process_message
+    - 私聊消息进 messages.process_message
     - 群聊未 @ 时被忽略
     - 群聊 @ 后正常处理，mention 占位符被剥离
     - allowed_open_ids 白名单
@@ -122,12 +122,12 @@ async def test_private_chat_invokes_process(isolated_sessions):
 
 async def test_private_chat_empty_text_skipped(isolated_sessions):
     bot = _make_bot()
-    # /stop 检测会在锁外路径处理，空文本经过这里 → 进入 lock 路径并 reach _process_message
+    # /stop 检测会在锁外路径处理，空文本经过这里 → 进入 lock 路径并 reach messages.process_message
     # 这里只验证流程能跑完。
     event = _make_event(text="")
     with patch("relay.messages.process_message", new_callable=AsyncMock) as proc:
         await handle_message_async(bot, event)
-    # 空文本不会被 mention 校验拦截（私聊），仍然进 _process_message
+    # 空文本不会被 mention 校验拦截（私聊），仍然进 messages.process_message
     proc.assert_awaited_once()
 
 
@@ -260,7 +260,7 @@ async def test_stop_command_handled_out_of_lock(isolated_sessions):
     event = _make_event(text="/stop")
     with patch("relay.messages.process_message", new_callable=AsyncMock) as proc:
         await handle_message_async(bot, event)
-    # /stop 不走 _process_message
+    # /stop 不走 messages.process_message
     proc.assert_not_awaited()
     # /stop 私聊会发卡片
     bot.feishu.send_card_to_user.assert_awaited()

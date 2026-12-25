@@ -81,7 +81,7 @@ _FAKE_FOOTER_LINE_RE = re.compile(r"^[ \t]*[—–-]+[ \t]*📊[ \t]*上下文[^
 
 
 def strip_fake_usage_footer(text: str) -> str:
-    """去掉模型仿写的「— 📊 上下文 …」行（真 footer 由 _format_usage_footer 统一追加）。"""
+    """去掉模型仿写的「— 📊 上下文 …」行（真 footer 由 format_usage_footer 统一追加）。"""
     if not text or "📊" not in text:
         return text
     cleaned = _FAKE_FOOTER_LINE_RE.sub("", text)

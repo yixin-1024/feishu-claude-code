@@ -1,6 +1,6 @@
 """热重启：/restart 时正在跑的任务不停，bot 进程原地换成新代码（execve），新进程把任务接回去。
 
-流程（dispatcher._handle_restart_request 编排）：
+流程（restarting.handle_restart_request 编排）：
 1. 预检：用新代码在子进程里 import 一遍主要模块，起不来就不重启，把报错回给用户。
 2. 托管中的任务（run_host.HostedProcess 且 runner 挂了 hot_snapshot）：打包交接信息；
    没法接管的（没托管的后端、还在排队的）照旧走「打断 + 自动续跑」。

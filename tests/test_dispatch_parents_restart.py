@@ -72,7 +72,7 @@ async def test_adopted_child_finishing_after_restart_wakes_parent(env):
     grp = batches.DISPATCH_PARENTS["omt_parent"]
     assert grp["pending"] == 1 and grp["bot"] is bot
 
-    # 接管的 B 在新进程里跑完（_run_and_display 返回最终文本）
+    # 接管的 B 在新进程里跑完（run_entry.run_and_display 返回最终文本）
     batches._finish_restored_child("oc_c:omt_b", "B 的结论：检查通过，但还没上线")
     await asyncio.sleep(0.05)
     assert len(woke) == 1

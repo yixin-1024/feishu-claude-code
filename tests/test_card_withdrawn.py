@@ -156,7 +156,7 @@ async def test_run_metrics_line_written(tmp_path, monkeypatch):
 
 
 async def test_run_metrics_records_wake_session_and_default_effort(tmp_path, monkeypatch):
-    """2026-12-20：当天 58 次自动唤醒在 runs.jsonl 里全是 wake=false——进到 _execute_run 的
+    """2026-12-20：当天 58 次自动唤醒在 runs.jsonl 里全是 wake=false——进到 run_core.execute_run 的
     text 前面拼了话题上下文，标记排在 200 字之后；话题第一轮的 session、没钉过的 effort
     也都记成了空串。"""
     import json

@@ -123,7 +123,7 @@ async def inject_or_steer(  # noqa: C901
     - 第一个字是 ! 或 ！：软中断当前这一轮，立刻按新指令接着跑（同进程、上下文不丢）。
       插不进进程（其他后端 / 没开 stream 输入 / 还在等并发额度）时，退回「停掉当前
       任务，再按新指令续跑」。
-    先发的图片 / 文件照旧经话题上下文带进去（和正常一条消息一样走 _attach_thread_context）。
+    先发的图片 / 文件照旧经话题上下文带进去（和正常一条消息一样走 messages.attach_thread_context）。
     """
     tag = bot.profile.name
     run = bot.active_runs.get_run(user_id, chat_id)

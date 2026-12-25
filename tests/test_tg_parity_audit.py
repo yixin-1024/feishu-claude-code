@@ -422,7 +422,7 @@ async def test_stop_while_queued_cancels_before_start(bot, monkeypatch):
             await t2
         assert started == ["甲"], "被 /stop 的排队任务不该进 agent"
         texts = bot.feishu._post_sync.texts("editMessageText")
-        # 走真实 /stop 路径时 _announce_stopped_run 先写了停止卡，_abandon_queued_run
+        # 走真实 /stop 路径时 stopping.announce_stopped_run 先写了停止卡，run_entry._abandon_queued_run
         # 就不再覆盖（和 Lark 同一分支）；两者任一落地都算收尾成功。
         assert any(("已取消" in t) or ("已停止" in t) for t in texts), f"取消后没收尾卡片：{texts}"
         gate.set()
@@ -751,7 +751,7 @@ async def test_bare_slash_shows_the_command_menu(bot):
     """裸 `/` 要出命令菜单。
 
     曾经的坑：`parse_command("/")` 对空 parts 取 `parts[0]` 直接 IndexError，而
-    `handle_message_async`（dispatcher.py:981）在 `_text == "/"` 的菜单分支之前就调了它，
+    `handle_message_async`在 `_text == "/"` 的菜单分支之前就调了它，
     那段又没有 try —— 异常一路冒出 handler，用户什么都收不到。Telegram 上尤其容易踩：
     `set_my_commands` 注册的 "/" 菜单让手机端输入框里先出现的就是一个裸 `/`。
     """
@@ -877,7 +877,7 @@ async def test_fast_click_still_updates_card_under_real_throttle(bot, monkeypatc
     after = _edits_for(bot, key)[before:]
     assert any("plan" in t for t in after), (
         "按钮点了、模式切了，但那条消息一个字都没变 —— 节流丢帧且没人补发。"
-        f"（handle_set_mode dispatcher.py:2844 是裸 update_card）edits={_edits_for(bot, key)}"
+        f"（handle_set_mode 是裸 update_card）edits={_edits_for(bot, key)}"
     )
 
 

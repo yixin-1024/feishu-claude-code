@@ -420,7 +420,7 @@ def test_handover_refuses_cross_workspace(monkeypatch, ws_file):
 
 @pytest.fixture
 def fake_dispatch_world(monkeypatch):
-    """真跑 dispatcher.dispatch_task，只把子会话与"批次收口唤醒父 agent"换成假的。"""
+    """真跑 tasks.dispatch_task，只把子会话与"批次收口唤醒父 agent"换成假的。"""
     spawns = []
 
     async def _fake_spawn(_bot, **kwargs):

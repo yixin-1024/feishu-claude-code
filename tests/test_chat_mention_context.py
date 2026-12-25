@@ -2,7 +2,7 @@
 
 2026-10-20 实例：Megan 在「【SGB】Swift UETR 获取」群里先发图、再发「这个银行打过吗」、
 最后单独补一条 @spx财务，又引用那句问题再 @ 了一次——两条 @ 去掉 mention 后都是空的，
-被 _extract_message_text 直接 return None，bot 一个字都没回。
+被 messages.extract_message_text 直接 return None，bot 一个字都没回。
 """
 
 import asyncio
@@ -195,7 +195,7 @@ async def test_plain_text_mention_without_quote_is_untouched(monkeypatch):
 
 
 async def test_bare_mention_when_history_unreadable_still_reaches_run(monkeypatch):
-    """拉不到群消息时空正文照样交给 _start_agent_run，由它回「补一句」的提示，不静默。"""
+    """拉不到群消息时空正文照样交给 messages.start_agent_run，由它回「补一句」的提示，不静默。"""
     fs = StubFeishu([], list_error="boom")
     bot = _bot(fs)
     started = await _process(bot, _event("@_user_1"), monkeypatch)

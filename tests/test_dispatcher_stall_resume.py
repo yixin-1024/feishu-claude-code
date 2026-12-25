@@ -1,4 +1,4 @@
-"""上游中断自动续跑（_run_and_display 的 is_stall 分支）单测。
+"""上游中断自动续跑（run_entry.run_and_display 的 is_stall 分支）单测。
 
 复现的线上症状（2026-07-31 spx 群 SGB 话题）：
     ❌ Agent 执行出错：Claude API 错误（success, HTTP None）：

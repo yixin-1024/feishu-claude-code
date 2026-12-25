@@ -16,7 +16,7 @@ from tests.test_hot_restart import _bot_ns, _until
 
 @pytest.fixture
 def env(monkeypatch):
-    """真的 _process_message，只换掉真正开跑、拼系统提示和拉历史。log 按先后记发生了什么。"""
+    """真的 messages.process_message，只换掉真正开跑、拼系统提示和拉历史。log 按先后记发生了什么。"""
     log, runs = [], []
     bot = _bot_ns()
     bot.profile.runner = "claude"

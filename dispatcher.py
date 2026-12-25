@@ -215,7 +215,7 @@ async def handle_message_async(bot: BotInstance, event: P2ImMessageReceiveV1):  
             return
 
         # /btw：任务在跑时旁路问一句，不排队、不打断、不进主对话。没有能接的进程时
-        # 落到下面的普通流程（_process_message 会去掉 /btw 前缀当普通消息跑）。
+        # 落到下面的普通流程（messages.process_message 会去掉 /btw 前缀当普通消息跑）。
         if _parsed_lock_free and _parsed_lock_free[0] == "btw":
             if is_group and not await _is_current_bot_mentioned(bot, msg):
                 return
@@ -279,7 +279,7 @@ async def _enter_chat(bot: BotInstance, user_id: str, chat_id: str, is_group: bo
             log(tag, "msg", "error", f"消息处理异常: {type(e).__name__}: {e}")
             traceback.print_exc(file=sys.stdout)
             sys.stdout.flush()
-            # _process_message 可能在建卡片之前就抛了（路由层 / store / 权限检查等），
+            # messages.process_message 可能在建卡片之前就抛了（路由层 / store / 权限检查等），
             # 此时没有 card_msg_id / notify_msg_id 可改。直接 reply 用户原消息，让出错可见。
             try:
                 err_text = f"❌ 异常退出：{type(e).__name__}: {e}"
