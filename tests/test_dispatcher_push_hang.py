@@ -125,8 +125,8 @@ async def test_stop_card_writes_even_when_lock_is_wedged():
 
     await asyncio.wait_for(dispatcher._announce_stopped_run(bot, active_run), timeout=5.0)
 
-    bot.feishu.update_card.assert_awaited()
-    content = bot.feishu.update_card.await_args.args[1]
+    bot.feishu.update_card_final.assert_awaited()
+    content = bot.feishu.update_card_final.await_args.args[1]
     assert "任务已被停止" in content
     assert "已经跑了一半" in content, "停止卡应保留停止前的进度"
 

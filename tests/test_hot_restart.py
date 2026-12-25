@@ -687,7 +687,6 @@ def _bot_ns(name="main"):
         chat_locks={},
         store=AsyncMock(),
     )
-    bot.feishu._streaming_cards = {}
     bot.feishu.bot_username = "bot"
 
     def _lock(chat_id):
@@ -707,7 +706,6 @@ async def test_hot_restart_packs_hot_runs_and_interrupts_the_rest(tmp_path, monk
     hot.resume_key = "rk_hot"
     hot.proc = _hosted(lambda: {"kind": "claude", "host_dir": "/x", "offset": 42})
     hot.hot_display = lambda: {"accumulated": "已经写了一半"}
-    bot.feishu._streaming_cards["om_card_hot"] = {"seq": 7}
     cold = bot.active_runs.start_run("ou_b", "oc_2", "om_card_cold")
 
     class _Pi:
@@ -745,7 +743,6 @@ async def test_hot_restart_packs_hot_runs_and_interrupts_the_rest(tmp_path, monk
     rec = recs[0]
     assert rec["runner"] == {"kind": "claude", "host_dir": "/x", "offset": 42}
     assert rec["display"] == {"accumulated": "已经写了一半"}
-    assert rec["streaming"] == {"seq": 7}
     assert (rec["user_id"], rec["chat_id"], rec["card_msg_id"], rec["resume_key"]) == (
         "ou_a",
         "oc_1:omt_1",
@@ -785,7 +782,7 @@ async def test_adopt_handoff_reattaches_running_tasks(tmp_path, monkeypatch):
         "resume_key": "rk_1",
         "runner": {"kind": "claude", "host_dir": live.dir},
         "display": {},
-        "streaming": {"seq": 7},
+        "streaming": {"seq": 7},  # 旧版本交接过来的字段：忽略
     }
     gone = dict(
         rec, chat_id="oc_9", resume_key="rk_gone", runner={"kind": "claude", "host_dir": str(tmp_path / "nope")}
@@ -808,7 +805,6 @@ async def test_adopt_handoff_reattaches_running_tasks(tmp_path, monkeypatch):
         assert kw["adopt"] == rec and kw["append_system_prompt"] == "SYS"
         run = bot.active_runs.get_run("ou_a", "oc_1:omt_1")
         assert kw["active_run"] is run and run.adopted
-        assert bot.feishu._streaming_cards["om_card"]["seq"] == 27  # 序号往前跳，避开在途更新
         lock = bot.chat_locks["oc_1:omt_1"]
         assert lock.locked()  # 接管的任务跑着时，这个会话的新消息照常排队
         # 没人接的托管进程在启动清扫里被结束

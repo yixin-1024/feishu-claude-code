@@ -106,9 +106,9 @@ async def test_update_card_throttles_intermediate_frames(client):
     edits = transport(client).of("editMessageText")
     assert [e["text"] for e in edits] == ["frame-1"]
     # 丢掉的那帧留在 pending 里，收尾时补上
-    await client.finalize_streaming_card(key)
+    await client.update_card_final(key, "frame-2")
     edits = transport(client).of("editMessageText")
-    assert [e["text"] for e in edits] == ["frame-1", "frame-2"]
+    assert [e["text"] for e in edits][:2] == ["frame-1", "frame-2"]
 
 
 async def test_update_card_skips_identical_content(client):

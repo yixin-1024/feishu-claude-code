@@ -146,7 +146,7 @@ async def test_restart_drain_timeout_still_triggers_restart():
     trigger.assert_called_once_with()
 
 
-async def test_restart_finalizes_interrupted_streaming_cards():
+async def test_restart_writes_the_interrupted_card_as_final():
     run = SimpleNamespace(
         user_id="ou_user", chat_id="oc_group:omt_thread", card_msg_id="om_active_card", card_update_lock=asyncio.Lock()
     )
@@ -162,8 +162,8 @@ async def test_restart_finalizes_interrupted_streaming_cards():
         affected = await dispatcher._handle_restart_command(bot)
 
     assert affected == 1
-    bot.feishu.update_card.assert_awaited_once()
-    bot.feishu.finalize_streaming_card.assert_awaited_once_with("om_active_card")
+    bot.feishu.update_card_final.assert_awaited_once()
+    assert bot.feishu.update_card_final.await_args.args[0] == "om_active_card"
 
 
 async def test_duplicate_restart_only_triggers_once():
@@ -260,8 +260,8 @@ async def test_new_run_is_rejected_during_restart_when_auto_resume_is_off(monkey
     await dispatcher._run_and_display(bot, "ou_user", "oc_group", True, "do work", "om_card", MagicMock(), "om_anchor")
 
     bot.active_runs.start_run.assert_not_called()
-    bot.feishu.update_card.assert_awaited_once()
-    assert "未执行" in bot.feishu.update_card.await_args.args[1]
+    bot.feishu.update_card_final.assert_awaited_once()
+    assert "未执行" in bot.feishu.update_card_final.await_args.args[1]
 
 
 async def test_stopped_runner_partial_result_cannot_overwrite_interrupt_notice():
@@ -428,12 +428,11 @@ async def test_restart_card_appends_to_progress_instead_of_overwriting():
     affected = await dispatcher._handle_restart_command(bot)
 
     assert affected == 1
-    bot.feishu.update_card.assert_awaited_once()
-    _, content = bot.feishu.update_card.await_args.args
+    bot.feishu.update_card_final.assert_awaited_once()
+    _, content = bot.feishu.update_card_final.await_args.args
     assert content.startswith("🔧 Bash(ls)\n\n已经跑了一半")
     assert "本次任务被中断" in content
     assert "以上为中断前的进度" in content
-    bot.feishu.finalize_streaming_card.assert_awaited_once_with("om_card")
 
 
 @pytest.mark.parametrize("body", ["", "   ", "⏳ 思考中..."])
@@ -450,5 +449,5 @@ async def test_restart_card_falls_back_to_plain_notice_without_progress(body, mo
 
     await dispatcher._handle_restart_command(bot)
 
-    _, content = bot.feishu.update_card.await_args.args
+    _, content = bot.feishu.update_card_final.await_args.args
     assert content == dispatcher._RESTART_MSG

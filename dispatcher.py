@@ -186,13 +186,9 @@ async def _announce_stopped_run(bot: BotInstance, active_run: ActiveRun):
         log(bot.profile.name, "stop", "warn", "卡片锁被占住，改为无锁写停止卡")
     try:
         try:
-            await bot.feishu.update_card(active_run.card_msg_id, content, card=card)
+            await bot.feishu.update_card_final(active_run.card_msg_id, content, card=card)
         except Exception as exc:
             log(bot.profile.name, "stop", "warn", f"update stopped card failed: {exc}")
-        try:
-            await bot.feishu.finalize_streaming_card(active_run.card_msg_id)
-        except Exception as exc:
-            log(bot.profile.name, "stop", "warn", f"finalize stopped card failed: {exc}")
     finally:
         if locked:
             active_run.card_update_lock.release()
@@ -261,17 +257,9 @@ async def _handle_restart_command(originating_bot: BotInstance, runs: list | Non
             if not locked:
                 log(prof_name, "restart", "warn", f"卡片锁被占住，改为无锁写中断卡 chat={r.chat_id[:12]}")
             try:
-                try:
-                    await asyncio.wait_for(b.feishu.update_card(r.card_msg_id, _restart_card_content(r)), timeout=1.5)
-                except Exception as e:
-                    log(prof_name, "restart", "warn", f"update_card 失败 chat={r.chat_id[:12]}: {e}")
-                finally:
-                    try:
-                        # CardKit 注册表会随进程重启丢失；必须在旧进程里关掉
-                        # streaming，否则中断卡可能永久停在流式状态。
-                        await asyncio.wait_for(b.feishu.finalize_streaming_card(r.card_msg_id), timeout=1.0)
-                    except Exception as e:
-                        log(prof_name, "restart", "warn", f"finalize streaming card 失败 chat={r.chat_id[:12]}: {e}")
+                await asyncio.wait_for(b.feishu.update_card_final(r.card_msg_id, _restart_card_content(r)), timeout=1.5)
+            except Exception as e:
+                log(prof_name, "restart", "warn", f"中断卡没写上 chat={r.chat_id[:12]}: {e}")
             finally:
                 if locked:
                     r.card_update_lock.release()
@@ -382,10 +370,6 @@ def _hot_record(b: BotInstance, run) -> dict | None:
     runner = snap_fn()
     if not runner:
         return None
-    streaming = None
-    st = (getattr(b.feishu, "_streaming_cards", None) or {}).get(run.card_msg_id)
-    if st:
-        streaming = dict(st)
     return {
         "profile": b.profile.name,
         "user_id": run.user_id,
@@ -398,7 +382,6 @@ def _hot_record(b: BotInstance, run) -> dict | None:
         "resume_key": run.resume_key,
         "runner": runner,
         "display": run.hot_display(),
-        "streaming": streaming,
     }
 
 
@@ -422,10 +405,6 @@ def _save_pending_starts() -> list[str]:
     for rec in pending_start.snapshot():
         out = {k: rec[k] for k in pending_start.FIELDS if rec.get(k)}
         out["profile"] = rec["bot"].profile.name
-        cards = getattr(rec["bot"].feishu, "_streaming_cards", None)
-        st = cards.get(rec.get("card_msg_id")) if isinstance(cards, dict) else None
-        if st:
-            out["streaming"] = dict(st)
         recs.append(out)
     keys = resume_store.record_pending(recs)
     if recs:
@@ -446,10 +425,6 @@ async def replay_pending_start(bot: BotInstance, rec: dict) -> None:
     with pending_start.track(bot, chat_id=chat_id, replay=True, **fields):
         # 登记接手了，磁盘那条就可以销了：又赶上重启的话会重新落一条
         resume_store.drop(rec.get("key") or "")
-        cards = getattr(bot.feishu, "_streaming_cards", None)
-        st, card = rec.get("streaming"), rec.get("card_msg_id")
-        if st and card and isinstance(cards, dict):
-            cards[card] = {**st, "seq": int(st.get("seq") or 0) + 20}
         log(bot.profile.name, "resume", "info", f"接着跑重启前没来得及开跑的任务 chat={chat_id[:24]}")
         try:
             if rec.get("spawn"):
@@ -625,11 +600,6 @@ async def adopt_handoff(path: str) -> set:
             await lock.acquire()
             try:
                 session = await b.store.get_current(user_id, chat_id)
-                st = rec.get("streaming")
-                cards = getattr(b.feishu, "_streaming_cards", None)
-                if st and isinstance(cards, dict) and rec.get("card_msg_id"):
-                    # 流式卡的 sequence 要接着涨；交接瞬间可能还有在途的更新，多跳一段
-                    cards[rec["card_msg_id"]] = {**st, "seq": int(st.get("seq") or 0) + 20}
                 is_group = bool(rec.get("is_group"))
                 raw_chat_id, _, thread_id = chat_id.partition(":")
                 try:
@@ -2354,11 +2324,9 @@ async def _abandon_queued_run(bot: BotInstance, active_run, card_msg_id: str, st
         content = f"⚠️ 排队等了 {RUN_GATE.max_wait:.0f}s 仍没拿到并发额度，本条任务未执行。等前面的任务跑完再重发一次。"
     locked = await _acquire_card_lock(active_run, _PUSH_TIMEOUT)
     try:
-        for coro in (bot.feishu.update_card(card_msg_id, content), bot.feishu.finalize_streaming_card(card_msg_id)):
-            try:
-                await asyncio.wait_for(coro, timeout=_PUSH_TIMEOUT)
-            except Exception as e:
-                log(bot.profile.name, "gate", "warn", f"排队收尾卡片失败: {_err_desc(e)}")
+        await asyncio.wait_for(bot.feishu.update_card_final(card_msg_id, content), timeout=_PUSH_TIMEOUT)
+    except Exception as e:
+        log(bot.profile.name, "gate", "warn", f"排队收尾卡片失败: {_err_desc(e)}")
     finally:
         if locked:
             active_run.card_update_lock.release()
@@ -2412,8 +2380,7 @@ async def _hold_for_restart(bot: BotInstance, card_msg_id: str) -> bool:
     就在这里放行。返回 False = 没法等 / 等太久放弃了（已经写在卡片上）。"""
     if not resume_store.enabled():  # 自动续跑关了，落不了盘：等也是白等，照实说
         try:
-            await bot.feishu.update_card(card_msg_id, "♻️ 服务正在重启，本条任务未执行；服务恢复后请重新发送。")
-            await bot.feishu.finalize_streaming_card(card_msg_id)
+            await bot.feishu.update_card_final(card_msg_id, "♻️ 服务正在重启，本条任务未执行；服务恢复后请重新发送。")
         except Exception:
             pass
         return False
@@ -2426,8 +2393,7 @@ async def _hold_for_restart(bot: BotInstance, card_msg_id: str) -> bool:
         if time.monotonic() >= deadline:
             log(bot.profile.name, "restart", "warn", "重启迟迟没完成，放弃等待")
             try:
-                await bot.feishu.update_card(card_msg_id, "⚠️ 服务重启卡住了，这条没有执行，请稍后重新发送。")
-                await bot.feishu.finalize_streaming_card(card_msg_id)
+                await bot.feishu.update_card_final(card_msg_id, "⚠️ 服务重启卡住了，这条没有执行，请稍后重新发送。")
             except Exception:
                 pass
             return False
@@ -3765,10 +3731,6 @@ async def _execute_run(  # noqa: C901
                     pass
                 if _stopping():
                     return
-                # 流式卡若开着，关掉它恢复交互（非流式/未登记则 no-op，且永不抛）
-                await bot.feishu.finalize_streaming_card(card_msg_id)
-                if _stopping():
-                    return
                 # 卡片是 in-place patch，不会触发 Lark 新消息通知。异常退出时额外发一条
                 # 独立 ❌ 短消息，与成功路径下的独立 ✅ 对齐。
                 err_notify = "❌ 异常退出" + (f"（已自动重试 {retry_count} 次）" if retry_count > 0 else "")
@@ -3857,7 +3819,6 @@ async def _execute_run(  # noqa: C901
                         for display, value in options
                     ]
                     short = all(len(b["text"]) <= 10 for b in buttons)
-                    # 流式卡：update_card_with_buttons 内部会推最终文本 + 关流式 + 加按钮
                     await bot.feishu.update_card_with_buttons(
                         card_msg_id,
                         final,
@@ -3872,10 +3833,6 @@ async def _execute_run(  # noqa: C901
                     # 终态卡走确认写：抗飞书对紧邻两次 patch 的乱序/合并，防止卡片
                     # 停在带 `⏱ 计时` 的流式快照不翻完成态（见 update_card_final）。
                     await bot.feishu.update_card_final(card_msg_id, final, card=_assemble(final_parts))
-                    if _stopping():
-                        return
-                    # 无按钮的流式卡推完最终文本后需手动关流式（非流式则 no-op）
-                    await bot.feishu.finalize_streaming_card(card_msg_id)
                 if _stopping():
                     return
                 if not full_process:
@@ -3904,8 +3861,6 @@ async def _execute_run(  # noqa: C901
                 else:
                     fallback_to_text = True
                     log(bot.profile.name, "card", "error", f"卡片更新失败，回退发文本: {e}")
-                    # 卡片更新失败时流式卡可能仍开着，先收尾
-                    await bot.feishu.finalize_streaming_card(card_msg_id)
                 if _stopping():
                     return
                 try:

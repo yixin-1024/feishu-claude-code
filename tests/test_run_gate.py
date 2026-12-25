@@ -229,7 +229,7 @@ async def _run(bot, chat_id: str):
 
 def _cards(bot, card_msg_id: str) -> list[str]:
     out = []
-    for c in bot.feishu.update_card.await_args_list:
+    for c in bot.feishu.update_card.await_args_list + bot.feishu.update_card_final.await_args_list:
         if c.args and c.args[0] == card_msg_id:
             out.append(c.args[1] if len(c.args) > 1 else c.kwargs.get("content", ""))
     return out

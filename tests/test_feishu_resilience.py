@@ -1,9 +1,8 @@
-"""发送韧性三件套单测：outbox 兜底 / 额度码不可重试 / CardKit 流式路由。
+"""发送韧性单测：outbox 兜底 / 额度码不可重试 / 收尾确认写。
 
-对应借鉴自上游 fork 的三个改进：
+对应借鉴自上游 fork 的两个改进：
 - #1 outbox：发送彻底失败时结果落 logs/outbox-<label>.md，不丢。
 - #2 额度码 99991403 不可重试：避免重试白烧额度。
-- #3 CardKit 流式卡（LARK_CARD_STREAMING=1）：按 message_id 路由，默认关闭走 PATCH。
 """
 
 import lark_oapi as lark
@@ -136,95 +135,24 @@ async def test_retry_log_names_the_bot_and_how_long_the_attempt_took(capsys):
     assert lines[1].startswith("[retry] [spx] always 已达最大重试次数 2，放弃（0.0s）: "), lines[1]
 
 
-# ── #3 CardKit 流式路由 ───────────────────────────────────────
+# ── 卡片渲染模式 ─────────────────────────────────────────────
 
 
-def test_streaming_disabled_by_default(monkeypatch):
-    monkeypatch.delenv("LARK_CARD_MODE", raising=False)
-    monkeypatch.delenv("LARK_CARD_STREAMING", raising=False)
-    monkeypatch.delenv("LARK_CARD_SCHEMA", raising=False)
-    assert fc._card_mode() == "v2"
-    assert fc._streaming_enabled() is False
-    assert fc._use_v1_card() is False
-
-
-def test_streaming_flag_on(monkeypatch):
-    monkeypatch.delenv("LARK_CARD_MODE", raising=False)
-    monkeypatch.setenv("LARK_CARD_STREAMING", "1")
-    assert fc._streaming_enabled() is True
-    assert fc._card_mode() == "cardkit"
-
-
-def test_card_mode_explicit_overrides_legacy(monkeypatch):
-    # LARK_CARD_MODE 显式设置时，盖过旧的两个布尔开关
-    monkeypatch.setenv("LARK_CARD_STREAMING", "1")
-    monkeypatch.setenv("LARK_CARD_SCHEMA", "1.0")
-    monkeypatch.setenv("LARK_CARD_MODE", "v2")
-    assert fc._card_mode() == "v2"
-    assert fc._streaming_enabled() is False
-    assert fc._use_v1_card() is False
-
-
-def test_card_mode_v1_and_cardkit(monkeypatch):
-    monkeypatch.delenv("LARK_CARD_STREAMING", raising=False)
-    monkeypatch.delenv("LARK_CARD_SCHEMA", raising=False)
-    monkeypatch.setenv("LARK_CARD_MODE", "v1")
-    assert fc._card_mode() == "v1"
-    assert fc._use_v1_card() is True
-    monkeypatch.setenv("LARK_CARD_MODE", "cardkit")
-    assert fc._card_mode() == "cardkit"
-    assert fc._streaming_enabled() is True
-
-
-def test_card_mode_legacy_schema_fallback(monkeypatch):
-    # 未设 LARK_CARD_MODE 时回退旧 LARK_CARD_SCHEMA
-    monkeypatch.delenv("LARK_CARD_MODE", raising=False)
-    monkeypatch.delenv("LARK_CARD_STREAMING", raising=False)
-    monkeypatch.setenv("LARK_CARD_SCHEMA", "1.0")
-    assert fc._card_mode() == "v1"
-    assert fc._use_v1_card() is True
-
-
-def test_register_and_next_seq():
-    client = _make_client()
-    client._register_streaming("om_1", "card_abc", "md_stream")
-    assert client._next_seq("om_1") == ("card_abc", "md_stream", 1)
-    assert client._next_seq("om_1") == ("card_abc", "md_stream", 2)
-    assert client._next_seq("om_unknown") is None
-
-
-async def test_update_card_routes_to_stream_for_registered(monkeypatch):
-    client = _make_client()
-    client._register_streaming("om_1", "card_abc", "md_stream")
-    routed = {}
-
-    async def _fake_stream(message_id, content):
-        routed["msg"] = message_id
-        routed["content"] = content
-
-    monkeypatch.setattr(client, "_stream_update_text", _fake_stream)
-    # PATCH 路径若被误调用会因无网络/假 client 报错；这里断言没走 PATCH
-    await client.update_card("om_1", "增量文本")
-    assert routed == {"msg": "om_1", "content": "增量文本"}
-    assert client.get_card_text("om_1") == "增量文本"
-
-
-async def test_finalize_unregisters_and_never_raises():
-    client = _make_client()
-    client._register_streaming("om_1", "card_abc", "md_stream")
-    # 假 client 没有真实 cardkit 后端，asettings 会抛——finalize 必须吞掉且注销登记
-    await client.finalize_streaming_card("om_1")
-    assert "om_1" not in client._streaming_cards
-    # 未登记的 message_id：纯 no-op
-    await client.finalize_streaming_card("om_nope")
-
-
-def test_streaming_max_eviction():
-    client = _make_client()
-    client._STREAMING_MAX = 8
-    for i in range(12):
-        client._register_streaming(f"om_{i}", f"card_{i}", "md_stream")
-    assert len(client._streaming_cards) <= 8
+@pytest.mark.parametrize(
+    ("mode", "schema", "want"),
+    [
+        ("", "", "v2"),
+        ("v1", "", "v1"),
+        ("v2", "1.0", "v2"),  # 显式设置盖过旧开关
+        ("", "1.0", "v1"),
+        ("cardkit", "", "v2"),  # 删掉的旧流式模式：当默认处理，不能让 bot 起不来
+    ],
+)
+def test_card_mode(monkeypatch, mode, schema, want):
+    monkeypatch.setenv("LARK_CARD_MODE", mode)
+    monkeypatch.setenv("LARK_CARD_SCHEMA", schema)
+    assert fc._card_mode() == want
+    assert fc._use_v1_card() is (want == "v1")
 
 
 # ── 收尾确认写：抗飞书 patch 乱序，防计时卡冻结 ─────────────────────
@@ -265,29 +193,6 @@ async def test_update_card_final_single_write_when_delay_disabled(monkeypatch):
     monkeypatch.setattr(client, "update_card", _fake_update)
     await client.update_card_final("om_1", "final")
     assert calls == [("om_1", "final")]
-
-
-async def test_update_card_final_no_double_write_for_streaming(monkeypatch):
-    """cardkit 流式卡有 sequence 保序，收尾只写一次（避免多推打字机动画）。"""
-    client = _make_client()
-    client._FINAL_CONFIRM_DELAY = 0.6
-    client._register_streaming("om_1", "card_abc", "md_stream")
-    calls = []
-
-    async def _fake_update(mid, content):
-        calls.append((mid, content))
-
-    slept = []
-
-    async def _fake_sleep(sec):
-        slept.append(sec)
-
-    monkeypatch.setattr(client, "update_card", _fake_update)
-    monkeypatch.setattr(fc.asyncio, "sleep", _fake_sleep)
-
-    await client.update_card_final("om_1", "final")
-    assert calls == [("om_1", "final")]
-    assert slept == []  # 流式卡不进确认写分支
 
 
 async def test_update_card_final_confirm_write_failure_swallowed(monkeypatch):
@@ -388,23 +293,3 @@ async def test_topic_post_survives_a_transient_failure(monkeypatch):
 
     assert await client.send_post_to_chat("oc_c", "📅 每日报", "🧵 定时任务") == "om_sent"
     assert len(api.uuids) == 3 and len(set(api.uuids)) == 1
-
-
-async def test_streaming_card_entity_retry_reuses_dedup_id(monkeypatch):
-    client, api = _client_with_fake_api(monkeypatch, fail_first=1)
-
-    async def _create_card(_req):
-        class _Resp:
-            data = type("D", (), {"card_id": "card_1"})()
-
-            def success(self):
-                return True
-
-        return _Resp()
-
-    client.client.cardkit = type(
-        "K", (), {"v1": type("V1", (), {"card": type("Card", (), {"acreate": staticmethod(_create_card)})()})()}
-    )()
-
-    assert await client._create_streaming_card(reply_to="om_q") == "om_sent"
-    assert len(api.uuids) == 2 and api.uuids[0] == api.uuids[1]

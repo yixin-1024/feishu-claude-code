@@ -1,15 +1,10 @@
 """
 飞书 API 异步封装。
 
-卡片渲染模式由 LARK_CARD_MODE 统一控制（v1 / v2 / cardkit，缺省 v2）：
-  v2（默认）  → Card JSON 2.0 + patch 逐步整卡更新，简单可靠，线上主路径。
+卡片渲染模式由 LARK_CARD_MODE 统一控制（v1 / v2，缺省 v2）：
+  v2（默认）  → Card JSON 2.0 整卡更新，线上主路径。
   v1          → Card JSON v1 降级兜底；Lark 2.0 渲染服务故障时的保命路径。
-  cardkit     → CardKit 流式卡，客户端本地打字机 + 增量推送更顺滑。按 message_id
-               在 FeishuClient 内部路由——只有 loading=True 的占位卡建成流式卡，
-               后续 update_card / update_card_with_buttons 自动走 CardKit；失败
-               自动回退 PATCH/文本/outbox，不丢结果。
-向后兼容：LARK_CARD_MODE 未设时回退旧开关 LARK_CARD_STREAMING=1→cardkit、
-LARK_CARD_SCHEMA=1.0→v1。
+向后兼容：LARK_CARD_MODE 未设时看旧开关 LARK_CARD_SCHEMA=1.0→v1。
 """
 
 import asyncio
@@ -268,33 +263,14 @@ def is_message_rate_limited(err: BaseException) -> bool:
 
 
 def _card_mode() -> str:
-    """统一卡片渲染模式：v1 / v2 / cardkit（缺省 v2）。
+    """卡片渲染模式：v1（降级兜底，线上保命）/ v2（默认）。
 
-    优先读 LARK_CARD_MODE：
-      v1            → Card JSON v1（降级兜底，线上保命）
-      v2            → Card JSON 2.0 + PATCH 整卡更新（默认，最稳）
-      cardkit       → CardKit 流式卡（客户端打字机，失败回退 PATCH/文本/outbox）
-    LARK_CARD_MODE 未设时，回退到旧的两个布尔开关（向后兼容）：
-      LARK_CARD_STREAMING=1 → cardkit；LARK_CARD_SCHEMA=1.0 → v1；否则 v2。
+    先看 LARK_CARD_MODE；没设看旧开关 LARK_CARD_SCHEMA=1.0。认不出的值一律 v2。
     """
     raw = (os.getenv("LARK_CARD_MODE", "") or "").strip().lower()
-    if raw in ("v1", "1", "1.0"):
-        return "v1"
-    if raw in ("v2", "2", "2.0"):
-        return "v2"
-    if raw in ("cardkit", "streaming", "stream", "kit"):
-        return "cardkit"
-    # 未显式设置 LARK_CARD_MODE → 回退旧开关
-    if (os.getenv("LARK_CARD_STREAMING", "") or "").strip() in ("1", "true", "on", "yes"):
-        return "cardkit"
-    if (os.getenv("LARK_CARD_SCHEMA", "2.0") or "2.0").strip() in ("1", "1.0", "v1"):
-        return "v1"
-    return "v2"
-
-
-def _streaming_enabled() -> bool:
-    """是否启用 CardKit 流式卡片（默认否，走 PATCH）。"""
-    return _card_mode() == "cardkit"
+    if not raw:
+        raw = (os.getenv("LARK_CARD_SCHEMA", "") or "").strip().lower()
+    return "v1" if raw in ("v1", "1", "1.0") else "v2"
 
 
 def _sanitize_filename(name: str) -> str:
@@ -592,11 +568,6 @@ class FeishuClient:
         # bot/profile 标识，用于发送彻底失败时落 outbox 文件名
         self.label = label or (app_id[-6:] if app_id else "bot")
         self._bot_open_id: str | None = None
-        # CardKit 流式卡登记表：message_id → {"card_id", "seq", "element_id"}。
-        # 仅 LARK_CARD_MODE=cardkit 且 loading 占位卡才会登记；update_card 等据此
-        # 决定走 CardKit 还是 PATCH。重启即丢，只服务进行中的 run。
-        self._streaming_cards: dict[str, dict] = {}
-        self._STREAMING_MAX = 200
         # interactive 卡片的最终文本快照（message_id → markdown 内容）。
         # thread_context 读历史时本 bot 的卡片优先用它：是没截断的原文，运行中的卡也是最新一帧。
         # 仅内存，重启就丢，丢了照样能从 Lark 读回来（见 card_reader）。
@@ -683,23 +654,6 @@ class FeishuClient:
     ) -> str | None:
         """发送彻底失败时，把内容落到本 bot 的 outbox 文件，避免结果丢失。永不抛异常。"""
         return outbox.record(self.label, content, kind=kind, error=error, meta=meta)
-
-    # ── CardKit 流式卡登记 ────────────────────────────────────
-    def _register_streaming(self, message_id: str, card_id: str, element_id: str) -> None:
-        if not message_id or not card_id:
-            return
-        if len(self._streaming_cards) >= self._STREAMING_MAX:
-            for k in list(self._streaming_cards.keys())[: self._STREAMING_MAX // 4 or 1]:
-                self._streaming_cards.pop(k, None)
-        self._streaming_cards[message_id] = {"card_id": card_id, "seq": 0, "element_id": element_id}
-
-    def _next_seq(self, message_id: str) -> tuple[str, str, int] | None:
-        """取流式卡 (card_id, element_id, 递增后的 sequence)；非流式卡返回 None。"""
-        st = self._streaming_cards.get(message_id)
-        if not st:
-            return None
-        st["seq"] += 1
-        return st["card_id"], st["element_id"], st["seq"]
 
     async def get_bot_open_id(self) -> str | None:
         """查询机器人自己的 open_id（首次调用时请求 /bot/v3/info 并缓存）。"""
@@ -865,16 +819,7 @@ class FeishuClient:
     # ── 发送消息 ──────────────────────────────────────────────
 
     async def send_card_to_user(self, open_id: str, content: str = "", loading: bool = True) -> str:
-        """向用户发送卡片消息，返回 message_id（带重试）。
-
-        LARK_CARD_MODE=cardkit 且 loading 占位卡时，改建 CardKit 流式卡。
-        """
-        if loading and _streaming_enabled():
-            try:
-                return await self._create_streaming_card(open_id=open_id)
-            except Exception as e:
-                print(f"[cardkit] 创建流式卡失败，回退普通卡: {e}", flush=True)
-
+        """向用户发送卡片消息，返回 message_id（带重试）。"""
         dedup = _dedup_id()
 
         async def _send():
@@ -902,16 +847,7 @@ class FeishuClient:
         return mid
 
     async def reply_card(self, message_id: str, content: str = "", loading: bool = True) -> str:
-        """回复用户消息（卡片形式），触发通知。返回回复消息的 message_id（带重试）。
-
-        LARK_CARD_MODE=cardkit 且 loading 占位卡时，改建 CardKit 流式卡。
-        """
-        if loading and _streaming_enabled():
-            try:
-                return await self._create_streaming_card(reply_to=message_id)
-            except Exception as e:
-                print(f"[cardkit] 创建流式卡失败，回退普通卡: {e}", flush=True)
-
+        """回复用户消息（卡片形式），触发通知。返回回复消息的 message_id（带重试）。"""
         dedup = _dedup_id()
 
         async def _reply():
@@ -938,19 +874,15 @@ class FeishuClient:
         return mid
 
     async def update_card(self, message_id: str, content: str, *, card: dict | None = None, retry: bool = True):
-        """更新已发送的卡片内容（带重试）。流式卡走 CardKit 增量推送，否则 PATCH。
+        """更新已发送的卡片内容（带重试）。
 
         retry=False：运行中的帧用。失败直接抛，下一帧马上带着更新的内容来，重发的只会是旧内容。
 
         card：同内容的富卡片（card_ui.card 拼的，带标题栏 / 折叠面板 / 停止按钮）。
-        给了就按它渲染，content 只进文本快照；流式卡不支持这些排版，仍推 content。
+        给了就按它渲染，content 只进文本快照。
         """
-        if card is not None and message_id not in self._streaming_cards:
+        if card is not None:
             await self.patch_card(message_id, card, content, retry=retry)
-            return
-        if message_id in self._streaming_cards:
-            await self._stream_update_text(message_id, content)
-            self._remember_card_text(message_id, content)
             return
 
         async def _update():
@@ -986,13 +918,10 @@ class FeishuClient:
         修法：首次 patch 后停 `_FINAL_CONFIRM_DELAY` 秒再补一次同内容的确认写。
         此刻心跳已停、本 run 不再有其它 patch，确认写是飞书看到的最后一次写，稳定
         胜出；这次 patch 事件也顺带逼客户端重渲染（即便首次是纯客户端没刷新也兜住）。
-        cardkit 流式卡本身用 sequence 号保序，不受此问题影响，直接走 update_card。
         """
         rich = {"card": card} if card is not None else {}
         await self.update_card(message_id, content, **rich)
-        # 流式卡（cardkit）已由 sequence 保序，且收尾另有 finalize_streaming_card；
-        # 不做二次写，避免多推一条打字机动画。
-        if message_id in self._streaming_cards or self._FINAL_CONFIRM_DELAY <= 0:
+        if self._FINAL_CONFIRM_DELAY <= 0:
             return
         await asyncio.sleep(self._FINAL_CONFIRM_DELAY)
         try:
@@ -1019,12 +948,8 @@ class FeishuClient:
     async def patch_card(self, message_id: str, card: dict, text: str, *, retry: bool = True):
         """用一张完整的 2.0 卡片（card_ui.card 拼的）原地更新消息。
 
-        text 是同内容的纯文字版：进文本快照（thread_context 读历史卡片用），
-        流式卡（cardkit）不支持这些排版时也拿它降级成整段文字推送。
+        text 是同内容的纯文字版，进文本快照（thread_context 读历史卡片用）。
         """
-        if message_id in self._streaming_cards:
-            await self.update_card(message_id, text)
-            return
         content = self._render_rich(message_id, card)
 
         async def _update():
@@ -1058,213 +983,6 @@ class FeishuClient:
         mid = await self.send_card_to_user(open_id, content=text or "…", loading=False)
         await self.patch_card(mid, card, text)
         return mid
-
-    # ── CardKit 流式卡片（LARK_CARD_MODE=cardkit 时启用）──────────
-    # 语义：建卡片实体 → 用消息 API 发"卡片引用" → card_element.content 传全量文本
-    # + 递增 sequence（客户端本地打字机）→ card.settings 关流式恢复交互。
-    # 参考 GabrielZhu123456/feishu-claude-code 的实现，适配本仓库的 message_id 路由。
-
-    async def _create_streaming_card(self, open_id: str = "", reply_to: str = "", element_id: str = "md_stream") -> str:
-        """建 CardKit 流式卡并发送/回复，登记后返回 message_id。"""
-        from lark_oapi.api.cardkit.v1.model import CreateCardRequest, CreateCardRequestBody
-
-        card_json = json.dumps(
-            {
-                "schema": "2.0",
-                "config": {
-                    "streaming_mode": True,
-                    "streaming_config": {
-                        "print_frequency_ms": {"default": 30},
-                        "print_step": {"default": 2},
-                        "print_strategy": "fast",
-                    },
-                },
-                "body": {"elements": [{"tag": "markdown", "element_id": element_id, "content": "⏳ 思考中..."}]},
-            },
-            ensure_ascii=False,
-        )
-
-        async def _create():
-            req = (
-                CreateCardRequest.builder()
-                .request_body(CreateCardRequestBody.builder().type("card_json").data(card_json).build())
-                .build()
-            )
-            resp = await self.client.cardkit.v1.card.acreate(req)
-            if not resp.success():
-                raise FeishuApiError("创建流式卡失败", resp.code, resp.msg)
-            return resp.data.card_id
-
-        card_id = await self._retry_with_backoff(_create, max_retries=2)
-        card_ref = json.dumps({"type": "card", "data": {"card_id": card_id}}, ensure_ascii=False)
-
-        dedup = _dedup_id()
-        if reply_to:
-            msg_id = await self._retry_with_backoff(
-                lambda: self._send_card_entity(card_ref, reply_to=reply_to, dedup=dedup), max_retries=2
-            )
-        else:
-            msg_id = await self._retry_with_backoff(
-                lambda: self._send_card_entity(card_ref, open_id=open_id, dedup=dedup), max_retries=2
-            )
-
-        self._register_streaming(msg_id, card_id, element_id)
-        return msg_id
-
-    async def _send_card_entity(self, card_ref: str, open_id: str = "", reply_to: str = "", dedup: str = "") -> str:
-        """把已建好的卡片实体作为消息发出（主动发或回复）。dedup：见 _dedup_id。"""
-        dedup = dedup or _dedup_id()
-        if reply_to:
-            req = (
-                ReplyMessageRequest.builder()
-                .message_id(reply_to)
-                .request_body(
-                    ReplyMessageRequestBody.builder().msg_type("interactive").content(card_ref).uuid(dedup).build()
-                )
-                .build()
-            )
-            resp = await self.client.im.v1.message.areply(req)
-            if not resp.success():
-                raise FeishuApiError("回复流式卡实体失败", resp.code, resp.msg)
-            return self._sent(resp.data)
-        req = (
-            CreateMessageRequest.builder()
-            .receive_id_type("open_id")
-            .request_body(
-                CreateMessageRequestBody.builder()
-                .receive_id(open_id)
-                .msg_type("interactive")
-                .content(card_ref)
-                .uuid(dedup)
-                .build()
-            )
-            .build()
-        )
-        resp = await self.client.im.v1.message.acreate(req)
-        if not resp.success():
-            raise FeishuApiError("发送流式卡实体失败", resp.code, resp.msg)
-        return self._sent(resp.data)
-
-    async def _stream_update_text(self, message_id: str, content: str):
-        """流式更新文本（全量内容 + 递增 sequence）。"""
-        from lark_oapi.api.cardkit.v1.model import ContentCardElementRequest, ContentCardElementRequestBody
-
-        nxt = self._next_seq(message_id)
-        if not nxt:
-            return
-        card_id, element_id, seq = nxt
-        content = normalize_lark_md(content)
-
-        async def _update():
-            req = (
-                ContentCardElementRequest.builder()
-                .card_id(card_id)
-                .element_id(element_id)
-                .request_body(ContentCardElementRequestBody.builder().content(content).sequence(seq).build())
-                .build()
-            )
-            resp = await self.client.cardkit.v1.card_element.acontent(req)
-            if not resp.success():
-                raise FeishuApiError("流式更新失败", resp.code, resp.msg)
-
-        await self._retry_with_backoff(_update, max_retries=1)
-
-    async def finalize_streaming_card(self, message_id: str, buttons: list[dict] | None = None, flow: bool = False):
-        """关闭流式模式（恢复交互/转发），可选追加按钮，然后注销登记。
-
-        非流式卡或未登记的 message_id：no-op。永不抛异常——收尾失败不该影响主流程。
-        """
-        st = self._streaming_cards.get(message_id)
-        if not st:
-            return
-        card_id = st["card_id"]
-        try:
-            from lark_oapi.api.cardkit.v1.model import SettingsCardRequest, SettingsCardRequestBody
-
-            st["seq"] += 1
-            seq = st["seq"]
-
-            async def _finish():
-                req = (
-                    SettingsCardRequest.builder()
-                    .card_id(card_id)
-                    .request_body(
-                        SettingsCardRequestBody.builder()
-                        .settings(json.dumps({"streaming_mode": False}))
-                        .sequence(seq)
-                        .build()
-                    )
-                    .build()
-                )
-                resp = await self.client.cardkit.v1.card.asettings(req)
-                if not resp.success():
-                    raise FeishuApiError("关闭流式模式失败", resp.code, resp.msg)
-
-            await self._retry_with_backoff(_finish, max_retries=2)
-
-            if buttons:
-                st["seq"] += 1
-                await self._streaming_add_buttons(
-                    card_id, buttons, flow=flow, sequence=st["seq"], message_id=message_id
-                )
-        except Exception as e:
-            print(f"[cardkit] finalize 失败 msg={message_id[:12]}: {e}", flush=True)
-        finally:
-            self._streaming_cards.pop(message_id, None)
-
-    async def _streaming_add_buttons(
-        self, card_id: str, buttons: list[dict], flow: bool = False, sequence: int = 1, message_id: str = ""
-    ):
-        """流式结束后给卡片追加按钮元素。sequence 为必填（缺则 99992402 校验失败）。"""
-        from lark_oapi.api.cardkit.v1.model import CreateCardElementRequest, CreateCardElementRequestBody
-
-        btn_elements = []
-        for i, btn in enumerate(buttons):
-            signed_value = self._signed_action_value(btn["value"], message_id)
-            btn_elements.append(
-                {
-                    "tag": "button",
-                    "text": {"tag": "plain_text", "content": btn["text"]},
-                    "type": "default",
-                    "size": "small",
-                    "name": f"btn_{i}",
-                    "value": signed_value,
-                    "behaviors": [{"type": "callback", "value": signed_value}],
-                }
-            )
-        if not btn_elements:
-            return
-        if len(btn_elements) == 1 and not flow:
-            new_elements = [btn_elements[0]]
-        else:
-            new_elements = [
-                {
-                    "tag": "column_set",
-                    "flex_mode": "flow",
-                    "columns": [{"tag": "column", "width": "auto", "elements": [b]} for b in btn_elements],
-                }
-            ]
-        # SDK 1.5.3：elements 是「元素列表的 JSON 字符串」，type=append 追加到卡片末尾
-        elements_json = json.dumps(new_elements, ensure_ascii=False)
-
-        async def _add():
-            req = (
-                CreateCardElementRequest.builder()
-                .card_id(card_id)
-                .request_body(
-                    CreateCardElementRequestBody.builder()
-                    .type("append")
-                    .elements(elements_json)
-                    .sequence(sequence)
-                    .build()
-                )
-                .build()
-            )
-            resp = await self.client.cardkit.v1.card_element.acreate(req)
-            if not resp.success():
-                raise FeishuApiError("流式卡追加按钮失败", resp.code, resp.msg)
-
-        await self._retry_with_backoff(_add, max_retries=2)
 
     async def download_image(self, message_id: str, image_key: str) -> str:
         """下载飞书图片到临时文件，返回本地路径（不阻塞事件循环）"""
@@ -1531,20 +1249,10 @@ class FeishuClient:
         lead：正文**上面**先放的一组元素（任务收尾卡的「过程」折叠面板）。
         trail：正文**下面**、按钮上面放的一组元素（/usage 的柱状图）。
         body：用这组元素代替 content 渲染正文（/server 的指标卡 + 表格）；
-              content 仍是纯文字版，进文本快照、流式卡降级时用。
+              content 仍是纯文字版，进文本快照。
         select：把一组按钮收成下拉框（/model、/effort），见 _select_from_buttons。
-
-        流式卡：先推最终全量文本，再关流式 + 用 CardKit 追加按钮（按钮必须等
-        streaming_mode 关掉后才能交互），最后注销登记。流式卡不支持这两样排版，
-        after 直接拼到正文后面。
         """
         full_text = f"{content}\n\n{after}" if after else content
-        if message_id in self._streaming_cards:
-            await self._stream_update_text(message_id, full_text)
-            self._remember_card_text(message_id, full_text)
-            await self.finalize_streaming_card(message_id, buttons=buttons, flow=flow)
-            return
-
         title_row = None
         if corner:
             title, _, content = content.partition("\n")

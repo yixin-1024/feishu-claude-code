@@ -47,7 +47,7 @@ API_ROOT = os.environ.get("CC_TG_API_ROOT", "").strip().rstrip("/") or "https://
 
 # 同一条消息两次 editMessageText 的最小间隔。dispatcher 的流式 push 是 0.4s 一帧、
 # 心跳 1.5s 一帧，全打过去必定撞 Telegram 的 flood control（429）。中间帧丢了没关系
-# ——心跳会在 1s 内再推一帧，收尾还有 update_card_final / finalize 强制落地。
+# ——心跳会在 1s 内再推一帧，收尾还有 update_card_final 强制落地。
 _EDIT_MIN_INTERVAL = float(os.getenv("CC_TG_EDIT_MIN_INTERVAL", "1.5") or "1.5")
 _HTTP_TIMEOUT = float(os.getenv("CC_TG_HTTP_TIMEOUT", "25") or "25")
 # 单条消息的 edit 超时要**小于** dispatcher 的 _PUSH_TIMEOUT(20s)：不然 push 先超时
@@ -776,27 +776,6 @@ class TelegramClient:
                     self._continuations[message_id] = updated
                 else:
                     self._continuations.pop(message_id, None)
-
-    async def finalize_streaming_card(self, message_id: str, buttons: list[dict] | None = None, flow: bool = False):
-        """收尾：把被节流丢掉的最后一帧补上，可选挂按钮。永不抛异常。"""
-        try:
-            self._cancel_flush(message_id)
-            with self._lock:
-                item = self._pending.pop(message_id, None)
-            if item is not None and item[1] != self._rendered.get(message_id):
-                seq, pending = item
-                if await self._edit(message_id, pending, keep_keyboard=True, seq=seq):
-                    with self._lock:
-                        self._rendered[message_id] = pending
-                        self._last_edit[message_id] = time.time()
-            if buttons:
-                keyboard = self._keyboard(buttons, message_id, flow)
-                chat_id, mid = split_key(message_id)
-                await self.call(
-                    "editMessageReplyMarkup", {"chat_id": chat_id, "message_id": int(mid), "reply_markup": keyboard}
-                )
-        except Exception as e:
-            print(f"[tg] finalize 失败（忽略） key={message_id}: {e}", flush=True)
 
     async def update_card_with_buttons(
         self,

@@ -18,7 +18,7 @@ def unlabel(text):
 
 
 @pytest.mark.parametrize("text", ["", "短回复", '中文😀\\"\n' * 10000, "x" * 60000])
-@pytest.mark.parametrize("mode", ["v1", "v2", "cardkit"])
+@pytest.mark.parametrize("mode", ["v1", "v2"])
 def test_pages_are_lossless_and_fit_serialized_card_budget(text, mode, monkeypatch):
     monkeypatch.setenv("LARK_CARD_MODE", mode)
     pages = split_display_pages(text)
@@ -138,13 +138,13 @@ async def test_private_pages_and_stop_guard():
         nonlocal stopped
         stopped = True
 
-    client.finalize_streaming_card.side_effect = stop_after_first
+    client.update_card_final.side_effect = stop_after_first
     ok = await publish_full_display(
         client, "内容" * 10000, card_id="original", reply_to=None, user_id="u", stopped=lambda: stopped
     )
     assert not ok
     client.send_card_to_user.assert_not_awaited()
-    client.finalize_streaming_card.side_effect = None
+    client.update_card_final.side_effect = None
     ok = await publish_full_display(
         client, "内容" * 10000, card_id="original", reply_to=None, user_id="u", stopped=lambda: False
     )

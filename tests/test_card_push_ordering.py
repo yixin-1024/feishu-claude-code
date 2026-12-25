@@ -145,7 +145,7 @@ async def test_stop_card_lands_last_and_keeps_the_latest_progress():
     await dispatcher._handle_stop_command(bot, "u1", "oc_c:omt_t")
     await task
     await asyncio.sleep(_FRAME + 0.2)
-    assert [k for k, _ in lark.landed] == ["live", "live"]  # 在途那帧 + 停止卡（也走 update_card）
+    assert [k for k, _ in lark.landed] == ["live", "final"]  # 在途那帧 + 停止卡
     body = lark.landed[-1][1]
     assert "任务已被停止" in body
     assert "第一段第二段" in body, "停止卡要带上还没推出去的最新进度"

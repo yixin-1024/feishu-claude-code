@@ -168,7 +168,7 @@ async def test_restart_card_tells_user_it_will_auto_resume():
     with patch.object(dispatcher, "stop_run", side_effect=stop_and_announce):
         await dispatcher._handle_restart_command(bot)
 
-    _, content = bot.feishu.update_card.await_args.args
+    _, content = bot.feishu.update_card_final.await_args.args
     assert content.startswith("跑了一半")
     assert "自动接着跑" in content
     assert "再发一遍" in content  # "不用再发一遍"

@@ -529,7 +529,6 @@ def test_public_surface_matches_feishu_client():
         "send_card_to_user",
         "update_card",
         "update_card_final",
-        "finalize_streaming_card",
         "update_card_with_buttons",
         "update_card_elements",
         "reply_text",
@@ -601,41 +600,6 @@ def test_every_prod_call_site_attribute_exists():
         if not hasattr(TelegramClient, a) and not hasattr(TelegramClient("1:x", label="probe"), a)
     )
     assert missing == [], f"Telegram 侧缺这些属性: {missing}"
-
-
-@pytest.mark.asyncio
-async def test_finalize_on_unknown_key_is_a_silent_noop(client):
-    """契约：未知 key 必须 no-op 且永不抛（Lark 侧同语义）。"""
-    await client.finalize_streaming_card("-100:999")
-    await client.finalize_streaming_card("")
-    await client.finalize_streaming_card("garbage-no-colon")
-    assert tr(client).calls == []
-
-
-@pytest.mark.asyncio
-async def test_finalize_never_raises_even_when_the_api_dies(client):
-    key = await client.reply_card("-100:7", loading=True)
-    await client.update_card(key, "帧 1")
-    await client.update_card(key, "帧 2")  # 被节流 → 进 _pending
-    tr(client).errors["editMessageText"] = [TelegramApiError("editMessageText", 403, "Forbidden: bot was kicked")]
-
-    await client.finalize_streaming_card(key)  # 不能抛
-
-    assert key not in client._pending
-
-
-@pytest.mark.asyncio
-async def test_finalize_flushes_the_throttled_last_frame(client):
-    """ "最后一帧不能丢"的正路：节流丢的帧由 finalize 补上。"""
-    key = await client.reply_card("-100:7", loading=True)
-    await client.update_card(key, "帧 1")
-    await client.update_card(key, "帧 2 最后的内容")
-    assert client._pending[key][1].endswith("最后的内容")  # (seq, text)
-    tr(client).calls.clear()
-
-    await client.finalize_streaming_card(key)
-
-    assert any("最后的内容" in p["text"] for p in tr(client).of("editMessageText"))
 
 
 @pytest.mark.asyncio

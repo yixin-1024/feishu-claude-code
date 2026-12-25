@@ -44,10 +44,7 @@ async def publish_full_display(client, content, *, card_id, reply_to, user_id, s
         body = label + page
         try:
             if index == 0:
-                try:
-                    await client.update_card_final(card_id, body)
-                finally:
-                    await client.finalize_streaming_card(card_id)
+                await client.update_card_final(card_id, body)
                 target = card_id
             elif reply_to:
                 target = await client.reply_card(reply_to, content=body, loading=False)
