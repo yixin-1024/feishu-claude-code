@@ -13,11 +13,10 @@ os.environ.setdefault("FEISHU_APP_SECRET", "test-app-secret")
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import dispatcher
 import run_control
 from bot_config import Profile
 from bot_instance import BotInstance
-from relay import run_text
+from relay import command_cards, interject, messages, run_text, session_commands
 from run_control import ActiveRunRegistry
 
 CHAT = "oc_group:omt_thread"
@@ -69,12 +68,12 @@ def no_ctx(monkeypatch):
     async def fake_ctx(bot, user_id, chat_id, thread_id, msg, text):
         return text
 
-    monkeypatch.setattr(dispatcher, "_attach_thread_context", fake_ctx)
+    monkeypatch.setattr(messages, "attach_thread_context", fake_ctx)
 
 
 async def _call(bot, msg, lock=None):
     lock = lock or asyncio.Lock()
-    return await dispatcher._inject_or_steer(bot, "ou_user", CHAT, True, "omt_thread", msg, lock)
+    return await interject.inject_or_steer(bot, "ou_user", CHAT, True, "omt_thread", msg, lock)
 
 
 async def test_plain_message_is_injected_with_next(no_ctx):
@@ -84,7 +83,7 @@ async def test_plain_message_is_injected_with_next(no_ctx):
     assert await _call(bot, _msg("顺便把结果发我邮箱")) is True
     ((body, prio),) = fi.sent
     assert prio == "next"
-    assert "顺便把结果发我邮箱" in body and dispatcher._INJECT_FRAME in body
+    assert "顺便把结果发我邮箱" in body and interject._INJECT_FRAME in body
     assert "消息 id: om_new" in body  # 新消息自己的回复锚点
     run.on_inject.assert_awaited_once_with("顺便把结果发我邮箱", False)
     ack = bot.feishu.reply_text.await_args.args
@@ -99,8 +98,8 @@ async def test_exclamation_steers(no_ctx, mark):
     assert await _call(bot, _msg(f"{mark} 别查了，改成导出 CSV")) is True
     assert fi.sent == []
     (body,) = fi.steered
-    assert dispatcher._STEER_FRAME in body and body.endswith("别查了，改成导出 CSV")
-    assert mark not in body.split(dispatcher._STEER_FRAME, 1)[1]
+    assert interject.STEER_FRAME in body and body.endswith("别查了，改成导出 CSV")
+    assert mark not in body.split(interject.STEER_FRAME, 1)[1]
     run.on_inject.assert_awaited_once_with("别查了，改成导出 CSV", True)
     assert "已打断" in bot.feishu.reply_text.await_args.args[1]
 
@@ -125,7 +124,7 @@ async def test_closed_input_falls_back_to_queue(no_ctx, monkeypatch):
     fi = FakeInput(uid=None)  # 进程正好收尾：写不进去
     _running(bot, fi)
     started = mock.AsyncMock()
-    monkeypatch.setattr(dispatcher, "_start_agent_run", started)
+    monkeypatch.setattr(messages, "start_agent_run", started)
     lock = asyncio.Lock()
     assert await _call(bot, _msg("补一句"), lock) is True
     started.assert_awaited_once()
@@ -138,11 +137,11 @@ async def test_steer_without_input_stops_then_resumes(no_ctx, monkeypatch):
     stop = mock.AsyncMock(return_value=True)
     started = mock.AsyncMock()
     monkeypatch.setattr(run_control, "stop_run", stop)
-    monkeypatch.setattr(dispatcher, "_start_agent_run", started)
+    monkeypatch.setattr(messages, "start_agent_run", started)
     assert await _call(bot, _msg("！换个方向")) is True
     stop.assert_awaited_once()
     text = started.await_args.args[6]
-    assert text.startswith(dispatcher._STEER_FRAME) and text.endswith("换个方向")
+    assert text.startswith(interject.STEER_FRAME) and text.endswith("换个方向")
 
 
 async def test_thread_context_with_attachments_is_injected(monkeypatch):
@@ -156,7 +155,7 @@ async def test_thread_context_with_attachments_is_injected(monkeypatch):
         seen["text"] = text
         return f"【话题新增 · 2 条】\n[1] 图片 /tmp/a.png\n[2] 文件 /tmp/b.pdf\n\n【用户刚刚 @ 你并说】\n{text}"
 
-    monkeypatch.setattr(dispatcher, "_attach_thread_context", fake_ctx)
+    monkeypatch.setattr(messages, "attach_thread_context", fake_ctx)
     assert await _call(bot, _msg("看看这两个")) is True
     body = fi.sent[0][0]
     assert "/tmp/a.png" in body and "/tmp/b.pdf" in body and body.endswith("看看这两个")
@@ -237,7 +236,7 @@ def replies(monkeypatch):
     async def fake_reply(bot, user_id, is_group, msg_id, reply):
         sent.append((msg_id, reply))
 
-    monkeypatch.setattr(dispatcher, "_send_command_reply", fake_reply)
+    monkeypatch.setattr(command_cards, "send_command_reply", fake_reply)
     return sent
 
 
@@ -245,7 +244,7 @@ async def test_btw_answers_from_running_process(replies):
     bot = _bot()
     inp = SideInput()
     _running(bot, inp)
-    handled = await dispatcher._handle_btw(bot, "ou_user", CHAT, True, _msg("/btw 进度?"), "进度?")
+    handled = await session_commands.handle_btw(bot, "ou_user", CHAT, True, _msg("/btw 进度?"), "进度?")
     assert handled is True
     assert inp.questions == ["进度?"] and inp.sent == []  # 不进主对话
     assert replies and "在跑测试" in replies[0][1] and "顺便问" in replies[0][1]
@@ -253,18 +252,18 @@ async def test_btw_answers_from_running_process(replies):
 
 async def test_btw_without_running_process_falls_through(replies):
     bot = _bot()
-    assert await dispatcher._handle_btw(bot, "ou_user", CHAT, True, _msg("/btw x"), "x") is False
+    assert await session_commands.handle_btw(bot, "ou_user", CHAT, True, _msg("/btw x"), "x") is False
     _running(bot, FakeInput())  # 没有 side_question 的后端（如 codex）
-    assert await dispatcher._handle_btw(bot, "ou_user", CHAT, True, _msg("/btw x"), "x") is False
+    assert await session_commands.handle_btw(bot, "ou_user", CHAT, True, _msg("/btw x"), "x") is False
     assert replies == []
 
 
 async def test_btw_empty_question_shows_usage_and_errors_are_reported(replies):
     bot = _bot()
-    assert await dispatcher._handle_btw(bot, "ou_user", CHAT, True, _msg("/btw"), "") is True
+    assert await session_commands.handle_btw(bot, "ou_user", CHAT, True, _msg("/btw"), "") is True
     assert "用法" in replies[-1][1]
     _running(bot, SideInput(fail="超时"))
-    assert await dispatcher._handle_btw(bot, "ou_user", CHAT, True, _msg("/btw q"), "q") is True
+    assert await session_commands.handle_btw(bot, "ou_user", CHAT, True, _msg("/btw q"), "q") is True
     assert "超时" in replies[-1][1]
 
 
@@ -275,12 +274,12 @@ async def test_recall_cancels_pending_injection(no_ctx):
     run.on_note = mock.AsyncMock()
     assert await _call(bot, _msg("补充一句", mid="om_recall")) is True
     event = mock.Mock(event=mock.Mock(message_id="om_recall"))
-    await dispatcher.handle_recall_async(bot, event)
+    await interject.handle_recall_async(bot, event)
     assert inp.cancelled == ["uid-1"]
     run.on_note.assert_awaited_once()
     # 同一条再撤一次 / 不认识的消息：什么都不做
-    await dispatcher.handle_recall_async(bot, event)
-    await dispatcher.handle_recall_async(bot, mock.Mock(event=mock.Mock(message_id="om_other")))
+    await interject.handle_recall_async(bot, event)
+    await interject.handle_recall_async(bot, mock.Mock(event=mock.Mock(message_id="om_other")))
     assert inp.cancelled == ["uid-1"]
 
 

@@ -22,7 +22,7 @@ from bot_config import Profile
 from bot_instance import BotInstance
 from card_security import verify_action_value
 from command_handlers import crons, model_panel, session_status
-from relay import run_entry, run_view, tool_trace
+from relay import command_cards, run_entry, run_view, tool_trace
 
 # ── card_ui ──────────────────────────────────────────────────────────
 
@@ -573,7 +573,7 @@ def test_bind_card_values_adds_profile_and_requester():
             ],
         }
     ]
-    dispatcher._bind_card_values(els, bot, "ou_9")
+    command_cards._bind_card_values(els, bot, "ou_9")
     val = els[0]["columns"][0]["elements"][0]["behaviors"][0]["value"]
     assert val["profile"] == "test" and val["_cc_uid"] == "ou_9"
 

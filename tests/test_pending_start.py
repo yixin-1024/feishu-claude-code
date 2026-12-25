@@ -26,7 +26,7 @@ import hot_restart
 import pending_start
 import resume_store
 import scheduler
-from relay import restarting, resume_records, run_core, run_entry, shared
+from relay import messages, restarting, resume_records, run_core, run_entry, shared
 from tests.test_hot_restart import _bot_ns, _Execd, _hosted
 
 CHAT = "oc_1:omt_1"
@@ -61,7 +61,7 @@ def env(monkeypatch):
         return text
 
     monkeypatch.setattr(run_core, "execute_run", fake_execute)
-    monkeypatch.setattr(dispatcher, "_attach_thread_context", fake_ctx)
+    monkeypatch.setattr(messages, "attach_thread_context", fake_ctx)
     yield SimpleNamespace(runs=runs, mp=monkeypatch)
     pending_start._ENTRIES.clear()
 
@@ -263,7 +263,7 @@ async def test_commands_are_not_replayed(env):
             anchor="om_user",
             raw=pending_start.pack_message(msg),
         ):
-            await dispatcher._process_message(bot, "ou_a", CHAT, True, "omt_1", msg)
+            await messages.process_message(bot, "ou_a", CHAT, True, "omt_1", msg)
 
     task = asyncio.create_task(enter())
     await asyncio.wait_for(started.wait(), 2)

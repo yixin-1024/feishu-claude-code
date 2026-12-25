@@ -18,6 +18,7 @@ import all_autorefresh as aar
 import card_security
 import commands
 import dispatcher
+from relay import command_cards
 
 OWNER = "ou_owner"
 T0 = 1_800_000_000.0
@@ -199,21 +200,21 @@ def _reply():
 async def test_all_sent_in_p2p_is_tracked_but_not_in_groups_or_other_commands(monkeypatch):
     bot = _bot()
     monkeypatch.setattr(commands, "handle_command", AsyncMock(side_effect=lambda *a, **k: _reply()))
-    monkeypatch.setattr(dispatcher, "_send_command_reply", AsyncMock(return_value="om_card"))
+    monkeypatch.setattr(command_cards, "send_command_reply", AsyncMock(return_value="om_card"))
 
-    await dispatcher._run_lock_free_command(bot, OWNER, "oc_group:omt_1", True, "all", "", "om_msg")
-    await dispatcher._run_lock_free_command(bot, OWNER, OWNER, False, "usage", "", "om_msg")
+    await command_cards.run_lock_free_command(bot, OWNER, "oc_group:omt_1", True, "all", "", "om_msg")
+    await command_cards.run_lock_free_command(bot, OWNER, OWNER, False, "usage", "", "om_msg")
     assert aar.tracked() == {}
 
-    await dispatcher._run_lock_free_command(bot, OWNER, OWNER, False, "all", "", "om_msg")
+    await command_cards.run_lock_free_command(bot, OWNER, OWNER, False, "all", "", "om_msg")
     assert aar.tracked()[f"main:{OWNER}"]["message_id"] == "om_card"
 
 
 async def test_failed_send_is_not_tracked(monkeypatch):
     bot = _bot()
     monkeypatch.setattr(commands, "handle_command", AsyncMock(side_effect=lambda *a, **k: _reply()))
-    monkeypatch.setattr(dispatcher, "_send_command_reply", AsyncMock(side_effect=RuntimeError("x")))
-    await dispatcher._run_lock_free_command(bot, OWNER, OWNER, False, "all", "", "om_msg")
+    monkeypatch.setattr(command_cards, "send_command_reply", AsyncMock(side_effect=RuntimeError("x")))
+    await command_cards.run_lock_free_command(bot, OWNER, OWNER, False, "all", "", "om_msg")
     assert aar.tracked() == {}
 
 

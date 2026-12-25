@@ -12,13 +12,10 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-import re
 import sys
 import time
 import traceback
-import uuid
 import weakref
-from collections import OrderedDict
 from collections.abc import Callable
 
 from lark_oapi.api.im.v1.model import P2ImMessageReceiveV1
@@ -28,7 +25,6 @@ from lark_oapi.event.callback.model.p2_card_action_trigger import (
     P2CardActionTriggerResponse,
 )
 
-import all_autorefresh
 import ask_user
 import card_security
 import card_ui
@@ -39,30 +35,31 @@ import pending_start
 import resume_store
 import run_card
 import run_control
-import session_branch
-import session_store
 import task_routes
-import thread_context
 import user_acl
 from bot_config import is_model_compatible_with_runner, normalize_effort, normalize_model, normalize_model_for_runner
 from bot_instance import BotInstance
 from card_security import card_context_matches, claim_event, verify_action_value
-from command_handlers.quick_switch import (
-    EFFORT_SHORTCUTS,
-    MODEL_SHORTCUTS,
-    EffortShortcutUnavailable,
-    ModelShortcutUnavailable,
-    apply_effort_shortcut,
-    apply_model_effort,
-    apply_model_shortcut,
-)
+from command_handlers.quick_switch import apply_model_effort
 from commands import is_lock_free_command, parse_command
 from feishu_client import _err_desc, literal_at_text
-from feishu_post import extract_post_image_keys, parse_post_content, strip_lark_mentions
+from feishu_post import strip_lark_mentions
 from lark_prompts import PROMPTS_DIR
 from log_util import log
 from passthrough import is_builtin_passthrough
-from relay import restarting, run_entry, run_metrics, run_text, shared, stopping, tool_trace
+from relay import (
+    command_cards,
+    interject,
+    messages,
+    restarting,
+    run_entry,
+    run_metrics,
+    run_text,
+    session_commands,
+    shared,
+    stopping,
+    tool_trace,
+)
 from run_control import ActiveRun
 
 
@@ -158,7 +155,7 @@ async def replay_pending_start(bot: BotInstance, rec: dict) -> None:
                 msg = pending_start.unpack_message(rec.get("raw") or {})
             async with bot._ensure_chat_lock(chat_id):
                 resume_store.remember_original(bot.profile.name, user_id, chat_id, prompt)
-                await _process_message(bot, user_id, chat_id, is_group, thread_id, msg)
+                await messages.process_message(bot, user_id, chat_id, is_group, thread_id, msg)
         except Exception as e:
             log(bot.profile.name, "resume", "error", f"接着跑失败: {type(e).__name__}: {e}")
             await notify_resume_skipped(bot, rec, f"出错了（{type(e).__name__}: {e}）")
@@ -272,121 +269,6 @@ async def adopt_handoff(path: str) -> set:
 _ADOPT_TASKS: set = set()
 
 
-# ── /verify：审计当前 thread ─────────────────────────────────
-
-_VERIFY_TEMPLATE_PATH = os.path.join(PROMPTS_DIR, "verify.md")
-_verify_template_cache: str | None = None
-
-
-def _load_verify_template() -> str:
-    """读 prompts/verify.md，简单内存缓存（模板基本不会改）"""
-    global _verify_template_cache
-    if _verify_template_cache is None:
-        with open(_VERIFY_TEMPLATE_PATH, encoding="utf-8") as f:
-            _verify_template_cache = f.read()
-    return _verify_template_cache
-
-
-async def _handle_verify_command(
-    bot: BotInstance, user_id: str, chat_id: str, is_group: bool, thread_id: str, msg, args: str
-):
-    """/verify [关注点] — 在话题群里开新 session 审上方整段对话。
-
-    流程：
-      1. 校验必须在话题群（有 thread_id），否则一句话报错。
-      2. 拉整个 thread 的消息（build_thread_context 已经默认保留 bot 消息和附件）。
-      3. new_session + 强制 bypassPermissions（验证完可直接动手改）。
-      4. 拼 prompt = prompts/verify.md 替换 ${focus} ${history}。
-      5. 走 _run_and_display 流式审计。
-    """
-    tag = bot.profile.name
-
-    if not is_group or not thread_id:
-        try:
-            await bot.feishu.reply_card(
-                msg.message_id,
-                content="⚠️ `/verify` 只支持话题群里使用 —— 私聊 / 非话题群拉不到完整对话历史。",
-                loading=False,
-            )
-        except Exception:
-            pass
-        return
-
-    # 拉整个 thread（last_seen_message_id="" → 全量从头；current_message_id=本条 /verify
-    # 本身会被跳过，避免审计指令进入审计对象）
-    try:
-        context_block, ctx_paths, ctx_err = await thread_context.build_thread_context(
-            bot.feishu, thread_id, "", msg.message_id, cli_profile=bot.profile.lark_cli_profile or bot.profile.name
-        )
-    except Exception as e:
-        log(tag, "verify", "error", f"拉 thread 失败: {e}")
-        try:
-            await bot.feishu.reply_card(msg.message_id, content=f"❌ 拉 thread 失败：{e}", loading=False)
-        except Exception:
-            pass
-        return
-
-    if ctx_err:
-        log(tag, "verify", "error", f"拉 thread 历史失败: {ctx_err}")
-        try:
-            await bot.feishu.reply_card(msg.message_id, content=run_text.thread_ctx_error_hint(ctx_err), loading=False)
-        except Exception:
-            pass
-        return
-
-    if not context_block:
-        try:
-            await bot.feishu.reply_card(msg.message_id, content="⚠️ 这个 thread 里没有可审计的历史消息。", loading=False)
-        except Exception:
-            pass
-        return
-
-    # 新 session + bypassPermissions（验证后可直接动手）
-    await bot.store.new_session(user_id, chat_id)
-    await bot.store.set_permission_mode(user_id, chat_id, "bypassPermissions")
-    session = await bot.store.get_current(user_id, chat_id)
-
-    focus = args.strip() if args.strip() else "（无指定，全面审）"
-    template = _load_verify_template()
-    user_msg = template.replace("${focus}", focus).replace("${history}", context_block)
-
-    log(
-        tag,
-        "verify",
-        "info",
-        f"thread={thread_id[:12]}... history_len={len(context_block)} "
-        f"attachments={len(ctx_paths)} focus={focus[:30]!r}",
-    )
-
-    try:
-        card_msg_id = await bot.feishu.reply_card(msg.message_id, loading=True)
-    except Exception as e:
-        log(tag, "verify", "error", f"占位卡片失败: {e}")
-        try:
-            await bot.feishu.reply_text(msg.message_id, f"❌ 发送占位卡片失败：{e}")
-        except Exception:
-            pass
-        return
-
-    raw_chat_id = chat_id.split(":", 1)[0] if ":" in chat_id else chat_id
-    lark_sys = run_entry.build_lark_system_prompt(
-        bot.profile, raw_chat_id, thread_id, msg.message_id, is_group=True, asker_open_id=user_id, runner=session.runner
-    )
-
-    await run_entry.run_and_display(
-        bot,
-        user_id,
-        chat_id,
-        True,
-        user_msg,
-        card_msg_id,
-        session,
-        msg.message_id,
-        preview_text="/verify",
-        append_system_prompt=lark_sys,
-    )
-
-
 # ── ACL 拒绝日志去重 ───────────────────────────────────────
 # bot 常驻在几个不在白名单的群里，一周能刷 300 条「群不在白名单」；同一个群一小时只记一次。
 _ACL_LOG_INTERVAL_SEC = 3600
@@ -404,203 +286,6 @@ def _log_acl_group_skip(tag: str, raw_chat_id: str) -> None:
     _acl_log_last[raw_chat_id] = now
     extra = f"（过去 1h 另有 {suppressed} 条已省略）" if suppressed else ""
     log(tag, "acl", "info", f"群不在白名单 chat={raw_chat_id[:10]}...{extra}")
-
-
-# ── 命令菜单（锁外即时响应）──────────────────────────────────
-
-_COMMAND_MENU_GROUPS = [
-    (
-        "**会话**",
-        [
-            {"text": "🆕 新会话", "value": {"action": "run_cmd", "cmd": "/new"}},
-            {"text": "📋 新会话(规划)", "value": {"action": "run_cmd", "cmd": "/new plan"}},
-            {"text": "📂 恢复会话", "value": {"action": "run_cmd", "cmd": "/resume"}},
-            {"text": "⏹ 停止任务", "value": {"action": "run_cmd", "cmd": "/stop"}},
-        ],
-    ),
-    (
-        "**配置**",
-        [
-            {"text": "🔄 切模型", "value": {"action": "run_cmd", "cmd": "/model"}},
-            {"text": "🧠 推理强度", "value": {"action": "run_cmd", "cmd": "/effort"}},
-            {"text": "⚙️ 切模式", "value": {"action": "run_cmd", "cmd": "/mode"}},
-            {"text": "📁 工作空间", "value": {"action": "run_cmd", "cmd": "/ws"}},
-        ],
-    ),
-    (
-        "**查看**",
-        [
-            {"text": "📊 状态", "value": {"action": "run_cmd", "cmd": "/status"}},
-            {"text": "📈 用量", "value": {"action": "run_cmd", "cmd": "/usage"}},
-            {"text": "🖥 服务器", "value": {"action": "run_cmd", "cmd": "/server"}},
-            {"text": "⏰ 定时任务", "value": {"action": "run_cmd", "cmd": "/cron"}},
-            {"text": "🛠 Skills", "value": {"action": "run_cmd", "cmd": "/skills"}},
-            {"text": "🔌 MCP", "value": {"action": "run_cmd", "cmd": "/mcp"}},
-            {"text": "📄 目录", "value": {"action": "run_cmd", "cmd": "/ls"}},
-            {"text": "❓ 帮助", "value": {"action": "run_cmd", "cmd": "/help"}},
-        ],
-    ),
-]
-
-
-async def _show_command_menu(bot: BotInstance, user_id: str, chat_id: str, is_group: bool, msg_id: str):
-    """显示分组命令菜单，不走队列锁"""
-    elements = []
-    for title, buttons in _COMMAND_MENU_GROUPS:
-        elements.append({"tag": "markdown", "content": title})
-        columns = []
-        for btn in buttons:
-            value = {**btn["value"], "cid": chat_id, "profile": bot.profile.name, "_cc_uid": user_id}
-            columns.append(
-                {
-                    "tag": "column",
-                    "width": "auto",
-                    "elements": [
-                        {
-                            "tag": "button",
-                            "text": {"tag": "plain_text", "content": btn["text"]},
-                            "type": "default",
-                            "size": "small",
-                            "name": f"menu_{btn['value']['cmd'].replace('/', '').replace(' ', '_')}",
-                            "value": value,
-                            "behaviors": [{"type": "callback", "value": value}],
-                        }
-                    ],
-                }
-            )
-        elements.append({"tag": "column_set", "flex_mode": "flow", "columns": columns})
-    try:
-        if is_group:
-            card_id = await bot.feishu.reply_card(msg_id, content="⚡ 快捷命令", loading=False)
-        else:
-            card_id = await bot.feishu.send_card_to_user(user_id, content="⚡ 快捷命令", loading=False)
-        await bot.feishu.update_card_elements(card_id, elements)
-    except Exception as e:
-        log(bot.profile.name, "menu", "error", f"命令菜单发送失败: {e}")
-
-
-# 命令回复 dict 里能带的排版键（原样转给 update_card_with_buttons）：
-#   corner / after   /all 的右上角小字、按钮下面的正文
-#   select           一组按钮收成下拉框（/model、/effort）
-#   body             用这组卡片元素代替 text 渲染正文（/server、/status、/cron）
-#   lead / trail     正文上面 / 下面再放的元素（/usage 的柱状图）
-#   head / summary   标题栏、会话列表预览
-_LAYOUT_KEYS = ("corner", "after", "select", "body", "lead", "trail", "head", "summary")
-_RICH_LAYOUT_KEYS = ("select", "body", "lead", "trail", "head", "summary")
-
-
-def _bind_card_values(node, bot: BotInstance, user_id: str) -> None:
-    """命令卡自定义元素里的回调值（按钮 / 下拉框）补上 profile + 发起人，好验签。"""
-    for el in card_ui.iter_elements(node):
-        for behavior in el.get("behaviors", []) or []:
-            val = behavior.get("value")
-            if behavior.get("type") == "callback" and isinstance(val, dict):
-                val.setdefault("profile", bot.profile.name)
-                val["_cc_uid"] = user_id
-        if isinstance(el.get("value"), dict):
-            el["value"].setdefault("profile", bot.profile.name)
-            el["value"]["_cc_uid"] = user_id
-
-
-def _command_card_layout(reply, bot: BotInstance | None = None, user_id: str = "") -> dict:
-    """命令回复里的额外排版（见 _LAYOUT_KEYS）。没有就是空 dict，老的调用（和测试里的
-    假客户端）完全不受影响。给了 bot/user_id 时顺手把自定义元素里的回调值绑上发起人。"""
-    if not isinstance(reply, dict):
-        return {}
-    layout = {k: reply[k] for k in _LAYOUT_KEYS if reply.get(k)}
-    if bot is not None:
-        for k in ("body", "lead", "trail"):
-            if k in layout:
-                _bind_card_values(layout[k], bot, user_id)
-    return layout
-
-
-def _has_rich_layout(layout: dict) -> bool:
-    return any(k in layout for k in _RICH_LAYOUT_KEYS)
-
-
-def _command_plain_text(text: str, layout: dict) -> str:
-    """不带按钮排版时的全文（先发出去的占位卡 / 没按钮时直接 update_card）。"""
-    after = layout.get("after")
-    return f"{text}\n\n{after}" if after else text
-
-
-async def _send_command_reply(bot: BotInstance, user_id: str, is_group: bool, msg_id: str, reply) -> str:
-    """把 handle_command 的返回值渲染成一张卡片发出去，返回这张卡的 message_id。
-
-    reply 可以是纯文本，也可以是 {"text", "buttons"}（/model、/usage 这类带
-    切换按钮的卡），/all 还多 `corner` / `after` 两个排版键。群里回原消息、
-    私聊直发给用户。
-    """
-    if isinstance(reply, dict):
-        reply_text, reply_buttons = reply["text"], reply.get("buttons", [])
-    else:
-        reply_text, reply_buttons = reply, []
-    layout = _command_card_layout(reply, bot, user_id)
-
-    for btn in reply_buttons:
-        val = btn.get("value")
-        if isinstance(val, dict):
-            val.setdefault("profile", bot.profile.name)
-            val["_cc_uid"] = user_id
-
-    first_text = _command_plain_text(reply_text, layout)
-    if is_group:
-        card_id = await bot.feishu.reply_card(msg_id, content=first_text, loading=False)
-    else:
-        card_id = await bot.feishu.send_card_to_user(user_id, content=first_text, loading=False)
-
-    if reply_buttons or _has_rich_layout(layout):
-        try:
-            short = all(len(b["text"]) <= 12 for b in reply_buttons)
-            await bot.feishu.update_card_with_buttons(card_id, reply_text, reply_buttons, flow=short, **layout)
-        except Exception as btn_err:
-            log(bot.profile.name, "btn", "warn", f"按钮渲染失败: {btn_err}")
-    return card_id
-
-
-def _track_all_card(bot: BotInstance, user_id: str, is_group: bool, cmd: str, card_id: str) -> None:
-    """私聊里发出去的 /all 卡交给 all_autorefresh 跟着定时刷（只跟 .env 里点了名的人、
-    每人只跟最后一条）。记不上不影响这次回复。"""
-    if cmd != "all" or is_group or not card_id:
-        return
-    try:
-        if all_autorefresh.track(bot.profile.name, user_id, card_id):
-            log(
-                bot.profile.name,
-                "autorefresh",
-                "info",
-                f"/all 卡 {card_id} 起每 {all_autorefresh.interval_sec()}s 自动刷新",
-            )
-    except Exception as e:
-        log(bot.profile.name, "autorefresh", "warn", f"/all 卡没记上自动刷新: {_err_desc(e)}")
-
-
-async def _run_lock_free_command(
-    bot: BotInstance, user_id: str, chat_id: str, is_group: bool, cmd: str, args: str, msg_id: str
-) -> None:
-    """在 per-chat 锁**外面**跑一条只读命令，和运行中的任务并行。
-
-    只读命令（/usage /status /help …）跟前面那条消息没有任何关联，排队等它跑完
-    纯属浪费。判定见 commands.is_lock_free_command。
-    """
-    tag = bot.profile.name
-    log(tag, "cmd", "info", f"执行 {cmd}（免排队，与运行中任务并行）")
-    try:
-        reply = await commands.handle_command(cmd, args, user_id, chat_id, bot.store, bot=bot)
-    except Exception as e:
-        log(tag, "cmd", "error", f"/{cmd} 执行异常: {type(e).__name__}: {e}")
-        traceback.print_exc(file=sys.stdout)
-        sys.stdout.flush()
-        reply = f"❌ `/{cmd}` 执行失败：{type(e).__name__}: {e}"
-    if reply is None:
-        return
-    try:
-        card_id = await _send_command_reply(bot, user_id, is_group, msg_id, reply)
-    except Exception as e:
-        log(tag, "cmd", "error", f"/{cmd} 回复失败: {_err_desc(e)}")
-        return
-    _track_all_card(bot, user_id, is_group, cmd, card_id)
 
 
 # ── 核心消息处理 ─────────────────────────────────────────────
@@ -710,7 +395,7 @@ async def handle_message_async(bot: BotInstance, event: P2ImMessageReceiveV1):  
         if _parsed_lock_free and _parsed_lock_free[0] == "btw":
             if is_group and not await _is_current_bot_mentioned(bot, msg):
                 return
-            if await _handle_btw(bot, user_id, chat_id, is_group, msg, _parsed_lock_free[1]):
+            if await session_commands.handle_btw(bot, user_id, chat_id, is_group, msg, _parsed_lock_free[1]):
                 return
 
         # 只读命令（/usage /status /help /skills …）不进队列：它们跟前面那条消息
@@ -719,7 +404,7 @@ async def handle_message_async(bot: BotInstance, event: P2ImMessageReceiveV1):  
         if _parsed_lock_free and is_lock_free_command(*_parsed_lock_free):
             if is_group and not await _is_current_bot_mentioned(bot, msg):
                 return
-            await _run_lock_free_command(
+            await command_cards.run_lock_free_command(
                 bot, user_id, chat_id, is_group, _parsed_lock_free[0], _parsed_lock_free[1], msg.message_id
             )
             return
@@ -727,7 +412,7 @@ async def handle_message_async(bot: BotInstance, event: P2ImMessageReceiveV1):  
         if _text == "/":
             if is_group and not await _is_current_bot_mentioned(bot, msg):
                 return
-            await _show_command_menu(bot, user_id, chat_id, is_group, msg.message_id)
+            await command_cards.show_command_menu(bot, user_id, chat_id, is_group, msg.message_id)
             return
 
     # 群聊只响应 @机器人 的消息。
@@ -757,15 +442,15 @@ async def _enter_chat(bot: BotInstance, user_id: str, chat_id: str, is_group: bo
 
     # 任务在跑时，新消息先试着直接插进正在跑的进程（不排队）；! 开头 = 打断改道
     if lock.locked():
-        if await _inject_or_steer(bot, user_id, chat_id, is_group, thread_id, msg, lock):
+        if await interject.inject_or_steer(bot, user_id, chat_id, is_group, thread_id, msg, lock):
             return
 
     if lock.locked():
-        await _reply_queued_notice(bot, msg.message_id)
+        await interject.reply_queued_notice(bot, msg.message_id)
 
     async with lock:
         try:
-            await _process_message(bot, user_id, chat_id, is_group, thread_id, msg)
+            await messages.process_message(bot, user_id, chat_id, is_group, thread_id, msg)
         except Exception as e:
             log(tag, "msg", "error", f"消息处理异常: {type(e).__name__}: {e}")
             traceback.print_exc(file=sys.stdout)
@@ -780,834 +465,6 @@ async def _enter_chat(bot: BotInstance, user_id: str, chat_id: str, is_group: bo
                     await bot.feishu.send_text_to_user(user_id, err_text)
             except Exception:
                 pass
-
-
-async def _reply_queued_notice(bot: BotInstance, message_id: str) -> None:
-    try:
-        await bot.feishu.reply_text(
-            message_id,
-            # 纯文本通道（Lark 这条不过 markdown），别加反引号
-            "📬 前面还有任务在跑，排队中（/stop 可打断；/status、/usage 这类只读命令不用排队，随时可发）",
-        )
-    except Exception:
-        pass
-
-
-# ── 运行中插话 ────────────────────────────────────────────────────────────
-# 话题里任务在跑时又来一条消息：claude print 后端开了 CLAUDE_PRINT_STREAM_INPUT、codex 走
-# app-server 传输（turn/steer）、或 pi 走 rpc 传输（见 pi_rpc.py）时，
-# 直接写进正在跑的进程，不再排队等整个任务结束（实测见 claude_runner.RunInput）。
-_STEER_MARKS = ("!", "！")
-_INJECT_FRAME = (
-    "【任务进行中 · 用户追加的消息】你正在做上面的任务时，用户在话题里又发了下面这条。"
-    "是补充或修正就据此调整后接着做；是新问题就先简短回答，再接着做原来的任务。\n\n"
-)
-_STEER_FRAME = (
-    "【用户打断了你正在做的事】上一步已被中止（正在跑的命令可能只执行了一部分，必要时先核实）。"
-    "请改按下面的新指令继续，不要重复已经做过的写操作 / 命令 / 文件改动：\n\n"
-)
-
-
-def _raw_text_of(msg, is_group: bool) -> str:
-    """text / post 消息去掉 @ 后的文字，只用来判断是不是命令、是不是 ! 开头。"""
-    try:
-        if msg.message_type == "text":
-            t = json.loads(msg.content).get("text", "")
-        elif msg.message_type == "post":
-            t = parse_post_content(msg.content)
-        else:
-            return ""
-    except Exception:
-        return ""
-    if is_group:
-        t = strip_lark_mentions(t, getattr(msg, "mentions", None))
-    return (t or "").strip()
-
-
-def _strip_steer_mark(text: str) -> str:
-    """去掉开头的一个 ! / ！（连同后面的空白）。带图富文本的正文是「文字内容：！…」。"""
-    t = (text or "").lstrip()
-    if t[:1] in _STEER_MARKS:
-        return t[1:].lstrip()
-    return re.sub(r"(文字内容：)\s*[!！]\s*", r"\1", text or "", count=1)
-
-
-# 插进运行中进程、还可能撤回的插话：飞书 message_id → (user_id, chat_id, 插话 uuid)。
-# 用户在飞书里撤回这条消息时，据此把还在排队的那条从 CLI 队列里拿掉（cancel_async_message）。
-_INJECTED_BY_MSG: OrderedDict[str, tuple[str, str, str]] = OrderedDict()
-_INJECTED_KEEP = 500
-
-
-def _remember_injection(message_id: str, user_id: str, chat_id: str, uid: str) -> None:
-    if not message_id or not uid:
-        return
-    _INJECTED_BY_MSG[message_id] = (user_id, chat_id, uid)
-    while len(_INJECTED_BY_MSG) > _INJECTED_KEEP:
-        _INJECTED_BY_MSG.popitem(last=False)
-
-
-async def handle_recall_async(bot: BotInstance, data) -> None:
-    """飞书 im.message.recalled_v1：撤回的是一条还没送进模型的插话，就从队列里取消。"""
-    tag = bot.profile.name
-    try:
-        message_id = str(getattr(data.event, "message_id", "") or "")
-    except Exception:
-        return
-    hit = _INJECTED_BY_MSG.pop(message_id, None)
-    if not hit:
-        return
-    user_id, chat_id, uid = hit
-    run = bot.active_runs.get_run(user_id, chat_id)
-    run_input = getattr(run, "input", None) if run is not None else None
-    if run_input is None or not getattr(run_input, "open", False) or not hasattr(run_input, "cancel_queued"):
-        log(tag, "inject", "info", f"撤回的插话 {message_id[:16]} 所在进程已收尾，不用取消")
-        return
-    try:
-        cancelled = await run_input.cancel_queued(uid)
-    except Exception as e:
-        log(tag, "inject", "warn", f"取消撤回的插话失败 uid={uid[:8]}: {_err_desc(e)}")
-        return
-    log(
-        tag, "inject", "info", f"撤回插话 uid={uid[:8]} → {'已从队列取消' if cancelled else '模型已经开始处理，撤不回'}"
-    )
-    if cancelled and getattr(run, "on_note", None) is not None:
-        try:
-            await run.on_note("↩️ **撤回了一条插话**（还没送进任务，已取消）")
-        except Exception as e:
-            log(tag, "inject", "warn", f"卡片标记撤回失败: {_err_desc(e)}")
-
-
-_BTW_USAGE = (
-    "用法：`/btw 你的问题`\n\n任务在跑时，它会根据当前对话直接回答，"
-    "**不打断任务、不写进主对话**。没有任务在跑时就当普通消息处理。"
-)
-
-
-async def _handle_btw(bot: BotInstance, user_id: str, chat_id: str, is_group: bool, msg, question: str) -> bool:
-    """/btw 旁路提问。返回 True = 已处理；False = 没有能接的进程，交给普通流程。"""
-    tag = bot.profile.name
-    question = (question or "").strip()
-    if not question:
-        await _send_command_reply(bot, user_id, is_group, msg.message_id, _BTW_USAGE)
-        return True
-    run = bot.active_runs.get_run(user_id, chat_id)
-    run_input = getattr(run, "input", None) if run is not None and not run.stop_requested else None
-    if run_input is None or not getattr(run_input, "open", False) or not hasattr(run_input, "side_question"):
-        return False
-    log(tag, "btw", "info", f"旁路提问 len={len(question)} chat={chat_id[:24]}")
-    t0 = time.time()
-    try:
-        answer = await run_input.side_question(question)
-    except Exception as e:
-        log(tag, "btw", "warn", f"旁路提问失败: {_err_desc(e)}")
-        reply = f"⚠️ 顺便问没拿到回答：{_err_desc(e)}\n\n任务还在照常跑，可以等它做完再问。"
-    else:
-        log(tag, "btw", "info", f"旁路提问已回答 {time.time() - t0:.1f}s len={len(answer)}")
-        reply = f"💬 **顺便问**：{tool_trace.short_arg(question, 60)}\n\n{answer or '（没有回答内容）'}"
-    await _send_command_reply(bot, user_id, is_group, msg.message_id, reply)
-    return True
-
-
-# ── /rewind 回退 · /fork 分叉（改下一次 resume 的参数，见 session_branch）────────
-
-
-async def _claude_session_or_reason(bot: BotInstance, user_id: str, chat_id: str):
-    """当前话题的 Claude 会话 + 记录文件；不行就返回 (None, None, 原因)。"""
-    session = await bot.store.get_current(user_id, chat_id)
-    if session.runner != "claude" or not session.session_id:
-        return None, None, "ℹ️ 这个话题还没有 Claude 会话（或者用的不是 Claude），没有可操作的对话。"
-    fpath = session_store._find_session_file(session.session_id)
-    if not fpath:
-        return None, None, "⚠️ 找不到当前会话的记录文件，没法操作。"
-    return session, fpath, ""
-
-
-async def _handle_rewind(bot: BotInstance, user_id: str, chat_id: str, args: str) -> str:
-    raw = (args or "").strip()
-    if raw and not raw.isdigit():
-        return "用法：`/rewind` 退回一轮，`/rewind 3` 退回三轮。"
-    turns = max(1, min(int(raw or 1), 50))
-    session, fpath, reason = await _claude_session_or_reason(bot, user_id, chat_id)
-    if session is None:
-        return reason
-    sid = session.session_id
-    pending = session_branch.get_option(sid) or {}
-    try:
-        target, undone = await asyncio.to_thread(
-            session_branch.rewind_target, fpath, turns, pending.get("resume_at", "")
-        )
-    except ValueError as e:
-        return f"ℹ️ 退不了：{e}"
-    session_branch.set_option(sid, resume_at=target, fork_from=pending.get("fork_from", ""))
-    log(bot.profile.name, "rewind", "info", f"会话 {sid[:8]} 退回 {turns} 轮 → {target[:8]}")
-    lines = "\n".join(f"· {u or '（附件 / 空消息）'}" for u in undone)
-    return (
-        f"⏪ 已退回 {turns} 轮，下一条消息从这之前接着聊。撤掉的是：\n{lines}\n\n"
-        "⚠️ 只退对话，这期间改过的文件、跑过的命令不会撤销。连着发 /rewind 可以继续往前退。"
-    )
-
-
-async def _handle_fork(bot: BotInstance, user_id: str, chat_id: str, is_group: bool, thread_id: str, args: str) -> str:
-    if not (is_group and thread_id and ":" in chat_id):
-        return "ℹ️ /fork 只能在话题群的话题里用：它会在群里新开一个话题，带着当前对话接着聊。"
-    session, _fpath, reason = await _claude_session_or_reason(bot, user_id, chat_id)
-    if session is None:
-        return reason
-    group_chat_id = chat_id.split(":", 1)[0]
-    title = (args or "").strip().splitlines()[0][:60] if (args or "").strip() else "分叉出来的话题"
-    try:
-        root_mid = await bot.feishu.send_post_to_chat(
-            group_chat_id,
-            title=f"🔀 {title}",
-            body_text=("从另一个话题分叉出来，带着分叉那一刻的全部对话。在这个话题里 @我 接着聊，原话题不受影响。"),
-            mention_open_id=user_id,
-        )
-        new_thread = ""
-        for _ in range(3):
-            new_thread = await bot.feishu.get_message_thread_id(root_mid)
-            if new_thread.startswith("omt_"):
-                break
-            await asyncio.sleep(1)
-    except Exception as e:
-        return f"⚠️ 新话题没建成：{_err_desc(e)}"
-    if not new_thread.startswith("omt_"):
-        return "⚠️ 新话题发出去了，但拿不到它的话题 id，分叉没绑上。"
-    new_sid = str(uuid.uuid4())
-    pending = session_branch.get_option(session.session_id) or {}
-    session_branch.set_option(new_sid, fork_from=session.session_id, resume_at=pending.get("resume_at", ""))
-    new_key = f"{group_chat_id}:{new_thread}"
-    await bot.store.handover_session(user_id, new_key, new_sid, cwd=session.cwd)
-    log(bot.profile.name, "fork", "info", f"会话 {session.session_id[:8]} 分叉 → {new_sid[:8]} thread={new_thread}")
-    return f"🔀 已分叉到新话题「{title}」：去那边 @我 接着聊，上下文是到现在为止的；这个话题照旧。"
-
-
-async def _inject_or_steer(  # noqa: C901
-    bot: BotInstance, user_id: str, chat_id: str, is_group: bool, thread_id: str, msg, lock: asyncio.Lock
-) -> bool:
-    """话题里有任务在跑时的新消息。返回 True = 已处理，False = 照旧排队。
-
-    - 普通消息：priority=next 写进正在跑的进程，当前这一步（工具调用）做完就送达。
-    - 第一个字是 ! 或 ！：软中断当前这一轮，立刻按新指令接着跑（同进程、上下文不丢）。
-      插不进进程（其他后端 / 没开 stream 输入 / 还在等并发额度）时，退回「停掉当前
-      任务，再按新指令续跑」。
-    先发的图片 / 文件照旧经话题上下文带进去（和正常一条消息一样走 _attach_thread_context）。
-    """
-    tag = bot.profile.name
-    run = bot.active_runs.get_run(user_id, chat_id)
-    if run is None or run.stop_requested:
-        return False
-    raw = _raw_text_of(msg, is_group)
-    if raw.startswith("/"):
-        return False  # 命令走原路径（排队后照常处理）
-    steer = raw[:1] in _STEER_MARKS
-    # 模型正在等提问卡的回答：打的字直接当回答交给它（不当插话排队）
-    _ask_id = getattr(run, "pending_ask", "")
-    if not steer and isinstance(_ask_id, str) and _ask_id and raw.strip():
-        ask = ask_user.get(_ask_id)
-        if ask is not None and ask_user.resolve(ask, ask_user.answers_from_text(ask, raw.strip()), via="text"):
-            pending_start.done()
-            log(tag, "ask", "info", f"用户在话题里打字回答了提问 len={len(raw.strip())}")
-            try:
-                await bot.feishu.reply_text(msg.message_id, "✅ 收到，已作为对上面那个问题的回答交给 AI")
-            except Exception:
-                pass
-            return True
-    run_input = getattr(run, "input", None)
-    if not steer and not (run_input is not None and getattr(run_input, "open", False)):
-        return False
-
-    extracted = await _extract_message_text(bot, user_id, is_group, thread_id, msg)
-    if extracted is None:
-        return True
-    text, preview_text = extracted
-    if steer:
-        text = _strip_steer_mark(text)
-        preview_text = _strip_steer_mark(preview_text)
-    if thread_id:
-        text = await _attach_thread_context(bot, user_id, chat_id, thread_id, msg, text)
-        if text is None:
-            return True
-    elif is_group:
-        text = await _attach_chat_context(bot, chat_id, msg, text)
-    if not text.strip():
-        try:
-            await bot.feishu.reply_text(msg.message_id, "ℹ️ 这条消息没有内容，也没有新的话题消息可读，没有插进任务。")
-        except Exception:
-            pass
-        return True
-    preview = tool_trace.short_arg((preview_text or raw or "[附件]").strip(), 60)
-
-    # 判断和写入之间有好几次网络请求（下载附件、拉话题历史），进程可能已经收尾——重新取
-    run = bot.active_runs.get_run(user_id, chat_id)
-    run_input = getattr(run, "input", None) if run is not None else None
-    if run is not None and not run.stop_requested and run_input is not None:
-        body = (
-            run_text.turn_header(msg.message_id, user_id, thread_id=thread_id)
-            + (_STEER_FRAME if steer else _INJECT_FRAME)
-            + text
-        )
-        # 先销登记再写：写进去的内容跟着进程走，重启后再重放一遍就重复了
-        rec = pending_start.done()
-        uid = await (run_input.steer(body) if steer else run_input.send(body, "next"))
-        if not uid:
-            pending_start.restore(rec)
-        if uid and not steer:
-            _remember_injection(msg.message_id, user_id, chat_id, uid)
-        if uid:
-            log(
-                tag,
-                "inject",
-                "info",
-                f"{'打断改道' if steer else '插话'}已写进运行中的进程 "
-                f"uid={uid[:8]} len={len(text)} chat={chat_id[:24]}",
-            )
-            if run.on_inject is not None:
-                try:
-                    await run.on_inject(preview, steer)
-                except Exception as e:
-                    log(tag, "inject", "warn", f"卡片标记插话失败: {_err_desc(e)}")
-            try:
-                await bot.feishu.reply_text(
-                    msg.message_id,
-                    "⏹ 已打断当前任务，按这条新指令接着做"
-                    if steer
-                    else "📨 已插进正在执行的任务：当前这一步做完就处理，不用等整个任务结束",
-                )
-            except Exception:
-                pass
-            return True
-        log(tag, "inject", "info", "进程正好在收尾，插不进去，改走排队")
-
-    if steer and run is not None and not run.stop_requested:
-        # 插不进进程：停掉当前任务，拿到锁后按新指令续跑（resume 同一会话）
-        log(tag, "inject", "info", f"! 打断：当前任务没有可写入的进程，停掉后续跑 chat={chat_id[:24]}")
-        try:
-            await run_control.stop_run(
-                bot.active_runs, user_id, chat_id, on_stopped=lambda r: stopping.announce_stopped_run(bot, r)
-            )
-        except Exception as e:
-            log(tag, "inject", "warn", f"停止当前任务失败: {_err_desc(e)}")
-        text = _STEER_FRAME + text
-    elif lock.locked():
-        await _reply_queued_notice(bot, msg.message_id)
-
-    async with lock:
-        try:
-            await _start_agent_run(bot, user_id, chat_id, is_group, thread_id, msg, text, preview_text)
-        except Exception as e:
-            log(tag, "msg", "error", f"消息处理异常: {type(e).__name__}: {e}")
-            traceback.print_exc(file=sys.stdout)
-            sys.stdout.flush()
-            try:
-                err_text = f"❌ 异常退出：{type(e).__name__}: {e}"
-                if is_group:
-                    await bot.feishu.reply_text(msg.message_id, err_text)
-                else:
-                    await bot.feishu.send_text_to_user(user_id, err_text)
-            except Exception:
-                pass
-    return True
-
-
-async def _process_message(bot: BotInstance, user_id: str, chat_id: str, is_group: bool, thread_id: str, msg):
-    """实际处理消息的逻辑，在 per-chat lock 保护下执行"""
-    tag = bot.profile.name
-    log(
-        tag,
-        "process",
-        "info",
-        f"user={user_id[:8]}... chat={chat_id[:10]}... "
-        f"thread={thread_id[:10] if thread_id else '-'} is_group={is_group}",
-    )
-    extracted = await _extract_message_text(bot, user_id, is_group, thread_id, msg)
-    if extracted is None:
-        return
-    text, preview_text = extracted
-
-    # ── 斜杠命令 ──────────────────────────────────────────────
-    parsed = parse_command(text)
-    if (
-        parsed
-        and not is_builtin_passthrough(text)
-        and not (
-            (parsed[1] or "").strip()
-            and (parsed[0] == "btw" or parsed[0] in MODEL_SHORTCUTS or parsed[0] in EFFORT_SHORTCUTS)
-        )
-    ):
-        # 命令当场执行完，重启后不重放（/fork 会多建话题，/restart 会没完没了）
-        pending_start.done()
-
-    # /rewind /fork：在锁里做（这个话题没有任务在跑），改的是下一次 resume 的参数
-    if parsed and parsed[0] in ("rewind", "fork"):
-        cmd, args = parsed
-        log(tag, "cmd", "info", f"执行 {cmd} args={args!r}")
-        try:
-            if cmd == "rewind":
-                reply = await _handle_rewind(bot, user_id, chat_id, args)
-            else:
-                reply = await _handle_fork(bot, user_id, chat_id, is_group, thread_id, args)
-        except Exception as e:
-            log(tag, "cmd", "error", f"/{cmd} 失败: {_err_desc(e)}")
-            reply = f"❌ /{cmd} 失败：{_err_desc(e)}"
-        await _send_command_reply(bot, user_id, is_group, msg.message_id, reply)
-        return
-
-    # /btw 没赶上运行中的进程（任务已结束 / 后端不支持旁路提问）：当普通消息跑
-    if parsed and parsed[0] == "btw" and parsed[1].strip():
-        text = parsed[1].strip()
-        _pp = parse_command(preview_text or "")
-        preview_text = _pp[1] if _pp and _pp[0] == "btw" and _pp[1] else text
-        parsed = None
-
-    # `/fable xxx` `/opus xxx` `/sonnet xxx` `/haiku xxx`（agy 上是 `/flash xxx`）：一条
-    # 消息完成「切模型 + 执行」；`/low` … `/max xxx` 同理，换的是推理强度。切完不回"已切换"卡片，把
-    # 后面的指令当普通消息落到下面的 agent 分支去跑（沿用当前 session，上下文不丢）。
-    # 裸 `/opus` `/max` 不在这里处理，仍走 handle_command 只切换。当前 runner/模型
-    # 用不了（Claude 四个只给 claude、`/flash` 只给 agy；档位要当前 runner 有这一档），明确告知且不执行，
-    # 绝不静默按错的模型 / 档位跑。
-    if parsed and parsed[1] and (parsed[0] in MODEL_SHORTCUTS or parsed[0] in EFFORT_SHORTCUTS):
-        cmd, args = parsed
-        is_effort = cmd in EFFORT_SHORTCUTS
-        what = "推理强度" if is_effort else "模型"
-        try:
-            if is_effort:
-                applied = await apply_effort_shortcut(cmd, user_id, chat_id, bot.store)
-            else:
-                applied = await apply_model_shortcut(cmd, user_id, chat_id, bot.store)
-        except (ModelShortcutUnavailable, EffortShortcutUnavailable) as e:
-            log(tag, "cmd", "warn", f"/{cmd} 快捷切{what}不可用: {e}")
-            err = f"❌ {e}"
-            if is_group:
-                try:
-                    await bot.feishu.reply_card(msg.message_id, content=err, loading=False)
-                except Exception:
-                    pass
-            else:
-                await bot.feishu.send_card_to_user(user_id, content=err, loading=False)
-            return
-        except Exception as e:
-            log(tag, "cmd", "error", f"/{cmd} 快捷切{what}失败: {e}")
-            err = f"❌ 切换{what}失败：{e}（这条指令没有执行）"
-            if is_group:
-                try:
-                    await bot.feishu.reply_card(msg.message_id, content=err, loading=False)
-                except Exception:
-                    pass
-            else:
-                await bot.feishu.send_card_to_user(user_id, content=err, loading=False)
-            return
-        log(tag, "cmd", "info", f"/{cmd} 快捷切{what} → {applied}（沿用当前 session），直接执行后续指令")
-        text = args
-        # 带图富文本时 args 是整段「[用户发送了富文本消息…]」包装，预览只要用户那句话
-        _pp = parse_command(preview_text or "")
-        preview_text = _pp[1] if _pp and _pp[0] == cmd and _pp[1] else args
-        parsed = None  # 命令部分已消费，剩下的按普通消息处理
-
-    if parsed:
-        cmd, args = parsed
-        # 富文本或带参数的 /restart 不会命中 handle_message_async 的精确文本快路径，
-        # 仍必须走同一套“先提醒、再中断、后重拉”编排，不能落到 commands 旧路径。
-        if cmd == "restart":
-            _rmode = restarting.restart_mode_arg(args)
-            await restarting.handle_restart_request(
-                bot, user_id, is_group, msg.message_id, **({"mode": _rmode} if _rmode else {})
-            )
-            return
-        if cmd == "verify":
-            log(tag, "cmd", "info", f"执行 /verify args={args!r}")
-            await _handle_verify_command(bot, user_id, chat_id, is_group, thread_id, msg, args)
-            return
-        log(tag, "cmd", "info", f"执行 {cmd}")
-        reply = await commands.handle_command(cmd, args, user_id, chat_id, bot.store, bot=bot)
-        if reply is not None:
-            card_id = await _send_command_reply(bot, user_id, is_group, msg.message_id, reply)
-            _track_all_card(bot, user_id, is_group, cmd, card_id)
-            return
-
-    # ── 普通消息 → 调用当前 profile 的 agent ─────────────────
-    session = await bot.store.get_current(user_id, chat_id)
-    log(tag, "agent", "info", f"runner={session.runner} session={session.session_id} model={session.model}")
-
-    # 透传给 claude 内置的控制命令（如 /compact）：绝不能在前面拼话题上下文，否则
-    # 消息不再以 /compact 开头，_escape_for_pty 不透传、claude 当普通文本，内置命令
-    # 不触发 = 没效果。同时跳过 set_last_seen——这条命令并没有真正"读"话题内容，
-    # 把未读上下文留给下一条真实消息。
-    card = None
-    try:
-        if is_builtin_passthrough(text):
-            log(tag, "thread", "info", "透传内置命令，跳过话题/群聊上下文注入")
-        elif thread_id:
-            card = run_card.open_early(bot, user_id, is_group, msg.message_id)
-            text = await pending_start.stoppable(
-                _attach_thread_context(bot, user_id, chat_id, thread_id, msg, text, card=card)
-            )
-            if text is None:
-                return
-        elif is_group:
-            card = run_card.open_early(bot, user_id, is_group, msg.message_id)
-            text = await pending_start.stoppable(_attach_chat_context(bot, chat_id, msg, text))
-    except pending_start.Stopped:
-        await run_card.show_stopped(bot, card)
-        return
-
-    await _start_agent_run(
-        bot, user_id, chat_id, is_group, thread_id, msg, text, preview_text, session=session, card=card
-    )
-
-
-def _split_run_shortcut(user_text: str) -> tuple[str, str]:
-    """用户文字以 `/low` `/opus` 这类「切换 + 执行」快捷命令开头时，拆成 ("/low ", 剩下的话)。
-
-    带图富文本、带说明的文件会被包成「[用户发送了…] 文字内容：…」再交给 parse_command，
-    命令就不在开头了、认不出来，结果按默认档位/模型跑（11-05 `/low` + 截图实测踩到）。
-    把命令前缀留在包装外面，后面照常走快捷命令分支。不是快捷命令就返回 ("", 原文)。
-    """
-    parsed = parse_command(user_text or "")
-    if parsed and (parsed[0] in MODEL_SHORTCUTS or parsed[0] in EFFORT_SHORTCUTS):
-        return f"/{parsed[0]} ", parsed[1]
-    return "", user_text
-
-
-async def _extract_message_text(  # noqa: C901
-    bot: BotInstance, user_id: str, is_group: bool, thread_id: str, msg
-) -> tuple[str, str] | None:
-    """把一条飞书消息转成给 agent 的正文：下载图片 / 文件、语音转写、富文本拆图。
-
-    返回 (text, preview_text)；None = 不用处理（空消息，或已经向用户报过错）。
-    群聊里只 @ 没正文时返回空 text：话题里由话题上下文补齐，普通群由群里最近的
-    消息补齐（_attach_chat_context）。
-    """
-    tag = bot.profile.name
-    text = ""
-    preview_text = ""
-
-    if msg.message_type == "text":
-        try:
-            text = json.loads(msg.content).get("text", "").strip()
-        except Exception:
-            return None
-        if not text:
-            return None
-
-        if is_group:
-            text = strip_lark_mentions(text, getattr(msg, "mentions", None))
-
-        preview_text = text
-        log(tag, "text", "info", f"{text[:50] if text else '(空)'}")
-
-    elif msg.message_type == "image":
-        try:
-            image_key = json.loads(msg.content).get("image_key", "")
-            if not image_key:
-                return None
-            img_path = await bot.feishu.download_image(msg.message_id, image_key)
-            text = f"[用户发送了一张图片，路径：{img_path}，请读取并分析这张图片，直接回复用中文]"
-            preview_text = "[图片]"
-        except Exception as e:
-            log(tag, "image", "error", f"下载图片失败: {e}")
-            if is_group:
-                try:
-                    await bot.feishu.reply_card(msg.message_id, content=f"❌ 下载图片失败：{e}", loading=False)
-                except Exception:
-                    pass
-            else:
-                await bot.feishu.send_text_to_user(user_id, f"❌ 下载图片失败：{e}")
-            return None
-
-    elif msg.message_type == "audio":
-        try:
-            content_obj = json.loads(msg.content)
-            file_key = content_obj.get("file_key", "")
-            if not file_key:
-                return None
-            duration_ms = int(content_obj.get("duration") or 0)
-            audio_path = await bot.feishu.download_file(
-                msg.message_id, file_key, msg_type="audio", file_name="voice.opus"
-            )
-            transcript = await bot.feishu.speech_to_text(audio_path, file_id=msg.message_id)
-            if not transcript:
-                raise RuntimeError("识别结果为空（可能没说话或环境噪音过大）")
-            text = (
-                f"[用户发送了一条语音消息（{duration_ms // 1000}s），以下为自动转写，"
-                f"可能存在同音字/分词误差，请按口语理解]\n{transcript}"
-            )
-            preview_text = f"🎤 {transcript[:40]}"
-            log(tag, "audio", "info", f"转写 {duration_ms}ms → {transcript[:50]}")
-        except Exception as e:
-            log(tag, "audio", "error", f"语音转写失败: {e}")
-            if is_group:
-                try:
-                    await bot.feishu.reply_card(msg.message_id, content=f"❌ 语音转写失败：{e}", loading=False)
-                except Exception:
-                    pass
-            else:
-                await bot.feishu.send_text_to_user(user_id, f"❌ 语音转写失败：{e}")
-            return None
-
-    elif msg.message_type == "file":
-        try:
-            content_obj = json.loads(msg.content)
-            file_key = content_obj.get("file_key", "")
-            file_name = content_obj.get("file_name", "") or "file"
-            if not file_key:
-                return None
-            fpath = await bot.feishu.download_file(msg.message_id, file_key, msg_type="file", file_name=file_name)
-            text = f"[用户发送了文件：{file_name}，本地路径：{fpath}。请根据需要读取该文件并分析，用中文回复。]"
-            # Telegram 的文件/视频可以带一句说明（caption），Lark 的 file 消息没有
-            # 这个字段，所以这里读到就带上、读不到就照旧。
-            caption = (content_obj.get("caption") or "").strip()
-            prefix, caption = _split_run_shortcut(caption)
-            if caption:
-                text += f"\n用户对这个文件的说明：{caption}"
-            preview_text = f"[文件 {file_name}]"
-            if prefix:
-                text = prefix + text
-                preview_text = prefix + preview_text
-        except Exception as e:
-            log(tag, "file", "error", f"下载文件失败: {e}")
-            if is_group:
-                try:
-                    await bot.feishu.reply_card(msg.message_id, content=f"❌ 下载文件失败：{e}", loading=False)
-                except Exception:
-                    pass
-            else:
-                await bot.feishu.send_text_to_user(user_id, f"❌ 下载文件失败：{e}")
-            return None
-
-    elif msg.message_type == "post":
-        post_text = parse_post_content(msg.content).strip()
-        image_keys = extract_post_image_keys(msg.content)
-
-        if is_group:
-            post_text = strip_lark_mentions(post_text, getattr(msg, "mentions", None))
-
-        img_paths: list[str] = []
-        for ik in image_keys:
-            try:
-                path = await bot.feishu.download_image(msg.message_id, ik)
-                img_paths.append(path)
-            except Exception as e:
-                log(tag, "post", "warn", f"下载 post 图片失败 key={ik[:8]}...: {e}")
-
-        if not post_text and not img_paths and not is_group:
-            log(tag, "post", "info", "空内容，忽略")
-            return None
-
-        if img_paths:
-            paths_list = "\n".join(f"  - {p}" for p in img_paths)
-            prefix, user_words = _split_run_shortcut(post_text)
-            caption = user_words or "（无文字说明）"
-            text = prefix + (
-                f"[用户发送了富文本消息，含 {len(img_paths)} 张图片]\n"
-                f"文字内容：{caption}\n"
-                f"图片路径：\n{paths_list}\n"
-                f"请读取并分析这些图片，结合文字回复（中文）。"
-            )
-            preview_text = prefix + (user_words[:40] if user_words else f"[富文本 + {len(img_paths)} 图]")
-        else:
-            text = post_text
-            preview_text = post_text
-
-        log(tag, "post", "info", f"text_len={len(post_text)} imgs={len(img_paths)}")
-
-    else:
-        return None
-
-    return text, preview_text
-
-
-async def _peer_work_block(bot: BotInstance, user_id: str, chat_id: str) -> str:
-    """同一话题里本机别的 bot 干过的活 → 给本 bot 的提示词块（见 peer_transcripts）。
-
-    本会话第一次开工给全部，之后只给对方有新进展的；出任何错都只记日志、返回空串。
-    """
-    tag = bot.profile.name
-    try:
-        import peer_transcripts
-
-        cur = await bot.store.get_current_raw(user_id, chat_id)
-        fresh = not cur.get("session_id")
-        seen = await bot.store.get_peer_seen(user_id, chat_id)
-        snaps = peer_transcripts.snapshot(chat_id, tag, list(shared.bots.values()))
-        if not snaps:
-            return ""
-        block, new_seen = await asyncio.to_thread(
-            peer_transcripts.collect, chat_id, snaps, self_cwd=cur.get("cwd") or "", seen=seen, fresh=fresh
-        )
-        if new_seen != seen:
-            await bot.store.set_peer_seen(user_id, chat_id, new_seen)
-        if block:
-            log(tag, "thread", "info", f"转交其他 bot 的工作过程（{'新会话' if fresh else '有更新'}）")
-        return block
-    except Exception as e:
-        log(tag, "thread", "warn", f"整理其他 bot 的工作过程失败（不影响本轮）: {e}")
-        return ""
-
-
-async def _attach_thread_context(
-    bot: BotInstance,
-    user_id: str,
-    chat_id: str,
-    thread_id: str,
-    msg,
-    text: str,
-    *,
-    card: asyncio.Task[str] | None = None,
-) -> str | None:
-    """把上次读到之后的话题消息（含先发的图片 / 文件）拼到 text 前面，并推进 last_seen。
-    card = 已经在发的占位卡（run_card.open_early），不跑时提示写在它上面。
-
-    返回拼好的正文；None = 已经回了用户提示（拉历史失败又没有正文），不用再跑。
-    """
-    tag = bot.profile.name
-    try:
-        last_seen = await bot.store.get_last_seen(user_id, chat_id)
-        context_block, ctx_paths, ctx_err = await thread_context.build_thread_context(
-            bot.feishu,
-            thread_id,
-            last_seen,
-            msg.message_id,
-            cli_profile=bot.profile.lark_cli_profile or bot.profile.name,
-        )
-        if ctx_err:
-            # 拉历史失败（多半缺 im:message.group_msg 权限）。不再静默吞掉：
-            # 结构化告警 + 告诉用户读不到历史。失败时【不推进 last_seen】，
-            # 权限修好后下次仍能补全这段 backlog。
-            log(tag, "thread", "warn", f"拉取话题历史失败: {ctx_err}")
-            hint = run_text.thread_ctx_error_hint(ctx_err)
-            if text.strip():
-                text = f"{hint}\n\n【用户说】\n{text}"
-            else:
-                # 只 @ 没正文，本来就指望历史 → 直接回提示，不浪费一次 runner 调用
-                await run_card.tell_instead(bot, msg.message_id, card, hint)
-                return None
-        else:
-            peer_block = await _peer_work_block(bot, user_id, chat_id)
-            if peer_block:
-                context_block = f"{context_block}\n\n{peer_block}" if context_block else peer_block
-            if context_block:
-                log(
-                    tag,
-                    "thread",
-                    "info",
-                    f"注入上下文 last_seen={last_seen[:12] if last_seen else '-'}, 附件={len(ctx_paths)}",
-                )
-                if text.strip():
-                    text = f"{context_block}\n\n【用户刚刚 @ 你并说】\n{text}"
-                else:
-                    text = f"{context_block}\n\n【用户刚刚 @ 你，没有新正文，请基于上方内容回复】"
-            pending_start.set_prompt(text)  # 游标一推进，这段历史重启后就拼不回来了
-            await bot.store.set_last_seen(user_id, chat_id, msg.message_id)
-    except Exception as e:
-        log(tag, "thread", "warn", f"构建上下文失败（继续处理当前消息）: {e}")
-    return text
-
-
-async def _attach_chat_context(bot: BotInstance, chat_id: str, msg, text: str) -> str:
-    """普通群（非话题）里的 @：只 @ 没正文 → 拼上群里最近的消息；引用回复某条 → 拼上被引用的那条。
-
-    以前普通群里单独补的一条 @、或引用回复只写 @，都被当空消息直接丢掉，发的人等不到任何回应。
-    拉不到上下文时原样返回，空正文由 _start_agent_run 回一句提示，不再静默。
-    """
-    tag = bot.profile.name
-    parent_id = getattr(msg, "parent_id", None)
-    parent_id = parent_id if isinstance(parent_id, str) else ""
-    if text.strip() and not parent_id:
-        return text
-    cli_profile = bot.profile.lark_cli_profile or bot.profile.name
-    msg_chat_id = getattr(msg, "chat_id", None)
-    try:
-        if text.strip():
-            block, paths, err = await thread_context.build_quoted_context(
-                bot.feishu, parent_id, cli_profile=cli_profile
-            )
-        else:
-            block, paths, err = await thread_context.build_chat_context(
-                bot.feishu,
-                msg_chat_id if isinstance(msg_chat_id, str) and msg_chat_id else chat_id,
-                msg.message_id,
-                parent_id=parent_id,
-                cli_profile=cli_profile,
-            )
-    except Exception as e:
-        log(tag, "chat", "warn", f"构建群上下文失败（继续处理当前消息）: {e}")
-        return text
-    if err:
-        log(tag, "chat", "warn", f"拉取群消息失败: {err}")
-        return text
-    if not block:
-        return text
-    log(tag, "chat", "info", f"注入群上下文 {'引用' if text.strip() else '最近消息'} 附件={len(paths)}")
-    if text.strip():
-        return f"{block}\n\n【用户引用回复上面这条消息，@ 你并说】\n{text}"
-    return (
-        f"{block}\n\n【用户刚刚 @ 你，没有写正文。请结合上方的消息判断要你做什么"
-        f"（通常是最近一条还没人回答的问题，或被引用的那条），直接回复】"
-    )
-
-
-async def _start_agent_run(
-    bot: BotInstance,
-    user_id: str,
-    chat_id: str,
-    is_group: bool,
-    thread_id: str,
-    msg,
-    text: str,
-    preview_text: str,
-    *,
-    session=None,
-    card: asyncio.Task[str] | None = None,
-):
-    """开占位卡片（card = 已经在发的那张）、拼系统提示，交给 _run_and_display 跑。
-    调用方须已持有 per-chat lock。"""
-    tag = bot.profile.name
-    if session is None:
-        session = await bot.store.get_current(user_id, chat_id)
-    if not text.strip():
-        await run_card.tell_instead(
-            bot, msg.message_id, card, "ℹ️ 只 @ 了我但没有正文，也读不到前面的消息。请补一句说明你想做什么。"
-        )
-        return
-
-    pending_start.set_prompt(text)
-    try:
-        card_msg_id = await (card or run_card.open_for(bot, user_id, is_group, msg.message_id))
-    except Exception as e:
-        log(tag, "card", "error", f"发送占位卡片失败: {e}")
-        if is_group:
-            try:
-                await bot.feishu.reply_card(msg.message_id, content=f"❌ 发送消息失败：{e}", loading=False)
-            except Exception:
-                pass
-        else:
-            await bot.feishu.send_text_to_user(user_id, f"❌ 发送消息失败：{e}")
-        return
-
-    raw_chat_id = chat_id.split(":", 1)[0] if ":" in chat_id else chat_id
-    lark_sys = run_entry.build_lark_system_prompt(
-        bot.profile,
-        raw_chat_id,
-        thread_id,
-        msg.message_id,
-        is_group,
-        asker_open_id=user_id,
-        runner=session.runner,
-        bot_username=getattr(bot.feishu, "bot_username", ""),
-    )
-
-    await run_entry.run_and_display(
-        bot,
-        user_id,
-        chat_id,
-        is_group,
-        text,
-        card_msg_id,
-        session,
-        msg.message_id,
-        preview_text=preview_text,
-        append_system_prompt=lark_sys,
-    )
 
 
 # ── 卡片按钮点击处理 ─────────────────────────────────────────
@@ -1875,7 +732,7 @@ async def _render_command_card(bot: BotInstance, user_id: str, card_msg_id: str,
         reply_text, reply_buttons = reply["text"], reply.get("buttons", [])
     else:
         reply_text, reply_buttons = reply, []
-    layout = _command_card_layout(reply, bot, user_id)
+    layout = command_cards.command_card_layout(reply, bot, user_id)
 
     for btn in reply_buttons:
         val = btn.get("value")
@@ -1883,11 +740,11 @@ async def _render_command_card(bot: BotInstance, user_id: str, card_msg_id: str,
             val.setdefault("profile", bot.profile.name)
             val["_cc_uid"] = user_id
 
-    if reply_buttons or _has_rich_layout(layout):
+    if reply_buttons or command_cards.has_rich_layout(layout):
         short = all(len(b["text"]) <= 12 for b in reply_buttons)
         await bot.feishu.update_card_with_buttons(card_msg_id, reply_text, reply_buttons, flow=short, **layout)
     else:
-        await bot.feishu.update_card(card_msg_id, _command_plain_text(reply_text, layout))
+        await bot.feishu.update_card(card_msg_id, command_cards.command_plain_text(reply_text, layout))
 
 
 # 同一张 /all 卡上的「重算 + 写卡」一次只跑一个（按钮点的和自动刷新的）。
@@ -1950,18 +807,18 @@ async def handle_menu_command_reply(bot: BotInstance, user_id: str, card_msg_id:
         reply_text, reply_buttons = reply["text"], reply.get("buttons", [])
     else:
         reply_text, reply_buttons = reply, []
-    layout = _command_card_layout(reply, bot, user_id)
+    layout = command_cards.command_card_layout(reply, bot, user_id)
     for btn in reply_buttons:
         val = btn.get("value")
         if isinstance(val, dict):
             val.setdefault("profile", bot.profile.name)
             val["_cc_uid"] = user_id
     try:
-        if reply_buttons or _has_rich_layout(layout):
+        if reply_buttons or command_cards.has_rich_layout(layout):
             short = all(len(b["text"]) <= 12 for b in reply_buttons)
             await bot.feishu.update_card_with_buttons(card_msg_id, reply_text, reply_buttons, flow=short, **layout)
         else:
-            await bot.feishu.update_card(card_msg_id, _command_plain_text(reply_text, layout))
+            await bot.feishu.update_card(card_msg_id, command_cards.command_plain_text(reply_text, layout))
     except Exception as e:
         log(bot.profile.name, "menu", "error", f"命令卡片更新失败: {e}")
 
@@ -2012,7 +869,7 @@ async def handle_switch_usage(bot: BotInstance, user_id: str, chat_id: str, name
         usage_text, buttons = usage["text"], usage.get("buttons", [])
     else:
         usage_text, buttons = usage, []
-    layout = _command_card_layout(usage, bot, user_id)
+    layout = command_cards.command_card_layout(usage, bot, user_id)
 
     text = f"{headline}\n\n{usage_text}" if headline else usage_text
 
@@ -2729,7 +1586,7 @@ async def wake_thread_internal(
             prompt=prompt,
         ):
             async with lock:
-                await _process_message(bot, user_id, chat_id, True, thread_id, msg)
+                await messages.process_message(bot, user_id, chat_id, True, thread_id, msg)
         return True
     except Exception as e:
         log(tag, "wake", "warn", f"进程内唤醒异常: {type(e).__name__}: {e}")
@@ -2798,7 +1655,7 @@ async def resume_run_internal(
         # persisted：它的续跑记录还在磁盘上，开跑前又重启的话那条会再投一次，这里别重复落
         with pending_start.track(bot, user_id=user_id, chat_id=chat_id, persisted=True):
             async with lock:
-                await _process_message(bot, user_id, chat_id, is_group, thread_id or "", msg)
+                await messages.process_message(bot, user_id, chat_id, is_group, thread_id or "", msg)
         return True
     except Exception as e:
         log(tag, "resume", "warn", f"续跑直投异常: {type(e).__name__}: {e}")
@@ -3755,7 +2612,7 @@ async def steer_or_append_thread(
     run_input = getattr(run, "input", None) if running else None
     if run_input is not None and getattr(run_input, "open", False):
         if stop_first:
-            uid = await run_input.steer(_STEER_FRAME + instruction.strip())
+            uid = await run_input.steer(interject.STEER_FRAME + instruction.strip())
             head, title = "⏹ 已打断当前任务，按新指令接着做（同一进程，上下文完整）", "🛠 打断并改指令"
         else:
             uid = await run_input.send(

@@ -55,6 +55,7 @@ import runtime
 import telegram_gateway
 from bot_instance import BotInstance, set_registry
 from command_handlers import account_admin
+from relay import interject
 from scheduler import (
     ThreadDelivery,
     cancel_wake,
@@ -237,7 +238,7 @@ def main():  # noqa: C901
             on_lark_message=dispatcher.handle_message_async,
             on_card_action=_on_card_action,
             spawn_fn=dispatcher.handle_spawn,
-            on_lark_recall=dispatcher.handle_recall_async,
+            on_lark_recall=interject.handle_recall_async,
             start_telegram_polling=telegram_gateway.start_polling,
         ),
     )

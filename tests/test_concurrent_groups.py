@@ -59,7 +59,7 @@ def _make_event(chat_id: str, msg_id: str) -> Mock:
 async def test_concurrent_messages_different_groups():
     """端到端：不同群消息并发跑，各自挂在不同锁上。"""
     bot = _make_bot()
-    with patch("dispatcher._process_message", new_callable=AsyncMock) as proc:
+    with patch("relay.messages.process_message", new_callable=AsyncMock) as proc:
         await asyncio.gather(
             handle_message_async(bot, _make_event("group_a", "msg_a")),
             handle_message_async(bot, _make_event("group_b", "msg_b")),
@@ -73,7 +73,7 @@ async def test_concurrent_messages_different_groups():
 async def test_same_group_messages_serialized():
     """端到端：同群两条消息共享同锁，处理完释放。"""
     bot = _make_bot()
-    with patch("dispatcher._process_message", new_callable=AsyncMock) as proc:
+    with patch("relay.messages.process_message", new_callable=AsyncMock) as proc:
         await asyncio.gather(
             handle_message_async(bot, _make_event("group_a", "msg_1")),
             handle_message_async(bot, _make_event("group_a", "msg_2")),

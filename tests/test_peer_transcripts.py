@@ -17,10 +17,9 @@ os.environ.setdefault("FEISHU_APP_SECRET", "test-app-secret")
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import dispatcher
 import peer_transcripts as pt
 import thread_context
-from relay import shared
+from relay import messages, shared
 from session_store import SHARED_THREAD_UID, SessionStore
 
 CHAT = "oc_group:omt_thread"
@@ -512,7 +511,7 @@ async def test_attach_thread_context_appends_peer_block(monkeypatch, store, code
     monkeypatch.setattr(thread_context, "build_thread_context", fake_build)
     msg = mock.Mock(message_id="om_1")
 
-    text = await dispatcher._attach_thread_context(me, "ou_a", CHAT, "omt_thread", msg, "/fable 接着做")
+    text = await messages.attach_thread_context(me, "ou_a", CHAT, "omt_thread", msg, "/fable 接着做")
     assert text.index("【话题历史") < text.index("【本话题里其他 bot 的工作过程") < text.index("【用户刚刚 @ 你并说】")
     assert text.endswith("/fable 接着做")
     assert f"gptbot:{GPT_SID}" in await store.get_peer_seen("ou_a", CHAT)
@@ -520,7 +519,7 @@ async def test_attach_thread_context_appends_peer_block(monkeypatch, store, code
     # 还是同一个新会话（session_id 仍空）→ fresh，照样给；有了会话、对方没新进展 → 不再给
     cur = await store.get_current_raw("ou_a", CHAT)
     cur["session_id"] = "claude-sid"
-    text2 = await dispatcher._attach_thread_context(me, "ou_a", CHAT, "omt_thread", msg, "再看看")
+    text2 = await messages.attach_thread_context(me, "ou_a", CHAT, "omt_thread", msg, "再看看")
     assert "其他 bot" not in text2
 
 
@@ -532,4 +531,4 @@ async def test_peer_block_failure_never_blocks_message(monkeypatch, store):
         raise RuntimeError("disk gone")
 
     monkeypatch.setattr(pt, "snapshot", boom)
-    assert await dispatcher._peer_work_block(me, "ou_a", CHAT) == ""
+    assert await messages._peer_work_block(me, "ou_a", CHAT) == ""

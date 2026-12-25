@@ -32,7 +32,7 @@ import session_store as session_store_module
 from bot_config import Profile
 from bot_instance import BotInstance
 from dispatcher import handle_message_async
-from relay import shared
+from relay import messages, shared
 from session_store import SessionStore
 
 # ── fixtures ─────────────────────────────────────────────────
@@ -111,7 +111,7 @@ def _make_mention(key: str = "@_user_1", open_id: str = "ou_bot_self"):
 async def test_private_chat_invokes_process(isolated_sessions):
     bot = _make_bot()
     event = _make_event(user_id="ou_u1", chat_id="ou_u1", chat_type="p2p", text="hi")
-    with patch("dispatcher._process_message", new_callable=AsyncMock) as proc:
+    with patch("relay.messages.process_message", new_callable=AsyncMock) as proc:
         await handle_message_async(bot, event)
     proc.assert_awaited_once()
     args = proc.await_args.args
@@ -125,7 +125,7 @@ async def test_private_chat_empty_text_skipped(isolated_sessions):
     # /stop 检测会在锁外路径处理，空文本经过这里 → 进入 lock 路径并 reach _process_message
     # 这里只验证流程能跑完。
     event = _make_event(text="")
-    with patch("dispatcher._process_message", new_callable=AsyncMock) as proc:
+    with patch("relay.messages.process_message", new_callable=AsyncMock) as proc:
         await handle_message_async(bot, event)
     # 空文本不会被 mention 校验拦截（私聊），仍然进 _process_message
     proc.assert_awaited_once()
@@ -137,7 +137,7 @@ async def test_private_chat_empty_text_skipped(isolated_sessions):
 async def test_group_chat_no_mention_ignored(isolated_sessions):
     bot = _make_bot(allowed_groups={"oc_group_1"})
     event = _make_event(user_id="ou_u1", chat_id="oc_group_1", chat_type="group", text="hi", mentions=None)
-    with patch("dispatcher._process_message", new_callable=AsyncMock) as proc:
+    with patch("relay.messages.process_message", new_callable=AsyncMock) as proc:
         await handle_message_async(bot, event)
     proc.assert_not_awaited()
 
@@ -146,7 +146,7 @@ async def test_group_chat_mention_other_bot_ignored(isolated_sessions):
     bot = _make_bot(allowed_groups={"oc_group_1"})
     other_mention = _make_mention(key="@_other_bot", open_id="ou_other_bot")
     event = _make_event(chat_id="oc_group_1", chat_type="group", text="@_other_bot hi", mentions=[other_mention])
-    with patch("dispatcher._process_message", new_callable=AsyncMock) as proc:
+    with patch("relay.messages.process_message", new_callable=AsyncMock) as proc:
         await handle_message_async(bot, event)
     proc.assert_not_awaited()
 
@@ -155,7 +155,7 @@ async def test_group_chat_mention_self_processed(isolated_sessions):
     bot = _make_bot(allowed_groups={"oc_group_1"})
     mention = _make_mention(key="@_user_1", open_id="ou_bot_self")
     event = _make_event(chat_id="oc_group_1", chat_type="group", text="@_user_1 do something", mentions=[mention])
-    with patch("dispatcher._process_message", new_callable=AsyncMock) as proc:
+    with patch("relay.messages.process_message", new_callable=AsyncMock) as proc:
         await handle_message_async(bot, event)
     proc.assert_awaited_once()
 
@@ -195,7 +195,7 @@ async def test_group_text_removes_mentions_before_agent(isolated_sessions):
     )
 
     with patch("relay.run_entry.run_and_display", new_callable=AsyncMock) as run:
-        await dispatcher._process_message(bot, "ou_u1", "oc_group_1", True, "", event.event.message)
+        await messages.process_message(bot, "ou_u1", "oc_group_1", True, "", event.event.message)
 
     run.assert_awaited_once()
     assert run.await_args.args[4] == "你去看看"
@@ -207,7 +207,7 @@ async def test_group_text_removes_mentions_before_agent(isolated_sessions):
 async def test_group_not_in_whitelist_ignored(isolated_sessions):
     bot = _make_bot(allowed_groups={"oc_other"})
     event = _make_event(chat_id="oc_not_allowed", chat_type="group", text="hi")
-    with patch("dispatcher._process_message", new_callable=AsyncMock) as proc:
+    with patch("relay.messages.process_message", new_callable=AsyncMock) as proc:
         await handle_message_async(bot, event)
     proc.assert_not_awaited()
 
@@ -216,7 +216,7 @@ async def test_group_wildcard_whitelist_allows_any_group(isolated_sessions):
     bot = _make_bot(allowed_groups={"*"})
     mention = _make_mention()
     event = _make_event(chat_id="oc_any_group", chat_type="group", text="@_user_1 hi", mentions=[mention])
-    with patch("dispatcher._process_message", new_callable=AsyncMock) as proc:
+    with patch("relay.messages.process_message", new_callable=AsyncMock) as proc:
         await handle_message_async(bot, event)
     proc.assert_awaited_once()
 
@@ -246,7 +246,7 @@ async def test_group_systemd_restart_reports_supervisor_and_triggers(isolated_se
 async def test_user_not_in_allowlist_ignored(isolated_sessions):
     bot = _make_bot(allowed_users={"ou_allowed"})
     event = _make_event(user_id="ou_random", text="hi")
-    with patch("dispatcher._process_message", new_callable=AsyncMock) as proc:
+    with patch("relay.messages.process_message", new_callable=AsyncMock) as proc:
         await handle_message_async(bot, event)
     proc.assert_not_awaited()
 
@@ -258,7 +258,7 @@ async def test_stop_command_handled_out_of_lock(isolated_sessions):
     bot = _make_bot()
     bot.active_runs.get_run.return_value = None  # 没有 active run
     event = _make_event(text="/stop")
-    with patch("dispatcher._process_message", new_callable=AsyncMock) as proc:
+    with patch("relay.messages.process_message", new_callable=AsyncMock) as proc:
         await handle_message_async(bot, event)
     # /stop 不走 _process_message
     proc.assert_not_awaited()
@@ -274,7 +274,7 @@ async def test_stop_with_trailing_text_only_stops_and_never_starts_followup(isol
     with (
         patch("relay.stopping.handle_stop_command", new_callable=AsyncMock, return_value="已发送停止请求") as stop,
         patch("dispatcher._deliver_followup", new_callable=AsyncMock) as followup,
-        patch("dispatcher._process_message", new_callable=AsyncMock) as proc,
+        patch("relay.messages.process_message", new_callable=AsyncMock) as proc,
     ):
         await handle_message_async(bot, event)
 
@@ -291,7 +291,7 @@ async def test_group_stop_ignores_mentions_for_other_bot(isolated_sessions):
     bot.active_runs.get_run.return_value = None
     other = _make_mention(key="@Other", open_id="ou_other_bot")
     event = _make_event(chat_id="oc_a", chat_type="group", text="/stop @Other", mentions=[other])
-    with patch("dispatcher._process_message", new_callable=AsyncMock) as proc:
+    with patch("relay.messages.process_message", new_callable=AsyncMock) as proc:
         await handle_message_async(bot, event)
 
     proc.assert_not_awaited()
@@ -303,7 +303,7 @@ async def test_group_stop_handles_current_bot_mention(isolated_sessions):
     bot.active_runs.get_run.return_value = None
     self_mention = _make_mention(key="@This", open_id="ou_this_bot")
     event = _make_event(chat_id="oc_a", chat_type="group", text="/stop @This", mentions=[self_mention])
-    with patch("dispatcher._process_message", new_callable=AsyncMock) as proc:
+    with patch("relay.messages.process_message", new_callable=AsyncMock) as proc:
         await handle_message_async(bot, event)
 
     proc.assert_not_awaited()
@@ -338,7 +338,7 @@ async def test_restart_with_args_uses_safe_dispatcher_path(isolated_sessions):
 
     with (
         patch("relay.restarting.handle_restart_request", new_callable=AsyncMock) as restart,
-        patch("dispatcher._process_message", new_callable=AsyncMock) as process,
+        patch("relay.messages.process_message", new_callable=AsyncMock) as process,
     ):
         await handle_message_async(bot, event)
 
@@ -355,7 +355,7 @@ async def test_locks_are_per_chat(isolated_sessions):
     mb = _make_mention()
     event_a = _make_event(chat_id="oc_a", chat_type="group", text="@_u hi a", mentions=[ma], message_id="m_a")
     event_b = _make_event(chat_id="oc_b", chat_type="group", text="@_u hi b", mentions=[mb], message_id="m_b")
-    with patch("dispatcher._process_message", new_callable=AsyncMock):
+    with patch("relay.messages.process_message", new_callable=AsyncMock):
         await asyncio.gather(handle_message_async(bot, event_a), handle_message_async(bot, event_b))
     assert "oc_a" in bot.chat_locks
     assert "oc_b" in bot.chat_locks
@@ -368,7 +368,7 @@ async def test_same_chat_uses_same_lock(isolated_sessions):
     m2 = _make_mention()
     e1 = _make_event(chat_id="oc_a", chat_type="group", text="@_u 1", mentions=[m1], message_id="m_1")
     e2 = _make_event(chat_id="oc_a", chat_type="group", text="@_u 2", mentions=[m2], message_id="m_2")
-    with patch("dispatcher._process_message", new_callable=AsyncMock):
+    with patch("relay.messages.process_message", new_callable=AsyncMock):
         await asyncio.gather(handle_message_async(bot, e1), handle_message_async(bot, e2))
     assert bot.chat_locks["oc_a"].locked() is False  # 处理完释放
 
@@ -421,7 +421,7 @@ async def test_model_shortcut_with_prompt_switches_and_runs(isolated_sessions):
     event = _make_event(text="/opus 帮我查一下数据库 orders 表")
 
     with patch("relay.run_entry.run_and_display", new_callable=AsyncMock) as run:
-        await dispatcher._process_message(bot, "ou_user_1", "ou_user_1", False, "", event.event.message)
+        await messages.process_message(bot, "ou_user_1", "ou_user_1", False, "", event.event.message)
 
     run.assert_awaited_once()
     assert run.await_args.args[4] == "帮我查一下数据库 orders 表"
@@ -436,7 +436,7 @@ async def test_bare_model_shortcut_only_switches(isolated_sessions):
     event = _make_event(text="/fable")
 
     with patch("relay.run_entry.run_and_display", new_callable=AsyncMock) as run:
-        await dispatcher._process_message(bot, "ou_user_1", "ou_user_1", False, "", event.event.message)
+        await messages.process_message(bot, "ou_user_1", "ou_user_1", False, "", event.event.message)
 
     run.assert_not_awaited()
     bot.feishu.send_card_to_user.assert_awaited_once()
@@ -452,7 +452,7 @@ async def test_model_shortcut_refused_on_non_claude_runner(isolated_sessions):
     event = _make_event(text="/opus 帮我查一下")
 
     with patch("relay.run_entry.run_and_display", new_callable=AsyncMock) as run:
-        await dispatcher._process_message(bot, "ou_user_1", "ou_user_1", False, "", event.event.message)
+        await messages.process_message(bot, "ou_user_1", "ou_user_1", False, "", event.event.message)
 
     run.assert_not_awaited()
     bot.feishu.send_card_to_user.assert_awaited_once()
@@ -471,7 +471,7 @@ async def test_flash_shortcut_on_agy_with_prompt_switches_and_runs(isolated_sess
     event = _make_event(text="/flash 帮我查一下数据库 orders 表")
 
     with patch("relay.run_entry.run_and_display", new_callable=AsyncMock) as run:
-        await dispatcher._process_message(bot, "ou_user_1", "ou_user_1", False, "", event.event.message)
+        await messages.process_message(bot, "ou_user_1", "ou_user_1", False, "", event.event.message)
 
     run.assert_awaited_once()
     assert run.await_args.args[4] == "帮我查一下数据库 orders 表"
@@ -485,7 +485,7 @@ async def test_flash_shortcut_refused_on_claude_runner(isolated_sessions):
     event = _make_event(text="/flash 帮我查一下")
 
     with patch("relay.run_entry.run_and_display", new_callable=AsyncMock) as run:
-        await dispatcher._process_message(bot, "ou_user_1", "ou_user_1", False, "", event.event.message)
+        await messages.process_message(bot, "ou_user_1", "ou_user_1", False, "", event.event.message)
 
     run.assert_not_awaited()
     content = bot.feishu.send_card_to_user.await_args.kwargs["content"]
@@ -503,7 +503,7 @@ async def test_effort_shortcut_with_prompt_switches_and_runs(isolated_sessions):
     event = _make_event(text="/max 帮我查一下数据库 orders 表")
 
     with patch("relay.run_entry.run_and_display", new_callable=AsyncMock) as run:
-        await dispatcher._process_message(bot, "ou_user_1", "ou_user_1", False, "", event.event.message)
+        await messages.process_message(bot, "ou_user_1", "ou_user_1", False, "", event.event.message)
 
     run.assert_awaited_once()
     assert run.await_args.args[4] == "帮我查一下数据库 orders 表"
@@ -518,7 +518,7 @@ async def test_bare_effort_shortcut_only_switches(isolated_sessions):
     event = _make_event(text="/low")
 
     with patch("relay.run_entry.run_and_display", new_callable=AsyncMock) as run:
-        await dispatcher._process_message(bot, "ou_user_1", "ou_user_1", False, "", event.event.message)
+        await messages.process_message(bot, "ou_user_1", "ou_user_1", False, "", event.event.message)
 
     run.assert_not_awaited()
     bot.feishu.send_card_to_user.assert_awaited_once()
@@ -534,7 +534,7 @@ async def test_effort_shortcut_refused_when_runner_lacks_level(isolated_sessions
     event = _make_event(text="/max 帮我查一下")
 
     with patch("relay.run_entry.run_and_display", new_callable=AsyncMock) as run:
-        await dispatcher._process_message(bot, "ou_user_1", "ou_user_1", False, "", event.event.message)
+        await messages.process_message(bot, "ou_user_1", "ou_user_1", False, "", event.event.message)
 
     run.assert_not_awaited()
     bot.feishu.send_card_to_user.assert_awaited_once()
@@ -567,7 +567,7 @@ async def test_effort_shortcut_in_post_with_image(isolated_sessions):
     event = _make_post_event(["/low", None, "给我本地 macbook ip加白"])
 
     with patch("relay.run_entry.run_and_display", new_callable=AsyncMock) as run:
-        await dispatcher._process_message(bot, "ou_user_1", "ou_user_1", False, "", event.event.message)
+        await messages.process_message(bot, "ou_user_1", "ou_user_1", False, "", event.event.message)
 
     run.assert_awaited_once()
     prompt = run.await_args.args[4]
@@ -585,7 +585,7 @@ async def test_bare_shortcut_with_only_image_runs_image(isolated_sessions):
     event = _make_post_event(["/opus", None])
 
     with patch("relay.run_entry.run_and_display", new_callable=AsyncMock) as run:
-        await dispatcher._process_message(bot, "ou_user_1", "ou_user_1", False, "", event.event.message)
+        await messages.process_message(bot, "ou_user_1", "ou_user_1", False, "", event.event.message)
 
     run.assert_awaited_once()
     assert "/tmp/feishu-image-y.jpg" in run.await_args.args[4]
@@ -598,7 +598,7 @@ async def test_post_with_image_without_shortcut_unchanged(isolated_sessions):
     event = _make_post_event(["这个不会是 /low 吗", None])
 
     with patch("relay.run_entry.run_and_display", new_callable=AsyncMock) as run:
-        await dispatcher._process_message(bot, "ou_user_1", "ou_user_1", False, "", event.event.message)
+        await messages.process_message(bot, "ou_user_1", "ou_user_1", False, "", event.event.message)
 
     run.assert_awaited_once()
     assert "文字内容：这个不会是 /low 吗" in run.await_args.args[4]
@@ -606,9 +606,9 @@ async def test_post_with_image_without_shortcut_unchanged(isolated_sessions):
 
 
 def test_split_run_shortcut():
-    assert dispatcher._split_run_shortcut("/max 查一下") == ("/max ", "查一下")
-    assert dispatcher._split_run_shortcut("/flash\n[图片]\n看看") == ("/flash ", "[图片]\n看看")
-    assert dispatcher._split_run_shortcut("/LOW\n[图片]\n看看") == ("/low ", "[图片]\n看看")
-    assert dispatcher._split_run_shortcut("/effort low") == ("", "/effort low")
-    assert dispatcher._split_run_shortcut("普通的话") == ("", "普通的话")
-    assert dispatcher._split_run_shortcut("") == ("", "")
+    assert messages._split_run_shortcut("/max 查一下") == ("/max ", "查一下")
+    assert messages._split_run_shortcut("/flash\n[图片]\n看看") == ("/flash ", "[图片]\n看看")
+    assert messages._split_run_shortcut("/LOW\n[图片]\n看看") == ("/low ", "[图片]\n看看")
+    assert messages._split_run_shortcut("/effort low") == ("", "/effort low")
+    assert messages._split_run_shortcut("普通的话") == ("", "普通的话")
+    assert messages._split_run_shortcut("") == ("", "")

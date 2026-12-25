@@ -22,7 +22,7 @@ import dispatcher
 import resume_store
 import run_control
 import scheduler
-from relay import restarting, resume_records, shared
+from relay import messages, restarting, resume_records, shared
 
 
 @pytest.fixture(autouse=True)
@@ -220,7 +220,7 @@ async def test_resume_run_internal_replays_into_same_thread(monkeypatch):
     async def fake_process(b, user_id, chat_id, is_group, thread_id, msg):
         seen.update(user_id=user_id, chat_id=chat_id, is_group=is_group, thread_id=thread_id, msg=msg)
 
-    monkeypatch.setattr(dispatcher, "_process_message", fake_process)
+    monkeypatch.setattr(messages, "process_message", fake_process)
 
     ok = await dispatcher.resume_run_internal(
         bot,
@@ -247,7 +247,7 @@ async def test_resume_run_internal_supports_private_chat(monkeypatch):
     async def fake_process(b, user_id, chat_id, is_group, thread_id, msg):
         seen.update(chat_id=chat_id, is_group=is_group, thread_id=thread_id, chat_type=msg.chat_type)
 
-    monkeypatch.setattr(dispatcher, "_process_message", fake_process)
+    monkeypatch.setattr(messages, "process_message", fake_process)
 
     ok = await dispatcher.resume_run_internal(
         bot,
@@ -269,7 +269,7 @@ async def test_resume_run_internal_reports_failure(monkeypatch):
     async def boom(*_a, **_kw):
         raise RuntimeError("session 挂了")
 
-    monkeypatch.setattr(dispatcher, "_process_message", boom)
+    monkeypatch.setattr(messages, "process_message", boom)
 
     assert (
         await dispatcher.resume_run_internal(
@@ -430,7 +430,7 @@ def test_fired_job_end_to_end_injects_synthetic_message(_sched_state, monkeypatc
     async def fake_process(b, user_id, chat_id, is_group, thread_id, msg):
         seen.update(chat_id=chat_id, is_group=is_group, content=msg.content, message_id=msg.message_id)
 
-    monkeypatch.setattr(dispatcher, "_process_message", fake_process)
+    monkeypatch.setattr(messages, "process_message", fake_process)
     thread_delivery.install(monkeypatch)
 
     fire, _kw = fake.jobs[0]

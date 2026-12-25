@@ -313,7 +313,7 @@ def _reset_seen():
 async def test_unlisted_user_is_silently_ignored():
     bot = _make_bot(_profile(admin_open_ids={ADMIN}, chat_allowed_open_ids={G1: {ALICE}}))
     with (
-        patch("dispatcher._process_message", new_callable=AsyncMock) as proc,
+        patch("relay.messages.process_message", new_callable=AsyncMock) as proc,
         patch("commands.handle_command", new_callable=AsyncMock) as hc,
     ):
         await dispatcher.handle_message_async(bot, _event("帮我查一下", BOB))

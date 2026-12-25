@@ -125,7 +125,7 @@ async def test_usage_answers_while_a_run_holds_the_lock():
 
     with (
         patch("commands.handle_command", new_callable=AsyncMock) as hc,
-        patch("dispatcher._process_message", new_callable=AsyncMock) as proc,
+        patch("relay.messages.process_message", new_callable=AsyncMock) as proc,
     ):
         hc.return_value = "📊 5h 12%"
         async with lock:  # 模拟前面那个任务正在跑
@@ -145,7 +145,7 @@ async def test_mutating_command_still_waits_for_the_lock():
     bot = _make_bot()
     lock = bot._ensure_chat_lock("group_a")
 
-    with patch("dispatcher._process_message", new_callable=AsyncMock) as proc:
+    with patch("relay.messages.process_message", new_callable=AsyncMock) as proc:
         await lock.acquire()
         task = asyncio.create_task(dispatcher.handle_message_async(bot, _make_event("/new", "m2")))
         await asyncio.sleep(0.05)

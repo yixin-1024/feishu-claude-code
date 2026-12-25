@@ -14,6 +14,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import session_branch
 import session_store
+from relay import session_commands
 
 
 @pytest.fixture(autouse=True)
@@ -193,7 +194,6 @@ def _bot(session):
 
 
 async def test_rewind_command_sets_option_and_stacks(tmp_path, monkeypatch):
-    import dispatcher
 
     f = tmp_path / "S.jsonl"
     _write_session(
@@ -209,31 +209,29 @@ async def test_rewind_command_sets_option_and_stacks(tmp_path, monkeypatch):
     )
     monkeypatch.setattr(session_store, "_find_session_file", lambda sid: str(f))
     bot = _bot(mock.Mock(runner="claude", session_id="S", cwd="/tmp"))
-    reply = await dispatcher._handle_rewind(bot, "ou", "oc:omt", "")
+    reply = await session_commands.handle_rewind(bot, "ou", "oc:omt", "")
     assert "退回 1 轮" in reply and "三" in reply
     assert session_branch.get_option("S") == {"resume_at": "a2"}
-    reply = await dispatcher._handle_rewind(bot, "ou", "oc:omt", "1")  # 再退一轮：从 a2 接着往前
+    reply = await session_commands.handle_rewind(bot, "ou", "oc:omt", "1")  # 再退一轮：从 a2 接着往前
     assert "二" in reply and session_branch.get_option("S") == {"resume_at": "a1"}
-    assert "退不了" in await dispatcher._handle_rewind(bot, "ou", "oc:omt", "5")
-    assert "用法" in await dispatcher._handle_rewind(bot, "ou", "oc:omt", "abc")
+    assert "退不了" in await session_commands.handle_rewind(bot, "ou", "oc:omt", "5")
+    assert "用法" in await session_commands.handle_rewind(bot, "ou", "oc:omt", "abc")
 
 
 async def test_rewind_needs_claude_session():
-    import dispatcher
 
     bot = _bot(mock.Mock(runner="codex", session_id="S", cwd="/tmp"))
-    assert "没有 Claude 会话" in await dispatcher._handle_rewind(bot, "ou", "oc:omt", "")
+    assert "没有 Claude 会话" in await session_commands.handle_rewind(bot, "ou", "oc:omt", "")
 
 
 async def test_fork_creates_topic_and_binds_new_session(tmp_path, monkeypatch):
-    import dispatcher
 
     monkeypatch.setattr(session_store, "_find_session_file", lambda sid: "/x.jsonl")
     bot = _bot(mock.Mock(runner="claude", session_id="OLD", cwd="/work"))
     bot.feishu.send_post_to_chat = mock.AsyncMock(return_value="om_root")
     bot.feishu.get_message_thread_id = mock.AsyncMock(return_value="omt_new")
     session_branch.set_option("OLD", resume_at="a1")  # 原话题有没用掉的回退：分叉也从那里分
-    reply = await dispatcher._handle_fork(bot, "ou", "oc_g:omt_old", True, "omt_old", "试试方案B")
+    reply = await session_commands.handle_fork(bot, "ou", "oc_g:omt_old", True, "omt_old", "试试方案B")
     assert "已分叉" in reply and "试试方案B" in reply
     (_uid, key, new_sid), kw = bot.store.handover_session.call_args
     assert key == "oc_g:omt_new" and kw["cwd"] == "/work"
@@ -243,7 +241,6 @@ async def test_fork_creates_topic_and_binds_new_session(tmp_path, monkeypatch):
 
 
 async def test_fork_only_in_topic_threads():
-    import dispatcher
 
     bot = _bot(mock.Mock(runner="claude", session_id="OLD", cwd="/work"))
-    assert "话题群" in await dispatcher._handle_fork(bot, "ou", "ou", False, "", "")
+    assert "话题群" in await session_commands.handle_fork(bot, "ou", "ou", False, "", "")

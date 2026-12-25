@@ -23,6 +23,7 @@ import telegram_gateway as gw
 from bot_config import Profile
 from bot_instance import BotInstance
 from dispatcher import extract_chat_info
+from relay import messages
 
 # ── fixtures ────────────────────────────────────────────────
 
@@ -809,9 +810,7 @@ def test_safe_every_produced_type_has_a_dispatcher_branch():
     _process_message 拆出来的按类型取正文）的 else 分支是"直接 return"，多一种就是静默丢消息。"""
     import inspect
 
-    import dispatcher
-
-    src = inspect.getsource(dispatcher._extract_message_text)
+    src = inspect.getsource(messages.extract_message_text)
     bot = _bot()
     samples = {
         "text": _msg(),

@@ -25,6 +25,7 @@ import codex_account_switcher as cas
 import codex_quota
 import commands
 from command_handlers import claude_accounts, claude_usage, codex_accounts, context_usage
+from relay import command_cards
 
 
 def _b64(d: dict) -> str:
@@ -516,7 +517,7 @@ async def test_switch_usage_button_under_codex_runner(home, monkeypatch, no_acl_
         return {"text": "📊 **Codex 用量**", "buttons": []}
 
     monkeypatch.setattr(commands, "handle_command", fake_usage)
-    monkeypatch.setattr(dispatcher, "_command_card_layout", lambda *a, **k: {})
+    monkeypatch.setattr(command_cards, "command_card_layout", lambda *a, **k: {})
     bot = _bot()
     await dispatcher.handle_switch_usage(bot, "ou_admin", "oc_chat", "bob", "om_card")
     assert switched == ["bob"]

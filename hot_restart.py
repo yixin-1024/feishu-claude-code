@@ -34,6 +34,9 @@ _PREFLIGHT_MODULES = (
     "commands",
     "dispatcher",
     # relay 包（tests/test_architecture.py 查有没有漏）
+    "relay.command_cards",
+    "relay.interject",
+    "relay.messages",
     "relay.recovery",
     "relay.restarting",
     "relay.resume_records",
@@ -42,6 +45,7 @@ _PREFLIGHT_MODULES = (
     "relay.run_metrics",
     "relay.run_text",
     "relay.run_view",
+    "relay.session_commands",
     "relay.shared",
     "relay.stopping",
     "relay.tool_trace",

@@ -17,6 +17,7 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import dispatcher
+from relay import messages
 
 
 class _Profile:
@@ -80,7 +81,7 @@ async def test_batch_wake_announces_as_bot_then_injects_and_never_speaks_as_user
         )
 
     monkeypatch.setattr(dispatcher, "wake_thread_as_user", fake_as_user)
-    monkeypatch.setattr(dispatcher, "_process_message", fake_process)
+    monkeypatch.setattr(messages, "process_message", fake_process)
 
     await dispatcher._dispatch_wake_parent(_grp(bot))
 
@@ -112,7 +113,7 @@ async def test_batch_wake_still_injects_when_announcement_fails(monkeypatch):
     async def fake_process(b, user_id, chat_id, is_group, thread_id, msg):
         seen["anchor"] = msg.message_id
 
-    monkeypatch.setattr(dispatcher, "_process_message", fake_process)
+    monkeypatch.setattr(messages, "process_message", fake_process)
     await dispatcher._dispatch_wake_parent(_grp(bot))
     assert seen["anchor"] == "om_anchor"
 
@@ -168,7 +169,7 @@ async def test_wake_thread_internal_resumes_thread_via_process_message(monkeypat
             locked=b._ensure_chat_lock(chat_id).locked(),
         )
 
-    monkeypatch.setattr(dispatcher, "_process_message", fake_process)
+    monkeypatch.setattr(messages, "process_message", fake_process)
 
     ok = await dispatcher.wake_thread_internal(
         bot,
@@ -203,7 +204,7 @@ async def test_wake_thread_internal_waits_for_busy_thread(monkeypatch):
     async def fake_process(b, user_id, chat_id, is_group, thread_id, msg):
         order.append("wake-ran")
 
-    monkeypatch.setattr(dispatcher, "_process_message", fake_process)
+    monkeypatch.setattr(messages, "process_message", fake_process)
 
     await lock.acquire()
     task = asyncio.create_task(
@@ -232,7 +233,7 @@ async def test_wake_thread_internal_missing_params_or_exception_returns_false(mo
     async def boom(*a, **k):
         raise RuntimeError("agent 炸了")
 
-    monkeypatch.setattr(dispatcher, "_process_message", boom)
+    monkeypatch.setattr(messages, "process_message", boom)
     assert (
         await dispatcher.wake_thread_internal(
             bot, user_id="u", chat_id_raw="oc", thread_id="omt", anchor_msg_id="om", prompt="p"

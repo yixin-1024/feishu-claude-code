@@ -30,7 +30,7 @@ import telegram_client as tgc
 import telegram_gateway as gw
 from bot_config import Profile
 from bot_instance import BotInstance
-from relay import stopping
+from relay import command_cards, stopping
 from run_control import RunGate
 
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -769,7 +769,7 @@ def test_parse_command_tolerates_a_bare_slash():
 
 async def test_command_menu_elements_render_as_grouped_inline_keyboard(bot):
     """绕开上面那个崩溃，直接验 elements 混排 → TG inline keyboard 的转换本身是对的。"""
-    await dispatcher._show_command_menu(bot, "777", "777", False, "777:1")
+    await command_cards.show_command_menu(bot, "777", "777", False, "777:1")
     kb = _keyboard_of(bot)
     labels = _labels(kb)
     assert "🆕 新会话" in labels and "📈 用量" in labels, f"命令菜单没渲染全：{labels}"
@@ -798,7 +798,7 @@ async def test_callback_set_mode_updates_the_same_message(bot):
 
 
 async def test_callback_run_cmd_reaches_handle_menu_command(bot):
-    await dispatcher._show_command_menu(bot, "777", "777", False, "777:1")
+    await command_cards.show_command_menu(bot, "777", "777", False, "777:1")
     kb = _keyboard_of(bot)
     token = next(t for t in _tokens(kb) if _peek(bot, t)["value"].get("cmd") == "/mode")
     key, mid = _last_card_key(bot)
@@ -883,7 +883,7 @@ async def test_fast_click_still_updates_card_under_real_throttle(bot, monkeypatc
 
 async def test_menu_stop_button_updates_card_under_real_throttle(bot, monkeypatch):
     monkeypatch.setattr(tgc, "_EDIT_MIN_INTERVAL", 0.3)
-    await dispatcher._show_command_menu(bot, "777", "777", False, "777:1")
+    await command_cards.show_command_menu(bot, "777", "777", False, "777:1")
     kb = _keyboard_of(bot)
     token = next(t for t in _tokens(kb) if _peek(bot, t)["value"].get("cmd") == "/stop")
     key, mid = _last_card_key(bot)

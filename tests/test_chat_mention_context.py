@@ -17,10 +17,10 @@ os.environ.setdefault("FEISHU_APP_SECRET", "test-app-secret")
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import dispatcher
 import thread_context
 from bot_config import Profile
 from bot_instance import BotInstance
+from relay import interject, messages
 from run_control import ActiveRunRegistry
 
 CHAT = "oc_uetr"
@@ -154,8 +154,8 @@ def _event(text, mid="om_at", parent_id="", mtype="text"):
 
 async def _process(bot, msg, monkeypatch):
     started = mock.AsyncMock()
-    monkeypatch.setattr(dispatcher, "_start_agent_run", started)
-    await dispatcher._process_message(bot, "ou_megan", CHAT, True, "", msg)
+    monkeypatch.setattr(messages, "start_agent_run", started)
+    await messages.process_message(bot, "ou_megan", CHAT, True, "", msg)
     return started
 
 
@@ -220,7 +220,7 @@ async def test_bare_mention_while_running_is_injected_with_context(monkeypatch):
     run = bot.active_runs.start_run("ou_megan", CHAT, "card_1")
     run.input = FakeInput()
     run.on_inject = mock.AsyncMock()
-    handled = await dispatcher._inject_or_steer(bot, "ou_megan", CHAT, True, "", _event("@_user_1"), asyncio.Lock())
+    handled = await interject.inject_or_steer(bot, "ou_megan", CHAT, True, "", _event("@_user_1"), asyncio.Lock())
     assert handled is True
     (body,) = run.input.sent
     assert "这个银行打过吗" in body and "/tmp/dl/img_bank" in body

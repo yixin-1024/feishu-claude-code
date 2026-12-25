@@ -30,7 +30,7 @@ import run_control
 import scheduler
 from bot_config import Profile
 from bot_instance import BotInstance
-from relay import recovery, run_metrics, shared
+from relay import interject, recovery, run_metrics, shared
 
 USER, OWNER, SELF = "ou_user", "ou_admin", "ou_self"
 GROUP, TOPIC = "oc_group", "omt_topic"
@@ -414,7 +414,7 @@ class Rig:
         self.mp.setattr(shared, "restart_committed", False)
         for table in (
             dispatcher._seen_messages,
-            dispatcher._INJECTED_BY_MSG,
+            interject._INJECTED_BY_MSG,
             recovery._SWITCH_NOTIFY_SENT,
             dispatcher._DISPATCH_PARENTS,
             run_metrics.RUN_CRON,
@@ -505,7 +505,7 @@ class Rig:
     async def recall(self, mid):
         """用户在飞书里撤回一条消息。"""
         self.note("👤 撤回", mid)
-        await dispatcher.handle_recall_async(self.bot, NS(event=NS(message_id=mid)))
+        await interject.handle_recall_async(self.bot, NS(event=NS(message_id=mid)))
 
     def click(self, value, card, user=USER, chat=CHAT):
         self.note("👆", value)

@@ -7,11 +7,10 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-import dispatcher
 import pending_start
 import thread_context
 from feishu_client import _card_json
-from relay import run_entry
+from relay import messages, run_entry
 from tests.test_hot_restart import _bot_ns, _until
 
 
@@ -49,16 +48,16 @@ def env(monkeypatch):
     bot.feishu.update_card_final.side_effect = update_card_final
     monkeypatch.setattr(thread_context, "build_thread_context", history)
     monkeypatch.setattr(thread_context, "build_chat_context", history)
-    monkeypatch.setattr(dispatcher, "_peer_work_block", AsyncMock(return_value=""))
+    monkeypatch.setattr(messages, "_peer_work_block", AsyncMock(return_value=""))
     monkeypatch.setattr(run_entry, "build_lark_system_prompt", lambda *a, **k: "")
     monkeypatch.setattr(run_entry, "run_and_display", run)
-    monkeypatch.setattr(dispatcher, "_extract_message_text", AsyncMock(side_effect=lambda *a, **k: (e.text, e.text)))
+    monkeypatch.setattr(messages, "extract_message_text", AsyncMock(side_effect=lambda *a, **k: (e.text, e.text)))
     pending_start._ENTRIES.clear()
 
     async def send(thread="omt_1", is_group=True):
         msg = NS(message_id="om_msg", chat_id="oc_1", parent_id=None, message_type="text", content="{}", mentions=None)
         chat = f"oc_1:{thread}" if thread else "oc_1"
-        await dispatcher._process_message(bot, "ou_a", chat, is_group, thread, msg)
+        await messages.process_message(bot, "ou_a", chat, is_group, thread, msg)
 
     e = NS(bot=bot, log=log, runs=runs, text="帮我看看", history=("【话题新增】旧消息", [], None), send=send)
     return e
