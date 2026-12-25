@@ -42,6 +42,7 @@ from bot_config import (
 )
 from claude_config_file import update_config
 from passthrough import is_builtin_passthrough as _is_builtin_passthrough
+from proc_children import has_children as _has_children
 
 CLAUDE_PROJECTS_DIR = os.path.expanduser("~/.claude/projects")
 CLAUDE_CONFIG_PATH = os.path.expanduser("~/.claude.json")
@@ -444,13 +445,6 @@ def _ensure_cwd_trusted(cwd: str) -> None:
         update_config(CLAUDE_CONFIG_PATH, trust)
     except (OSError, ValueError):
         return
-
-
-def _has_children(pid: int) -> bool:
-    try:
-        return sp.run(["pgrep", "-P", str(pid)], capture_output=True, timeout=5, check=False).returncode == 0
-    except Exception:
-        return False
 
 
 def _get_proc_cpu_seconds(pid: int) -> float:

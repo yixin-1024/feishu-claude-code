@@ -21,7 +21,6 @@
 import asyncio
 import json
 import os
-import subprocess as sp
 import sys
 import uuid
 from collections.abc import Callable
@@ -36,6 +35,7 @@ from bot_config import (
     PERMISSION_MODE,
     resolve_claude_wall_clock_limit,
 )
+from proc_children import has_children as _has_children
 
 # ── 后端选择 ──────────────────────────────────────────────────
 # 默认走 PTY 后端；线上要回退到 -p 时设置 CLAUDE_RUNNER=print
@@ -54,15 +54,6 @@ STUCK_CHILD_TIMEOUT = int(os.getenv("STUCK_CHILD_TIMEOUT_SEC", "3600"))  # 1 小
 # 默认 60 分钟，可用 CLAUDE_WALL_CLOCK_LIMIT_SEC（或 <PROFILE>_ 前缀）改；设 0 = 永不。
 # 具体解析见 bot_config.resolve_claude_wall_clock_limit。
 WALL_CLOCK_LIMIT = CLAUDE_WALL_CLOCK_LIMIT_DEFAULT  # 兼容旧引用；实际取值按 env 动态解析
-
-
-def _has_children(pid: int) -> bool:
-    """进程是否有活跃子进程（说明在跑 bash 命令、编译等）。"""
-    try:
-        result = sp.run(["pgrep", "-P", str(pid)], capture_output=True, timeout=5, check=False)
-        return result.returncode == 0
-    except Exception:
-        return False
 
 
 def _extract_text_content(value) -> str:
