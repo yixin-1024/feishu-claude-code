@@ -209,7 +209,7 @@ async def test_no_dead_zone_between_queue_and_stop(bot):
     calls = []
     with mock.patch.object(dispatcher, "run_agent", _agent(calls, gate=gate)):
         task = asyncio.create_task(_deliver(bot, _msg("@spx_bot 长任务")))
-        await asyncio.sleep(0.05)
+        await _until(lambda: calls)
         # 队列视角：锁被占住 → 第二条消息会收到排队回执
         assert bot._ensure_chat_lock("-100123:c-100123").locked()
         # /stop 视角：必须认得这个 run
