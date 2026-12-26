@@ -143,6 +143,27 @@ async def test_running_frame_is_tried_once_and_stays_on_cardkit(lark_):
     assert "下一帧" in lark_.shown and "patch" not in lark_.calls
 
 
+async def test_card_id_not_found_yet_is_tried_again_on_the_next_frame(lark_, capsys):
+    """占位卡刚发出去，Lark 一时查不到它的 card_id：这一帧不要了，下一帧再换，别整张卡退回 PATCH。"""
+    c = _client(lark_)
+    lark_.fail["convert"] = [(200740, "queried result is empty")]
+    with pytest.raises(card_kit.CardKitError):
+        await _frame(c, "第一帧")
+    await _frame(c, "第二帧")
+    assert lark_.calls == ["convert", "convert", "put"] and "第二帧" in lark_.shown
+    assert c._kit.uses("om_1") and "退回 PATCH" not in capsys.readouterr().out
+
+
+async def test_card_id_that_never_resolves_falls_back(lark_):
+    c = _client(lark_)
+    lark_.fail["convert"] = [(200740, "queried result is empty")] * 9
+    for _ in range(card_kit.MAX_FAILURES - 1):
+        with pytest.raises(card_kit.CardKitError):
+            await _frame(c, "帧")
+    await _frame(c, "这帧落地")
+    assert "这帧落地" in lark_.shown and lark_.calls[-1] == "patch" and not c._kit.uses("om_1")
+
+
 # ── 退回 PATCH ───────────────────────────────────────────
 
 
