@@ -28,6 +28,8 @@ import run_control
 from bot_config import Profile
 from bot_instance import BotInstance
 from relay import run_entry
+from run_control import LANE_AUTO as AUTO
+from run_control import LANE_HUMAN as HUMAN
 from run_control import ActiveRunRegistry, RunGate, stop_run
 
 
@@ -35,6 +37,13 @@ from run_control import ActiveRunRegistry, RunGate, stop_run
 def _fast_abort_poll(monkeypatch):
     """abort 谓词的轮询间隔压到 10ms，别让单测真等半秒一轮。"""
     monkeypatch.setattr(run_control, "_ABORT_POLL_INTERVAL_SECONDS", 0.01)
+
+
+async def _until(pred, timeout=10.0):
+    """等到条件成立：机器忙的时候，睡固定几十毫秒不等于任务已经起来 / 排上队了。"""
+    async with asyncio.timeout(timeout):
+        while not pred():
+            await asyncio.sleep(0.005)
 
 
 # ── 闸门本身 ─────────────────────────────────────────────────────────────
@@ -164,6 +173,182 @@ async def test_describe_shows_running_and_waiting():
         gate.release()
 
 
+# ── 人发的排在机器自己起的前面，/now 不排队 ──────────────────────────────
+# 2026-12-27：15 路全被一个群跑两三小时的子任务占着，别人 @ bot 的消息排了 22 分钟，
+# 连「停几个任务」这句话也排在 7 个任务后面等了 7 分钟。
+
+
+async def _queue(gate, order, name, **kw):
+    """排进去一个，排到了记下名字。返回的 task 等它排上队再用。"""
+    before = gate.waiting
+
+    async def one():
+        assert await gate.acquire(**kw) == "ok"
+        order.append(name)
+
+    task = asyncio.create_task(one())
+    await _until(lambda: gate.waiting > before or task.done())
+    return task
+
+
+async def test_people_go_before_automation():
+    gate = RunGate(1)
+    await gate.acquire()
+    order: list[str] = []
+    tasks = [
+        await _queue(gate, order, "子任务1", lane=AUTO),
+        await _queue(gate, order, "子任务2", lane=AUTO),
+        await _queue(gate, order, "人", lane=HUMAN),
+    ]
+
+    for lane in (AUTO, HUMAN, AUTO):  # 每放一个名额放行一个
+        gate.release(lane)
+        await asyncio.sleep(0.02)
+    await asyncio.gather(*tasks)
+
+    assert order == ["人", "子任务1", "子任务2"]
+    assert gate.running == 1 and gate.waiting == 0
+
+
+async def test_some_slots_are_kept_for_people():
+    gate = RunGate(4, reserved=1)
+    for _ in range(3):
+        assert await gate.acquire(lane=AUTO) == "ok"
+    assert gate.full(AUTO) and not gate.full(HUMAN), "还有一路空着，但只给人用"
+
+    order: list[str] = []
+    waiting = await _queue(gate, order, "第 4 个子任务", lane=AUTO)
+    assert gate.waiting == 1
+    assert await gate.acquire(lane=HUMAN) == "ok"  # 人不用等
+    assert gate.running == 4
+
+    gate.release(HUMAN)  # 人那一路空出来，子任务还是不能占
+    await asyncio.sleep(0.02)
+    assert order == [] and gate.waiting == 1
+    gate.release(AUTO)
+    await waiting
+    assert order == ["第 4 个子任务"]
+
+
+async def test_people_can_use_every_slot():
+    gate = RunGate(3, reserved=1)
+    for _ in range(3):
+        assert await gate.acquire(lane=HUMAN) == "ok"
+    assert gate.full(HUMAN)
+
+
+async def test_automation_always_keeps_one_slot():
+    """留给人的路数配得比上限还大：机器至少还剩一路，否则派出去的活永远跑不了。"""
+    gate = RunGate(2, reserved=9)
+    assert gate.auto_limit == 1
+    assert await gate.acquire(lane=AUTO) == "ok"
+    assert RunGate(1, reserved=1).auto_limit == 1
+    assert RunGate(0, reserved=3).reserved == 0
+
+
+async def test_now_runs_past_the_limit():
+    gate = RunGate(1, extra=1)
+    await gate.acquire(lane=AUTO)
+    assert await gate.acquire(lane=HUMAN, urgent=True) == "ok"
+    assert gate.running == 2 and gate.describe() == "2/1 在跑"
+
+    # 能借的也借完了：排在最前面，比先来的人还早
+    order: list[str] = []
+    person = await _queue(gate, order, "先来的人", lane=HUMAN)
+    urgent = await _queue(gate, order, "/now", lane=HUMAN, urgent=True)
+    gate.release(AUTO)
+    await urgent
+    assert order == ["/now"] and gate.running == 2
+    gate.release(HUMAN)
+    gate.release(HUMAN)
+    await person
+    assert order == ["/now", "先来的人"]
+    gate.release(HUMAN)
+    assert gate.running == 0 and not gate.full(HUMAN)
+
+
+async def test_now_lets_a_queued_run_start():
+    gate = RunGate(1, extra=1)
+    await gate.acquire(lane=AUTO)
+    jumped = False
+    task = asyncio.create_task(gate.acquire(lane=AUTO, jump=lambda: jumped))
+    await _until(lambda: gate.waiting)
+
+    jumped = True  # 有人在它的话题里发了 /now
+    assert await task == "ok"
+    assert gate.running == 2 and gate.waiting == 0
+
+    gate.release(AUTO)
+    gate.release(AUTO)
+    assert gate.running == 0 and not gate.full(AUTO)
+    assert await gate.acquire(lane=AUTO) == "ok", "名额数错了"
+
+
+async def test_now_without_spare_room_moves_to_the_front():
+    gate = RunGate(1)  # 不许超过上限
+    await gate.acquire()
+    order: list[str] = []
+    jumped = False
+    first = await _queue(gate, order, "先来的人", lane=HUMAN)
+    second = await _queue(gate, order, "后来的子任务", lane=AUTO, jump=lambda: jumped)
+
+    jumped = True
+    await asyncio.sleep(0.05)
+    assert order == [] and gate.running == 1, "没有多余的名额，不能硬塞"
+    gate.release()
+    await second
+    assert order == ["后来的子任务"]
+    gate.release(AUTO)
+    await first
+
+
+async def test_cancelled_waiter_leaves_nothing_behind():
+    gate = RunGate(1)
+    await gate.acquire()
+    task = asyncio.create_task(gate.acquire())
+    await _until(lambda: gate.waiting)
+    task.cancel()
+    await asyncio.gather(task, return_exceptions=True)
+    assert gate.waiting == 0
+
+    # 名额和取消落在同一刻：到手的名额要还回去
+    task = asyncio.create_task(gate.acquire())
+    await _until(lambda: gate.waiting)
+    gate.release()
+    task.cancel()
+    await asyncio.gather(task, return_exceptions=True)
+    assert gate.running == 0 and gate.waiting == 0
+    assert await gate.acquire() == "ok"
+
+
+async def test_adopted_run_is_counted_without_waiting():
+    """热重启接管的任务早就在跑：只记数，不能再让它排队。"""
+    gate = RunGate(1)
+    await gate.acquire(lane=AUTO)
+    assert await gate.acquire(lane=AUTO, held=True) == "ok"
+    assert gate.running == 2 and gate.full(HUMAN)
+    gate.release(AUTO)
+    assert gate.full(HUMAN)
+    gate.release(AUTO)
+    assert not gate.full(HUMAN)
+
+
+def test_which_messages_count_as_automation():
+    """人发的消息排在前面；机器自己投进话题的（唤醒、子任务收口、重启续跑）不算人发的。"""
+    from types import SimpleNamespace
+
+    from relay import wakeups
+
+    person = SimpleNamespace(message_id="om_1")
+    assert run_entry.gate_lane_of(person, "停几个任务") == HUMAN
+    assert run_entry.gate_lane_of(person, "") == HUMAN  # 只 @ 没正文
+    assert run_entry.gate_lane_of(mock.MagicMock(), "帮我看看") == HUMAN
+    assert run_entry.gate_lane_of(wakeups.SyntheticMsg("om_1", "接着做", "oc_1", "omt_1"), "接着做") == AUTO
+    # 借 user 身份发出来的唤醒 / 收口，长得和人发的消息一样，靠开头的标记认
+    assert run_entry.gate_lane_of(person, "[⏰ 自动唤醒] 你在大约 30 分钟前给自己排了这次唤醒。") == AUTO
+    assert run_entry.gate_lane_of(person, "[🔔 子任务批次完成] 你派出的 3 个子任务都跑完了") == AUTO
+
+
 def test_gate_is_wired_to_env(monkeypatch):
     """闸门参数来自环境变量，缺省 4（给服务器兜底）；本机 .env 钉成 100 = 放开。
 
@@ -184,6 +369,10 @@ def test_gate_is_wired_to_env(monkeypatch):
     # 进程里那个真闸门确实按这两个变量装起来了
     assert run_control.RUN_GATE.limit == run_control.MAX_CONCURRENT_RUNS
     assert run_control.RUN_GATE.max_wait == run_control.QUEUE_MAX_WAIT_SECONDS
+    assert run_control.RUN_GATE.reserved == max(
+        0, min(run_control.HUMAN_RESERVED_RUNS, run_control.MAX_CONCURRENT_RUNS - 1)
+    )
+    assert run_control.RUN_GATE.extra == run_control.NOW_EXTRA_RUNS
 
 
 # ── dispatcher 集成：排队卡片 / 排队中被 /stop ────────────────────────────
@@ -226,13 +415,6 @@ async def _run(bot, chat_id: str):
         session=_session(),
         notify_msg_id="msg_orig",
     )
-
-
-async def _until(pred, timeout=10.0):
-    """等到条件成立：机器忙的时候，睡固定几十毫秒不等于任务已经起来 / 排上队了。"""
-    async with asyncio.timeout(timeout):
-        while not pred():
-            await asyncio.sleep(0.005)
 
 
 def _cards(bot, card_msg_id: str) -> list[str]:

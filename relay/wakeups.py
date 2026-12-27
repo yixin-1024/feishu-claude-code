@@ -76,6 +76,8 @@ class SyntheticMsg:
     """进程内直投用的最小消息对象：只带 messages.process_message 真正会读的字段
     （message_id / message_type / content / mentions），其余字段给个合理值防 getattr 踩空。"""
 
+    synthetic = True  # 机器自己投的，不是人发的：并发闸门据此把它排在人后面（run_entry.gate_lane_of）
+
     def __init__(self, message_id: str, text: str, chat_id: str, thread_id: str):
         self.message_id = message_id
         self.message_type = "text"

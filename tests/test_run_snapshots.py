@@ -25,7 +25,7 @@ import run_host
 from auto_continue import IncompleteTaskError
 from claude_runner import ClaudeConfigError
 from feishu_client import FeishuClient
-from relay import card_actions, restarting, shared, takeover, tasks
+from relay import card_actions, restarting, shared, spawning, takeover, tasks
 from tests.fake_lark_cards import FakeLark
 from tests.fake_lark_cards import client as fake_client
 from tests.run_rig import CHAT, OWNER, USER, Rig, lines, said, until
@@ -746,6 +746,61 @@ async def queue_full_for_too_long(rig):
     await rig.gate.acquire()
     await rig.play(text="排个队")
     rig.gate.release()
+
+
+@case
+async def queue_full_and_now_starts_it(rig):
+    """排队中的那条：在它的话题里发 /now 就不等了，机器并发满着也照跑。"""
+    rig.gate.limit, rig.gate.extra = 1, 1
+    await rig.gate.acquire()
+    rig.scripts.append(answer)
+    rig.send("停几个任务")
+    await until(lambda: rig.gate.waiting, "排队")
+    await rig.send("/now")
+    await rig.settle()
+    rig.note("那一轮是在并发满着的时候跑完的", rig.gate.describe())
+    rig.gate.release()
+
+
+@case
+async def now_runs_without_queueing(rig):
+    """`/now <指令>`：并发满着，这条也不排队。"""
+    rig.gate.limit, rig.gate.extra = 1, 1
+    await rig.gate.acquire()
+    await rig.play(answer, text="/now 停几个任务")
+    assert not any("排队中" in str(x) for x in rig.trace)
+    rig.gate.release()
+
+
+@case
+async def now_with_nothing_queued(rig):
+    await rig.send("/now")
+    await rig.settle()
+
+
+@case
+async def person_is_not_stuck_behind_subtasks(rig):
+    """机器自己起的任务把它那一份占满了：再派的排队，人发的消息照常马上跑。"""
+    rig.gate.limit, rig.gate.reserved = 2, 1
+    await rig.gate.acquire()  # 一个正在跑的子任务
+    sub = asyncio.ensure_future(
+        spawning.handle_spawn(
+            rig.bot,
+            user_id=USER,
+            chat_id_raw="oc_group",
+            thread_id="omt_sub",
+            anchor_message_id="om_sub",
+            prompt="再派一个子任务",
+        )
+    )
+    rig.tasks.append(sub)
+    await until(lambda: rig.gate.waiting, "子任务排队")
+    rig.scripts.append(answer)
+    await rig.send("人发的")
+    rig.note("人发的跑完了，子任务还在排", rig.gate.describe())
+    rig.scripts.append(answer)
+    rig.gate.release()
+    await rig.settle()
 
 
 # ── 占位卡 ────────────────────────────────────────────────────────────────

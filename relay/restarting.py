@@ -187,6 +187,7 @@ def _hot_record(b: BotInstance, run) -> dict | None:
         "card_msg_id": run.card_msg_id,
         "prompt": run.prompt,
         "resume_key": run.resume_key,
+        "lane": run.gate_lane,  # 并发闸门里算哪一类，新进程照这个记数
         "runner": runner,
         "display": run.hot_display(),
     }

@@ -120,6 +120,12 @@ class ActiveRun:
     hot_display: Callable[[], dict] | None = field(default=None, repr=False)
     # 这是热重启后接管回来的任务（日志 / 排障用）
     adopted: bool = False
+    # ── 全局并发闸门（RunGate）────────────────────────────────
+    # gate_lane：算在哪一类里（LANE_AUTO / LANE_HUMAN），热重启接管后照原来的类记数。
+    # gate_waiting：正在闸门前排队。jump_queue：有人对它发了 `/now`，别排了。
+    gate_lane: str = ""
+    gate_waiting: bool = False
+    jump_queue: bool = False
 
 
 def _key(user_id: str, chat_id: str) -> str:
@@ -245,11 +251,18 @@ async def stop_run(
 # per-chat lock 只保证「同一话题串行」，整机层面没有任何刹车：定时任务批量到点、
 # 一波 dispatch_task 派 7 个子会话、多个群/多个 profile 同时来人，都能瞬间拉起十
 # 几个 agent 进程，把 CPU / 内存 / API 额度一起打满（实测 14 并发全卡死）。
-# 这里给所有 run 加一道跨 profile、跨群的全局上限：超额的 run 在闸门前 **FIFO 排队**
+# 这里给所有 run 加一道跨 profile、跨群的全局上限：超额的 run 在闸门前 **排队**
 # —— 不丢消息、不拒绝，卡片上明示"排队中"，排队期间照样能 /stop。
 # CC_LARK_MAX_CONCURRENT_RUNS=0（或负数）= 不限，回到无闸门的老行为。
 # ⚠️ 别设成 1：编排 agent 若在同一轮里派子会话又等子会话结果，1 个额度会真锁死
 #    （≥2 时父占一个、子仍有额度跑，只是慢）。
+#
+# 人发的消息和机器自己起的任务分两类排（2026-12-27：15 路全被一个群跑两三小时的
+# 子任务占着，别人 @ bot 的消息排了 22 分钟，连「停几个任务」这句话也排了 7 分钟）：
+#   · auto  = 派出去的子任务、定时任务、唤醒 / 子任务收口 / 重启续跑：最多占
+#             limit - reserved 路，剩下 reserved 路只给人用
+#   · human = 人发的消息、点的按钮：用得到全部 limit 路，有空位时排在 auto 前面
+#   · urgent（`/now`）：排在最前面，还能在上限之外再借 extra 路
 def _env_int(name: str, default: int) -> int:
     try:
         return int(str(os.getenv(name, "")).strip() or default)
@@ -260,38 +273,67 @@ def _env_int(name: str, default: int) -> int:
 MAX_CONCURRENT_RUNS = _env_int("CC_LARK_MAX_CONCURRENT_RUNS", 4)
 # 排队最长等待秒数，超时就放弃本次 run 并在卡片上说明；0 = 一直等（默认，保证不丢活）。
 QUEUE_MAX_WAIT_SECONDS = _env_int("CC_LARK_QUEUE_MAX_WAIT_SEC", 0)
+# 留给人的路数：不写 = 上限的五分之一（15 → 3，4 → 0）；0 = 不留，只保留「人排在前面」。
+HUMAN_RESERVED_RUNS = _env_int("CC_LARK_HUMAN_RESERVED_RUNS", max(0, MAX_CONCURRENT_RUNS) // 5)
+# `/now` 最多能在上限之外再借几路（借满了就排在队伍最前面）；0 = 不许超过上限。
+NOW_EXTRA_RUNS = _env_int("CC_LARK_NOW_EXTRA_RUNS", 3)
 
 _ABORT_POLL_INTERVAL_SECONDS = 0.5
+
+LANE_AUTO = "auto"
+LANE_HUMAN = "human"
+
+
+@dataclass(eq=False)
+class _Waiter:
+    lane: str
+    slot: asyncio.Future  # 排到了就 set_result
+    urgent: bool = False
 
 
 class RunGate:
     """全局 run 并发闸门（进程内、跨所有 profile）。
 
-    用 asyncio.Semaphore 拿 FIFO 语义 = 先排队的先跑。等待可被 abort 谓词打断
-    （/stop、/restart），打断时把排队位撤掉；撤销与"名额刚好到手"的竞态会把名额
-    还回去，绝不漏额度。limit <= 0 时整个闸门退化成无操作。
+    同一类里先排队的先跑；人发的排在机器自己起的前面，`/now` 排在最前面（规则见上）。
+    等待可被 abort 谓词打断（/stop、/restart），打断时把排队位撤掉；撤销与"名额刚好
+    到手"的竞态会把名额还回去，绝不漏额度。limit <= 0 时整个闸门退化成无操作。
+
+    只建闸门不传 reserved / extra（单测、别处临时建的）= 不分类的老行为。
     """
 
-    def __init__(self, limit: int, max_wait: float = 0):
+    def __init__(self, limit: int, max_wait: float = 0, *, reserved: int = 0, extra: int = 0):
         self.limit = limit
         self.max_wait = max_wait  # 排队上限秒数，0 = 一直等
-        self._sem: asyncio.Semaphore | None = None
+        # 至少给机器留一路，否则派出去的活永远跑不了
+        self.reserved = max(0, min(reserved, limit - 1)) if limit > 0 else 0
+        self.extra = max(0, extra)
         self.running = 0
-        self.waiting = 0
+        self._running_auto = 0
+        self._waiters: list[_Waiter] = []
 
     @property
     def enabled(self) -> bool:
         return self.limit > 0
 
-    def _semaphore(self) -> asyncio.Semaphore:
-        # 惰性创建：import 时还没有 event loop。
-        if self._sem is None:
-            self._sem = asyncio.Semaphore(self.limit)
-        return self._sem
+    @property
+    def waiting(self) -> int:
+        return len(self._waiters)
 
-    def full(self) -> bool:
-        """当前是否已无空位（= 现在 acquire 会排队）。"""
-        return self.enabled and self._semaphore().locked()
+    @property
+    def auto_limit(self) -> int:
+        """机器自己起的任务最多同时跑几个。"""
+        return self.limit - self.reserved
+
+    def _has_room(self, lane: str, urgent: bool = False) -> bool:
+        if urgent:
+            return self.running < self.limit + self.extra
+        if self.running >= self.limit:
+            return False
+        return lane != LANE_AUTO or self._running_auto < self.auto_limit
+
+    def full(self, lane: str = LANE_AUTO, urgent: bool = False) -> bool:
+        """这一类的 run 现在来是不是得排队。"""
+        return self.enabled and not self._has_room(lane, urgent)
 
     def describe(self) -> str:
         if not self.enabled:
@@ -301,66 +343,107 @@ class RunGate:
             s += f"，{self.waiting} 排队"
         return s
 
-    async def acquire(self, *, timeout: float | None = None, abort: Callable[[], bool] | None = None) -> str:
-        """占一个名额。返回 "ok" / "timeout" / "aborted"。只有 "ok" 才需要 release()。
+    def _take(self, lane: str) -> None:
+        self.running += 1
+        if lane == LANE_AUTO:
+            self._running_auto += 1
+
+    def _admit_waiting(self) -> None:
+        """有空位了：`/now` 的先放，再放人发的，最后放机器自己起的；同一类先来的先放。"""
+        for w in sorted(self._waiters, key=lambda w: 0 if w.urgent else 1 if w.lane != LANE_AUTO else 2):
+            if self._has_room(w.lane, w.urgent):
+                self._waiters.remove(w)
+                self._take(w.lane)
+                w.slot.set_result(True)
+
+    def _leave(self, me: _Waiter) -> None:
+        """不等了：撤掉排队位。名额要是正好在这一刻到手就还回去，否则这个额度永久漏掉
+        （并发上限跑久了自己越缩越小）。"""
+        if me in self._waiters:
+            self._waiters.remove(me)
+        elif me.slot.done() and not me.slot.cancelled():
+            self.release(me.lane)
+
+    async def acquire(
+        self,
+        *,
+        timeout: float | None = None,
+        abort: Callable[[], bool] | None = None,
+        lane: str = LANE_AUTO,
+        urgent: bool = False,
+        jump: Callable[[], bool] | None = None,
+        held: bool = False,
+    ) -> str:
+        """占一个名额。返回 "ok" / "timeout" / "aborted"。只有 "ok" 才需要 release(lane)。
 
         timeout 不传时用 self.max_wait（0 = 一直等）。
+        urgent：`/now`，排最前、可以借上限以外的名额。jump：排队期间轮询，返回真就当场升成 urgent。
+        held：进程早就在跑了（热重启接管），只记数、不排队。
         """
-        if not self.enabled:
-            self.running += 1
+        if not self.enabled or held or self._has_room(lane, urgent):
+            self._take(lane)
             return "ok"
         if timeout is None:
             timeout = self.max_wait
+        deadline = asyncio.get_running_loop().time() + timeout if timeout and timeout > 0 else None
 
-        sem = self._semaphore()
-        if not sem.locked():  # 有空位：直接拿，不必起等待 task
-            await sem.acquire()
-            self.running += 1
-            return "ok"
-
-        acq = asyncio.ensure_future(sem.acquire())
-        watcher = asyncio.ensure_future(self._watch_abort(abort)) if abort is not None else None
-        waiters = [acq] + ([watcher] if watcher else [])
-        self.waiting += 1
+        me = _Waiter(lane, asyncio.get_running_loop().create_future(), urgent)
+        self._waiters.append(me)
         try:
-            done, _pending = await asyncio.wait(
-                waiters, timeout=timeout if timeout and timeout > 0 else None, return_when=asyncio.FIRST_COMPLETED
-            )
-        finally:
-            self.waiting -= 1
-            if watcher is not None:
-                watcher.cancel()
+            while True:
+                watch_jump = jump if not me.urgent else None
+                watcher = (
+                    asyncio.ensure_future(self._watch(abort, watch_jump))
+                    if abort is not None or watch_jump is not None
+                    else None
+                )
+                try:
+                    left = None if deadline is None else max(0.0, deadline - asyncio.get_running_loop().time())
+                    await asyncio.wait(
+                        [me.slot] + ([watcher] if watcher else []), timeout=left, return_when=asyncio.FIRST_COMPLETED
+                    )
+                finally:
+                    if watcher is not None:
+                        watcher.cancel()
+                if me.slot.done():
+                    return "ok"
+                why = watcher.result() if watcher is not None and watcher.done() and not watcher.cancelled() else ""
+                if why == "jump":
+                    me.urgent = True
+                    self._admit_waiting()
+                    if me.slot.done():
+                        return "ok"
+                    continue  # 上限以外的名额也借完了：排到最前面接着等
+                self._leave(me)
+                return "aborted" if why == "abort" else "timeout"
+        except BaseException:
+            self._leave(me)  # 等的这个任务自己被取消了
+            raise
 
-        if acq in done:
-            exc = acq.exception()
-            if exc is not None:
-                raise exc
-            self.running += 1
-            return "ok"
-
-        # 没等到名额：撤掉排队位。cancel 与"名额刚到手"存在窗口 —— 真到手了就立刻
-        # 还回去，否则这个额度会永久漏掉（跑久了并发上限自己越缩越小）。
-        acq.cancel()
-        await asyncio.gather(acq, return_exceptions=True)
-        if acq.done() and not acq.cancelled() and acq.exception() is None:
-            sem.release()
-        return "aborted" if (watcher is not None and watcher in done) else "timeout"
-
-    def release(self) -> None:
+    def release(self, lane: str = LANE_AUTO) -> None:
         self.running = max(0, self.running - 1)
-        if self.enabled and self._sem is not None:
-            self._sem.release()
+        if lane == LANE_AUTO:
+            self._running_auto = max(0, self._running_auto - 1)
+        if self.enabled:
+            self._admit_waiting()
 
-    async def _watch_abort(self, abort: Callable[[], bool]) -> None:
-        """轮询 abort 谓词；返回即代表"别等了"。用轮询而不是 Event，是为了不给
-        ActiveRun 加状态、也让 mock 出来的 run 照样能走这条路径。"""
+    async def _watch(self, abort: Callable[[], bool] | None, jump: Callable[[], bool] | None) -> str:
+        """轮询两个谓词，返回 "abort"（别等了）或 "jump"（插队）。用轮询而不是 Event，
+        是为了不给 ActiveRun 加状态、也让 mock 出来的 run 照样能走这条路径。"""
         while True:
             try:
-                if abort():
-                    return
+                if abort is not None and abort():
+                    return "abort"
             except Exception:
-                return
+                return "abort"
+            try:
+                if jump is not None and jump():
+                    return "jump"
+            except Exception:
+                jump = None
             await asyncio.sleep(_ABORT_POLL_INTERVAL_SECONDS)
 
 
-RUN_GATE = RunGate(MAX_CONCURRENT_RUNS, max_wait=QUEUE_MAX_WAIT_SECONDS)
+RUN_GATE = RunGate(
+    MAX_CONCURRENT_RUNS, max_wait=QUEUE_MAX_WAIT_SECONDS, reserved=HUMAN_RESERVED_RUNS, extra=NOW_EXTRA_RUNS
+)

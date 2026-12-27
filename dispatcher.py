@@ -245,8 +245,25 @@ async def _btw(bot: BotInstance, user_id: str, chat_id: str, is_group: bool, msg
     return await session_commands.handle_btw(bot, user_id, chat_id, is_group, msg, args)
 
 
+async def _now(bot: BotInstance, user_id: str, chat_id: str, is_group: bool, msg, args: str) -> bool:
+    # 不排全局并发的队。本话题有一条正排着：让它别等了（它占着会话锁，所以得在锁外处理）。
+    # 后面带了新指令的照常往下走，messages.process_message 会让那条指令也不排队。
+    run = bot.active_runs.get_run(user_id, chat_id)
+    if run is not None and run.gate_waiting is True and not run.stop_requested:
+        run.jump_queue = True
+        log(bot.profile.name, "gate", "info", f"/now：排队中的任务插队 chat={chat_id[:24]}")
+        if not args:
+            await _reply(bot, user_id, is_group, msg, "⚡ 收到，排队中的那条不等了，马上开始。")
+            return True
+        return False
+    if not args:
+        await _reply(bot, user_id, is_group, msg, messages.NOW_USAGE)
+        return True
+    return False
+
+
 # 精确匹配命令名，"怎么让你 /stop"这类普通句子不会误触发
-_LOCK_FREE_ACTIONS = {"stop": _stop, "restart": _restart, "acl": _acl, "btw": _btw}
+_LOCK_FREE_ACTIONS = {"stop": _stop, "restart": _restart, "acl": _acl, "btw": _btw, "now": _now}
 
 
 async def _enter_chat(bot: BotInstance, user_id: str, chat_id: str, is_group: bool, thread_id: str, msg) -> None:

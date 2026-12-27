@@ -11,6 +11,7 @@ LAYOUT = """\
 **Bot 管理：**
 {help}
 {stop}
+`/now <指令>` — 这条指令不排队、马上执行（机器并发满了也照跑）；已经在排队的那条，在它的话题里发 `/now` 就不等了
 {new}
 {defaults}
 {resume}

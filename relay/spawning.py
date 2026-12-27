@@ -8,6 +8,7 @@ import traceback
 
 import pending_start
 import run_card
+import run_control
 import user_acl
 from bot_config import is_model_compatible_with_runner, normalize_model_for_runner
 from bot_instance import BotInstance
@@ -233,6 +234,7 @@ async def _handle_spawn(
                 anchor_message_id,
                 preview_text=prompt[:40],
                 append_system_prompt=lark_sys,
+                lane=run_control.LANE_AUTO,  # 派出去的子任务 / 定时任务：排在人发的消息后面
             )
             if res is None:
                 return (False, "agent 运行失败或被停止（详见子话题卡片）")

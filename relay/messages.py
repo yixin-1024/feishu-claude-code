@@ -27,6 +27,13 @@ from log_util import log
 from passthrough import is_builtin_passthrough
 from relay import command_cards, restarting, run_entry, run_text, session_commands, shared
 
+NOW_COMMAND = "now"
+NOW_USAGE = (
+    "ℹ️ 本话题没有在排队的任务。\n"
+    "`/now <指令>` — 这条指令不排队、马上执行（机器并发满了也照跑）。\n"
+    "已经在排队的那条：在它的话题里发 `/now`，它就不等了。"
+)
+
 
 async def process_message(bot: BotInstance, user_id: str, chat_id: str, is_group: bool, thread_id: str, msg):
     """实际处理消息的逻辑，在 per-chat lock 保护下执行"""
@@ -38,10 +45,10 @@ async def process_message(bot: BotInstance, user_id: str, chat_id: str, is_group
         f"user={user_id[:8]}... chat={chat_id[:10]}... "
         f"thread={thread_id[:10] if thread_id else '-'} is_group={is_group}",
     )
-    extracted = await extract_message_text(bot, user_id, is_group, thread_id, msg)
-    if extracted is None:
+    read = await _read_message(bot, user_id, is_group, thread_id, msg)
+    if read is None:
         return
-    text, preview_text = extracted
+    text, preview_text, urgent = read
 
     # ── 斜杠命令 ──────────────────────────────────────────────
     parsed = parse_command(text)
@@ -170,8 +177,34 @@ async def process_message(bot: BotInstance, user_id: str, chat_id: str, is_group
         return
 
     await start_agent_run(
-        bot, user_id, chat_id, is_group, thread_id, msg, text, preview_text, session=session, card=card
+        bot, user_id, chat_id, is_group, thread_id, msg, text, preview_text, session=session, card=card, urgent=urgent
     )
+
+
+async def _read_message(
+    bot: BotInstance, user_id: str, is_group: bool, thread_id: str, msg
+) -> tuple[str, str, bool] | None:
+    """消息 → (正文, 预览, 是否不排队)。None = 不用再处理（空消息、已报过错、或裸 `/now`）。
+
+    `/now xxx`：后面这条不排全局并发的队、马上执行。它只是个前缀，剩下的照常解析
+    （`/now /opus xxx` 也行）。裸 `/now` 是让排队中的那条别等了，dispatcher 在锁外就处理掉了；
+    走到这里说明本话题没有在排队的，回一句用法。
+    """
+    extracted = await extract_message_text(bot, user_id, is_group, thread_id, msg)
+    if extracted is None:
+        return None
+    text, preview_text = extracted
+    parsed = parse_command(text)
+    if not parsed or parsed[0] != NOW_COMMAND:
+        return text, preview_text, False
+    if not parsed[1].strip():
+        pending_start.done()
+        await command_cards.send_command_reply(bot, user_id, is_group, msg.message_id, NOW_USAGE)
+        return None
+    shown = parse_command(preview_text or "")
+    preview_text = shown[1] if shown and shown[0] == NOW_COMMAND and shown[1] else parsed[1].strip()
+    log(bot.profile.name, "cmd", "info", "/now：这条不排并发的队")
+    return parsed[1].strip(), preview_text, True
 
 
 def _split_run_shortcut(user_text: str) -> tuple[str, str]:
@@ -182,6 +215,9 @@ def _split_run_shortcut(user_text: str) -> tuple[str, str]:
     把命令前缀留在包装外面，后面照常走快捷命令分支。不是快捷命令就返回 ("", 原文)。
     """
     parsed = parse_command(user_text or "")
+    if parsed and parsed[0] == NOW_COMMAND and parsed[1]:  # `/now` 可以叠在别的快捷命令前面
+        prefix, rest = _split_run_shortcut(parsed[1])
+        return f"/{NOW_COMMAND} {prefix}", rest
     if parsed and (parsed[0] in MODEL_SHORTCUTS or parsed[0] in EFFORT_SHORTCUTS):
         return f"/{parsed[0]} ", parsed[1]
     return "", user_text
@@ -468,9 +504,10 @@ async def start_agent_run(
     *,
     session=None,
     card: asyncio.Task[str] | None = None,
+    urgent: bool = False,
 ):
     """开占位卡片（card = 已经在发的那张）、拼系统提示，交给 run_entry.run_and_display 跑。
-    调用方须已持有 per-chat lock。"""
+    调用方须已持有 per-chat lock。urgent = `/now`：不排全局并发的队。"""
     tag = bot.profile.name
     if session is None:
         session = await bot.store.get_current(user_id, chat_id)
@@ -517,4 +554,6 @@ async def start_agent_run(
         msg.message_id,
         preview_text=preview_text,
         append_system_prompt=lark_sys,
+        lane=run_entry.gate_lane_of(msg, preview_text),
+        urgent=urgent,
     )

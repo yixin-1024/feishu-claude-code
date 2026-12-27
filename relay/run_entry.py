@@ -22,19 +22,47 @@ from run_control import ActiveRun
 _RESTART_HOLD_SECONDS = 120.0
 
 
-def _queued_card_text() -> str:
+def _queued_card_text(lane: str = run_control.LANE_HUMAN) -> str:
+    gate = run_control.RUN_GATE
+    if lane == run_control.LANE_AUTO and gate.running < gate.limit:
+        why = (
+            f"自动任务（派出去的子任务、定时任务、唤醒）同时最多跑 {gate.auto_limit} 个，"
+            f"另外 {gate.reserved} 路留给人发的消息（当前 {gate.describe()}）"
+        )
+    else:
+        why = f"已到全局并发上限（同时最多 {gate.limit} 个任务在跑，当前 {gate.describe()}）"
     return (
-        f"📬 **排队中** — 已到全局并发上限（同时最多 {run_control.RUN_GATE.limit} 个任务在跑，"
-        f"当前 {run_control.RUN_GATE.describe()}）。\n\n"
-        "前面腾出额度就自动开始，不用重发；`/stop` 可直接取消排队。"
+        f"📬 **排队中** — {why}。\n\n"
+        "前面腾出额度就自动开始，不用重发；`/stop` 可直接取消排队。\n"
+        "急事：在本话题发 `/now`，这条不排队、马上开始。"
     )
 
 
-async def _push_queued_card(bot: BotInstance, active_run, card_msg_id: str):
+# 机器自己投进来的"消息"开头的标记：scheduler 的唤醒、batches 的子任务收口
+_AUTO_PROMPT_MARKS = ("[⏰ 自动唤醒]", "[🔔 子任务批次完成]")
+
+
+def gate_lane_of(msg, said: str) -> str:
+    """这条消息在并发闸门里算哪一类：人发的，还是机器自己投的（进程内直投的唤醒 / 子任务收口 /
+    重启续跑，或借 user 身份发出来的唤醒）。
+
+    said 是这条消息自己的原文。别拿拼好话题历史的正文来判：历史里上一次的唤醒消息
+    会把人发的也算成机器投的。
+    """
+    if getattr(msg, "synthetic", False) is True:
+        return run_control.LANE_AUTO
+    if any(mark in (said or "")[:200] for mark in _AUTO_PROMPT_MARKS):
+        return run_control.LANE_AUTO
+    return run_control.LANE_HUMAN
+
+
+async def _push_queued_card(bot: BotInstance, active_run, card_msg_id: str, lane: str = run_control.LANE_HUMAN):
     """把「排队中」写进占位卡片。抢不到卡片锁 / 写失败都只 log，不影响排队本身。"""
     locked = await stopping.acquire_card_lock(active_run, stopping.PUSH_TIMEOUT)
     try:
-        await asyncio.wait_for(bot.feishu.update_card(card_msg_id, _queued_card_text()), timeout=stopping.PUSH_TIMEOUT)
+        await asyncio.wait_for(
+            bot.feishu.update_card(card_msg_id, _queued_card_text(lane)), timeout=stopping.PUSH_TIMEOUT
+        )
     except Exception as e:
         log(bot.profile.name, "gate", "warn", f"排队卡片更新失败: {_err_desc(e)}")
     finally:
@@ -106,13 +134,18 @@ async def run_and_display(
     append_system_prompt: str = "",
     adopt: dict | None = None,
     active_run: ActiveRun | None = None,
+    lane: str = run_control.LANE_HUMAN,
+    urgent: bool = False,
 ):
     """入口层：重启闸门 → 注册 active run → **全局并发闸门** → 交给 run_core.execute_run。
 
     并发闸门只在这一层：整机同时真正在跑的 run 不超过 RUN_GATE.limit（默认 4，
-    CC_LARK_MAX_CONCURRENT_RUNS 可调，0=不限）。超额的 run 在这里 FIFO 排队 ——
+    CC_LARK_MAX_CONCURRENT_RUNS 可调，0=不限）。超额的 run 在这里排队 ——
     消息不丢也不拒，卡片上写明"排队中"，排队期间 /stop、/restart 都能取消它
     （active run 先注册再排队，就是为了这两条救火通道在排队态也能生效）。
+
+    lane：这一轮是人发起的（默认）还是机器自己起的（LANE_AUTO：派活、定时、唤醒、续跑），
+    机器起的占不满全部名额、排在人后面。urgent：`/now`，不排队。
     """
     with pending_start.track(
         bot,
@@ -141,16 +174,34 @@ async def run_and_display(
     def _gate_aborted() -> bool:
         return bool(active_run.stop_requested) or shared.restart_committed
 
-    if run_control.RUN_GATE.full():
+    gate = run_control.RUN_GATE
+    if adopt:  # 热重启接管：进程早就在跑，照它原来那一类记数（老进程交过来的没带，按机器起的算）
+        lane = str(adopt.get("lane") or run_control.LANE_AUTO)
+    active_run.gate_lane = lane
+    if urgent:
+        active_run.jump_queue = True
+    queued_at = 0.0
+    if not adopt and gate.full(lane, urgent):
+        queued_at = time.monotonic()
+        active_run.gate_waiting = True
         log(
-            bot.profile.name, "gate", "info", f"排队等并发额度 chat={chat_id[:24]}（{run_control.RUN_GATE.describe()}）"
+            bot.profile.name,
+            "gate",
+            "info",
+            f"排队等并发额度 chat={chat_id[:24]}（{gate.describe()}）"
+            f"{' 自动任务' if lane == run_control.LANE_AUTO else ''}",
         )
-        await _push_queued_card(bot, active_run, card_msg_id)
+        await _push_queued_card(bot, active_run, card_msg_id, lane)
 
-    gate_state = await run_control.RUN_GATE.acquire(abort=_gate_aborted)
+    try:
+        gate_state = await gate.acquire(
+            abort=_gate_aborted, lane=lane, urgent=urgent, jump=lambda: active_run.jump_queue is True, held=bool(adopt)
+        )
+    finally:
+        active_run.gate_waiting = False
     if gate_state == "ok" and _gate_aborted():
         # 前面的任务刚好在被停 / 被重启打断的同时让出名额：闸门先认名额，这里再看一眼，别照样开跑
-        run_control.RUN_GATE.release()
+        gate.release(lane)
         gate_state = "aborted"
     if gate_state != "ok":
         log(bot.profile.name, "gate", "info", f"排队结束但未执行（{gate_state}） chat={chat_id[:24]}")
@@ -161,6 +212,14 @@ async def run_and_display(
         await _abandon_queued_run(bot, active_run, card_msg_id, gate_state)
         bot.active_runs.clear_run(user_id, chat_id, active_run)
         return None
+    if queued_at:
+        log(
+            bot.profile.name,
+            "gate",
+            "info",
+            f"排到了，等了 {time.monotonic() - queued_at:.0f}s chat={chat_id[:24]}"
+            f"{'（/now 插队）' if active_run.jump_queue is True else ''}（{gate.describe()}）",
+        )
 
     try:
         res = await run_core.execute_run(
@@ -178,7 +237,7 @@ async def run_and_display(
             adopt=adopt,
         )
     finally:
-        run_control.RUN_GATE.release()
+        gate.release(lane)
     for done in AFTER_RUN:
         done(chat_id, res)
     return res

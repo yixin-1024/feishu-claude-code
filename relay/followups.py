@@ -309,6 +309,7 @@ async def _deliver_followup_inner(
                 anchor_message_id,
                 preview_text=instruction[:40],
                 append_system_prompt=lark_sys,
+                lane=run_control.LANE_AUTO,  # 别的 agent 追加 / 改道的指令，不是人在等
             )
         except Exception as e:
             log(tag, "steer", "error", f"续跑执行异常: {type(e).__name__}: {e}")
