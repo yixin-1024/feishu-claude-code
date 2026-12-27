@@ -77,7 +77,10 @@ def record_run_metrics(
     工具调用），compact_n ≥ 3 或 compact_s 占了大半轮就是压缩线偏低。
 
     context_tokens / context_limit：收尾时卡片 footer 上的「上下文 X / Y」，Y 是这个 bot
-    的压缩线（没设就是模型窗口）。"""
+    的压缩线（没设就是模型窗口）。
+
+    run_*_tokens / session_cost_usd：算「哪个群、哪条定时任务最费」用这几列。input_tokens 那四列
+    只是最后一次调用（2026-12-27 拿它算成本，比实际少了 40 倍）。"""
     path = _runs_log_path()
     if not path:
         return
@@ -109,7 +112,16 @@ def record_run_metrics(
             "cache_write_tokens": u.get("cache_creation_input_tokens"),
             "context_tokens": run_text.usage_context_tokens(u) or None,
             "context_limit": int(u.get("_context_window") or 0) or None,
-            "cost_usd": u.get("total_cost_usd") or u.get("cost_usd"),
+            # 这一轮所有调用加起来（上面四列只是最后一次调用，卡片上的「上下文」用）。现在只有
+            # claude 报：主循环的合计，不含子 agent
+            "run_input_tokens": u.get("_run_input_tokens"),
+            "run_output_tokens": u.get("_run_output_tokens"),
+            "run_cache_read_tokens": u.get("_run_cache_read_tokens"),
+            "run_cache_write_tokens": u.get("_run_cache_write_tokens"),
+            # 这一轮花了多少：按 token 计价、自己算了钱的后端（pi）才有
+            "cost_usd": u.get("total_cost_usd") or u.get("cost_usd") or u.get("_turn_cost_usd"),
+            # claude 报的是这个会话到现在的累计（含子 agent）：同一个 session 相邻两行相减
+            "session_cost_usd": u.get("_session_cost_usd"),
             "adopted": adopted,
             "wake": wake,
             "cron": RUN_CRON.pop(chat_id or "", ""),

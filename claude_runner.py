@@ -82,6 +82,26 @@ class ClaudeConfigError(RuntimeError):
         super().__init__("Claude Code 无法解析本机配置文件的 JSON，本轮未能启动。请在配置修复后重发原消息。")
 
 
+# result 事件顶层的 usage = 这一轮主循环所有调用加起来（不含子 agent）。卡片上的「上下文」要的是
+# 最后一次调用的大小，所以往上传的 usage 取 iterations[-1]；这里把整轮的合计另外带上，
+# runs.jsonl 才答得出「这一轮烧了多少」（2026-12-27 算定时任务成本：只看最后一次调用，
+# 34 轮套利复盘的输出是 3.4 万 token，实际 130 万）。
+_RUN_USAGE_KEYS = (
+    ("_run_input_tokens", "input_tokens"),
+    ("_run_output_tokens", "output_tokens"),
+    ("_run_cache_read_tokens", "cache_read_input_tokens"),
+    ("_run_cache_write_tokens", "cache_creation_input_tokens"),
+)
+
+
+def _add_run_usage(totals: dict[str, int], raw_usage: dict) -> None:
+    """插话会让一个进程出好几个 result，每个只管自己那一轮：加起来才是这次运行的合计。"""
+    for key, src in _RUN_USAGE_KEYS:
+        value = raw_usage.get(src)
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            totals[key] = totals.get(key, 0) + int(value)
+
+
 def _extract_errors_text(data: dict) -> str:
     """把 result 事件的 errors[] 摊平成一行文本；没有就返回空串。"""
     errors = data.get("errors")
@@ -854,6 +874,7 @@ async def _run_claude_print(  # noqa: C901
 
         full_text = ""
         new_session_id = None
+        run_usage: dict[str, int] = {}
         branch_started = False
         pending_tool_name = ""
         pending_tool_input_json = ""
@@ -1139,6 +1160,13 @@ async def _run_claude_print(  # noqa: C901
                     else:
                         usage = raw_usage
                     usage.pop("iterations", None)
+                    _add_run_usage(run_usage, raw_usage)
+                    usage.update(run_usage)
+                    # total_cost_usd 是这个会话到现在的累计（resume 接着上次的数往上加，含子 agent），
+                    # 不是这一轮的：同一个 session 相邻两行相减才是一轮的花费
+                    session_cost = data.get("total_cost_usd")
+                    if isinstance(session_cost, (int, float)) and session_cost > 0:
+                        usage["_session_cost_usd"] = session_cost
                     # modelUsage 里带 contextWindow，优先用准确值；设了自动压缩窗口的，
                     # 分母用压缩线（到那儿就会被总结掉，显示 / 1M 会以为还早）
                     model_usage = data.get("modelUsage") or {}
