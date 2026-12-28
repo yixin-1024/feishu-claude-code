@@ -224,3 +224,19 @@ async def test_bare_mention_while_running_is_injected_with_context(monkeypatch):
     assert handled is True
     (body,) = run.input.sent
     assert "这个银行打过吗" in body and "/tmp/dl/img_bank" in body
+    run.on_inject.assert_awaited_once_with("[图片] / 这个银行打过吗", False)  # 卡片上写的是他说的话
+
+
+async def _said_in_chat(recent, by_id=None, parent_id=""):
+    said: list[str] = []
+    fs = StubFeishu(recent, by_id=by_id)
+    await thread_context.build_chat_context(fs, CHAT, "om_at", parent_id=parent_id, said=said)
+    return said
+
+
+async def test_said_in_chat_skips_what_was_already_answered():
+    old, bot_reply, new = _lm("om_1", "早就答过的"), _lm("om_2", "答复", app=True), _lm("om_3", "新问题")
+    assert await _said_in_chat([old, bot_reply, new]) == ["新问题"]
+    assert await _said_in_chat([old, bot_reply]) == []
+    assert await _said_in_chat([old, bot_reply, new], parent_id="om_1") == ["早就答过的"]  # 引用了哪条就是哪条
+    assert await _said_in_chat([new], by_id={"om_0": _lm("om_0", "很早的一条")}, parent_id="om_0") == ["很早的一条"]

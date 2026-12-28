@@ -440,14 +440,49 @@ def _drop_placeholders(msgs: list, feishu) -> list:
     return [m for m in msgs if not empty(m)]
 
 
+_KIND_LABELS = {"image": "[图片]", "interactive": "[卡片]"}
+
+
+def _human_words(msgs: list) -> list[str]:
+    """这些消息里人说的话，一条一项（图片这类没有文字的写成 [图片]）。bot 发的不算。"""
+    words = []
+    for m in msgs:
+        if m.sender is None or (m.sender.sender_type or "") == "app":
+            continue
+        kind = m.msg_type or ""
+        if kind in _KIND_LABELS:
+            words.append(_KIND_LABELS[kind])
+            continue
+        text, atts = _extract(m)
+        if kind == "post" and atts:
+            text = f"[图片] {text}"
+        if text.strip():
+            words.append(text.strip())
+    return words
+
+
+def _since_last_bot(msgs: list) -> list:
+    """最后一条 bot 消息之后的那几条。"""
+    for i in range(len(msgs) - 1, -1, -1):
+        if msgs[i].sender is not None and (msgs[i].sender.sender_type or "") == "app":
+            return msgs[i + 1 :]
+    return msgs
+
+
 async def build_thread_context(
-    feishu: FeishuClient, thread_id: str, last_seen_message_id: str, current_message_id: str, cli_profile: str = ""
+    feishu: FeishuClient,
+    thread_id: str,
+    last_seen_message_id: str,
+    current_message_id: str,
+    cli_profile: str = "",
+    said: list[str] | None = None,
 ) -> tuple[str, list[str], str | None]:
     """
     构建话题上下文文本块，并下载历史消息里的附件。
 
     cli_profile: lark-cli 的 profile 名，用于借 user 身份补捞 bot 读不到的卡片正文
     （转发进来的卡片、本 bot 重启前发的旧卡片）。空则跳过补捞，退回占位提示。
+    said: 传一个空列表进来，会装上这些消息里人说的话（只 @ 没写字时，卡片上拿它当这条消息的内容）。
 
     Returns:
         (context_text, downloaded_paths, error)
@@ -502,6 +537,8 @@ async def build_thread_context(
     if not unseen:
         return "", [], None
 
+    if said is not None:
+        said.extend(_human_words(unseen))
     lines, all_paths = await _render_messages(feishu, unseen, cli_profile)
 
     prefix = f"【{head} · {len(unseen)} 条（{note}）】"
@@ -521,6 +558,7 @@ async def build_chat_context(
     parent_id: str = "",
     cli_profile: str = "",
     now: float | None = None,
+    said: list[str] | None = None,
 ) -> tuple[str, list[str], str | None]:
     """普通群里有人只 @ bot 不写字：把群里最近的消息（含附件）拼成上下文。
 
@@ -529,7 +567,8 @@ async def build_chat_context(
 
     取最近 CHAT_CONTEXT_WINDOW_SEC 内最新的 CHAT_CONTEXT_LIMIT 条（不含当前这条）；
     引用的那条（parent_id）不在里面就补到最前面，并标「被引用」。
-    返回值同 build_thread_context。
+    返回值同 build_thread_context。said 也同它，但这里拿到的多半是早就处理过的消息，
+    所以只装被引用的那条；没引用就装最后一条 bot 消息之后人说的话。
     """
     start = int((now if now is not None else time.time()) - CHAT_CONTEXT_WINDOW_SEC)
     try:
@@ -555,6 +594,9 @@ async def build_chat_context(
     if not recent:
         return "", [], None
 
+    if said is not None:
+        quoted = [m for m in recent if (m.message_id or "") in marks]
+        said.extend(_human_words(quoted or _since_last_bot(recent)))
     lines, all_paths = await _render_messages(feishu, recent, cli_profile, marks)
     context = f"【群里最近的消息 · {len(recent)} 条（按时间顺序）】\n" + "\n".join(lines)
     return context, all_paths, None

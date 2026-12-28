@@ -399,9 +399,11 @@ async def attach_thread_context(
     text: str,
     *,
     card: asyncio.Task[str] | None = None,
+    said: list[str] | None = None,
 ) -> str | None:
     """把上次读到之后的话题消息（含先发的图片 / 文件）拼到 text 前面，并推进 last_seen。
     card = 已经在发的占位卡（run_card.open_early），不跑时提示写在它上面。
+    said = 空列表，会装上这些消息里人说的话（见 thread_context.build_thread_context）。
 
     返回拼好的正文；None = 已经回了用户提示（拉历史失败又没有正文），不用再跑。
     """
@@ -414,6 +416,7 @@ async def attach_thread_context(
             last_seen,
             msg.message_id,
             cli_profile=bot.profile.lark_cli_profile or bot.profile.name,
+            said=said,
         )
         if ctx_err:
             # 拉历史失败（多半缺 im:message.group_msg 权限）。不再静默吞掉：
@@ -449,7 +452,7 @@ async def attach_thread_context(
     return text
 
 
-async def attach_chat_context(bot: BotInstance, chat_id: str, msg, text: str) -> str:
+async def attach_chat_context(bot: BotInstance, chat_id: str, msg, text: str, *, said: list[str] | None = None) -> str:
     """普通群（非话题）里的 @：只 @ 没正文 → 拼上群里最近的消息；引用回复某条 → 拼上被引用的那条。
 
     以前普通群里单独补的一条 @、或引用回复只写 @，都被当空消息直接丢掉，发的人等不到任何回应。
@@ -474,6 +477,7 @@ async def attach_chat_context(bot: BotInstance, chat_id: str, msg, text: str) ->
                 msg.message_id,
                 parent_id=parent_id,
                 cli_profile=cli_profile,
+                said=said,
             )
     except Exception as e:
         log(tag, "chat", "warn", f"构建群上下文失败（继续处理当前消息）: {e}")

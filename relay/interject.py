@@ -164,7 +164,7 @@ async def inject_or_steer(
                 f"{'打断改道' if steer else '插话'}已写进运行中的进程 "
                 f"uid={uid[:8]} len={len(text)} chat={chat_id[:24]}",
             )
-            await _tell_injected(bot, run, msg, (preview_text or raw or "[附件]").strip(), steer)
+            await _tell_injected(bot, run, msg, preview_text.strip() or "（没写字）", steer)
             return True
         log(bot.profile.name, "inject", "info", "进程正好在收尾，插不进去，改走排队")
 
@@ -199,7 +199,12 @@ async def _answer_question(bot: BotInstance, run, msg, raw: str) -> bool:
 async def _compose(
     bot: BotInstance, user_id: str, chat_id: str, is_group: bool, thread_id: str, msg, steer: bool
 ) -> tuple[str, str] | None:
-    """取正文、带上还没看过的话题 / 群消息。None = 不用再处理了。"""
+    """取正文、带上还没看过的话题 / 群消息。None = 不用再处理了。
+
+    只 @ 没写字时，预览用带上的那几条里人说的话：先发几句、最后补一个 @ 是常见发法，
+    卡片上要看得出插进去的是哪几句。
+    """
+    said: list[str] = []
     extracted = await messages.extract_message_text(bot, user_id, is_group, thread_id, msg)
     if extracted is None:
         return None
@@ -207,12 +212,12 @@ async def _compose(
     if steer:
         text, preview_text = _strip_steer_mark(text), _strip_steer_mark(preview_text)
     if thread_id:
-        text = await messages.attach_thread_context(bot, user_id, chat_id, thread_id, msg, text)
+        text = await messages.attach_thread_context(bot, user_id, chat_id, thread_id, msg, text, said=said)
         if text is None:
             return None
     elif is_group:
-        text = await messages.attach_chat_context(bot, chat_id, msg, text)
-    return text, preview_text
+        text = await messages.attach_chat_context(bot, chat_id, msg, text, said=said)
+    return text, preview_text.strip() or " / ".join(said)
 
 
 async def _write_into(bot: BotInstance, run, user_id: str, chat_id: str, msg, body: str, steer: bool) -> str:

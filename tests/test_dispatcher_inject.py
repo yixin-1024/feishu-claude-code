@@ -65,7 +65,7 @@ def _running(bot, run_input):
 def no_ctx(monkeypatch):
     """话题上下文原样返回（另一个用例单独测带附件的上下文）。"""
 
-    async def fake_ctx(bot, user_id, chat_id, thread_id, msg, text):
+    async def fake_ctx(bot, user_id, chat_id, thread_id, msg, text, said=None):
         return text
 
     monkeypatch.setattr(messages, "attach_thread_context", fake_ctx)
@@ -151,7 +151,7 @@ async def test_thread_context_with_attachments_is_injected(monkeypatch):
     _running(bot, fi)
     seen = {}
 
-    async def fake_ctx(bot_, user_id, chat_id, thread_id, msg, text):
+    async def fake_ctx(bot_, user_id, chat_id, thread_id, msg, text, said=None):
         seen["text"] = text
         return f"【话题新增 · 2 条】\n[1] 图片 /tmp/a.png\n[2] 文件 /tmp/b.pdf\n\n【用户刚刚 @ 你并说】\n{text}"
 
@@ -159,6 +159,42 @@ async def test_thread_context_with_attachments_is_injected(monkeypatch):
     assert await _call(bot, _msg("看看这两个")) is True
     body = fi.sent[0][0]
     assert "/tmp/a.png" in body and "/tmp/b.pdf" in body and body.endswith("看看这两个")
+
+
+def _thread_msg(mid, text, app=False):
+    return mock.Mock(
+        message_id=mid,
+        msg_type="text",
+        body=mock.Mock(content=json.dumps({"text": text})),
+        sender=mock.Mock(id="ou_user", sender_type="app" if app else "user"),
+        create_time="1798471000000",
+        mentions=None,
+    )
+
+
+@pytest.mark.parametrize(
+    "before, shown",
+    [(["做好安全加固", "有什么能做的 你直接做好"], "做好安全加固 / 有什么能做的 你直接做好"), ([], "（没写字）")],
+)
+async def test_bare_mention_shows_what_was_said_before_it(monkeypatch, before, shown):
+    """12-28 实例：先发两句没 @，再单独补一个 @。卡片写成了「插话：[附件]」，可他没发过附件。"""
+    bot = _bot()
+    fi = FakeInput()
+    run = _running(bot, fi)
+    history = [_thread_msg("om_first", "有没有 ip 限制"), _thread_msg("om_card", "我先查一遍", app=True)]
+    history += [_thread_msg(f"om_{i}", t) for i, t in enumerate(before)]
+    bot.feishu.list_thread_messages.return_value = [*history, _thread_msg("om_new", "")]
+    bot.feishu.batch_resolve_names.return_value = {}
+    bot.feishu.get_card_text = lambda _mid: ""
+    bot.store.get_last_seen = mock.AsyncMock(return_value="om_first")
+    bot.store.set_last_seen = mock.AsyncMock()
+    monkeypatch.setattr(messages, "_peer_work_block", mock.AsyncMock(return_value=""))
+
+    at = _msg("@_user_1")
+    at.mentions = [mock.Mock(key="@_user_1")]
+    assert await _call(bot, at) is True
+    run.on_inject.assert_awaited_once_with(shown, False)
+    assert all(t in fi.sent[0][0] for t in before)
 
 
 async def test_compose_multi_turn_keeps_every_answer():

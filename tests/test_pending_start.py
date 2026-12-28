@@ -54,7 +54,7 @@ def env(monkeypatch):
         bot.active_runs.clear_run(user_id, chat_id, kw["active_run"])
         return "好了"
 
-    async def fake_ctx(bot, user_id, chat_id, thread_id, msg, text, card=None):
+    async def fake_ctx(bot, user_id, chat_id, thread_id, msg, text, card=None, said=None):
         gate = getattr(bot, "ctx_gate", None)
         if gate is not None:
             await gate.wait()
