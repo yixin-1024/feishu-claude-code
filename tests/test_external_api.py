@@ -131,6 +131,7 @@ def api(tmp_path, monkeypatch):
 
     _setup()
     external_api._rate_hits.clear()
+    external_api._reset_auth_failures()
     yield type(
         "Api",
         (),
@@ -145,6 +146,7 @@ def api(tmp_path, monkeypatch):
     external_api._config = external_api.ApiConfig()
     external_api._deps = None
     external_api._rate_hits.clear()
+    external_api._reset_auth_failures()
 
 
 def _headers(extra=None, *, token=f"backend:{SECRET}"):
@@ -519,6 +521,83 @@ def test_ip_allowlist_trusts_xff_only_from_proxy(tmp_path, monkeypatch, api):
         )[0]
         == 202
     )
+
+
+# ── 鉴权失败：日志认得出来源，太多了提醒一次 ─────────────────
+
+
+def _fail(headers=None, peer="127.0.0.1", path="/api/v1/ping"):
+    return external_api.handle("GET", path, headers or {}, b"", peer)
+
+
+def test_auth_failure_log_names_the_real_source(api, monkeypatch):
+    lines = []
+    monkeypatch.setattr(external_api, "log", lambda *a: lines.append(a[-1]))
+    monkeypatch.setenv("CC_LARK_API_TRUSTED_PROXY_IPS", "127.0.0.1")
+    api.setup()
+
+    # 经反代进来：记 X-Forwarded-For 最后一跳，不是反代自己
+    _fail({"X-Forwarded-For": "198.51.100.7, 203.0.113.9", "User-Agent": "curl/8.0\x1b[31m\nfake line"})
+    assert "ip=203.0.113.9" in lines[-1] and "peer=127.0.0.1" in lines[-1]
+    assert "client=-" in lines[-1]
+    assert "\n" not in lines[-1] and "\x1b" not in lines[-1]  # UA 里的控制字符进不了日志
+
+    # 带了凭证：只说 client id 在不在配置里，密钥不进日志
+    _fail({"Authorization": "Bearer nobody:guessed-secret-000000000000"})
+    assert "client=unknown" in lines[-1] and "guessed-secret" not in lines[-1]
+    _fail({"Authorization": "Bearer backend:guessed-secret-000000000000"})
+    assert "client=known" in lines[-1] and "guessed-secret" not in lines[-1]
+    _fail({"Authorization": "Bearer guessed-secret-000000000000"})  # 不带 id 的写法，整串都是密钥
+    assert "client=unknown" in lines[-1] and "guessed-secret" not in lines[-1]
+
+    # 直连、不是可信反代：XFF 不算数
+    _fail({"X-Forwarded-For": "203.0.113.9"}, peer="8.8.8.8")
+    assert "ip=8.8.8.8" in lines[-1]
+
+
+def test_auth_failure_alert_fires_once_per_wave(api, monkeypatch):
+    monkeypatch.setenv("CC_LARK_API_TRUSTED_PROXY_IPS", "127.0.0.1")
+    monkeypatch.setenv("CC_LARK_API_AUTHFAIL_ALERT", "30")
+    api.setup()
+    t0 = time.time()
+
+    for i in range(29):
+        _fail({"X-Forwarded-For": "203.0.113.9" if i < 20 else "198.51.100.7"}, path=f"/api/v1/ping{i % 2}")
+    assert external_api.auth_failure_alert() == ""  # 差一次，不提醒
+
+    _fail({"X-Forwarded-For": "203.0.113.9", "Authorization": "Bearer backend:wrong-secret-aaaaaaaaaaaaaaaa"})
+    text = external_api.auth_failure_alert()
+    assert "30 次鉴权失败" in text
+    assert "203.0.113.9 ×21" in text and "198.51.100.7 ×9" in text
+    assert "/api/v1/ping0 ×15" in text
+    assert "其中 1 次报的是配置里有的 client id" in text
+    assert "wrong-secret" not in text
+
+    # 这一波接着打，不再提醒
+    for _ in range(50):
+        _fail({"X-Forwarded-For": "203.0.113.9"})
+    assert external_api.auth_failure_alert() == ""
+    # 过了 6 小时，老的失败不算数
+    later = t0 + 6 * 3600 + 700
+    assert external_api.auth_failure_alert(now=later) == ""
+    # 又来一波才再提醒
+    for _ in range(30):
+        external_api._note_auth_failure("192.0.2.1", "/api/v1/ping", False, now=later - 5)
+    assert "192.0.2.1 ×30" in external_api.auth_failure_alert(now=later)
+
+
+def test_auth_failure_alert_ignores_good_requests_and_can_be_turned_off(api, monkeypatch):
+    for _ in range(5):
+        assert _post({"route": "doc-extract", "prompt": "hi"})[0] == 202
+    assert len(external_api._auth_failures) == 0
+
+    monkeypatch.setenv("CC_LARK_API_AUTHFAIL_ALERT", "3")
+    for _ in range(3):
+        _fail()
+    monkeypatch.setenv("CC_LARK_API_AUTHFAIL_ALERT", "0")
+    assert external_api.auth_failure_alert() == ""
+    monkeypatch.setenv("CC_LARK_API_AUTHFAIL_ALERT", "3")
+    assert "3 次鉴权失败" in external_api.auth_failure_alert()
 
 
 def test_bad_route_config_is_skipped_not_fatal(tmp_path, monkeypatch):

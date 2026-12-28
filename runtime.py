@@ -512,6 +512,32 @@ def start_disk_watcher(notify_profile: str, notify_open_id: str) -> None:
     log("global", "disk", "info", f"磁盘告警已启动：超过 {threshold:.0f}% 私聊提醒")
 
 
+# ── 外部触发接口被人试探时提醒 ──────────────────────────────
+# 判断和去重都在 external_api.auth_failure_alert（10 分钟内鉴权失败太多、一波只提醒一条），
+# 这里只管每分钟问一次、把文本私聊给 owner。
+
+
+def start_extapi_auth_watcher(notify_profile: str, notify_open_id: str) -> None:
+    import external_api
+
+    bot = _bots.get(notify_profile)
+    if bot is None or not notify_open_id or _bot_loop is None:
+        return
+
+    def _loop():
+        while True:
+            time.sleep(60)
+            try:
+                text = external_api.auth_failure_alert()
+                if text:
+                    log("global", "extapi", "warn", "鉴权失败太多，私聊提醒 owner 一次")
+                    asyncio.run_coroutine_threadsafe(bot.feishu.send_text_to_user(notify_open_id, text), _bot_loop)
+            except Exception as e:
+                log("global", "extapi", "warn", f"鉴权失败提醒没发出去: {type(e).__name__}: {e}")
+
+    threading.Thread(target=_loop, daemon=True, name="extapi-auth-watch").start()
+
+
 # ── Claude Max 用量监控（5h/7d 跨阈值 + 重置通报）─────────────
 
 

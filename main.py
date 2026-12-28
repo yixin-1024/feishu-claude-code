@@ -365,6 +365,12 @@ def main():  # noqa: C901
     except Exception as e:
         print(f"⚠️ 磁盘告警启动失败: {e}")
 
+    # 9.0b) 外部触发接口短时间大量鉴权失败（有人在试探）时私聊提醒一次
+    try:
+        runtime.start_extapi_auth_watcher(notify_profile, notify_open_id)
+    except Exception as e:
+        print(f"⚠️ 外部接口鉴权失败提醒启动失败: {e}")
+
     # 9.1) Codex 额度监控：每 30 min 查一次，窗口重置时私信 owner（仅当有 codex profile）
     if any(getattr(p, "runner", "") == "codex" for p in config.PROFILES):
         codex_interval = int(os.getenv("CODEX_QUOTA_WATCH_INTERVAL_SEC", "1800"))

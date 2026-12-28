@@ -30,6 +30,7 @@ HTTP 层只负责收发，单测不需要起 server。
 
 from __future__ import annotations
 
+import collections
 import hashlib
 import hmac
 import json
@@ -635,6 +636,99 @@ def _rate_limited(client: Client) -> bool:
         return False
 
 
+# ── 鉴权失败：记下真实来源，短时间里太多就提醒 owner ──────────
+# 12-28 上午有人对着公网域名扫了 15 分钟（200 次，全部 401）。日志里只有
+# peer=127.0.0.1（cloudflared 那一跳），事后认不出是谁；也没有任何提醒，
+# 是晚上翻日志才看到的。
+#   CC_LARK_API_AUTHFAIL_ALERT  10 分钟内失败满多少次就私聊 owner 一次，默认 30；0 = 不提醒
+# 提醒过之后 6 小时内不再发（全局事件只私聊一条），明细照旧都在日志里。
+
+_AUTHFAIL_WINDOW_SEC = 600
+_AUTHFAIL_ALERT_GAP_SEC = 6 * 3600
+_auth_failures: collections.deque = collections.deque(maxlen=5000)  # (时刻, 来源 IP, 路径, 自称的 client 是否存在)
+_authfail_alerted_at = 0.0
+_authfail_lock = threading.Lock()
+
+
+def _printable(value: str, limit: int) -> str:
+    """请求里对方能随便写的字段，进日志 / 提醒之前去掉不可见字符并截断。"""
+    return re.sub(r"[^\x20-\x7e]", "?", str(value or "").strip())[:limit]
+
+
+def _claimed_client(headers) -> str:
+    """对方自称的 client：没带凭证 "-"，配置里有这个 id "known"，否则 "unknown"。
+    只看 id 在不在，密钥一个字都不进日志。"""
+    token = _bearer(headers)
+    if not token:
+        return "-"
+    client_id, _, secret = token.partition(":")
+    if not secret:
+        client_id = headers.get("X-CC-Lark-Client") or ""
+    return "known" if client_id.strip() in _config.clients else "unknown"
+
+
+def _note_auth_failure(ip: str, path: str, known_client: bool, *, now: float | None = None) -> None:
+    with _authfail_lock:
+        _auth_failures.append((time.time() if now is None else now, ip, path, known_client))
+
+
+def _log_auth_failure(method: str, path: str, code: int, err: str, peer_ip: str, headers) -> None:
+    ip = re.sub(r"[^0-9A-Fa-f:.]", "?", client_ip(peer_ip, headers))[:45] or "-"
+    claimed = _claimed_client(headers)
+    shown_path = _printable(path, 200)
+    _note_auth_failure(ip, shown_path[:80], claimed == "known")
+    ua = _printable(headers.get("User-Agent") or "", 80) or "-"
+    log(
+        "global",
+        "extapi",
+        "warn",
+        f"{method} {shown_path} 鉴权失败({code}): {err} peer={peer_ip} ip={ip} client={claimed} ua={ua}",
+    )
+
+
+def _top(counter: collections.Counter, n: int, unit: str) -> str:
+    shown = "、".join(f"{k} ×{v}" for k, v in counter.most_common(n))
+    rest = len(counter) - n
+    return shown + (f"，另 {rest} {unit}" if rest > 0 else "")
+
+
+def auth_failure_alert(*, now: float | None = None) -> str:
+    """最近 10 分钟鉴权失败够多、这一波还没提醒过 → 返回一条提醒文本；否则空串。"""
+    global _authfail_alerted_at
+    try:
+        threshold = int(os.getenv("CC_LARK_API_AUTHFAIL_ALERT", "30") or "30")
+    except ValueError:
+        threshold = 30
+    if threshold <= 0:
+        return ""
+    now = time.time() if now is None else now
+    with _authfail_lock:
+        recent = [f for f in _auth_failures if 0 <= now - f[0] <= _AUTHFAIL_WINDOW_SEC]
+        if len(recent) < threshold:
+            return ""
+        if _authfail_alerted_at and now - _authfail_alerted_at < _AUTHFAIL_ALERT_GAP_SEC:
+            return ""
+        _authfail_alerted_at = now
+    lines = [
+        f"🛡 外部触发接口（{API_PREFIX}）{_AUTHFAIL_WINDOW_SEC // 60} 分钟内 {len(recent)} 次鉴权失败，全部被拒。",
+        "来源：" + _top(collections.Counter(f[1] for f in recent), 3, "个 IP"),
+        "路径：" + _top(collections.Counter(f[2] for f in recent), 3, "种"),
+    ]
+    known = sum(1 for f in recent if f[3])
+    if known:
+        lines.append(f"其中 {known} 次报的是配置里有的 client id（密钥、签名或来源 IP 不对）。")
+    lines.append(f"{_AUTHFAIL_ALERT_GAP_SEC // 3600} 小时内不再提醒，明细在 cc-lark.log 里搜「鉴权失败」。")
+    return "\n".join(lines)
+
+
+def _reset_auth_failures() -> None:
+    """测试用：清掉失败记录和「已提醒」标记。"""
+    global _authfail_alerted_at
+    with _authfail_lock:
+        _auth_failures.clear()
+        _authfail_alerted_at = 0.0
+
+
 # ── 提示词组装 ────────────────────────────────────────────────
 
 
@@ -759,7 +853,7 @@ def handle(method: str, path: str, headers, body: bytes, peer_ip: str) -> tuple[
 
     client, code, err = _authenticate(headers, body, peer_ip)
     if client is None:
-        log("global", "extapi", "warn", f"{method} {path} 鉴权失败({code}): {err} peer={peer_ip}")
+        _log_auth_failure(method, path, code, err, peer_ip, headers)
         return code, {"ok": False, "error": err}
     if _rate_limited(client):
         return 429, {"ok": False, "error": f"rate limit exceeded ({client.rate_limit_per_min}/min)", "retry_after": 60}
