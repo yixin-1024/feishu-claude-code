@@ -16,10 +16,18 @@ from relay import spawning, tasks
 class _FakeFeishu:
     def __init__(self):
         self.posts = []
+        self.replies = []
+        self.reply_error = None
 
     async def send_post_to_chat(self, **kwargs):
         self.posts.append(kwargs)
         return "om_anchor"
+
+    async def reply_post(self, message_id, **kwargs):
+        if self.reply_error:
+            raise self.reply_error
+        self.replies.append((message_id, kwargs))
+        return "om_brief"
 
     async def get_message_thread_id(self, _msg_id):
         return "omt_child"

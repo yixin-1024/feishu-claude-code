@@ -362,8 +362,8 @@ DISPATCH_TASK_TOOL = {
         f"cap ({_DISPATCH_CAP} on this machine; excess dispatches in the same group are rejected) — dispatch in waves "
         "and wait for the prior wave before launching the next. The recipient is supplied automatically. "
         + _WS_DOC
-        + "AUTO-REPORT: each sub-agent posts a completion line back to YOUR thread when it "
-        "finishes (even if it crashes), and once the WHOLE wave is done you are automatically "
+        + "AUTO-REPORT: YOUR thread gets ONE progress card per wave, updated in place as each "
+        "sub-agent finishes (even if it crashes) — no per-task messages; and once the WHOLE wave is done you are automatically "
         "woken with each sub-agent's ACTUAL RESULT inlined in the wake message — so you may "
         "dispatch a wave and simply END THE TURN; you'll be brought back with all results in "
         "hand to aggregate, no read_thread needed (read_thread is only for full detail). "
@@ -387,7 +387,11 @@ DISPATCH_TASK_TOOL = {
             },
             "title": {
                 "type": "string",
-                "description": "Optional short thread title (defaults to the prompt's first line).",
+                "description": (
+                    "Short topic title: the ONLY thing shown on the new topic's root in the group list "
+                    "(the full prompt is posted inside the topic as its first reply). One plain line saying "
+                    "what the topic is about, ideally <= 20 CJK / 40 Latin chars. Defaults to the prompt's first line."
+                ),
             },
             "agent": {
                 "type": "string",
@@ -434,7 +438,7 @@ HANDOVER_TOOL = {
         "remaining / gotchas / key files) and the successor picks the work up from there with a "
         "clean context. "
         "DIFFERENCE FROM dispatch_task — this is the key point: dispatch_task delegates a "
-        "SUB-task and the worker reports back to you (completion line + auto-wake with results), "
+        "SUB-task and the worker reports back to you (progress card + auto-wake with results), "
         "so you must stick around to aggregate. A handover transfers OWNERSHIP: there is NO "
         "report back, NO completion notice and NO wake — the successor talks to the user "
         "DIRECTLY in its own thread and owns the task to the end, while you simply stop. Any "
@@ -492,7 +496,11 @@ HANDOVER_TOOL = {
             },
             "title": {
                 "type": "string",
-                "description": "Optional short thread title (defaults to the first line of `goal`).",
+                "description": (
+                    "Short topic title: the ONLY thing shown on the new topic's root in the group list "
+                    "(the brief is posted inside the topic as its first reply). One plain line, ideally "
+                    "<= 20 CJK / 40 Latin chars. Defaults to the first line of `goal`."
+                ),
             },
             "agent": {
                 "type": "string",

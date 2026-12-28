@@ -46,12 +46,12 @@ DISPATCH_CHILD_THREADS: set = set()
 
 
 def format_dispatch_body(prompt: str, header: str = "", show_prompt: bool = True) -> str:
-    """新建子任务 thread 顶楼展示：状态 + 完整 worker prompt。
+    """子任务话题里的任务说明：状态 + 完整 worker prompt（新话题的第一条回帖、续跑回帖都用它）。
 
     header 可换掉默认那行状态说明（外部触发 API 用它标出 route / client / 来源），
     让群里一眼看出这条话题是谁派的。
 
-    show_prompt=False：顶楼只贴 header，不贴提示词全文（外部触发 API 用——提示词是
+    show_prompt=False：只要 header 那一行，不贴提示词全文（外部触发 API 用——提示词是
     route 里写死的固定流程，贴进业务群只会刷屏。agent 照样拿到完整提示词，只是不展示）。
     """
     if not show_prompt:
@@ -106,7 +106,11 @@ async def dispatch_task(
     runner** 用的（别给 codex 传 fable），这里不按 runner 校验，错配由 runner 自己报错。
 
     cwd/workspace/body_header：外部事件触发 API（external_api）用——workspace 由
-    route 配置钉死并强制落到子会话，body_header 换掉顶楼那行状态说明以标出触发来源。
+    route 配置钉死并强制落到子会话，body_header 换掉那行状态说明以标出触发来源。
+
+    话题顶楼只放标题（+ @ 归属人），任务说明贴成话题里的第一条回帖：群列表里一眼看出
+    话题是干什么的，不会被长提示词刷屏（yixin 2026-12-28）。show_prompt=False 本来就
+    只有一行，照旧放顶楼。
     """
 
     def refuse(error: str, why: str = "") -> dict:
@@ -152,7 +156,7 @@ async def dispatch_task(
         anchor = await child_bot.feishu.send_post_to_chat(
             chat_id=group_chat_id,
             title=f"🤖 {topic_title}",
-            body_text=format_dispatch_body(prompt, body_header, show_prompt),
+            body_text="" if show_prompt else format_dispatch_body(prompt, body_header, show_prompt),
             mention_open_id=child_user,
         )
     except Exception as e:
@@ -160,6 +164,8 @@ async def dispatch_task(
         if cross:
             hint = f"（跨 agent 派发：确认 {child_bot.profile.name}[{child_bot.profile.runner}] 这个 bot 已被拉进本群）"
         return {"ok": False, "error": f"建话题失败: {type(e).__name__}: {e}{hint}"}
+    if show_prompt:  # 先于子会话贴出来，话题里的顺序就是：标题 → 任务说明 → 运行卡片
+        await _post_brief(child_bot, anchor, format_dispatch_body(prompt, body_header))
     thread_id = await _topic_of(child_bot, anchor)
 
     # Persist before scheduling the worker: even a queued/failed startup belongs to it.
@@ -276,6 +282,14 @@ def _child_model(bot: BotInstance, child_bot: BotInstance, model: str, runner: s
     return model
 
 
+async def _post_brief(bot: BotInstance, anchor: str, body: str) -> None:
+    """把任务说明贴进刚开的话题。它只是给人看的，贴不上子任务照跑。"""
+    try:
+        await bot.feishu.reply_post(anchor, title="📋 任务说明", body_text=body)
+    except Exception as e:
+        log(bot.profile.name, "dispatch", "warn", f"话题里贴任务说明失败（子任务照跑）: {type(e).__name__}: {e}")
+
+
 async def _topic_of(bot: BotInstance, anchor: str) -> str:
     try:
         return await bot.feishu.get_message_thread_id(anchor) or anchor
@@ -311,6 +325,7 @@ def _join_batch(
     grp.setdefault("t0", {})[thread_id] = time.time()
     grp.setdefault("children", {})[thread_id] = {"title": title, "chat": group_chat_id}
     batches.persist_dispatch_parents()
+    batches.refresh_batch_card(grp)
     # 新 dispatch 进来 → 作废上一次"疑似收口"的 debounce（把这一波并进来），
     # 修 wave-split：不让先跑完的子会话提前用半波结果唤醒父 agent。
     timer = grp.pop("wake_timer", None)

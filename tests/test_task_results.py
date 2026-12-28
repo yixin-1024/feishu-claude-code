@@ -42,6 +42,7 @@ async def test_dispatch_callback_without_parent_notifications(monkeypatch, outco
         profile=NS(name="spx", runner="claude", dispatch_model="", default_cwd="/tmp", default_model=""),
         feishu=NS(
             send_post_to_chat=AsyncMock(return_value="om_test"),
+            reply_post=AsyncMock(return_value="om_brief"),
             get_message_thread_id=AsyncMock(return_value="omt_result"),
         ),
     )

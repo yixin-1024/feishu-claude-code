@@ -169,6 +169,10 @@ class FakeFeishu:
         await self._call("reply_text", message_id, lines(text))
         return self._id("text")
 
+    async def reply_post(self, message_id, title, body_text):
+        await self._call("reply_post", message_id, title, lines(body_text))
+        return self._id("text")
+
     async def send_text_to_user(self, open_id, text):
         await self._call("send_text_to_user", open_id, lines(text))
         return self._id("text")
@@ -176,6 +180,10 @@ class FakeFeishu:
     async def reply_rich_card(self, message_id, card, text):
         await self._call("reply_rich_card", message_id, lines(text), flat(card))
         return self._id("card")
+
+    async def patch_card(self, message_id, card, text, *, retry=True):
+        await self._call("patch_card", message_id, lines(text), flat(card))
+        self.cards[message_id] = text
 
     async def send_rich_card_to_user(self, open_id, card, text):
         await self._call("send_rich_card_to_user", open_id, lines(text), flat(card))

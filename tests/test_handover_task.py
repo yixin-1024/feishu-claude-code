@@ -43,6 +43,7 @@ class _Bot:
         self.store = NS(find_primary_user=lambda: f"ou_{name}")
         self.feishu = NS(
             reply_text=AsyncMock(return_value="om_note"),
+            reply_post=AsyncMock(return_value="om_brief"),
             send_post_to_chat=AsyncMock(return_value="om_root"),
             get_message_thread_id=AsyncMock(return_value=NEW_THREAD),
         )
@@ -261,7 +262,12 @@ async def test_topic_marks_the_handover_for_the_user(bots):
 
     post = bots.caller.feishu.send_post_to_chat.await_args.kwargs
     assert "移交" in post["title"]
-    assert "会话移交" in post["body_text"] and OLD_THREAD in post["body_text"]
+    # 顶楼只有标题（+ @），移交说明和简报在话题里的第一条回帖
+    assert post["body_text"] == ""
+    brief = bots.caller.feishu.reply_post.await_args
+    assert brief.args == ("om_root",)
+    assert "会话移交" in brief.kwargs["body_text"] and OLD_THREAD in brief.kwargs["body_text"]
+    assert "移交简报" in brief.kwargs["body_text"]
 
 
 # ── MCP 工具（stdio 前端）─────────────────────────────────────

@@ -577,9 +577,8 @@ def test_bind_card_values_adds_profile_and_requester():
 
 
 def test_dispatch_summary_card_lists_each_task():
-    card, text = batches._dispatch_summary_card(
-        [("查日志", "omt_a", "**没问题**，一切正常", True), ("跑测试", "omt_b", "（未完成）超时", False)], {"omt_a": 65}
-    )
+    results = [("查日志", "omt_a", "**没问题**，一切正常", True), ("跑测试", "omt_b", "（未完成）超时", False)]
+    card, text = batches._batch_card({"results": results, "durations": {"omt_a": 65}})
     assert card["header"]["template"] == "orange"
     assert "1/2 完成" in card["header"]["title"]["content"]
     els = card["body"]["elements"]

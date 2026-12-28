@@ -25,6 +25,7 @@ def env(monkeypatch, tmp_path):
     bot = mock.Mock()
     bot.profile.name = "main"
     bot.feishu = mock.AsyncMock()
+    bot.feishu.reply_card.return_value = "om_batch"
     monkeypatch.setattr(shared, "bots", {"main": bot})
     monkeypatch.setattr(batches, "WAVE_DEBOUNCE_SEC", 0)
     monkeypatch.setattr(shared, "restart_committed", False)
@@ -120,14 +121,7 @@ async def test_duplicate_completion_does_not_double_count(env):
     }
     for _ in range(2):
         batches.dispatch_child_complete(
-            "omt_parent",
-            title="A",
-            thread="omt_a",
-            ok=True,
-            result_text="x",
-            fail_reason="",
-            record_result=False,
-            notify=False,
+            "omt_parent", title="A", thread="omt_a", ok=True, result_text="x", fail_reason="", record_result=False
         )
     await asyncio.sleep(0.05)
     assert batches.DISPATCH_PARENTS["omt_parent"]["pending"] == 1 and not woke

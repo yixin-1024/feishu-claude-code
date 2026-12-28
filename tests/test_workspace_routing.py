@@ -262,6 +262,7 @@ class _Bot:
         self.store = NS(find_primary_user=lambda: f"ou_{name}")
         self.feishu = NS(
             reply_text=AsyncMock(return_value="om_note"),
+            reply_post=AsyncMock(return_value="om_brief"),
             send_post_to_chat=AsyncMock(return_value="om_root"),
             get_message_thread_id=AsyncMock(return_value=NEW_THREAD),
         )

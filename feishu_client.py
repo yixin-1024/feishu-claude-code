@@ -1415,7 +1415,8 @@ class FeishuClient:
         if mention_open_id:
             line.append({"tag": "at", "user_id": mention_open_id})
             line.append({"tag": "text", "text": " "})
-        line.append({"tag": "text", "text": literal_at_text(body_text)})
+        if body_text or not line:  # 派活的顶楼只有标题 + @，正文是空的
+            line.append({"tag": "text", "text": literal_at_text(body_text) or " "})
 
         content_payload = {"zh_cn": {"title": literal_at_text(title), "content": [line]}}
         dedup = _dedup_id()

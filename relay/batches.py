@@ -8,6 +8,7 @@ import os
 import time
 
 import card_ui
+import pending_start
 from bot_instance import BotInstance
 from feishu_client import _err_desc
 from lark_prompts import PROMPTS_DIR
@@ -20,10 +21,10 @@ from relay import run_entry, run_text, shared, wakeups
 # 提前用半波结果唤醒父 + 父被唤醒多次"的 wave-split 竞态。
 WAVE_DEBOUNCE_SEC = int(os.getenv("DISPATCH_WAVE_DEBOUNCE_SEC", "6") or "6")
 DISPATCH_TASKS: set = set()  # 持回报/唤醒等辅助 task 引用，防被 GC
-# 父→子批次跟踪：parent_thread -> {bot, thread, anchor, chat, user, pending:int, children:[(title,thread)]}
+# 父→子批次跟踪：parent_thread -> {bot, thread, anchor, chat, user, pending:int, children, results, card…}
 # 子会话**结束后一定回报父 agent**靠这层工程化（不靠子 agent 自觉 @）：
-#   · 每个子会话结束 → 往父 thread 贴一行完成/异常通知（bot 知道 turn 生命周期，子崩了也能报）
-#   · 父的最后一个子会话结束 → 唤醒父 agent 一次（handle_spawn 进父 thread，带"去 read_thread 收 N 个结果"）
+#   · 每个子会话结束 → 更新父 thread 里这一批的进度卡（bot 知道 turn 生命周期，子崩了也能报）
+#   · 父的最后一个子会话结束 → 唤醒父 agent 一次（进程内直投，结果内联在唤醒消息里）
 # 只在 dispatch_task 带了父上下文（parent_thread/parent_anchor）时启用；缺则退化成纯 fire-and-forget。
 DISPATCH_PARENTS: dict[str, dict] = {}
 
@@ -34,7 +35,10 @@ DISPATCH_PARENTS: dict[str, dict] = {}
 # 旧进程还会把它们当「⚠️ 未完成」报给父话题，可续跑起来以后又没人管。
 # 现在每次变动都落盘；新进程启动时读回来，子话题里的任务（接管的 / 续跑的）
 # 跑完时由 run_entry.run_and_display 接着交差。
-_PARENT_KEYS = ("thread", "anchor", "chat", "user", "pending", "results", "durations", "t0", "children", "created_at")
+_PARENT_KEYS = (
+    *("thread", "anchor", "chat", "user", "pending", "results", "durations", "t0", "children", "created_at"),
+    "card",  # 进度卡的消息 id：重启后接着更新同一张
+)
 _RESTORED_CHILDREN: dict[str, dict] = {}  # 子会话 chat_key（oc:omt）-> {ptid, title, thread}
 _RESTORED_CHILD_GRACE_SEC = int(os.getenv("CC_LARK_RESTORED_CHILD_GRACE_SEC", str(6 * 3600)))
 _PARENT_STATE_MAX_AGE_SEC = 48 * 3600
@@ -113,11 +117,11 @@ def restore_dispatch_parents(now: float | None = None) -> int:
                     result_text=result if status == "completed" else "",
                     fail_reason=result or status,
                     record_result=False,
-                    notify=False,
                 )
                 continue
             key = f"{info.get('chat') or ''}:{child_thread}"
             _RESTORED_CHILDREN[key] = {"ptid": ptid, "title": title, "thread": child_thread}
+        refresh_batch_card(grp)  # 重启前最后一次更新可能没写出去
         if grp.get("pending", 0) <= 0 and ptid in DISPATCH_PARENTS:
             _schedule_wave_wake(ptid)
     if restored:
@@ -188,11 +192,10 @@ def dispatch_child_complete(
     fail_reason: str,
     cancelled: bool = False,
     record_result: bool = True,
-    notify: bool = True,
     bot: BotInstance | None = None,
     parent_anchor: str = "",
 ) -> None:
-    """一个子任务结束：记结果 → 回报父话题一行 → 记进批次，整批齐了就（防抖后）唤醒父。
+    """一个子任务结束：记结果 → 记进批次、更新进度卡，整批齐了就（防抖后）唤醒父。
     正常派活的 done-callback 和重启后接上的子任务共用这一段。"""
     import task_results
 
@@ -205,18 +208,15 @@ def dispatch_child_complete(
             task_results.finish(thread, ok=ok, text=result_text if ok else fail_reason, cancelled=cancelled)
         except Exception as e:
             log(tag, "dispatch", "warn", f"completion result write failed: {type(e).__name__}")
-    # 1) 每个子会话结束 → 回报父 thread（含结果摘要；工程化保证，子崩了也报）
-    if notify and parent_anchor and bot is not None:
-        status = "✅ 完成" if ok else f"⚠️ 未完成（{fail_reason[:120]}）"
-        line = f"🔔 子任务「{title}」{status}　thread={thread}"
-        snippet = (result_text or "").strip().replace("\n", " ")
-        if snippet:
-            line += f"\n{snippet[:200]}"
-        rt = asyncio.get_event_loop().create_task(dispatch_safe_reply(bot, parent_anchor, line))
-        DISPATCH_TASKS.add(rt)
-        rt.add_done_callback(DISPATCH_TASKS.discard)
-    # 2) 批次全完 → 唤醒父 agent 一次收口（内联所有子结果；失败的内联原因）
     if grp is None:
+        # 派发方不在话题里（没有批次、也不会被唤醒）：没有进度卡，只能发一条消息告诉它
+        if parent_anchor and bot is not None:
+            status = "✅ 完成" if ok else f"⚠️ 未完成（{fail_reason[:120]}）"
+            brief = card_ui.summary_text(result_text or "", 80)
+            line = f"🔔 子任务「{title}」{status}" + (f"\n{brief}" if brief else "")
+            rt = asyncio.get_event_loop().create_task(dispatch_safe_reply(bot, parent_anchor, line))
+            DISPATCH_TASKS.add(rt)
+            rt.add_done_callback(DISPATCH_TASKS.discard)
         return
     children = grp.setdefault("children", {})
     if thread not in children:
@@ -227,20 +227,35 @@ def dispatch_child_complete(
     if _t0:
         grp.setdefault("durations", {})[thread] = time.time() - _t0
     grp.setdefault("results", []).append((title, thread, result_text if ok else f"（未完成）{fail_reason}", ok))
-    if grp["pending"] <= 0:
+    refresh_batch_card(grp)
+    if grp["pending"] <= 0:  # 整批齐了 → 唤醒父 agent 一次收口（内联所有子结果；失败的内联原因）
         _schedule_wave_wake(ptid)
     persist_dispatch_parents()
 
 
-def _dispatch_summary_card(results: list, durations: dict) -> tuple[dict, str]:
-    """一波子任务的汇总：每个任务一段（状态 + 标题 + 耗时，下面一行灰字结果摘要）。
+# ── 这一批的进度卡 ──────────────────────────────────────────────────────
+# 父话题里一批只有一张卡：派出去就贴，每完成一个就在原卡上更新那一行，全跑完变成汇总。
+# 以前每完成一个发一条 🔔 长消息、最后再补一张汇总卡，手机上全是刷屏（yixin 2026-12-28）。
+
+
+def _batch_card(grp: dict) -> tuple[dict, str]:
+    """按派出的先后每个任务一段：没跑完的一行，跑完的带耗时和一行灰字结果摘要。
 
     不用表格：手机上 4 列放不下，结果摘要那列被挤到屏幕外要横滑（12-03 截图）。
     """
+    done = {thread: (title, text, ok) for title, thread, text, ok in grp.get("results") or []}
+    running = grp.get("children") or {}
+    durations = grp.get("durations") or {}
+    order = [t for t in dict.fromkeys([*(grp.get("t0") or {}), *done, *running]) if t in done or t in running]
     els: list[dict] = []
     lines = []
-    n_ok = sum(1 for r in results if r[3])
-    for title, thread, text, ok in results:
+    for thread in order:
+        if thread not in done:
+            title = running[thread].get("title") or thread
+            els += card_ui.md(f"⏳ **{title}**　<font color='grey'>进行中</font>")
+            lines.append(f"- ⏳ {title}：进行中")
+            continue
+        title, text, ok = done[thread]
         dur = durations.get(thread)
         dur_s = run_text.fmt_elapsed(dur) if isinstance(dur, (int, float)) else ""
         brief = card_ui.summary_text(text or "", 80) or "（无文本输出）"
@@ -249,10 +264,56 @@ def _dispatch_summary_card(results: list, durations: dict) -> tuple[dict, str]:
         els += card_ui.md(f"{mark} **{title}**{tail}")
         els.append(card_ui.plain_line(brief, size="normal", lines=3))
         lines.append(f"- {mark} {title}" + (f"（{dur_s}）" if dur_s else "") + f"：{brief}")
-    status = "done" if n_ok == len(results) else "incomplete"
-    title = f"🔔 子任务全部跑完 · {n_ok}/{len(results)} 完成"
+    n_ok = sum(1 for _title, _text, ok in done.values() if ok)
+    if len(done) < len(order):
+        status, title = "running", f"⏳ 子任务进行中 · 跑完 {len(done)}/{len(order)}"
+    else:
+        status = "done" if n_ok == len(order) else "incomplete"
+        title = f"🔔 子任务全部跑完 · {n_ok}/{len(order)} 完成"
     card = card_ui.card(els, head=card_ui.header(status, title, force=True), summary=title)
     return card, title + "\n" + "\n".join(lines)
+
+
+def refresh_batch_card(grp: dict) -> None:
+    """这一批有变动：把卡片更新到最新。上一次还没写完就等它写完再写，攒下的变动合成一次。"""
+    if not grp.get("anchor") or grp.get("bot") is None:
+        return
+    grp["card_dirty"] = True
+    task = grp.get("card_task")
+    if task is None or task.done():
+        grp["card_task"] = task = asyncio.get_event_loop().create_task(_write_batch_card(grp))
+        DISPATCH_TASKS.add(task)
+        task.add_done_callback(DISPATCH_TASKS.discard)
+
+
+async def _write_batch_card(grp: dict) -> None:
+    feishu = grp["bot"].feishu
+    while grp.pop("card_dirty", False):
+        card, text = _batch_card(grp)
+        grp["card_ok"] = False
+        try:
+            if not grp.get("card"):
+                with pending_start.busy():  # 重启等它拿到 id 再走，不然新进程会另开一张
+                    grp["card"] = await feishu.reply_card(grp["anchor"], content=text, loading=False)
+                    persist_dispatch_parents()
+            await feishu.patch_card(grp["card"], card, text)
+            grp["card_ok"] = True
+        except Exception as e:
+            log(grp["bot"].profile.name, "dispatch", "warn", f"子任务进度卡更新失败: {_err_desc(e)}")
+
+
+async def _settle_batch_card(grp: dict) -> None:
+    """整批跑完：等卡片写到最终状态。没写上就再写一次，原来那张还是写不动（被撤回了……）就另发一张。"""
+    for another in (False, True):
+        if (task := grp.get("card_task")) is not None:
+            await asyncio.wait([task])
+        if grp.get("card_ok") or not grp.get("results"):
+            return
+        if another:
+            grp.pop("card", None)
+        refresh_batch_card(grp)
+    if (task := grp.get("card_task")) is not None:
+        await asyncio.wait([task])
 
 
 async def dispatch_safe_reply(bot: BotInstance, anchor: str, text: str) -> None:
@@ -309,13 +370,8 @@ async def _dispatch_wake_parent(grp: dict) -> None:
             head += f" ⚠️ 结果共 {cut} 字，只内联了首尾"
         blocks.append(f"{head}\n{body or '（子会话无文本输出）'}")
     joined = "\n\n".join(blocks) or "（无结果）"
-    # 父话题里先贴一张汇总表（任务 / 状态 / 耗时 / 摘要），再贴公告唤醒父 agent
-    if grp.get("anchor") and results:
-        try:
-            card, text = _dispatch_summary_card(results, grp.get("durations") or {})
-            await bot.feishu.reply_rich_card(grp["anchor"], card, text)
-        except Exception as e:
-            log(bot.profile.name, "dispatch", "warn", f"子任务汇总表发送失败: {_err_desc(e)}")
+    # 进度卡先定格成汇总，再贴公告唤醒父 agent
+    await _settle_batch_card(grp)
     prompt = (
         f"[🔔 子任务批次完成] 你派出的 {len(results)} 个子任务都跑完了，结果已**内联**在下面"
         f"（无需再 read_thread，除非要看完整细节）：\n\n{joined}\n\n"
