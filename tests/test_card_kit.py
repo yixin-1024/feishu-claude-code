@@ -164,6 +164,36 @@ async def test_card_id_that_never_resolves_falls_back(lark_):
     assert "这帧落地" in lark_.shown and lark_.calls[-1] == "patch" and not c._kit.uses("om_1")
 
 
+async def test_server_internal_error_is_tried_again_on_the_next_frame(lark_, capsys):
+    """Lark 那边一时出错（300308）：这一帧不要了，下一帧照旧走 CardKit，别整张卡退回 PATCH。"""
+    c = _client(lark_)
+    lark_.fail["put"] = [(300308, "Server Internal Error"), None]
+    with pytest.raises(card_kit.CardKitError):
+        await _frame(c, "这一帧丢了")
+    await _frame(c, "下一帧")
+    assert "下一帧" in lark_.shown and "patch" not in lark_.calls
+    assert c._kit.uses("om_1") and "退回 PATCH" not in capsys.readouterr().out
+
+
+async def test_server_internal_error_that_keeps_coming_falls_back(lark_, capsys):
+    c = _client(lark_)
+    lark_.fail["put"] = [(300308, "Server Internal Error")] * 9
+    for _ in range(card_kit.MAX_FAILURES - 1):
+        with pytest.raises(card_kit.CardKitError):
+            await _frame(c, "帧")
+    await _frame(c, "这帧落地")
+    assert "这帧落地" in lark_.shown and lark_.calls[-1] == "patch" and not c._kit.uses("om_1")
+    assert "退回 PATCH" in capsys.readouterr().out
+
+
+async def test_server_internal_error_on_the_final_card_falls_back_at_once(lark_):
+    """终态卡不能丢：CardKit 重试一次还是 300308 就当场换 PATCH 写上。"""
+    c = _client(lark_)
+    lark_.fail["put"] = [(300308, "Server Internal Error")] * 9
+    await c.update_card_final("om_1", "结论")
+    assert "结论" in lark_.shown and lark_.calls[-1] == "patch" and not c._kit.uses("om_1")
+
+
 # ── 退回 PATCH ───────────────────────────────────────────
 
 
