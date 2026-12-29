@@ -328,7 +328,7 @@ def main():  # noqa: C901
 
     # 9) Claude Max 用量监控：跨阈值 / 窗口重置时主动给 owner 私聊通报
     # 通报通道：QUOTA_NOTIFY_PROFILE / QUOTA_NOTIFY_OPEN_ID 显式指定，
-    # 缺省退回到第一个 profile 的第一个 allowed_open_id（默认 owner）。
+    # 缺省退回到第一个 profile 的管理员，没配管理员再退到第一个 allowed_open_id。
     notify_profile = os.getenv("QUOTA_NOTIFY_PROFILE") or config.PROFILES[0].name
     explicit_id = os.getenv("QUOTA_NOTIFY_OPEN_ID", "").strip()
     if explicit_id:
@@ -338,7 +338,7 @@ def main():  # noqa: C901
         # allowed_open_ids 是 set：next(iter(...)) 的顺序受 hash 随机化影响，每次重启
         # 可能落到白名单里不同的人（曾导致额度通报发错人）。sorted 保证确定性，并
         # 告警提醒：真正指向 owner 请在 .env 显式配 QUOTA_NOTIFY_OPEN_ID。
-        notify_open_id = next(iter(sorted(target.allowed_open_ids)), "")
+        notify_open_id = next(iter(sorted(target.admin_open_ids or target.allowed_open_ids)), "")
         if notify_open_id:
             print(f"⚠️ QUOTA_NOTIFY_OPEN_ID 未配置，回退到 {notify_open_id[:14]}...（建议 .env 钉死收件人）")
     interval = int(os.getenv("QUOTA_WATCH_INTERVAL_SEC", "600"))

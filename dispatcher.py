@@ -17,7 +17,7 @@ import pending_start
 import user_acl
 from bot_instance import BotInstance
 from commands import is_lock_free_command, parse_command
-from feishu_post import strip_lark_mentions
+from feishu_post import parse_post_content, strip_lark_mentions
 from log_util import log
 from relay import command_cards, interject, messages, restarting, session_commands, shared, stopping
 
@@ -145,7 +145,7 @@ async def handle_message_async(bot: BotInstance, event: P2ImMessageReceiveV1) ->
 
     if not _allowed(bot, user_id, is_group, raw_chat_id):
         return
-    if msg.message_type == "text" and await _answered_without_queue(bot, user_id, chat_id, is_group, msg):
+    if msg.message_type in ("text", "post") and await _answered_without_queue(bot, user_id, chat_id, is_group, msg):
         return
     # 群聊只响应 @机器人 的消息。
     # 例外：语音消息没法 @ 人，在已有会话记录的话题 thread 里直接放行
@@ -182,15 +182,18 @@ def _allowed(bot: BotInstance, user_id: str, is_group: bool, raw_chat_id: str) -
 
 
 async def _answered_without_queue(bot: BotInstance, user_id: str, chat_id: str, is_group: bool, msg) -> bool:
-    """不用排会话锁的：/stop、/restart、/acl、/btw、/ 命令菜单，以及所有只读命令。
+    """不用排会话锁的：/stop、/restart、/add、/acl、/btw、/ 命令菜单，以及所有只读命令。
     返回 True = 到此为止；False = 走普通流程。"""
+    rich = msg.message_type == "post"
     try:
-        text = json.loads(msg.content).get("text", "").strip()
+        text = parse_post_content(msg.content) if rich else json.loads(msg.content).get("text", "")
     except Exception:
         text = ""
-    if is_group:
-        text = strip_lark_mentions(text, getattr(msg, "mentions", None))
+    text = strip_lark_mentions(text, getattr(msg, "mentions", None))
     name, args = parse_command(text) or ("", "")
+    # 富文本只认要读「@ 了谁」的这两条，别的命令照旧走普通流程（那边会一起处理图片）
+    if rich and name not in ("add", "acl"):
+        return False
     if name not in _LOCK_FREE_ACTIONS and text != "/" and not (name and is_lock_free_command(name, args)):
         return False
     if is_group and not await _is_current_bot_mentioned(bot, msg):
@@ -231,12 +234,16 @@ async def _restart(bot: BotInstance, user_id: str, chat_id: str, is_group: bool,
 
 
 async def _acl(bot: BotInstance, user_id: str, chat_id: str, is_group: bool, msg, args: str) -> bool:
-    # /acl 要读消息里 @ 到的人（正文里的 @ 占位已被剥掉），所以在这里直接处理；
-    # 不碰 session，不用排队。富文本里的 /acl 走 handle_command（没有 @ 目标）。
-    bot_open_id = await bot.feishu.get_bot_open_id() if is_group else ""
+    # /acl /add 要读消息里 @ 到的人（正文里的 @ 占位已被剥掉），所以在这里直接处理；
+    # 不碰 session，不用排队。
+    bot_open_id = await bot.feishu.get_bot_open_id() or ""
     targets = user_acl.mention_targets(getattr(msg, "mentions", None), bot_open_id)
     await _reply(bot, user_id, is_group, msg, await user_acl.handle_acl_command(bot, user_id, chat_id, args, targets))
     return True
+
+
+async def _add(bot: BotInstance, user_id: str, chat_id: str, is_group: bool, msg, args: str) -> bool:
+    return await _acl(bot, user_id, chat_id, is_group, msg, f"add {args}")
 
 
 async def _btw(bot: BotInstance, user_id: str, chat_id: str, is_group: bool, msg, args: str) -> bool:
@@ -263,7 +270,7 @@ async def _now(bot: BotInstance, user_id: str, chat_id: str, is_group: bool, msg
 
 
 # 精确匹配命令名，"怎么让你 /stop"这类普通句子不会误触发
-_LOCK_FREE_ACTIONS = {"stop": _stop, "restart": _restart, "acl": _acl, "btw": _btw, "now": _now}
+_LOCK_FREE_ACTIONS = {"stop": _stop, "restart": _restart, "add": _add, "acl": _acl, "btw": _btw, "now": _now}
 
 
 async def _enter_chat(bot: BotInstance, user_id: str, chat_id: str, is_group: bool, thread_id: str, msg) -> None:

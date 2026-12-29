@@ -44,6 +44,7 @@ LAYOUT = """\
 **服务管理：**
 {restart}
 {group}
+{add}
 {acl}
 
 

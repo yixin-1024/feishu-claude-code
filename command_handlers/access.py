@@ -1,4 +1,4 @@
-"""谁能用 bot：/group 加白群、/acl 操作者名单。"""
+"""谁能用 bot：/group 加白群、/add 加白人和 bot、/acl 操作者名单。"""
 
 import os
 
@@ -54,14 +54,27 @@ async def handle_group(ctx: CommandContext) -> str:
     return await _handle_group_command(ctx.args, ctx.bot)
 
 
+async def _handle_names(ctx: CommandContext, args: str) -> str:
+    # 用户发的 /acl /add 在 dispatcher 锁外处理（能拿到 @ 的人）；走到这里的是卡片按钮之类，
+    # 没有 @ 目标，只能看名单、开关私聊、或写 ou_ id。
+    if ctx.bot is None:
+        return "❌ 内部错误：handler 缺少 bot 上下文"
+    return await user_acl.handle_acl_command(ctx.bot, ctx.user_id, ctx.chat_id, args)
+
+
+@command(
+    "add",
+    help="`/add @某人` — 加白（人和 bot 都行）：群里发只加这个群，私聊发加进全局名单（只有管理员能用）",
+    admin_only=True,
+)
+async def handle_add(ctx: CommandContext) -> str:
+    return await _handle_names(ctx, f"add {ctx.args}")
+
+
 @command(
     "acl",
-    help="`/acl` — 操作者名单：`/acl add @某人`、`/acl remove @某人`、`/acl clear`、`/acl dm on|off`（只有管理员能用）",
+    help="`/acl` — 看谁能用我；`/acl remove @某人`、`/acl only @某人`、`/acl clear`、`/acl dm on|off`（只有管理员能用）",
     admin_only=True,
 )
 async def handle_acl(ctx: CommandContext) -> str:
-    # 纯文本的 /acl 在 dispatcher 锁外处理（能拿到 @ 的人）；走到这里的是富文本 /
-    # 卡片按钮，没有 @ 目标，只能看名单、开关私聊、或写 ou_ id。
-    if ctx.bot is None:
-        return "❌ 内部错误：handler 缺少 bot 上下文"
-    return await user_acl.handle_acl_command(ctx.bot, ctx.user_id, ctx.chat_id, ctx.args)
+    return await _handle_names(ctx, ctx.args)

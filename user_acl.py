@@ -4,7 +4,8 @@
 
   1. 管理员（`<PREFIX>_ADMIN_OPEN_IDS`）永远放行——免得把自己关在门外。
   2. 群消息：这个群配了 `<PREFIX>_CHAT_USERS_<chat_id>=ou_a,ou_b` 就只认这份名单
-     （**替代**全局名单；值为空 = 只有管理员）；值是 `*` 或没配 = 沿用全局名单。
+     （**替代**全局名单；值为空 = 只有管理员）；名单里带一个 `+` = 全局名单之外再加这几个
+     （`/add` 写的就是这种，以后全局名单加人，这个群跟着有）；值是 `*` 或没配 = 沿用全局名单。
   3. 私聊：`<PREFIX>_ALLOW_P2P=0` 关掉后只有管理员能私聊（默认开）；
      `<PREFIX>_P2P_USERS=ou_a,...` 非空时只认这份名单，空 = 沿用全局名单。
   4. 全局名单 `<PREFIX>_ALLOWED_OPEN_IDS`：空 = 不限人。
@@ -19,7 +20,9 @@
 管理员没配时 `is_admin` 对所有人返回 True —— 保持老行为（过了白名单的人都能
 `/group`、`/restart`），升级后不会突然谁都重启不了。
 
-`/acl` 命令（只有管理员能用）在群里改本群名单、在任意处开关私聊，实时生效并落 .env。
+`/add @某人`（人和 bot 都行，只有管理员能用）：群里发 = 只加本群，私聊发 = 加进全局名单
+（单独设了名单的群不跟着变）。私聊改全局名单必须真的配了管理员，「没配 = 人人都算」不作数。
+`/acl` 命令（只有管理员能用）看名单、删人、把群改成只许某几个人用、开关私聊。都实时生效并落 .env。
 `/acl clear` 写 `=*` 而不是删行：Mac 上 /restart 拉起的新进程继承老进程的环境变量，
 删掉的行会"复活"；写成 `*` 靠 load_dotenv(override=True) 覆盖掉旧值。
 """
@@ -32,6 +35,8 @@ from collections.abc import Callable, Iterable, Sequence
 import group_allowlist
 
 OPEN_ID_RE = re.compile(r"^ou_[A-Za-z0-9]{1,64}$")
+# 本群名单里的这一项不是人，意思是「全局名单里的人也算」
+INHERIT = "+"
 
 
 # ── 判定 ─────────────────────────────────────────────────────────
@@ -75,7 +80,7 @@ def is_admin(profile, user_id: str) -> bool:
 
 
 def chat_list(profile, raw_chat_id: str) -> set[str] | None:
-    """本群单独配的名单；None = 没配（沿用全局）。空集 = 只有管理员。"""
+    """本群单独配的名单；None = 没配（沿用全局）。空集 = 只有管理员。含 INHERIT = 全局名单之外再加这几个。"""
     lists = getattr(profile, "chat_allowed_open_ids", None) or {}
     if raw_chat_id in lists:
         return set(lists[raw_chat_id])
@@ -95,7 +100,7 @@ def user_allowed(profile, user_id: str, *, is_group: bool, raw_chat_id: str = ""
         return True
     if is_group:
         users = chat_list(profile, raw_chat_id)
-        if users is not None:
+        if users is not None and (user_id in users or INHERIT not in users):
             return user_id in users
     else:
         if not p2p_enabled(profile):
@@ -127,7 +132,7 @@ def set_chat_users(profile, chat_id: str, users: set[str] | None, env_path: str 
     if not group_allowlist.CHAT_ID_RE.match(chat_id or ""):
         return False, f"❌ chat_id 非法: {chat_id!r}"
     for u in users or ():
-        if not OPEN_ID_RE.match(u):
+        if u != INHERIT and not OPEN_ID_RE.match(u):
             return False, f"❌ open_id 非法: {u!r}"
     lists = getattr(profile, "chat_allowed_open_ids", None)
     if lists is None:
@@ -142,6 +147,18 @@ def set_chat_users(profile, chat_id: str, users: set[str] | None, env_path: str 
     return group_allowlist.set_env_line(chat_users_key(profile.name, chat_id), value, env_path)
 
 
+def set_global_users(profile, users: set[str], env_path: str = "") -> tuple[bool, str]:
+    """改全局名单：内存实时生效（原地改，别处拿着的引用跟着变）+ 落 .env。空名单 = 不限人，所以不收。"""
+    if not users:
+        return False, "❌ 全局名单不能清空（空 = 谁都能用）"
+    for u in users:
+        if not OPEN_ID_RE.match(u):
+            return False, f"❌ open_id 非法: {u!r}"
+    profile.allowed_open_ids.clear()
+    profile.allowed_open_ids.update(users)
+    return group_allowlist.set_env_line(f"{profile.name.upper()}_ALLOWED_OPEN_IDS", ",".join(sorted(users)), env_path)
+
+
 def set_p2p(profile, enabled: bool, env_path: str = "") -> tuple[bool, str]:
     profile.allow_p2p = bool(enabled)
     return group_allowlist.set_env_line(f"{profile.name.upper()}_ALLOW_P2P", "1" if enabled else "0", env_path)
@@ -150,10 +167,11 @@ def set_p2p(profile, enabled: bool, env_path: str = "") -> tuple[bool, str]:
 # ── /acl 命令 ────────────────────────────────────────────────────
 
 USAGE = (
-    "用法（在要设置的群里 @我 发）：\n"
-    "`/acl` 看本群名单\n"
-    "`/acl add @某人` 加人（可一次 @ 多个，也可写 ou_ 开头的 id）\n"
-    "`/acl remove @某人` 删人\n"
+    "用法（人和 bot 都能加，可一次 @ 多个，也可写 ou_ 开头的 id）：\n"
+    "`/add @某人` 群里 @我 发 = 只加这个群；管理员私聊我发 = 加进全局名单\n"
+    "`/acl` 看名单\n"
+    "`/acl remove @某人` 删人（群里删本群的，私聊删全局的）\n"
+    "`/acl only @某人` 本群只许这几个人用\n"
     "`/acl clear` 去掉本群名单，恢复默认\n"
     "`/acl dm on|off` 开关私聊"
 )
@@ -193,6 +211,11 @@ async def _show(bot, raw_chat_id: str, is_group: bool, known: dict[str, str]) ->
             lines.append(f"本群：没单独设置，沿用默认（{_fmt_global(profile)}）")
         elif not users:
             lines.append("本群：只有管理员能 @")
+        elif INHERIT in users:
+            extra = sorted(users - {INHERIT})
+            names = await _names(bot, extra, known)
+            lines.append(f"本群：默认（{_fmt_global(profile)}）+ 另外加的 {len(extra)} 人")
+            lines.extend(f"· {_label(u, names)}" for u in extra)
         else:
             names = await _names(bot, sorted(users), known)
             lines.append(f"本群：只有这 {len(users)} 人 + 管理员能 @")
@@ -225,7 +248,7 @@ async def handle_acl_command(
     mentions 是消息里 @ 到的人 [(open_id, 名字)]，已去掉 bot 自己。"""
     profile = bot.profile
     if not is_admin(profile, user_id):
-        return "⛔ 只有管理员能用 `/acl`。"
+        return "⛔ 只有管理员能改名单。"
     raw_chat_id = (chat_id or "").split(":", 1)[0]
     is_group = raw_chat_id.startswith("oc_")
     known = {oid: name for oid, name in mentions if oid}
@@ -243,63 +266,129 @@ async def handle_acl_command(
             return "⚠️ 用法：`/acl dm on` 或 `/acl dm off`"
         enabled = flag == "on"
         _, info = set_p2p(profile, enabled)
-        msg = "✅ 私聊已打开" if enabled else "✅ 私聊已关闭（只有管理员还能私聊）"
-        if info.startswith("❌"):
-            msg += f"\n⚠️ .env 没写进去，重启后会丢：{info}"
-        return msg
+        return _saved("✅ 私聊已打开" if enabled else "✅ 私聊已关闭（只有管理员还能私聊）", info)
 
-    if sub not in ("add", "remove", "rm", "del", "clear", "reset"):
+    if sub not in ("add", "only", "remove", "rm", "del", "clear", "reset"):
         return f"⚠️ 不认识的子命令 `{sub}`\n\n{USAGE}"
-
-    if not is_group:
+    if not is_group and sub in ("only", "clear", "reset"):
         return "⚠️ 群名单要在那个群里 @我 发 `/acl …`。"
-    if not group_allowlist.CHAT_ID_RE.match(raw_chat_id):
+    if is_group and not group_allowlist.CHAT_ID_RE.match(raw_chat_id):
         return f"⚠️ 这个会话不支持设名单：`{raw_chat_id}`"
 
     if sub in ("clear", "reset"):
         _, info = set_chat_users(profile, raw_chat_id, None)
-        msg = f"✅ 本群名单已去掉，恢复默认（{_fmt_global(profile)}）"
-        if info.startswith("❌"):
-            msg += f"\n⚠️ .env 没写进去，重启后会丢：{info}"
-        return msg
+        return _saved(f"✅ 本群名单已去掉，恢复默认（{_fmt_global(profile)}）", info)
 
-    targets: list[str] = [oid for oid, _ in mentions if oid]
-    bad: list[str] = []
-    for tok in rest:
-        if tok.startswith("ou_"):
-            if OPEN_ID_RE.match(tok):
-                targets.append(tok)
-            else:
-                bad.append(tok)
-    targets = list(dict.fromkeys(targets))
+    ids = [oid for oid, _ in mentions if oid] + [tok for tok in rest if tok.startswith("ou_")]
+    targets = list(dict.fromkeys(ids))
+    bad = [t for t in targets if not OPEN_ID_RE.match(t)]
     if bad:
         return "⚠️ 这些 id 不对：" + "、".join(f"`{b}`" for b in bad)
     if not targets:
-        return "⚠️ 要 @ 到具体的人（或写 ou_ 开头的 id）"
+        return "⚠️ 要 @ 到具体的人或 bot（或写 ou_ 开头的 id）"
 
-    current = chat_list(profile, raw_chat_id)
-    users = set(current or ())
     names = await _names(bot, targets, known)
     if sub == "add":
-        users |= set(targets)
-        verb = "加了"
-    else:
-        if current is None:
-            return "⚠️ 本群还没设名单（现在是默认），没有人可删。"
-        users -= set(targets)
-        verb = "删了"
-    _, info = set_chat_users(profile, raw_chat_id, users)
+        return _add_here(profile, raw_chat_id, targets, names) if is_group else _add_global(profile, targets, names)
+    if sub == "only":
+        return _only_here(profile, user_id, raw_chat_id, targets, names)
+    if is_group:
+        return _remove_here(profile, raw_chat_id, targets, names)
+    return _remove_global(profile, targets, names)
 
-    lines = [f"✅ {verb}：" + "、".join(_label(t, names) for t in targets)]
-    if users:
-        lines.append(f"本群现在只有这 {len(users)} 人 + 管理员能 @")
+
+def _who(ids: Iterable[str], names: dict[str, str]) -> str:
+    return "、".join(_label(i, names) for i in ids)
+
+
+def _saved(msg: str, info: str) -> str:
+    """info 是落 .env 的结果；没写进去要说出来，不然重启后名单悄悄变回去。"""
+    return f"{msg}\n⚠️ .env 没写进去，重启后会丢：{info}" if info.startswith("❌") else msg
+
+
+def _add_here(profile, raw_chat_id: str, targets: list[str], names: dict[str, str]) -> str:
+    current = chat_list(profile, raw_chat_id)
+    if current is None and not _ids(profile, "allowed_open_ids"):
+        return "ℹ️ 这个 bot 在本群不限人，谁都能 @，不用加。\n要改成只许某几个人用：`/acl only @某人`"
+    new = [t for t in targets if not user_allowed(profile, t, is_group=True, raw_chat_id=raw_chat_id)]
+    if not new:
+        return f"ℹ️ 本来就能在本群用，不用加：{_who(targets, names)}"
+    # 没单独设名单的群：在全局名单之外加，不能让原来能用的人反而用不了
+    _, info = set_chat_users(profile, raw_chat_id, ({INHERIT} if current is None else current) | set(new))
+    return _saved(f"✅ 已加白：{_who(new, names)}\n只在本群生效", info)
+
+
+def _only_here(profile, user_id: str, raw_chat_id: str, targets: list[str], names: dict[str, str]) -> str:
+    users = set(targets)
+    if not admin_ids(profile):
+        users.add(user_id)  # 没配管理员就没人能永远放行，别让发命令的人把自己关在外面
+    _, info = set_chat_users(profile, raw_chat_id, users)
+    extra = "" if user_id in targets or user_id not in users else "（含你自己）"
+    return _saved(f"✅ 本群现在只有这 {len(users)} 人{extra} + 管理员能 @：{_who(targets, names)}", info)
+
+
+def _remove_here(profile, raw_chat_id: str, targets: list[str], names: dict[str, str]) -> str:
+    current = chat_list(profile, raw_chat_id)
+    if current is None:
+        return "⚠️ 本群还没设名单（现在是默认），没有人可删。"
+    glob = _ids(profile, "allowed_open_ids")
+    if INHERIT in current and glob & set(targets):
+        current = (current - {INHERIT}) | glob  # 要删的人在全局名单里：本群得改成自己的一份才删得掉
+    users: set[str] | None = current - set(targets)
+    if users == {INHERIT}:
+        users = None  # 加的人都删光了 = 回到默认
+    _, info = set_chat_users(profile, raw_chat_id, users)
+    if users is None:
+        tail = f"本群恢复默认（{_fmt_global(profile)}）"
+    elif INHERIT in users:
+        tail = f"本群现在是默认（{_fmt_global(profile)}）+ 另外加的 {len(users) - 1} 人"
+    elif users:
+        tail = f"本群现在只有这 {len(users)} 人 + 管理员能 @"
     else:
-        lines.append("本群名单空了：现在只有管理员能 @（`/acl clear` 恢复默认）")
-    if current is None and sub == "add":
-        lines.append("⚠️ 这是本群第一份名单：名单外的人从现在起 @ 我都不会理")
-    if info.startswith("❌"):
-        lines.append(f"⚠️ .env 没写进去，重启后会丢：{info}")
-    return "\n".join(lines)
+        tail = "本群名单空了：现在只有管理员能 @（`/acl clear` 恢复默认）"
+    return _saved(f"✅ 删了：{_who(targets, names)}\n{tail}", info)
+
+
+def _global_locked(profile) -> str:
+    """私聊改全局名单要真的配了管理员：没配时「过了白名单的都算管理员」，等于谁都能给别人开全局。"""
+    if admin_ids(profile):
+        return ""
+    return f"⛔ 这个 bot 还没设管理员，私聊改不了全局名单（.env 配 `{profile.name.upper()}_ADMIN_OPEN_IDS`）。"
+
+
+def _add_global(profile, targets: list[str], names: dict[str, str]) -> str:
+    if locked := _global_locked(profile):
+        return locked
+    glob = _ids(profile, "allowed_open_ids")
+    if not glob:
+        return "ℹ️ 这个 bot 没设全局名单，谁都能用，不用加。"
+    new = [t for t in targets if t not in glob and t not in admin_ids(profile)]
+    if not new:
+        return f"ℹ️ 已经在全局名单里，不用加：{_who(targets, names)}"
+    _, info = set_global_users(profile, glob | set(new))
+    lines = [f"✅ 已加进全局名单：{_who(new, names)}"]
+    lists = getattr(profile, "chat_allowed_open_ids", None) or {}
+    own = sum(INHERIT not in users for users in lists.values())
+    if own:
+        lines.append(f"ℹ️ 有 {own} 个群单独设了名单，那些群不受影响，要用得去群里再 `/add`")
+    if not p2p_enabled(profile):
+        lines.append("ℹ️ 私聊是关着的，只能在群里用")
+    elif _ids(profile, "p2p_allowed_open_ids"):
+        lines.append("ℹ️ 私聊另有名单，没一起加")
+    return _saved("\n".join(lines), info)
+
+
+def _remove_global(profile, targets: list[str], names: dict[str, str]) -> str:
+    if locked := _global_locked(profile):
+        return locked
+    glob = _ids(profile, "allowed_open_ids")
+    gone = [t for t in targets if t in glob]
+    if not gone:
+        return "⚠️ 全局名单里没有这些人，没有人可删。"
+    if not glob - set(gone):
+        return "⚠️ 不能把全局名单删空：空 = 谁都能用。"
+    _, info = set_global_users(profile, glob - set(gone))
+    return _saved(f"✅ 已从全局名单删掉：{_who(gone, names)}\n各群单独加过的不受影响", info)
 
 
 def mention_targets(mentions, bot_open_id: str) -> list[tuple[str, str]]:

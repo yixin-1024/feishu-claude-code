@@ -245,6 +245,10 @@ def _cases():
         ("group-usage-add", "/group add", {}),
         ("group-notadmin", "/group add oc_new", {"user": USER}),
         ("group-nobot", "/group add oc_new", {"bot": False}),
+        ("add", "/add ou_someone", {}),
+        ("add-dm", "/add ou_someone", {"chat": ADMIN}),
+        ("add-notadmin", "/add ou_someone", {"user": USER}),
+        ("add-nobot", "/add ou_someone", {"bot": False}),
         ("acl", "/acl", {}),
         ("acl-dm", "/acl dm off", {}),
         ("acl-add", "/acl add ou_someone", {}),
@@ -744,7 +748,7 @@ def test_every_command_has_a_snapshot():
 
 ALWAYS_LOCK_FREE = {"help", "h", "status", "usage", "accounts", "skills", "mcp", "ls"}
 LOCK_FREE_WHEN_BARE = {"resume", "workspace", "ws", "model", "runner", "effort", "mode", "all", "cron", "crons"}
-QUEUED = {"new", "clear", "defaults", "cd", "exec", "switch", "stop", "restart", "group", "acl", "server", "sys"}
+QUEUED = {"new", "clear", "defaults", "cd", "exec", "switch", "stop", "restart", "group", "add", "acl", "server", "sys"}
 SHORTCUTS = {
     *("fable", "opus", "sonnet", "haiku", "flash", "neon", "hydrogen", "carbon", "argon"),
     *("low", "medium", "high", "xhigh", "max"),

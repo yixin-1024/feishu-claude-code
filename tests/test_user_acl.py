@@ -5,10 +5,12 @@
   2) 本群名单替代全局名单；空名单 = 只有管理员；`*` = 不单独限制；
   3) 管理员永远放行（不会把自己锁在门外）；
   4) 没权限的人静默忽略，不回话；
-  5) /acl 只有管理员能用，改动实时生效并落 .env（clear 写 `*` 不删行）。
+  5) /acl 只有管理员能用，改动实时生效并落 .env（clear 写 `*` 不删行）；
+  6) /add 群里发只加本群、且不挤掉原来能用的人；私聊发加全局，必须真的配了管理员；人和 bot 一样加。
 """
 
 import asyncio
+import json
 import os
 import stat
 from types import SimpleNamespace
@@ -199,10 +201,10 @@ def test_acl_requires_admin(env_file):
     assert "CHAT_USERS" not in env_file.read_text(encoding="utf-8")
 
 
-def test_acl_add_remove_clear_roundtrip(env_file):
+def test_only_remove_clear_roundtrip(env_file):
     bot = _bot(_profile(admin_open_ids={ADMIN}))
-    out = _run(user_acl.handle_acl_command(bot, ADMIN, f"{G1}:omt_t", "add", [(ALICE, "Alice"), (BOB, "Bob")]))
-    assert out.startswith("✅") and "Alice" in out and "第一份名单" in out
+    out = _run(user_acl.handle_acl_command(bot, ADMIN, f"{G1}:omt_t", "only", [(ALICE, "Alice"), (BOB, "Bob")]))
+    assert out.startswith("✅") and "Alice" in out and "只有这 2 人 " in out
     assert bot.profile.chat_allowed_open_ids[G1] == {ALICE, BOB}
     assert f"TEST_CHAT_USERS_{G1}=ou_alice,ou_bob" in env_file.read_text(encoding="utf-8")
 
@@ -223,11 +225,108 @@ def test_acl_add_remove_clear_roundtrip(env_file):
     assert user_acl.user_allowed(bot.profile, ALICE, is_group=True, raw_chat_id=G1)
 
 
-def test_acl_add_validates_targets(env_file):
+def test_only_without_admins_keeps_the_sender_in(env_file):
+    bot = _bot(_profile(allowed_open_ids={ALICE, BOB}))
+    out = _run(user_acl.handle_acl_command(bot, ALICE, G1, "only", [(BOB, "Bob")]))
+    assert "含你自己" in out
+    assert bot.profile.chat_allowed_open_ids[G1] == {ALICE, BOB}
+
+
+def test_group_add_keeps_everyone_who_could_already_use_it(env_file):
+    p = _profile(allowed_open_ids={ALICE})  # 没配管理员：ALICE 自己也不能被挤出去
+    bot = _bot(p)
+    out = _run(user_acl.handle_acl_command(bot, ALICE, f"{G1}:omt_t", "add", [(BOB, "Bob")]))
+    assert out.startswith("✅") and "只在本群" in out
+    assert f"TEST_CHAT_USERS_{G1}=+,ou_bob\n" in env_file.read_text(encoding="utf-8")
+    assert user_acl.user_allowed(p, ALICE, is_group=True, raw_chat_id=G1)
+    assert user_acl.user_allowed(p, BOB, is_group=True, raw_chat_id=G1)
+    assert not user_acl.user_allowed(p, BOB, is_group=True, raw_chat_id=G2)
+    assert not user_acl.user_allowed(p, BOB, is_group=False)
+    assert not user_acl.user_allowed(p, "ou_x", is_group=True, raw_chat_id=G1)
+    assert not user_acl.user_allowed(p, "+", is_group=True, raw_chat_id=G2)
+
+    p.allowed_open_ids.add("ou_later")  # 以后全局加的人，这个群跟着有
+    assert user_acl.user_allowed(p, "ou_later", is_group=True, raw_chat_id=G1)
+    assert "另外加的 1 人" in _run(user_acl.handle_acl_command(bot, ALICE, G1, ""))
+    assert "不用加" in _run(user_acl.handle_acl_command(bot, ALICE, G1, "add", [(BOB, "Bob")]))
+
+    # 只删加进来的那个 = 回到默认
+    assert "恢复默认" in _run(user_acl.handle_acl_command(bot, ALICE, G1, "remove", [(BOB, "Bob")]))
+    assert G1 not in p.chat_allowed_open_ids
+
+
+def test_group_add_to_an_explicit_list_stays_explicit(env_file):
+    p = _profile(admin_open_ids={ADMIN}, allowed_open_ids={ALICE}, chat_allowed_open_ids={G1: {"ou_x"}})
+    _run(user_acl.handle_acl_command(_bot(p), ADMIN, G1, "add", [(BOB, "Bob")]))
+    assert p.chat_allowed_open_ids[G1] == {"ou_x", BOB}
+    assert not user_acl.user_allowed(p, ALICE, is_group=True, raw_chat_id=G1)
+
+
+def test_group_remove_someone_from_the_global_list(env_file):
+    p = _profile(admin_open_ids={ADMIN}, allowed_open_ids={ALICE, "ou_x"}, chat_allowed_open_ids={G1: {"+", BOB}})
+    _run(user_acl.handle_acl_command(_bot(p), ADMIN, G1, "remove", [(ALICE, "Alice")]))
+    assert p.chat_allowed_open_ids[G1] == {"ou_x", BOB}
+    assert user_acl.user_allowed(p, ALICE, is_group=True, raw_chat_id=G2)  # 全局没动
+
+
+def test_group_add_when_nobody_is_restricted(env_file):
     bot = _bot(_profile(admin_open_ids={ADMIN}))
+    assert "不限人" in _run(user_acl.handle_acl_command(bot, ADMIN, G1, "add", [(BOB, "Bob")]))
+    assert bot.profile.chat_allowed_open_ids == {}
+
+
+def test_private_add_and_remove_change_the_global_list(env_file):
+    p = _profile(admin_open_ids={ADMIN}, allowed_open_ids={ADMIN, ALICE}, chat_allowed_open_ids={G2: {ALICE}})
+    glob_ref = p.allowed_open_ids
+    bot = _bot(p)
+    out = _run(user_acl.handle_acl_command(bot, ADMIN, ADMIN, "add", [(BOB, "Bob")]))
+    assert out.startswith("✅ 已加进全局名单") and "1 个群单独设了名单" in out
+    assert "TEST_ALLOWED_OPEN_IDS=ou_admin,ou_alice,ou_bob\n" in env_file.read_text(encoding="utf-8")
+    assert p.allowed_open_ids is glob_ref
+    assert user_acl.user_allowed(p, BOB, is_group=False)
+    assert user_acl.user_allowed(p, BOB, is_group=True, raw_chat_id=G1)
+    assert not user_acl.user_allowed(p, BOB, is_group=True, raw_chat_id=G2)
+    assert "不用加" in _run(user_acl.handle_acl_command(bot, ADMIN, ADMIN, "add", [(BOB, "Bob")]))
+
+    assert _run(user_acl.handle_acl_command(bot, ADMIN, ADMIN, "remove", [(BOB, "Bob")])).startswith("✅")
+    assert not user_acl.user_allowed(p, BOB, is_group=False)
+    out = _run(user_acl.handle_acl_command(bot, ADMIN, ADMIN, f"remove {ALICE} {ADMIN}"))
+    assert "删空" in out  # 空名单 = 谁都能用，不能删成这样
+    assert p.allowed_open_ids == {ADMIN, ALICE}
+
+
+def test_private_add_needs_a_configured_admin(env_file):
+    p = _profile(allowed_open_ids={ALICE})
+    before = env_file.read_text(encoding="utf-8")
+    for args in ("add", "remove"):
+        out = _run(user_acl.handle_acl_command(_bot(p), ALICE, ALICE, args, [(BOB, "Bob")]))
+        assert out.startswith("⛔") and "TEST_ADMIN_OPEN_IDS" in out
+    assert p.allowed_open_ids == {ALICE}
+    assert env_file.read_text(encoding="utf-8") == before
+
+
+def test_private_add_says_when_private_chat_stays_closed(env_file):
+    p = _profile(admin_open_ids={ADMIN}, allowed_open_ids={ADMIN}, allow_p2p=False)
+    assert "私聊是关着的" in _run(user_acl.handle_acl_command(_bot(p), ADMIN, ADMIN, f"add {BOB}"))
+    p = _profile(admin_open_ids={ADMIN}, allowed_open_ids={ADMIN}, p2p_allowed_open_ids={ADMIN})
+    assert "私聊另有名单" in _run(user_acl.handle_acl_command(_bot(p), ADMIN, ADMIN, f"add {BOB}"))
+    assert "不用加" in _run(
+        user_acl.handle_acl_command(_bot(_profile(admin_open_ids={ADMIN})), ADMIN, ADMIN, f"add {BOB}")
+    )
+
+
+def test_failed_env_write_is_reported(env_file):
+    env_file.unlink()
+    p = _profile(admin_open_ids={ADMIN}, allowed_open_ids={ADMIN})
+    assert "重启后会丢" in _run(user_acl.handle_acl_command(_bot(p), ADMIN, G1, f"add {BOB}"))
+    assert "重启后会丢" in _run(user_acl.handle_acl_command(_bot(p), ADMIN, ADMIN, f"add {ALICE}"))
+
+
+def test_acl_add_validates_targets(env_file):
+    bot = _bot(_profile(admin_open_ids={ADMIN}, allowed_open_ids={ADMIN}))
     assert "具体的人" in _run(user_acl.handle_acl_command(bot, ADMIN, G1, "add"))
     assert "不对" in _run(user_acl.handle_acl_command(bot, ADMIN, G1, "add ou_x=1"))
-    assert "那个群里" in _run(user_acl.handle_acl_command(bot, ADMIN, ADMIN, "add", [(BOB, "")]))
+    assert "那个群里" in _run(user_acl.handle_acl_command(bot, ADMIN, ADMIN, "only", [(BOB, "")]))
     assert "没设名单" in _run(user_acl.handle_acl_command(bot, ADMIN, G1, "remove", [(BOB, "")]))
     assert bot.profile.chat_allowed_open_ids == {}
 
@@ -336,12 +435,52 @@ async def test_dm_off_ignores_non_admin():
         hc.assert_awaited_once()
 
 
-async def test_acl_via_message_uses_mentions(env_file):
-    bot = _make_bot(_profile(admin_open_ids={ADMIN}))
-    await dispatcher.handle_message_async(bot, _event("/acl add", ADMIN, extra_mentions=[(ALICE, "Alice")]))
-    assert bot.profile.chat_allowed_open_ids == {G1: {ALICE}}  # bot 自己没被加进去
+@pytest.mark.parametrize("command", ["/acl add", "/add"])
+async def test_add_via_message_uses_mentions(env_file, command):
+    bot = _make_bot(_profile(admin_open_ids={ADMIN}, allowed_open_ids={ADMIN}))
+    await dispatcher.handle_message_async(bot, _event(command, ADMIN, extra_mentions=[(ALICE, "Alice")]))
+    assert bot.profile.chat_allowed_open_ids == {G1: {"+", ALICE}}  # bot 自己没被加进去
     bot.feishu.reply_card.assert_awaited_once()
     assert "Alice" in bot.feishu.reply_card.await_args.kwargs["content"]
+
+
+async def test_add_in_a_rich_text_message(env_file):
+    bot = _make_bot(_profile(admin_open_ids={ADMIN}, allowed_open_ids={ADMIN}))
+    ev = _event("", ADMIN, extra_mentions=[(ALICE, "Alice")])
+    ev.event.message.message_type = "post"
+    at = [{"tag": "at", "user_id": "@_user_1"}, {"tag": "text", "text": " /add "}, {"tag": "at", "user_id": "@_user_2"}]
+    ev.event.message.content = json.dumps({"title": "", "content": [at]})
+    with patch("relay.messages.process_message", new_callable=AsyncMock) as proc:
+        await dispatcher.handle_message_async(bot, ev)
+    proc.assert_not_awaited()
+    assert bot.profile.chat_allowed_open_ids == {G1: {"+", ALICE}}
+
+
+async def test_other_commands_in_rich_text_keep_the_normal_path():
+    bot = _make_bot(_profile(admin_open_ids={ADMIN}))
+    ev = _event("", ADMIN)
+    ev.event.message.message_type = "post"
+    ev.event.message.content = json.dumps({"title": "", "content": [[{"tag": "text", "text": "/usage"}]]})
+    with patch("dispatcher._enter_chat", new_callable=AsyncMock) as enter:
+        await dispatcher.handle_message_async(bot, ev)
+    enter.assert_awaited_once()
+
+
+async def test_private_add_via_message(env_file):
+    """私聊里 @ 人（连 bot 一起 @ 也行）：加进全局名单，不把 bot 自己加进去。"""
+    bot = _make_bot(_profile(admin_open_ids={ADMIN}, allowed_open_ids={ADMIN}))
+    ev = _event("/add", ADMIN, extra_mentions=[(BOB, "Bob")])
+    ev.event.message.chat_type = "p2p"
+    await dispatcher.handle_message_async(bot, ev)
+    assert bot.profile.allowed_open_ids == {ADMIN, BOB}
+    assert bot.profile.chat_allowed_open_ids == {}
+
+
+async def test_add_requires_admin(env_file):
+    bot = _make_bot(_profile(admin_open_ids={ADMIN}, allowed_open_ids={ALICE}))
+    await dispatcher.handle_message_async(bot, _event("/add", ALICE, extra_mentions=[(BOB, "Bob")]))
+    assert bot.profile.chat_allowed_open_ids == {}
+    assert "管理员" in bot.feishu.reply_card.await_args.kwargs["content"]
 
 
 async def test_restart_requires_admin():

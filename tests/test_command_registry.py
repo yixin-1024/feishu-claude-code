@@ -40,7 +40,7 @@ def test_aliases_share_one_entry():
 
 
 def test_admin_only_commands():
-    assert {entry.name for entry in registry.all_commands() if entry.admin_only} == {"group", "acl"}
+    assert {entry.name for entry in registry.all_commands() if entry.admin_only} == {"group", "add", "acl"}
 
 
 async def test_admin_check_runs_before_the_handler(monkeypatch):

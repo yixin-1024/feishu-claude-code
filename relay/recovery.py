@@ -296,8 +296,9 @@ def _owner_notify_target(bot: BotInstance) -> tuple[BotInstance | None, str]:
         return None, ""
     oid = (os.getenv("QUOTA_NOTIFY_OPEN_ID") or "").strip()
     if not oid:
-        # 同 main.py 的用量通报：没钉收件人就退回白名单里排第一的（sorted 保证确定性）
-        oid = next(iter(sorted(getattr(target.profile, "allowed_open_ids", None) or ())), "")
+        # 同 main.py 的用量通报：没钉收件人就退回管理员，再退回白名单里排第一的（sorted 保证确定性）
+        prof_ids = getattr(target.profile, "admin_open_ids", None) or getattr(target.profile, "allowed_open_ids", None)
+        oid = next(iter(sorted(prof_ids or ())), "")
     return target, oid
 
 
