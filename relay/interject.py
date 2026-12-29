@@ -30,7 +30,7 @@ async def reply_queued_notice(bot: BotInstance, message_id: str) -> None:
 
 # ── 运行中插话 ────────────────────────────────────────────────────────────
 # 话题里任务在跑时又来一条消息：claude print 后端开了 CLAUDE_PRINT_STREAM_INPUT、codex 走
-# app-server 传输（turn/steer）、或 pi 走 rpc 传输（见 pi_rpc.py）时，
+# app-server 传输（turn/steer）、pi 走 rpc 传输（见 pi_rpc.py）、或 agy 走 acp 传输（见 agy_acp.py）时，
 # 直接写进正在跑的进程，不再排队等整个任务结束（实测见 claude_runner.RunInput）。
 _STEER_MARKS = ("!", "！")
 _INJECT_FRAME = (

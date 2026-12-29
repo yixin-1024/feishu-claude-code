@@ -338,7 +338,7 @@ async def steer_or_append_thread(
     busy = running or bot._ensure_chat_lock(chat_id).locked()
     anchor = (run.card_msg_id if run else "") or anchor
 
-    # 目标任务的进程能直接写（claude print + stream 输入 / codex app-server / pi rpc）：不杀进程、不排队，直接写进去。
+    # 目标任务的进程能直接写（claude print + stream 输入 / codex app-server / pi rpc / agy acp）：不杀进程、不排队，直接写进去。
     # steer = 软中断 + now；append = later（当前这一轮做完再执行）。
     run_input = getattr(run, "input", None) if running else None
     if run_input is not None and getattr(run_input, "open", False):

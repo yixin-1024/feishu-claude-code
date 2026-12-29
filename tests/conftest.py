@@ -91,6 +91,11 @@ def _isolate_sessions(tmp_path, monkeypatch):
     monkeypatch.setenv("CC_LARK_QODER_LIVE_MODELS", "0")
     # agy 订阅通道的 /model 菜单同理（真跑 `agy models`，还会用到本机登录的号）
     monkeypatch.setenv("CC_LARK_AGY_LIVE_MODELS", "0")
+    # agy 的老用例都是按 `agy -p` 打桩的；验 acp 传输的用例（test_agy_acp.py）自己打开
+    for _k in list(os.environ):
+        if _k.endswith("_AGY_TRANSPORT"):
+            monkeypatch.delenv(_k, raising=False)
+    monkeypatch.setenv("AGY_TRANSPORT", "print")
     monkeypatch.setenv("CC_LARK_KIRO_CLAUDE_CONTEXT", "0")
     monkeypatch.setenv("CC_LARK_PI_CLAUDE_CONTEXT", "0")
     # codex / agy 的同一份简报由 agent_runner 拼（CC_LARK_CLAUDE_CONTEXT / <PREFIX>_CLAUDE_CONTEXT）

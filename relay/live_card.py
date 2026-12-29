@@ -331,7 +331,7 @@ class LiveCard:
                 self.run.log("pty", "warn", f"PTY 抓到 API 异常: {label}")
         await self.changed()
 
-    # ── 运行中插话（claude print 后端 + CLAUDE_PRINT_STREAM_INPUT / codex app-server / pi rpc）──
+    # ── 运行中插话（claude print 后端 + CLAUDE_PRINT_STREAM_INPUT / codex app-server / pi rpc / agy acp）──
 
     def attach_input(self, run_input) -> None:
         self.run.input = run_input

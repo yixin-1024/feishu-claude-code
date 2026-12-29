@@ -36,7 +36,7 @@ LAYERS: dict[str, set[str]] = {
         # 平台客户端
         *("card_confirm", "card_kit", "card_pusher", "card_security", "feishu_client", "run_card", "telegram_client"),
         # 各后端
-        *("agent_runner", "agy_runner", "claude_pty", "claude_runner", "codex_app_server", "codex_runner"),
+        *("agent_runner", "agy_acp", "agy_runner", "claude_pty", "claude_runner", "codex_app_server", "codex_runner"),
         *("grok_runner", "kiro_runner", "maka_runner", "mimo_runner"),
         *("opencode_runner", "pi_rpc", "pi_runner", "qoder_runner"),
         # 后端账号和额度
@@ -60,8 +60,13 @@ LAYERS: dict[str, set[str]] = {
 # (下层模块, 上层模块)。现在一条都没有，别往里加
 ALLOWED_UPWARD: set[tuple[str, str]] = set()
 
-# 后端之间不互相依赖；共用的东西放到下层模块。claude / codex / pi 各由两个文件组成，不算
-RUNNER_PARTS = {("claude_runner", "claude_pty"), ("codex_runner", "codex_app_server"), ("pi_runner", "pi_rpc")}
+# 后端之间不互相依赖；共用的东西放到下层模块。claude / codex / pi / agy 各由两个文件组成，不算
+RUNNER_PARTS = {
+    ("claude_runner", "claude_pty"),
+    ("codex_runner", "codex_app_server"),
+    ("pi_runner", "pi_rpc"),
+    ("agy_runner", "agy_acp"),
+}
 # 历史原因：这几个后端借用 claude_runner 里的小工具（跑回调、查子进程、拼 MCP 配置）
 ALLOWED_RUNNER_PEERS = {
     (runner, "claude_runner")

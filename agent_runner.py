@@ -123,7 +123,7 @@ async def run_agent(
 
     Claude/Codex 后端会把它透传给 cc_mcp_server，让 wake/dispatch/cron 能定向到本话题。
     on_input_ready: claude print 后端（开了 CLAUDE_PRINT_STREAM_INPUT）、codex app-server
-    传输和 pi 的 rpc 传输会回调，拿到的 RunInput 可往运行中的进程补消息 / 打断；其他后端忽略。
+    传输、pi 的 rpc 传输和 agy 的 acp 传输会回调，拿到的 RunInput 可往运行中的进程补消息 / 打断；其他后端忽略。
     """
     backend = (runner or profile.runner or "claude").strip().lower()
     # 独立空间（工作目录根下有 .cc-lark-isolated）：只许在本目录里干活，见 workspace_isolation.py。
@@ -283,6 +283,7 @@ async def run_agent(
             idle_timeout_sec=profile.agy_idle_timeout_sec,
             home=getattr(profile, "agy_home", "") or None,
             extra_env=agy_env,
+            on_input_ready=on_input_ready,
             **({"adopt": adopt} if adopt else {}),
         )
 

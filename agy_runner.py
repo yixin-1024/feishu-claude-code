@@ -54,6 +54,7 @@ MCP：agy 的 MCP 子进程**继承父进程 env**（已实测：run_command 能
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import os
 import re
@@ -65,6 +66,7 @@ import uuid
 from collections.abc import Callable
 from typing import Any
 
+from agy_acp import AcpReader, AcpRunInput, AcpUnavailable, agy_transport
 from auto_continue import (
     CONTINUE_NUDGE,
     CONTINUE_SYSTEM_HINT,
@@ -903,12 +905,16 @@ async def _run_agy_once(  # noqa: C901
     home: str | None = None,
     adopt: dict | None = None,
     hot_extra: Callable[[], dict] | None = None,
+    on_input_ready: Callable[[object], None] | None = None,
+    transport: str = "",
 ) -> tuple[str, str | None, bool]:
     """跑一次 agy pass。返回 (full_text, conversation_id, saw_sentinel)。
 
     adopt：热重启接管（hot_restart.py）——挂回交接时那个托管中的 agy 进程，输出从头
     重放：旧进程处理过的那一段只恢复本函数的状态、不回调（卡片由 dispatcher 按交接包恢复）。
     hot_extra：run_agy 补进交接包的字段（第几轮自动续跑等）。
+    transport：acp / print，不传就看配置（见 agy_acp.agy_transport）。acp 会回调 on_input_ready，
+    拿到的 AcpRunInput 可以往跑着的任务里插话 / 打断；握手没成抛 AcpUnavailable。
 
     saw_sentinel：最终回答是否以独占一行的 `sentinel` 结尾。
     没开自动续跑（sentinel 为空）时恒为 False —— 这一位在老调用方那里的含义是
@@ -954,28 +960,33 @@ async def _run_agy_once(  # noqa: C901
     idle_limit = idle_timeout_sec if idle_timeout_sec > 0 else IDLE_TIMEOUT
 
     prompt = f"{append_system_prompt}\n\n{message}" if append_system_prompt else message
-    prompt = _truncate_prompt(prompt)
+    permission_args = _build_permission_args(permission_mode, dangerously_skip_permissions)
+    if adopt:
+        acp = bool(adopt.get("acp"))
+    else:
+        # plan / accept-edits 要等人点头，acp 那边没验证过，留在 -p
+        transport = transport or agy_transport((extra_env or {}).get("CC_LARK_PROFILE"))
+        acp = transport == "acp" and permission_args == ["--dangerously-skip-permissions"]
 
     work_dir = cwd or os.path.expanduser("~")
+    print_args = ["--output-format", "stream-json", "--print-timeout", print_timeout or DEFAULT_PRINT_TIMEOUT]
     cmd = [
         resolve_agy_bin(agy_bin),
-        "--output-format",
-        "stream-json",
-        "--print-timeout",
-        print_timeout or DEFAULT_PRINT_TIMEOUT,
+        *(["acp"] if acp else print_args),
         # ⚠️ 必须显式把 cwd 加进 workspace：只靠进程 cwd 的话 agy 会把 run_command
         # 扔进 ~/.gemini/antigravity-cli/brain/<id>/scratch 里跑，而且读工作目录外
         # 的文件会被 permission check 拒掉。加了 --add-dir 之后 pwd 才是 cwd。
         "--add-dir",
         work_dir,
     ]
-    cmd += _build_permission_args(permission_mode, dangerously_skip_permissions)
-    if session_id:
-        cmd += ["--conversation", session_id]
-    if resolved_model:
-        cmd += ["--model", resolved_model]
-    if resolved_effort:
-        cmd += ["--effort", resolved_effort]
+    cmd += permission_args
+    if not acp:  # acp 的会话、模型都在握手里给
+        if session_id:
+            cmd += ["--conversation", session_id]
+        if resolved_model:
+            cmd += ["--model", resolved_model]
+        if resolved_effort:
+            cmd += ["--effort", resolved_effort]
 
     start_wall_time = time.time()
     log_dir = os.path.join(AGY_HOME, "log")
@@ -986,8 +997,9 @@ async def _run_agy_once(  # noqa: C901
     run_log_file = os.path.join(log_dir, f"run-{int(start_wall_time)}-{uuid.uuid4().hex[:6]}.log")
     cmd += ["--log-file", run_log_file]
 
-    # -p 吃紧随其后的那个 token，所以 prompt 必须是最后一段
-    cmd += ["-p", prompt]
+    if not acp:
+        # -p 吃紧随其后的那个 token，所以 prompt 必须是最后一段
+        cmd += ["-p", _truncate_prompt(prompt)]
 
     env = child_env()
     # 别让 bot spawn 出来的 agent 被 session-mirror hook 镜像回 Lark
@@ -1041,10 +1053,25 @@ async def _run_agy_once(  # noqa: C901
         start_wall_time = float(adopt.get("start_wall_time") or start_wall_time)
         run_log_file = adopt.get("run_log_file") or run_log_file
     else:
-        proc = await _spawn_agy_proc(cmd, work_dir, env)
+        proc = await _spawn_agy_proc(cmd, work_dir, env, stdin=acp)
         mute_until = 0
     hosted = isinstance(proc, run_host.HostedProcess)
     await _fire_callback(on_process_start, proc)
+
+    run_input: AcpRunInput | None = None
+    stream: Any = proc.stdout
+    if acp:
+        if adopt:
+            run_input = AcpRunInput.from_state(proc, adopt["acp"])
+        else:
+            tiers = [f"{resolved_model}-{resolved_effort}"] if resolved_model and resolved_effort else []
+            run_input = AcpRunInput(
+                proc, prompt=prompt, cwd=work_dir, session_id=session_id, models=[*tiers, resolved_model]
+            )
+        stream = AcpReader(proc, run_input, mute_until)
+        await _fire_callback(on_input_ready, run_input)
+        if not adopt:
+            run_input.begin()
 
     full_text = ""
     new_session_id = session_id
@@ -1084,6 +1111,8 @@ async def _run_agy_once(  # noqa: C901
     def _hot_snapshot() -> dict | None:
         if not at_rest[0] or proc.stdout.offset < mute_until:
             return None  # 正在处理某一行 / 接管后还在重放旧输出
+        if run_input is not None and (run_input.busy or stream.pending):
+            return None
         snap = {
             "kind": "agy",
             "host_dir": proc.dir,
@@ -1093,6 +1122,8 @@ async def _run_agy_once(  # noqa: C901
             "session_id": new_session_id or session_id or "",
             "elapsed": loop.time() - start_time,
         }
+        if run_input is not None:
+            snap["acp"] = run_input.to_state()
         if hot_extra is not None:
             snap.update(hot_extra() or {})
         return snap
@@ -1110,7 +1141,7 @@ async def _run_agy_once(  # noqa: C901
             try:
                 at_rest[0] = True
                 try:
-                    raw_line = await asyncio.wait_for(proc.stdout.readline(), timeout=_CHECK_INTERVAL)
+                    raw_line = await asyncio.wait_for(stream.readline(), timeout=_CHECK_INTERVAL)
                 finally:
                     at_rest[0] = False
                 idle_seconds = 0
@@ -1259,6 +1290,8 @@ async def _run_agy_once(  # noqa: C901
                 turn_completed_clean = not current_turn_has_error_step and (
                     last_agent_response_done or bool(resp_str.strip()) or bool(full_text.strip())
                 )
+                # acp 的报错是这一轮当场吐出来的，没有翻历史这回事
+                turn_completed_clean = turn_completed_clean and run_input is None
                 is_stale_history_error = is_stale_template and turn_completed_clean
 
                 if (status and status != "SUCCESS") or is_stream_interrupted or is_exec_terminated:
@@ -1271,9 +1304,14 @@ async def _run_agy_once(  # noqa: C901
                 if usage:
                     await _emit(on_usage, usage)
     except BaseException:
+        if run_input is not None:
+            run_input.close()
         if hosted:
             proc.hot_snapshot = None
             run_host.cleanup_later(proc)
+        elif run_input is not None and proc.returncode is None:
+            with contextlib.suppress(ProcessLookupError):
+                proc.kill()
         raise
     if hosted:
         proc.hot_snapshot = None
@@ -1323,6 +1361,9 @@ async def _run_agy_once(  # noqa: C901
             error_detail = ""
             if not full_text:
                 full_text = clean_leaked_system_output(resp_str)
+
+    if status == "INCOMPLETE":
+        raise IncompleteTaskError(err_str, new_session_id)
 
     if error_detail or (proc.returncode != 0 and not full_text):
         if not error_detail and proc.returncode != 0:
@@ -1389,18 +1430,18 @@ def is_flaky_upstream_error(text: str) -> bool:
     return any(m in low for m in _AGY_FLAKY_MARKERS)
 
 
-async def _spawn_agy_proc(cmd: list, work_dir: str, env: dict):
+async def _spawn_agy_proc(cmd: list, work_dir: str, env: dict, stdin: bool = False):
     """起 agy：默认经托管壳（热重启时不停，见 run_host.py），壳起不来就直接起。"""
     import run_host
 
     if run_host.enabled("agy"):
         try:
-            return await run_host.spawn(cmd, cwd=work_dir, env=env, kind="agy", stdin=False)
+            return await run_host.spawn(cmd, cwd=work_dir, env=env, kind="agy", stdin=stdin)
         except Exception as e:
             print(f"[run_agy] 托管壳没起来，直接起进程: {type(e).__name__}: {e}", flush=True)
     return await asyncio.create_subprocess_exec(
         *cmd,
-        stdin=asyncio.subprocess.DEVNULL,
+        stdin=asyncio.subprocess.PIPE if stdin else asyncio.subprocess.DEVNULL,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
         cwd=work_dir,
@@ -1416,17 +1457,38 @@ async def _run_agy_pass(**kwargs):
 
     只对 is_flaky_upstream_error 命中的错误重试，其余错误（认证 / 额度 / 参数
     错等）原样抛出，交回 dispatcher 走它自己的续跑或错误卡逻辑。
+
+    acp 握手没成（AcpUnavailable）时任务还没发出去，直接改用 `-p` 重来。
     """
     max_retry = _env_int_agy("AGY_FLAKY_RETRY_MAX", _AGY_FLAKY_RETRY_MAX_DEFAULT)
     attempt = 0
+    outer_on_input_ready = kwargs.pop("on_input_ready", None)
+    inputs: list = []
+
+    async def _track_input(run_input):
+        inputs[:] = [run_input]
+        await _fire_callback(outer_on_input_ready, run_input)
+
+    def _carry_over() -> None:
+        """上一个进程没来得及看的插话，跟着重来的那次一起说。"""
+        for text in inputs[0].undelivered() if inputs else ():
+            kwargs["message"] = f"{kwargs['message']}\n\n{text}"
+        inputs.clear()
+
+    kwargs["on_input_ready"] = _track_input
     while True:
         try:
             return await _run_agy_once(**kwargs)
+        except AcpUnavailable as exc:
+            print(f"[run_agy] acp 用不了，这一轮改走 -p: {exc}", flush=True)
+            kwargs["transport"] = "print"
+            _carry_over()
         except RuntimeError as exc:
             if attempt >= max_retry or not is_flaky_upstream_error(str(exc)):
                 raise
             attempt += 1
             kwargs.pop("adopt", None)  # 接管的那个进程已经跑完了，重试要起新进程
+            _carry_over()
             # 上一次可能已经建好 conversation 并写入了用户消息，续用同一个会话
             # 重试，避免丢掉本轮之前的上下文（新开会话等于把历史扔了）。
             resumed = getattr(exc, "cc_session_id", None)
