@@ -137,6 +137,8 @@ def main():  # noqa: C901
     import log_util
 
     log_util.install_stdout_timestamps()
+    # Lark SDK 连上 / 断开时会把带凭证的 wss 地址写进日志，落盘前抹掉
+    log_util.install_lark_log_redaction()
     # 热重启（execve）过来的：上一个镜像留下的子进程现在归我们收尸，最先登记，
     # 免得它们退出后变僵尸（见 hot_restart.reap_inherited_children）。
     hot_handoff = os.environ.pop(hot_restart.ENV_HANDOFF, "")

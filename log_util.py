@@ -20,6 +20,8 @@
 
 from __future__ import annotations
 
+import logging
+import re
 import sys
 from datetime import datetime
 
@@ -91,3 +93,34 @@ def install_stdout_timestamps() -> None:
     """只在 main 入口调一次。测试 / 子工具不装，capsys 照常工作。"""
     if not isinstance(sys.stdout, _TimestampStdout):
         sys.stdout = _TimestampStdout(sys.stdout)
+
+
+# ── Lark SDK 的日志里不留长连接凭证 ─────────────────────────────
+# SDK 每次连上 / 断开都把整条 wss 地址写进日志（connected to … / disconnected to …），地址里的
+# access_key 和 ticket 是这条长连接的凭证。日志常被 grep 出来贴进话题和文档，所以落盘前把这两个值
+# 抹掉；device_id、conn_id 留着，排查断线靠它们对。
+
+_WS_SECRET_RE = re.compile(r"\b(access_key|ticket)=[^&\s\]]+")
+
+
+def redact_ws_secrets(text: str) -> str:
+    return _WS_SECRET_RE.sub(r"\1=***", text)
+
+
+class _RedactWsSecrets(logging.Filter):
+    def filter(self, record: logging.LogRecord) -> bool:
+        try:
+            msg = record.getMessage()
+        except Exception:
+            return True
+        clean = redact_ws_secrets(msg)
+        if clean != msg:
+            record.msg, record.args = clean, None
+        return True
+
+
+def install_lark_log_redaction() -> None:
+    """只在 main 入口调一次。挂在 SDK 的 "Lark" logger 上，它下面所有 handler 都吃得到。"""
+    sdk_logger = logging.getLogger("Lark")
+    if not any(isinstance(f, _RedactWsSecrets) for f in sdk_logger.filters):
+        sdk_logger.addFilter(_RedactWsSecrets())
