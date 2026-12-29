@@ -347,6 +347,22 @@ def test_which_messages_count_as_automation():
     # 借 user 身份发出来的唤醒 / 收口，长得和人发的消息一样，靠开头的标记认
     assert run_entry.gate_lane_of(person, "[⏰ 自动唤醒] 你在大约 30 分钟前给自己排了这次唤醒。") == AUTO
     assert run_entry.gate_lane_of(person, "[🔔 子任务批次完成] 你派出的 3 个子任务都跑完了") == AUTO
+    # 别的 bot @ 过来的（互相送审、复核）：没有人在等，不占留给人的名额
+    assert run_entry.gate_lane_of(SimpleNamespace(message_id="om_2", from_bot=True), "请复核（编号 R1）") == AUTO
+    assert run_entry.gate_lane_of(SimpleNamespace(message_id="om_3", from_bot=False), "请复核") == HUMAN
+
+
+async def test_a_message_from_another_bot_does_not_take_a_slot_kept_for_people():
+    """12-29 晚：15 路占满时，留给人的 3 路里有一两路是 bot 之间的复核往返，人发的消息排了 72 秒。"""
+    from types import SimpleNamespace
+
+    gate = RunGate(4, reserved=1)
+    for _ in range(3):  # 机器起的那一份占满了，留给人的一路空着
+        assert await gate.acquire(lane=AUTO) == "ok"
+    from_bot = run_entry.gate_lane_of(SimpleNamespace(message_id="om_b", from_bot=True), "请复核")
+    from_person = run_entry.gate_lane_of(SimpleNamespace(message_id="om_p"), "帮我看看")
+    assert gate.full(from_bot)  # bot 发来的得排队
+    assert not gate.full(from_person)  # 人发的马上能跑
 
 
 def test_gate_is_wired_to_env(monkeypatch):

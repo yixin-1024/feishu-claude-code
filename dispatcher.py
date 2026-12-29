@@ -80,6 +80,16 @@ def extract_chat_info(event: P2ImMessageReceiveV1) -> tuple[str, str, bool, str,
     return user_id, chat_id, is_group, chat_id_raw, thread_id
 
 
+# 事件里发送者的类型：人是 "user"，别的 bot 是 "bot"；拉消息列表的接口把 bot 写成 "app"，一并认。
+_BOT_SENDER_TYPES = ("bot", "app")
+
+
+def sent_by_bot(event: P2ImMessageReceiveV1) -> bool:
+    """这条消息是不是别的 bot 发的（群里 bot 互相 @：送审、复核、转交）。"""
+    sender_type = getattr(event.event.sender, "sender_type", "")
+    return isinstance(sender_type, str) and sender_type in _BOT_SENDER_TYPES
+
+
 async def _is_current_bot_mentioned(bot: BotInstance, msg) -> bool:
     """Return True when a group message explicitly mentions this bot."""
     mentions = getattr(msg, "mentions", None) or []
@@ -120,12 +130,20 @@ async def handle_message_async(bot: BotInstance, event: P2ImMessageReceiveV1) ->
     log(tag, "msg", "info", f"收到消息 type={msg.message_type} chat={msg.chat_type}")
 
     user_id, chat_id, is_group, raw_chat_id, thread_id = extract_chat_info(event)
+    from_bot = sent_by_bot(event)
+    if from_bot:
+        # 没有人在等这条的回复：并发闸门把它和派出去的子任务算一类（run_entry.gate_lane_of）。
+        # 12-29 晚 15 路占满时，留给人的 3 路有一两路被 bot 之间的复核往返占着，人发的消息排了 72 秒。
+        try:
+            msg.from_bot = True
+        except AttributeError:  # 带 __slots__ 的消息对象（Telegram）记不了，那边也没有 bot 发来的消息
+            pass
     log(
         tag,
         "msg",
         "info",
         f"user={user_id[:8]}... chat={raw_chat_id[:10]}... "
-        f"thread={thread_id[:10] if thread_id else '-'} is_group={is_group}",
+        f"thread={thread_id[:10] if thread_id else '-'} is_group={is_group}{' sender=bot' if from_bot else ''}",
     )
 
     # ── WS at-least-once 去重：Lark WS 断线重连会把同一条 om_ 重投一次，

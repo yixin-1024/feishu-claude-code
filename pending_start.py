@@ -188,6 +188,8 @@ def pack_message(msg: Any) -> dict:
         }
         for m in (mentions if isinstance(mentions, (list, tuple)) else ())
     ]
+    if getattr(msg, "from_bot", False) is True:  # 别的 bot 发来的：重启后接着处理时仍算机器起的
+        out["from_bot"] = True
     return out
 
 
@@ -199,4 +201,6 @@ def unpack_message(raw: dict) -> SimpleNamespace:
         )
         for m in raw.get("mentions") or []
     ] or None
+    if raw.get("from_bot") is True:
+        msg.from_bot = True
     return msg

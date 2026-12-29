@@ -259,8 +259,8 @@ async def stop_run(
 #
 # 人发的消息和机器自己起的任务分两类排（2026-12-27：15 路全被一个群跑两三小时的
 # 子任务占着，别人 @ bot 的消息排了 22 分钟，连「停几个任务」这句话也排了 7 分钟）：
-#   · auto  = 派出去的子任务、定时任务、唤醒 / 子任务收口 / 重启续跑：最多占
-#             limit - reserved 路，剩下 reserved 路只给人用
+#   · auto  = 派出去的子任务、定时任务、唤醒 / 子任务收口 / 重启续跑、别的 bot @ 过来的消息：
+#             最多占 limit - reserved 路，剩下 reserved 路只给人用
 #   · human = 人发的消息、点的按钮：用得到全部 limit 路，有空位时排在 auto 前面
 #   · urgent（`/now`）：排在最前面，还能在上限之外再借 extra 路
 def _env_int(name: str, default: int) -> int:

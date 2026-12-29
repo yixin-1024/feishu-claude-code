@@ -26,7 +26,7 @@ def _queued_card_text(lane: str = run_control.LANE_HUMAN) -> str:
     gate = run_control.RUN_GATE
     if lane == run_control.LANE_AUTO and gate.running < gate.limit:
         why = (
-            f"自动任务（派出去的子任务、定时任务、唤醒）同时最多跑 {gate.auto_limit} 个，"
+            f"自动任务（派出去的子任务、定时任务、唤醒、别的 bot 发来的消息）同时最多跑 {gate.auto_limit} 个，"
             f"另外 {gate.reserved} 路留给人发的消息（当前 {gate.describe()}）"
         )
     else:
@@ -44,12 +44,14 @@ _AUTO_PROMPT_MARKS = ("[⏰ 自动唤醒]", "[🔔 子任务批次完成]")
 
 def gate_lane_of(msg, said: str) -> str:
     """这条消息在并发闸门里算哪一类：人发的，还是机器自己投的（进程内直投的唤醒 / 子任务收口 /
-    重启续跑，或借 user 身份发出来的唤醒）。
+    重启续跑，借 user 身份发出来的唤醒，或者别的 bot @ 过来的）。
 
     said 是这条消息自己的原文。别拿拼好话题历史的正文来判：历史里上一次的唤醒消息
     会把人发的也算成机器投的。
     """
     if getattr(msg, "synthetic", False) is True:
+        return run_control.LANE_AUTO
+    if getattr(msg, "from_bot", False) is True:  # dispatcher.handle_message_async 按事件的 sender_type 标的
         return run_control.LANE_AUTO
     if any(mark in (said or "")[:200] for mark in _AUTO_PROMPT_MARKS):
         return run_control.LANE_AUTO

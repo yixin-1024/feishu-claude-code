@@ -415,3 +415,15 @@ def test_scheduler_replays_pending_records_quickly(env, monkeypatch):
     # Lark 重连后把同一条再推一次：当重复的忽略
     assert dispatcher._is_duplicate_event("om_u", "main") is True
     dispatcher._seen_messages.clear()
+
+
+def test_a_message_from_another_bot_is_still_one_after_a_restart():
+    """别的 bot 发来、还没开跑就赶上重启的消息：接着处理时在并发闸门里仍算机器起的。"""
+    import json
+
+    msg = _user_msg("@_user_1 请复核")
+    assert "from_bot" not in pending_start.pack_message(msg)  # 人发的不多带这个键
+    assert run_entry.gate_lane_of(pending_start.unpack_message(pending_start.pack_message(msg)), "请复核") == "human"
+    msg.from_bot = True
+    back = pending_start.unpack_message(json.loads(json.dumps(pending_start.pack_message(msg))))
+    assert back.from_bot is True and run_entry.gate_lane_of(back, "请复核") == "auto"

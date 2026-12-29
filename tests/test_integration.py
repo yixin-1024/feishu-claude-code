@@ -160,6 +160,30 @@ async def test_group_chat_mention_self_processed(isolated_sessions):
     proc.assert_awaited_once()
 
 
+async def test_message_from_another_bot_runs_as_automation(isolated_sessions):
+    """群里别的 bot @ 过来的消息（互相送审、复核）在并发闸门里算机器起的，不占留给人的名额。
+    事件里 bot 的 sender_type 是 "bot"，拉消息列表的接口写作 "app"；没带这个字段的照旧算人发的。"""
+    bot = _make_bot(allowed_groups={"oc_group_1"})
+    bot.feishu.reply_card.return_value = "card_1"
+    lanes = {}
+    for who, sender_type in (("bot", "bot"), ("app", "app"), ("person", "user"), ("unknown", None)):
+        mention = _make_mention(key="@_user_1", open_id="ou_bot_self")
+        event = _make_event(
+            user_id="ou_u1",
+            chat_id="oc_group_1",
+            chat_type="group",
+            text="@_user_1 请复核",
+            mentions=[mention],
+            message_id=f"om_from_{who}",
+        )
+        if sender_type is not None:
+            event.event.sender.sender_type = sender_type
+        with patch("relay.run_entry.run_and_display", new_callable=AsyncMock) as run:
+            await handle_message_async(bot, event)
+        lanes[who] = run.await_args.kwargs["lane"]
+    assert lanes == {"bot": "auto", "app": "auto", "person": "human", "unknown": "human"}
+
+
 async def test_group_switch_ignores_other_bot_mention(isolated_sessions):
     bot = _make_bot(allowed_groups={"oc_group_1"}, bot_open_id="ou_this_bot")
     mention = _make_mention(key="@Other", open_id="ou_other_bot")
