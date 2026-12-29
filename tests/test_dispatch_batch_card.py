@@ -140,7 +140,11 @@ async def test_changes_during_a_slow_write_are_merged_into_the_next_one(world):
     world.feishu.slow = 0.03
     for name in names:
         world.ends[name].set_result((True, "好了"))
-    await asyncio.sleep(0.2)
+    for _ in range(100):  # 机器忙的时候 0.2 秒写不完，等到终态为止，最多 5 秒
+        await asyncio.sleep(0.05)
+        if world.feishu.patches[-1][2].startswith("🔔"):
+            break
+    await asyncio.sleep(0.1)  # 终态之后不该再有多余的写
     assert len(world.feishu.patches) - before <= 2  # 同一刻完成六个，不会写六次
     assert world.feishu.patches[-1][2] == "🔔 子任务全部跑完 · 6/6 完成"
 
