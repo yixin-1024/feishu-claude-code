@@ -18,6 +18,7 @@ from dataclasses import dataclass
 import lark_oapi as lark
 import lark_oapi.ws.client as _lark_ws_mod
 
+from attachment_store import sweep_dirs
 from bot_instance import BotInstance
 from log_util import log
 from scheduler import start_scheduler
@@ -358,7 +359,7 @@ def start_log_rotation_thread() -> None:
 
 
 # ── 附件临时文件清理 ─────────────────────────────────────────
-# bot 把消息附件下到系统临时目录（feishu_client 的 feishu-*、telegram_client 的 tg-*），
+# bot 把消息附件下到 attachment_store.attachment_dir()（数据盘，没有就系统临时目录；feishu_client 的 feishu-*、telegram_client 的 tg-*），
 # 自己从不删，只靠 systemd-tmpfiles 的 30 天。12-21 盘点：6 天攒了 793 个 / 696MB，而
 # 系统盘只有 48G、已经 91%。这里只清自己下的：临时目录顶层、文件名符合下载时那两种
 # 命名的普通文件，超过保留期没动过就删。原件都还在 Lark / Telegram 里，要用可以重新下。
@@ -411,7 +412,10 @@ def _attachment_sweep_loop(ttl_days: float) -> None:
     time.sleep(300)  # 启动先让路；短命进程（测试、预检）走不到这里
     while True:
         try:
-            removed, freed = sweep_attachments(ttl_days)
+            removed = freed = 0
+            for tmp_dir in sweep_dirs():
+                n, size = sweep_attachments(ttl_days, tmp_dir=tmp_dir)
+                removed, freed = removed + n, freed + size
             if removed:
                 log(
                     "global",

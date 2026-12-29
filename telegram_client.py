@@ -29,7 +29,6 @@ import asyncio
 import json
 import os
 import secrets
-import tempfile
 import threading
 import time
 import uuid
@@ -38,6 +37,7 @@ from typing import ClassVar
 import requests
 
 import outbox
+from attachment_store import attachment_dir
 from tg_context import TgBuffer
 from tg_md import render_html, split_md, tail_md
 
@@ -929,9 +929,9 @@ class TelegramClient:
         ext = os.path.splitext(remote)[1] or (".jpg" if msg_type == "image" else ".bin")
         if file_name:
             safe = os.path.basename(file_name).replace("/", "_")[:120]
-            local = os.path.join(tempfile.gettempdir(), f"tg-{uuid.uuid4().hex[:6]}-{safe}")
+            local = os.path.join(attachment_dir(), f"tg-{uuid.uuid4().hex[:6]}-{safe}")
         else:
-            local = os.path.join(tempfile.gettempdir(), f"tg-{msg_type}-{uuid.uuid4().hex[:8]}{ext}")
+            local = os.path.join(attachment_dir(), f"tg-{msg_type}-{uuid.uuid4().hex[:8]}{ext}")
         url = f"{API_ROOT}/file/bot{self._token}/{remote}"
         with self._session.get(url, stream=True, timeout=120) as r:
             if r.status_code != 200:

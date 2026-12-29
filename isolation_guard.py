@@ -17,7 +17,7 @@ runner 发现 cwd 落在这种目录里就进隔离模式（见 workspace_isolat
 规则（同一个 Linux 用户下按文本匹配的软隔离，不是操作系统级权限边界；规矩本身写在工作区的
 CLAUDE.md / AGENTS.md）：
   · 文件类工具：只能读写工作区里的文件。工作区外落在 DENY_ROOTS（/home /mnt /tmp /etc /proc …）
-    下的路径一律拦；/usr /bin 这类系统程序目录不管。只读例外：本轮附件 /tmp/feishu-*（精确文件名，
+    下的路径一律拦；/usr /bin 这类系统程序目录不管。只读例外：本轮附件 feishu-*（在 ATTACHMENT_DIRS 里、精确文件名，
     不带通配符）、lark skill 说明文档；读写例外：本工作区在隔离 Claude 配置目录下的会话/记忆目录、
     agy 本会话的 artifact 目录。
   · 工作区根下的规范和配置（CLAUDE.md、AGENTS.md、标记文件、.claude/ .codex/ .agents/ .pi/ .gemini/）不许改。
@@ -64,6 +64,9 @@ DENY_ROOTS = (
 )
 if HOME and not any(r == HOME or HOME.startswith(r + "/") for r in DENY_ROOTS):
     DENY_ROOTS = DENY_ROOTS + (HOME,)
+
+# bot 下载附件的目录：和 attachment_store.DATA_DISK_DIR 保持一致（这个脚本 import 不到它）
+ATTACHMENT_DIRS = ("/tmp", "/mnt/data2/cc-lark/attachments")
 
 # 只读放行：lark-cli 的 skill 说明文档（查用法用），隔离 Claude 配置目录下链过来的 skill。
 SKILL_DIRS = (os.path.join(HOME, ".agents", "skills"),)
@@ -157,8 +160,10 @@ class Policy:
 
     # ── 路径 ────────────────────────────────────────────────
     def _attachment(self, raw: str, p: str) -> bool:
-        """本轮附件：/tmp/feishu-xxxx，必须是精确文件名（不带通配符）。"""
-        return not GLOB_CHARS.search(raw) and os.path.dirname(p) == "/tmp" and os.path.basename(p).startswith("feishu-")
+        """本轮附件：<附件目录>/feishu-xxxx，必须是精确文件名（不带通配符）。"""
+        if GLOB_CHARS.search(raw):
+            return False
+        return os.path.dirname(p) in ATTACHMENT_DIRS and os.path.basename(p).startswith("feishu-")
 
     def path_problem(self, raw: str, mode: str) -> str | None:
         """mode: read / write / search。返回拦截原因，放行返回 None。"""

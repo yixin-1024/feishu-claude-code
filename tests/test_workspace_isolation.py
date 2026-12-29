@@ -94,6 +94,24 @@ def test_attachment_exact_file_readonly(ws):
     assert blocked(ws, "Glob", {"pattern": "/tmp/feishu-*"})
 
 
+def test_attachment_on_the_data_disk_is_readonly_too(ws):
+    """附件挪到数据盘后，独立空间里只能读本轮那一个文件，目录本身和别的文件照样不许碰。"""
+    import attachment_store
+    import isolation_guard
+
+    d = attachment_store.DATA_DISK_DIR
+    assert d in isolation_guard.ATTACHMENT_DIRS  # 两处写死的目录要一致
+    f = f"{d}/feishu-abc123-report.pdf"
+    assert blocked(ws, "Read", {"file_path": f}) is None
+    assert policy(ws).bash_problem(f"cp {f} inbox/") is None
+    assert blocked(ws, "Write", {"file_path": f})
+    assert blocked(ws, "Glob", {"pattern": f"{d}/feishu-*"})
+    assert blocked(ws, "Read", {"file_path": f"{d}/tg-abc123-report.pdf"})
+    assert blocked(ws, "Read", {"file_path": f"{d}/sub/feishu-abc123-report.pdf"})
+    for cmd in (f"ls {d}", f"cat {d}/feishu-*", f"cat {d}/../tools/t.sh", f"cat {d}/feishu-x/../../PLAN.md"):
+        assert policy(ws).bash_problem(cmd), cmd
+
+
 def test_rule_files_protected(ws):
     for name in (
         "CLAUDE.md",

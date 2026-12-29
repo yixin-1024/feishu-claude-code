@@ -48,6 +48,7 @@ def _isolate_sessions(tmp_path, monkeypatch):
     monkeypatch.setattr(_ss, "LEGACY_SESSIONS_FILE", str(tmp_path / "sessions.json"))
     # wake_me_in 的落盘也隔离到临时目录，别让测试往仓库 data/pending_wakes.json 写假记录
     # （否则下次 bot 启动会把它们当真唤醒去 fire）。
+    monkeypatch.setenv("CC_LARK_ATTACHMENT_DIR", str(tmp_path / "attachments"))
     monkeypatch.setenv("CC_LARK_WAKE_STORE", str(tmp_path / "pending_wakes.json"))
     # Telegram 会话缓冲同理：别让测试往 ~/.feishu-claude/tg/*.jsonl 里灌假消息
     # （那份文件是真上下文，会被下次启动读回去）。

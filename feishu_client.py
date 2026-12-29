@@ -13,7 +13,6 @@ import copy
 import json
 import os
 import re
-import tempfile
 import time
 import uuid
 
@@ -41,6 +40,7 @@ from lark_oapi.core.enum import AccessTokenType, HttpMethod
 from lark_oapi.core.model import BaseRequest
 
 import outbox
+from attachment_store import attachment_dir
 from card_confirm import ConfirmWrites
 from card_kit import CardKit
 from card_security import sign_action_value
@@ -993,7 +993,7 @@ class FeishuClient:
         else:
             ext = _image_ext(resp.raw.headers) if api_type == "image" else ".bin"
             name = f"feishu-{msg_type}-{uuid.uuid4().hex[:8]}{ext}"
-        path = os.path.join(tempfile.gettempdir(), name)
+        path = os.path.join(attachment_dir(), name)
         await asyncio.to_thread(_write_file, path, resp.raw.content)
         return path
 

@@ -101,11 +101,12 @@ async def test_download_saves_the_attachment(kind, name, ctype, asked, prefix, s
     req = aget.await_args.args[0]
     assert (req.message_id, req.file_key, req.type) == ("om_1", "key_1", asked)
     base = os.path.basename(path)
-    assert os.path.dirname(path) == str(tmp_path) and base.startswith(prefix) and base.endswith(suffix)
+    assert os.path.dirname(path) == str(tmp_path / "attachments")  # conftest 里指定的附件目录
+    assert base.startswith(prefix) and base.endswith(suffix)
     assert open(path, "rb").read() == b"bytes"
     from runtime import _ATTACHMENT_NAME_RE
 
-    assert _ATTACHMENT_NAME_RE.match(base), "名字对不上清理规则，附件就永远留在 /tmp 了"
+    assert _ATTACHMENT_NAME_RE.match(base), "名字对不上清理规则，附件就永远没人清了"
 
 
 async def test_download_error_keeps_the_lark_code_and_blips_are_retried():

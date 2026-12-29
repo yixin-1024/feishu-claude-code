@@ -21,6 +21,7 @@ PACKAGES = ("command_handlers", "relay")
 # 从下到上。新模块要登记到其中一层
 LAYERS: dict[str, set[str]] = {
     "基础": {
+        "attachment_store",
         *("agent_alias", "ask_user", "auto_continue", "bg_tasks", "card_reader", "card_ui", "child_env"),
         *("claude_config_file", "claude_context", "codex_cli", "cron_store", "cwd_moves", "display_pages"),
         *("feishu_post", "handover_store"),
