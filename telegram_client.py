@@ -289,6 +289,10 @@ class TelegramClient:
         with self._lock:
             return self._card_text_cache.get(message_id, "")
 
+    async def read_card(self, message_id: str) -> dict | None:
+        """Telegram 不给 bot 读自己发过的消息，进程换了就读不回来。"""
+        return None
+
     def save_outbox(
         self, content: str, *, kind: str = "result", error: str = "", meta: dict | None = None
     ) -> str | None:

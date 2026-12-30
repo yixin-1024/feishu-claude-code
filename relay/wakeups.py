@@ -9,7 +9,7 @@ import time
 import pending_start
 from bot_instance import BotInstance
 from log_util import log
-from relay import messages
+from relay import messages, run_view
 
 
 async def _resolve_bot_open_id(bot: BotInstance) -> str:
@@ -199,6 +199,25 @@ async def resume_run_internal(
     except Exception as e:
         log(tag, "resume", "warn", f"续跑直投异常: {type(e).__name__}: {e}")
         return False
+
+
+async def close_orphaned_card(bot: BotInstance, rec: dict, *, resuming: bool) -> None:
+    """上个进程硬死（被杀 / 崩溃 / 断电），没来得及给它那张卡收尾：补成「被中断」。
+
+    不补的话旧卡一直停在「运行中」，续跑又发一张新卡，看着像同一件事有两个在跑。
+    """
+    mid = str(rec.get("card_msg_id") or "")
+    if not mid:
+        return
+    tail = "会自动接着跑，看下面的新卡片。" if resuming else "没有自动接着跑。"
+    note = f"♻️ **服务意外中断，这一轮停在这里**，{tail}"
+    try:
+        old = await bot.feishu.read_card(mid)
+        card = run_view.orphaned_card(old, note) if old else None
+        if card:
+            await bot.feishu.update_card_final(mid, note, card=card)
+    except Exception as e:
+        log(bot.profile.name, "resume", "warn", f"旧卡片没收上尾 msg={mid[:16]}: {type(e).__name__}: {e}")
 
 
 async def notify_resume_skipped(bot: BotInstance, rec: dict, why: str) -> None:

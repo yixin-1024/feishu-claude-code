@@ -543,6 +543,7 @@ def test_public_surface_matches_feishu_client():
         "list_thread_messages",
         "batch_resolve_names",
         "get_card_text",
+        "read_card",
         "save_outbox",
         "patch_card",
         "reply_rich_card",

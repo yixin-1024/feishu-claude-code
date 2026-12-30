@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import card_reader
 import card_ui
 from relay import run_text
 
@@ -11,6 +12,8 @@ from relay import run_text
 # 正在跑哪一步 footer 里有，完整轨迹跑完在收尾卡的同款面板里看。
 # 折叠面板里的工具轨迹最多放多少字（Lark 卡片整体有体积上限，超了只留最近的）
 _PANEL_TOOLS_MAX_CHARS = 6000
+# 运行中的卡片在会话列表里显示的那行字；重启后也靠它认出「还停在运行中」的卡（orphaned_card）
+_RUNNING_SUMMARY = "⏳ 运行中…"
 
 
 def _model_tag(model: str) -> str:
@@ -86,7 +89,7 @@ def live_run_card(
     if not els:
         els += card_ui.md("⏳ 思考中...")
     els.append(card_ui.footer_row(footer, _stop_button(stop_value)))
-    return card_ui.card(els, head=card_ui.header("running", tags=_header_tags(model, effort)), summary="⏳ 运行中…")
+    return card_ui.card(els, head=card_ui.header("running", tags=_header_tags(model, effort)), summary=_RUNNING_SUMMARY)
 
 
 def simple_live_card(text: str, *, model: str = "", effort: str = "", stop_value: dict | None = None) -> dict:
@@ -95,7 +98,36 @@ def simple_live_card(text: str, *, model: str = "", effort: str = "", stop_value
     btn = _stop_button(stop_value)
     if btn:
         els.append(card_ui.button_row([btn]))
-    return card_ui.card(els, head=card_ui.header("running", tags=_header_tags(model, effort)), summary="⏳ 运行中…")
+    return card_ui.card(els, head=card_ui.header("running", tags=_header_tags(model, effort)), summary=_RUNNING_SUMMARY)
+
+
+def orphaned_card(card: dict, note: str) -> dict | None:
+    """进程硬死后留在「运行中」的卡片 → 灰色「被中断」：进度照留，停止按钮和计时换成 note。
+
+    card 是从平台读回来的那份 JSON。不在运行中（已经收过尾、不是任务卡）返回 None，别去动它。
+    """
+    summary = ((card.get("config") or {}).get("summary") or {}).get("content") or ""
+    if summary != _RUNNING_SUMMARY and not card_reader.is_loading(card_reader.card_text(card)):
+        return None
+    els = [
+        _without_element_ids(el)
+        for el in (card.get("body") or {}).get("elements") or []
+        if not any(sub.get("tag") == "button" for sub in card_ui.iter_elements(el))
+        and not card_reader.is_loading(str(el.get("content") or ""))
+    ]
+    old_tags = (card.get("header") or {}).get("text_tag_list") or []
+    tags = [(t.get("text") or {}).get("content") or "" for t in old_tags]
+    head = card_ui.header("stopped", "♻️ 被中断", tags=tags)
+    return card_ui.card([*els, *card_ui.md(note)], head=head, summary="♻️ 被中断")
+
+
+def _without_element_ids(node):
+    """读回来的卡片带着平台自己编的 element_id（`_15`），原样发回去不合它的命名规则。"""
+    if isinstance(node, list):
+        return [_without_element_ids(x) for x in node]
+    if isinstance(node, dict):
+        return {k: _without_element_ids(v) for k, v in node.items() if k != "element_id"}
+    return node
 
 
 def _process_panel(title: str, tools_full: list[str], process_text: str) -> list[dict]:

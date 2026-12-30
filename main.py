@@ -116,6 +116,7 @@ def _thread_delivery() -> ThreadDelivery:
         resume_run_internal=wakeups.resume_run_internal,
         replay_pending_start=takeover.replay_pending_start,
         notify_resume_skipped=wakeups.notify_resume_skipped,
+        close_orphaned_card=wakeups.close_orphaned_card,
         is_duplicate_event=dispatcher._is_duplicate_event,
     )
 

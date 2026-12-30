@@ -1220,6 +1220,11 @@ class FeishuClient:
         items = (resp.data.items or []) if resp.data else []
         return items[0] if items else None
 
+    async def read_card(self, message_id: str) -> dict | None:
+        """把一张发出去的卡片读回来（更新后的最新内容，2.0 / 1.0 的 JSON）；消息没了返回 None。"""
+        msg = await self.get_message(message_id)
+        return json.loads(msg.body.content) if msg else None
+
     async def batch_resolve_names(self, open_ids: list[str]) -> dict[str, str]:
         """
         把一批 open_id 解析成真实姓名，返回 {open_id: name}。

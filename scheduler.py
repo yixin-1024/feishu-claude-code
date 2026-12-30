@@ -257,6 +257,8 @@ class ThreadDelivery:
     replay_pending_start: Callable[..., Awaitable[None]]
     # 告诉用户「这条没有自动续跑」和原因
     notify_resume_skipped: Callable[..., Awaitable[None]]
+    # 上个进程硬死时留在「运行中」的旧卡片，补成「被中断」
+    close_orphaned_card: Callable[..., Awaitable[None]]
     # 消息去重表：查一次就等于占上，之后平台重推同一条会被忽略
     is_duplicate_event: Callable[[str, str], bool]
 
@@ -1050,6 +1052,9 @@ def restore_pending_resumes() -> tuple[int, int]:
             why = f"这条任务已经连续被中断 {attempt} 次（上限 {max_attempts}），不再自动重投"
         elif age > max_age:
             why = f"距离中断已经过去 {age / 60:.1f} 小时（上限 {max_age / 60:.1f} 小时），重投可能已经没意义"
+        if not rec.get("reason"):
+            # 没被 /restart 打过标 = 硬死，那张卡没人收过尾
+            _submit_close_card(bot, bot_loop, rec, resuming=not why)
         if why:
             print(f"[scheduler/resume] ⏭ 跳过 {key[:40]}：{why}", flush=True)
             resume_store.drop(key)
@@ -1089,6 +1094,14 @@ def restore_pending_resumes() -> tuple[int, int]:
 
     print(f"[scheduler/resume] 重启续跑：{armed} 条已排，{skipped} 条跳过", flush=True)
     return (armed, skipped)
+
+
+def _submit_close_card(bot, bot_loop, rec: dict, *, resuming: bool) -> None:
+    """把「给旧卡片收尾」投到 bot_loop（best-effort，不耽误续跑）。"""
+    try:
+        asyncio.run_coroutine_threadsafe(_thread_delivery().close_orphaned_card(bot, rec, resuming=resuming), bot_loop)
+    except Exception as e:
+        print(f"[scheduler/resume] ⚠️ 旧卡片收尾没投出去: {type(e).__name__}: {e}", flush=True)
 
 
 def _submit_resume_notice(bot, bot_loop, rec: dict, why: str) -> None:
