@@ -100,13 +100,22 @@ def _build_location_block(
 ) -> str:
     """构造"当前会话信息"那一块条件性文本。
 
-    只放**同一话题内逐轮不变**的信息。本轮消息 id / 提问者这类每轮都变的字段
+    只放**同一个群里所有话题都一样**的信息。本轮消息 id / 提问者这类每轮都变的字段
     不进这里（进了就会让 system prompt 每轮不同、prompt cache 全失效，见
     _build_lark_commands 的说明），改为写在用户消息开头的【本轮】行 + 环境变量。
+
+    话题 id 也不进这里，只写「在不在话题里」：同一个群里新开的每条话题（派出去的
+    子任务、定时任务、后端经外部接口派来的事件）system prompt 就逐字节相同，首调能
+    读到别的话题一小时内写下的缓存。2026-12-27~30 实测：话题 id 写在这里时，新话题
+    首调只读到 7.7k token、其余全部重写；同一话题重开会话能读到 18.9k。差的 1.1 万
+    token 就是这一段，每天 150~200 条新话题各重写一遍。
     """
     lines = [f"- chat_id: {raw_chat_id}"]
     if thread_id:
-        lines.append(f"- thread_id: {thread_id}（话题群 / topic thread）")
+        lines.append(
+            "- 当前在话题里（话题群 / topic thread）。话题的 thread_id：见用户消息开头的"
+            "【本轮 · …】行；在 Bash 里也可直接用环境变量 `$CC_LARK_THREAD_ID`"
+        )
     lines.append(
         "- 本轮用户消息 id 与提问者 open_id：见用户消息开头的【本轮 · …】行；"
         "在 Bash 里也可直接用环境变量 `$CC_LARK_MESSAGE_ID`（回复锚点）/ "
@@ -266,11 +275,16 @@ def _build_global_run_gate() -> str:
     以前模板里写死「默认同时只跑 4 个 run」，那只是代码缺省值；本机 .env 配成别的数后，
     agent 会照着假数字跟用户说"最多 4 个同时跑"。改成按运行中的配置渲染。
     """
-    from run_control import MAX_CONCURRENT_RUNS
+    from run_control import HUMAN_RESERVED_RUNS, MAX_CONCURRENT_RUNS
 
     if MAX_CONCURRENT_RUNS <= 0:
         return "本机当前未设上限（`CC_LARK_MAX_CONCURRENT_RUNS`≤0）"
-    return f"本机当前同时最多跑 {MAX_CONCURRENT_RUNS} 个 run，含你自己这一轮，由 `CC_LARK_MAX_CONCURRENT_RUNS` 配置"
+    text = f"本机当前同时最多跑 {MAX_CONCURRENT_RUNS} 个 run，含你自己这一轮，由 `CC_LARK_MAX_CONCURRENT_RUNS` 配置"
+    # 留给人的那几路不给自动任务用：照着总数去派一波，会有几个一直排到别的任务跑完。
+    auto_cap = MAX_CONCURRENT_RUNS - max(0, HUMAN_RESERVED_RUNS)
+    if 0 < auto_cap < MAX_CONCURRENT_RUNS:
+        text += f"；其中子会话、定时任务、唤醒这类自动任务合计最多占 {auto_cap} 个，剩下的留给人发的消息"
+    return text
 
 
 def _build_dispatch_cap() -> str:

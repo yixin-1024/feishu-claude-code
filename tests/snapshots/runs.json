@@ -71,7 +71,7 @@
    [
     "起 claude",
     [
-     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user】",
+     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user · 话题 thread_id: omt_topic】",
      "",
      "帮我看看"
     ],
@@ -279,7 +279,7 @@
    [
     "起 claude",
     [
-     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user】",
+     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user · 话题 thread_id: omt_topic】",
      "",
      "帮我看看"
     ],
@@ -656,7 +656,7 @@
    [
     "起 claude",
     [
-     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user】",
+     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user · 话题 thread_id: omt_topic】",
      "",
      "帮我看看"
     ],
@@ -768,7 +768,7 @@
    [
     "起 claude",
     [
-     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user】",
+     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user · 话题 thread_id: omt_topic】",
      "",
      "帮我看看"
     ],
@@ -959,7 +959,7 @@
    [
     "起 claude",
     [
-     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user】",
+     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user · 话题 thread_id: omt_topic】",
      "",
      "帮我看看"
     ],
@@ -1116,7 +1116,7 @@
    [
     "起 claude",
     [
-     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user】",
+     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user · 话题 thread_id: omt_topic】",
      "",
      "帮我看看"
     ],
@@ -1246,7 +1246,7 @@
    [
     "起 claude",
     [
-     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user】",
+     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user · 话题 thread_id: omt_topic】",
      "",
      "帮我看看"
     ],
@@ -1411,7 +1411,7 @@
    [
     "起 claude",
     [
-     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user】",
+     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user · 话题 thread_id: omt_topic】",
      "",
      "帮我看看"
     ],
@@ -1482,7 +1482,7 @@
    [
     "起 claude",
     [
-     "【本轮 · 消息 id: om_user2 · 提问者 open_id: ou_user】",
+     "【本轮 · 消息 id: om_user2 · 提问者 open_id: ou_user · 话题 thread_id: omt_topic】",
      "",
      "接着做"
     ],
@@ -1610,7 +1610,7 @@
    [
     "起 codex",
     [
-     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user】",
+     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user · 话题 thread_id: omt_topic】",
      "",
      "帮我看看"
     ],
@@ -1834,7 +1834,7 @@
    [
     "起 claude",
     [
-     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user】",
+     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user · 话题 thread_id: omt_topic】",
      "",
      "帮我看看"
     ],
@@ -2018,7 +2018,7 @@
    [
     "起 claude",
     [
-     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user】",
+     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user · 话题 thread_id: omt_topic】",
      "",
      "帮我看看"
     ],
@@ -2255,7 +2255,7 @@
    [
     "起 maka",
     [
-     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user】",
+     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user · 话题 thread_id: omt_topic】",
      "",
      "帮我看看"
     ],
@@ -2387,7 +2387,7 @@
    [
     "起 claude",
     [
-     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user】",
+     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user · 话题 thread_id: omt_topic】",
      "",
      "帮我看看"
     ],
@@ -2633,7 +2633,7 @@
    [
     "起 claude",
     [
-     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user】",
+     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user · 话题 thread_id: omt_topic】",
      "",
      "帮我看看"
     ],
@@ -2704,7 +2704,7 @@
    [
     "起 claude",
     [
-     "【本轮 · 消息 id: om_user2 · 提问者 open_id: ou_user】",
+     "【本轮 · 消息 id: om_user2 · 提问者 open_id: ou_user · 话题 thread_id: omt_topic】",
      "",
      "同意"
     ],
@@ -2854,7 +2854,7 @@
    [
     "起 claude",
     [
-     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user】",
+     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user · 话题 thread_id: omt_topic】",
      "",
      "帮我看看"
     ],
@@ -2966,7 +2966,7 @@
    [
     "起 claude",
     [
-     "【本轮 · 消息 id: om_user2 · 提问者 open_id: ou_user】",
+     "【本轮 · 消息 id: om_user2 · 提问者 open_id: ou_user · 话题 thread_id: omt_topic】",
      "",
      "再来"
     ],
@@ -3139,7 +3139,7 @@
    [
     "起 claude",
     [
-     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user】",
+     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user · 话题 thread_id: omt_topic】",
      "",
      "部署一下"
     ],
@@ -3386,7 +3386,7 @@
    [
     "起 claude",
     [
-     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user】",
+     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user · 话题 thread_id: omt_topic】",
      "",
      "部署一下"
     ],
@@ -3628,7 +3628,7 @@
    [
     "起 claude",
     [
-     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user】",
+     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user · 话题 thread_id: omt_topic】",
      "",
      "帮我看看"
     ],
@@ -4066,7 +4066,7 @@
    [
     "起 claude",
     [
-     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user】",
+     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user · 话题 thread_id: omt_topic】",
      "",
      "帮我看看"
     ],
@@ -4219,7 +4219,7 @@
    [
     "起 claude",
     [
-     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user】",
+     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user · 话题 thread_id: omt_topic】",
      "",
      "部署一下"
     ],
@@ -4399,7 +4399,7 @@
    [
     "起 claude",
     [
-     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user】",
+     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user · 话题 thread_id: omt_topic】",
      "",
      "帮我看看"
     ],
@@ -4668,7 +4668,7 @@
    [
     "起 claude",
     [
-     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user】",
+     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user · 话题 thread_id: omt_topic】",
      "",
      "帮我看看"
     ],
@@ -4827,7 +4827,7 @@
    [
     "起 claude",
     [
-     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user】",
+     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user · 话题 thread_id: omt_topic】",
      "",
      "帮我看看"
     ],
@@ -4991,7 +4991,7 @@
    [
     "起 claude",
     [
-     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user】",
+     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user · 话题 thread_id: omt_topic】",
      "",
      "帮我看看"
     ],
@@ -5103,7 +5103,7 @@
    [
     "起 claude",
     [
-     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user】",
+     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user · 话题 thread_id: omt_topic】",
      "",
      "帮我看看"
     ],
@@ -5267,7 +5267,7 @@
    [
     "起 claude",
     [
-     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user】",
+     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user · 话题 thread_id: omt_topic】",
      "",
      "帮我看看"
     ],
@@ -5441,7 +5441,7 @@
    [
     "起 claude",
     [
-     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user】",
+     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user · 话题 thread_id: omt_topic】",
      "",
      "帮我看看"
     ],
@@ -5512,7 +5512,7 @@
    [
     "起 claude",
     [
-     "【本轮 · 消息 id: om_user2 · 提问者 open_id: ou_user】",
+     "【本轮 · 消息 id: om_user2 · 提问者 open_id: ou_user · 话题 thread_id: omt_topic】",
      "",
      "第二轮"
     ],
@@ -5592,7 +5592,7 @@
    [
     "起 claude",
     [
-     "【本轮 · 消息 id: om_user2 · 提问者 open_id: ou_user】",
+     "【本轮 · 消息 id: om_user2 · 提问者 open_id: ou_user · 话题 thread_id: omt_topic】",
      "",
      "第二轮"
     ],
@@ -5737,7 +5737,7 @@
    [
     "起 claude",
     [
-     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user】",
+     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user · 话题 thread_id: omt_topic】",
      "",
      "帮我看看"
     ],
@@ -5817,7 +5817,7 @@
    [
     "起 claude",
     [
-     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user】",
+     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user · 话题 thread_id: omt_topic】",
      "",
      "帮我看看"
     ],
@@ -5982,7 +5982,7 @@
    [
     "起 claude",
     [
-     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user】",
+     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user · 话题 thread_id: omt_topic】",
      "",
      "给客户开户"
     ],
@@ -6144,7 +6144,7 @@
    [
     "起 claude",
     [
-     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user】",
+     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user · 话题 thread_id: omt_topic】",
      "",
      "帮我看看"
     ],
@@ -6360,7 +6360,7 @@
    [
     "起 claude",
     [
-     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user】",
+     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user · 话题 thread_id: omt_topic】",
      "",
      "帮我看看"
     ],
@@ -6543,7 +6543,7 @@
    [
     "起 claude",
     [
-     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user】",
+     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user · 话题 thread_id: omt_topic】",
      "",
      "帮我看看"
     ],
@@ -6968,7 +6968,7 @@
    [
     "起 claude",
     [
-     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user】",
+     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user · 话题 thread_id: omt_topic】",
      "",
      "给客户开户"
     ],
@@ -7122,7 +7122,7 @@
    [
     "起 claude",
     [
-     "【本轮 · 消息 id: om_user2 · 提问者 open_id: ou_user】",
+     "【本轮 · 消息 id: om_user2 · 提问者 open_id: ou_user · 话题 thread_id: omt_2】",
      "",
      "再开户一个"
     ],
@@ -7284,7 +7284,7 @@
    [
     "起 claude",
     [
-     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user】",
+     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user · 话题 thread_id: omt_topic】",
      "",
      "帮我看看"
     ],
@@ -7451,7 +7451,7 @@
    [
     "起 claude",
     [
-     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user】",
+     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user · 话题 thread_id: omt_topic】",
      "",
      "帮我看看"
     ],
@@ -7665,7 +7665,7 @@
    [
     "起 claude",
     [
-     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user】",
+     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user · 话题 thread_id: omt_topic】",
      "",
      "帮我看看"
     ],
@@ -7909,7 +7909,7 @@
    [
     "起 claude",
     [
-     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user】",
+     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user · 话题 thread_id: omt_topic】",
      "",
      "帮我看看"
     ],
@@ -8143,7 +8143,7 @@
    [
     "起 claude",
     [
-     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user】",
+     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user · 话题 thread_id: omt_topic】",
      "",
      "帮我看看"
     ],
@@ -8210,7 +8210,7 @@
    [
     "起 claude",
     [
-     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user】",
+     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user · 话题 thread_id: omt_topic】",
      "",
      "帮我看看"
     ],
@@ -8338,7 +8338,7 @@
    [
     "起 claude",
     [
-     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user】",
+     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user · 话题 thread_id: omt_topic】",
      "",
      "帮我看看"
     ],
@@ -8536,7 +8536,7 @@
    [
     "起 claude",
     [
-     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user】",
+     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user · 话题 thread_id: omt_topic】",
      "",
      "帮我看看"
     ],
@@ -8808,7 +8808,7 @@
    [
     "起 codex",
     [
-     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user】",
+     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user · 话题 thread_id: omt_topic】",
      "",
      "帮我看看"
     ],
@@ -9026,7 +9026,7 @@
    [
     "起 codex",
     [
-     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user】",
+     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user · 话题 thread_id: omt_topic】",
      "",
      "帮我看看"
     ],
@@ -9073,7 +9073,7 @@
    [
     "起 codex",
     [
-     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user】",
+     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user · 话题 thread_id: omt_topic】",
      "",
      "帮我看看"
     ],
@@ -9201,7 +9201,7 @@
    [
     "起 agy",
     [
-     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user】",
+     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user · 话题 thread_id: omt_topic】",
      "",
      "帮我看看"
     ],
@@ -9425,7 +9425,7 @@
    [
     "起 agy",
     [
-     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user】",
+     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user · 话题 thread_id: omt_topic】",
      "",
      "帮我看看"
     ],
@@ -9642,7 +9642,7 @@
    [
     "起 claude",
     [
-     "【本轮 · 消息 id: om_clicked · 提问者 open_id: ou_user】",
+     "【本轮 · 消息 id: om_clicked · 提问者 open_id: ou_user · 话题 thread_id: omt_topic】",
      "",
      "先修 bug"
     ],
@@ -9774,7 +9774,7 @@
    [
     "起 claude",
     [
-     "【本轮 · 消息 id: om_clicked · 提问者 open_id: ou_user】",
+     "【本轮 · 消息 id: om_clicked · 提问者 open_id: ou_user · 话题 thread_id: omt_topic】",
      "",
      "再来"
     ],
@@ -9930,7 +9930,7 @@
    [
     "起 claude",
     [
-     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user】",
+     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user · 话题 thread_id: omt_topic】",
      "",
      "跑个长任务"
     ],
@@ -10220,7 +10220,7 @@
    [
     "起 claude",
     [
-     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user】",
+     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user · 话题 thread_id: omt_topic】",
      "",
      "跑个长任务"
     ],
@@ -10425,7 +10425,7 @@
    [
     "起 claude",
     [
-     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user】",
+     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user · 话题 thread_id: omt_topic】",
      "",
      "帮我看看"
     ],
@@ -10600,7 +10600,7 @@
    [
     "起 claude",
     [
-     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user】",
+     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user · 话题 thread_id: omt_topic】",
      "",
      "帮我看看"
     ],
@@ -10782,7 +10782,7 @@
    [
     "起 claude",
     [
-     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user】",
+     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user · 话题 thread_id: omt_topic】",
      "",
      "跑个长任务"
     ],
@@ -10833,7 +10833,7 @@
    [
     "进程收到 插话(next)",
     [
-     "【本轮 · 消息 id: om_said · 提问者 open_id: ou_user】",
+     "【本轮 · 消息 id: om_said · 提问者 open_id: ou_user · 话题 thread_id: omt_topic】",
      "",
      "【任务进行中 · 用户追加的消息】你正在做上面的任务时，用户在话题里又发了下面这条。是补充或修正就据此调整后接着做；是新问题就先简短回答，再接着做原来的任务。",
      "",
@@ -10904,7 +10904,7 @@
    [
     "进程收到 改道",
     [
-     "【本轮 · 消息 id: om_user3 · 提问者 open_id: ou_user】",
+     "【本轮 · 消息 id: om_user3 · 提问者 open_id: ou_user · 话题 thread_id: omt_topic】",
      "",
      "【用户打断了你正在做的事】上一步已被中止（正在跑的命令可能只执行了一部分，必要时先核实）。请改按下面的新指令继续，不要重复已经做过的写操作 / 命令 / 文件改动：",
      "",
@@ -11117,7 +11117,7 @@
    [
     "起 claude",
     [
-     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user】",
+     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user · 话题 thread_id: omt_topic】",
      "",
      "跑个长任务"
     ],
@@ -11223,7 +11223,7 @@
    [
     "起 claude",
     [
-     "【本轮 · 消息 id: om_user2 · 提问者 open_id: ou_user】",
+     "【本轮 · 消息 id: om_user2 · 提问者 open_id: ou_user · 话题 thread_id: omt_topic】",
      "",
      "【用户打断了你正在做的事】上一步已被中止（正在跑的命令可能只执行了一部分，必要时先核实）。请改按下面的新指令继续，不要重复已经做过的写操作 / 命令 / 文件改动：",
      "",
@@ -11386,7 +11386,7 @@
    [
     "起 claude",
     [
-     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user】",
+     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user · 话题 thread_id: omt_topic】",
      "",
      "跑个长任务"
     ],
@@ -11474,7 +11474,7 @@
    [
     "起 claude",
     [
-     "【本轮 · 消息 id: om_user2 · 提问者 open_id: ou_user】",
+     "【本轮 · 消息 id: om_user2 · 提问者 open_id: ou_user · 话题 thread_id: omt_topic】",
      "",
      "第二条"
     ],
@@ -11613,7 +11613,7 @@
    [
     "起 claude",
     [
-     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user】",
+     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user · 话题 thread_id: omt_topic】",
      "",
      "排个队"
     ],
@@ -11872,7 +11872,7 @@
    [
     "起 claude",
     [
-     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user】",
+     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user · 话题 thread_id: omt_topic】",
      "",
      "停几个任务"
     ],
@@ -12004,7 +12004,7 @@
    [
     "起 claude",
     [
-     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user】",
+     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user · 话题 thread_id: omt_topic】",
      "",
      "停几个任务"
     ],
@@ -12217,7 +12217,7 @@
    [
     "起 claude",
     [
-     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user】",
+     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user · 话题 thread_id: omt_topic】",
      "",
      "人发的"
     ],
@@ -12283,7 +12283,7 @@
    [
     "起 claude",
     [
-     "【本轮 · 消息 id: om_sub · 提问者 open_id: ou_user】",
+     "【本轮 · 消息 id: om_sub · 提问者 open_id: ou_user · 话题 thread_id: omt_sub】",
      "",
      "再派一个子任务"
     ],
@@ -12504,7 +12504,7 @@
    [
     "起 claude",
     [
-     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user】",
+     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user · 话题 thread_id: omt_topic】",
      "",
      "⚠️ 我读不到这个话题的历史消息（拉取失败：timeout）。请把要我做的事直接贴在消息里。",
      "",
@@ -12668,7 +12668,7 @@
    [
     "起 claude",
     [
-     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user】",
+     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user · 话题 thread_id: omt_topic】",
      "",
      "【话题历史 · 1 条（按时间顺序）】",
      "[1] user__other (<说话时间>): 昨天的构建又红了",
@@ -12743,7 +12743,7 @@
    [
     "起 claude",
     [
-     "【本轮 · 消息 id: om_user2 · 提问者 open_id: ou_user】",
+     "【本轮 · 消息 id: om_user2 · 提问者 open_id: ou_user · 话题 thread_id: omt_topic】",
      "",
      "【话题新增 · 1 条（距上次处理后）】",
      "[1] user__other (<说话时间>): 日志在群文件里",
@@ -13038,7 +13038,7 @@
    [
     "起 claude",
     [
-     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user】",
+     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user · 话题 thread_id: omt_topic】",
      "",
      "帮我看看"
     ],
@@ -13109,7 +13109,7 @@
    [
     "起 claude",
     [
-     "【本轮 · 消息 id: om_user2 · 提问者 open_id: ou_user】",
+     "【本轮 · 消息 id: om_user2 · 提问者 open_id: ou_user · 话题 thread_id: omt_topic】",
      "",
      "再仔细看看"
     ],
@@ -13287,7 +13287,7 @@
    [
     "起 claude",
     [
-     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user】",
+     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user · 话题 thread_id: omt_topic】",
      "",
      "帮我看看"
     ],
@@ -13415,7 +13415,7 @@
    [
     "起 claude",
     [
-     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user】",
+     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user · 话题 thread_id: omt_topic】",
      "",
      "帮我看看"
     ],
@@ -13557,7 +13557,7 @@
    [
     "起 claude",
     [
-     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user】",
+     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user · 话题 thread_id: omt_topic】",
      "",
      "帮我看看"
     ],
@@ -13700,7 +13700,7 @@
    [
     "起 claude",
     [
-     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user】",
+     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user · 话题 thread_id: omt_topic】",
      "",
      "跑个长任务"
     ],
@@ -13900,7 +13900,7 @@
    [
     "起 claude",
     [
-     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user】",
+     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user · 话题 thread_id: omt_topic】",
      "",
      "跑个长任务"
     ],
@@ -14133,7 +14133,7 @@
    [
     "起 claude",
     [
-     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user】",
+     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user · 话题 thread_id: omt_topic】",
      "",
      "跑个长任务"
     ],
@@ -14324,7 +14324,7 @@
    [
     "起 claude",
     [
-     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user】",
+     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user · 话题 thread_id: omt_topic】",
      "",
      "跑个长任务"
     ],
@@ -14483,7 +14483,7 @@
    [
     "起 claude",
     [
-     "【本轮 · 消息 id: om_a · 提问者 open_id: ou_user】",
+     "【本轮 · 消息 id: om_a · 提问者 open_id: ou_user · 话题 thread_id: omt_topic】",
      "",
      "干活"
     ],
@@ -14774,7 +14774,7 @@
    [
     "起 claude",
     [
-     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user】",
+     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user · 话题 thread_id: omt_topic】",
      "",
      "赶上重启的消息"
     ],
@@ -15001,7 +15001,7 @@
    [
     "起 claude",
     [
-     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user】",
+     "【本轮 · 消息 id: om_user1 · 提问者 open_id: ou_user · 话题 thread_id: omt_topic】",
      "",
      "帮我看看"
     ],
@@ -15189,7 +15189,7 @@
    [
     "起 claude",
     [
-     "【本轮 · 消息 id: om_post1 · 提问者 open_id: ou_user】",
+     "【本轮 · 消息 id: om_post1 · 提问者 open_id: ou_user · 话题 thread_id: omt_post1】",
      "",
      "查日志，写个结论"
     ],
@@ -15251,7 +15251,7 @@
    [
     "起 claude",
     [
-     "【本轮 · 消息 id: om_post2 · 提问者 open_id: ou_user】",
+     "【本轮 · 消息 id: om_post2 · 提问者 open_id: ou_user · 话题 thread_id: omt_post2】",
      "",
      "跑压测，写个结论"
     ],
@@ -15341,7 +15341,7 @@
    [
     "起 claude",
     [
-     "【本轮 · 消息 id: om_text6 · 提问者 open_id: ou_user】",
+     "【本轮 · 消息 id: om_text6 · 提问者 open_id: ou_user · 话题 thread_id: omt_topic】",
      "",
      "[🔔 子任务批次完成] 你派出的 2 个子任务都跑完了，结果已**内联**在下面（无需再 read_thread，除非要看完整细节）：",
      "",

@@ -164,7 +164,7 @@ cc-lark 自研的 `cc_mcp_server.py` 把 13 个运行时工具注入进去，**�
 - **重启 / 崩溃后自动续跑**：`/restart`、进程崩溃、机器重启打断的任务会落盘（`data/pending_resumes.json`），下次启动自动投回**原话题原 session** 接着跑——人不用回来把指令再发一遍。续跑指令带原始指令 + 中断前的卡片进度，并硬性要求「先核实写操作是否已生效再继续」，不会重复开户 / 发消息 / 提交。连续被打断 3 次或中断超过 2 小时就只在话题里提示一句、不再自动重投（`CC_LARK_RESUME_*` 可调，`CC_LARK_RESUME_AFTER_RESTART=0` 关掉）
 - API 调用自动重试 (指数退避)
 - **撞 Claude Max 用量墙自动兜底**：一轮在 API 上撞 "You've hit your session limit" → 自动切到有余量的 saved 账户并 resume 同一 session 续跑（`ACCOUNT_SWITCH_ON_LIMIT`，与主动切换 `ACCOUNT_AUTO_SWITCH` 独立）；没有可切的账户 → 在话题里排一个到配额重置时刻的自动唤醒，醒来自动『继续』（`CC_LARK_WAKE_ON_LIMIT`）
-- **prompt cache 友好**：注入的 Lark 系统提示在同一话题内逐轮字节一致（本轮消息 id / 提问者走用户消息开头的【本轮】行 + `CC_LARK_MESSAGE_ID` / `CC_LARK_USER_ID` env），续轮首调命中整段历史缓存，而不是每轮重写
+- **prompt cache 友好**：注入的 Lark 系统提示在同一个群里逐字节一致，不分话题、不分轮次（话题 id / 本轮消息 id / 提问者走用户消息开头的【本轮】行 + `CC_LARK_THREAD_ID` / `CC_LARK_MESSAGE_ID` / `CC_LARK_USER_ID` env），续轮首调命中整段历史缓存，而不是每轮重写；同一个群里新开的话题（子任务、定时任务、外部接口派来的事件）首调也能读到别的话题一小时内写下的系统提示缓存
 - **日志轮转**：bot 日志超过 `CC_LARK_LOG_MAX_MB`（默认 50）自动 copytruncate 轮转，保留 `CC_LARK_LOG_KEEP` 代
 - 服务控制脚本一键 install/start/stop/restart/status/logs：macOS `deploy/cc-lark`（launchd + ngrok）、Linux `deploy/cc-lark-linux`（systemd）
 

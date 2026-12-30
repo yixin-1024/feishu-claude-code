@@ -28,12 +28,17 @@ def thread_ctx_error_hint(err: str) -> str:
 # ── 每轮用户消息开头的【本轮】行 ─────────────────────────────
 # 本轮消息 id / 提问者不再写进 system prompt（会打断 prompt cache，见
 # lark_prompts._build_lark_commands），改为放在用户消息最前面一行 + CC_LARK_* env。
+# Lark 话题的 thread_id 也在这一行：它每条话题不同，写进 system prompt 的话同一个群
+# 里新开的话题互相读不到缓存（见 lark_prompts._build_location_block）。Telegram 的
+# 会话键一个群只有一个，仍在它自己的 system prompt 里，这里不重复。
 def turn_header(message_id: str, asker_open_id: str, thread_id: str = "") -> str:
     parts = []
     if message_id:
         parts.append(f"消息 id: {message_id}")
     if asker_open_id:
         parts.append(f"提问者 open_id: {asker_open_id}")
+    if (thread_id or "").startswith("omt_"):
+        parts.append(f"话题 thread_id: {thread_id}")
     header = ""
     if parts:
         header = "【本轮 · " + " · ".join(parts) + "】\n\n"
