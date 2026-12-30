@@ -25,6 +25,7 @@
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 import signal
@@ -61,6 +62,38 @@ def _read_json(path: str) -> dict | None:
         return data if isinstance(data, dict) else None
     except (OSError, ValueError):
         return None
+
+
+def _write_all(fd: int, data, *, on_stall=None, on_resume=None, _sleep=time.sleep) -> bool:
+    """把 data 整块写进 fd，一个字节都不丢。返回 True=写完；False=管道坏了之类的致命错误，调用方该收尾。
+
+    遇到磁盘满（ENOSPC）/ 配额用尽（EDQUOT）不放弃、也不让线程崩：原地退避重试。
+    关键是此时**不去读下一块**，靠管道背压让 runner 自己停一下；磁盘一腾出来就接着写，
+    字节流不留空洞，bot 按偏移量读 out.jsonl 才不会错位。2026-12-30 事故就是这里一崩，
+    stdout 再也不排空，整条 pi 会话即便磁盘恢复也永久卡死。
+    """
+    view = data if isinstance(data, memoryview) else memoryview(data)
+    stalled = False
+    while view:
+        try:
+            n = os.write(fd, view)
+        except InterruptedError:
+            continue
+        except OSError as e:
+            if e.errno in (errno.ENOSPC, errno.EDQUOT):
+                if not stalled:
+                    stalled = True
+                    if on_stall:
+                        on_stall(e.errno)
+                _sleep(2.0)
+                continue
+            return False
+        if stalled:
+            stalled = False
+            if on_resume:
+                on_resume()
+        view = view[n:]
+    return True
 
 
 def _pid_alive(pid: int) -> bool:
@@ -217,6 +250,13 @@ def _serve(run_dir: str, spec: dict, ready_fd: int) -> None:  # noqa: C901
 
     def _pump(src, fd: int) -> None:
         raw = src.fileno()
+
+        def _on_stall(err: int) -> None:
+            hlog(f"写 out/err 失败（{errno.errorcode.get(err, err)}）：磁盘满？原地等磁盘腾出来再写，不丢数据")
+
+        def _on_resume() -> None:
+            hlog("磁盘恢复，继续写 out/err")
+
         while True:
             try:
                 chunk = os.read(raw, 65536)
@@ -224,10 +264,8 @@ def _serve(run_dir: str, spec: dict, ready_fd: int) -> None:  # noqa: C901
                 break
             if not chunk:
                 break
-            view = memoryview(chunk)
-            while view:
-                n = os.write(fd, view)
-                view = view[n:]
+            if not _write_all(fd, chunk, on_stall=_on_stall, on_resume=_on_resume):
+                break
 
     def _client(conn) -> None:
         state["clients"] += 1
