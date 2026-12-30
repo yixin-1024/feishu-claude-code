@@ -12,6 +12,7 @@ import run_control
 import user_acl
 from bot_config import is_model_compatible_with_runner, normalize_model_for_runner
 from bot_instance import BotInstance
+from feishu_client import ensure_thread
 from log_util import log
 from relay import run_entry, run_metrics, shared
 
@@ -127,7 +128,8 @@ async def _handle_spawn(
         last_err: Exception | None = None
         for attempt in range(3):
             try:
-                actual = await bot.feishu.get_message_thread_id(thread_id)
+                # 普通群里刚发的顶楼还没有话题：就地开一个（见 FeishuClient.open_thread）
+                actual = await ensure_thread(bot.feishu, thread_id)
                 if actual and actual.startswith("omt_"):
                     break
             except Exception as e:
@@ -142,9 +144,9 @@ async def _handle_spawn(
             reason = f"mget 三次失败: {last_err}" if last_err else "mget 返回空 thread_id"
             log(tag, "spawn", "warn", f"拒绝：thread_id={thread_id[:14]}... — {reason}")
             try:
+                # 不说「下个 cron 会重试」：一次性任务和派出去的子任务没有下一次
                 await bot.feishu.reply_text(
-                    anchor_message_id,
-                    f"⚠️ /spawn 无法转换 thread_id（{thread_id[:14]}...）：{reason}。通常是网络瞬断；下个 cron 会重试。",
+                    anchor_message_id, f"⚠️ 没能在这条消息下面开出话题（{reason}），这一次没跑起来。"
                 )
             except Exception:
                 pass
@@ -237,6 +239,7 @@ async def _handle_spawn(
                 lane=run_control.LANE_AUTO,  # 派出去的子任务 / 定时任务：排在人发的消息后面
             )
             if res is None:
+                # scheduler._spawn_never_started 靠开头这几个字认「会话起来过」，改文案两边一起改
                 return (False, "agent 运行失败或被停止（详见子话题卡片）")
             return (True, res)
         except Exception as e:

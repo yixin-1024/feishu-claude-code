@@ -11,7 +11,7 @@ import session_branch
 import session_store
 import thread_context
 from bot_instance import BotInstance
-from feishu_client import _err_desc
+from feishu_client import _err_desc, ensure_thread
 from lark_prompts import PROMPTS_DIR
 from log_util import log
 from relay import command_cards, run_entry, run_text, tool_trace
@@ -218,7 +218,7 @@ async def handle_fork(bot: BotInstance, user_id: str, chat_id: str, is_group: bo
         )
         new_thread = ""
         for _ in range(3):
-            new_thread = await bot.feishu.get_message_thread_id(root_mid)
+            new_thread = await ensure_thread(bot.feishu, root_mid)  # 普通群里就地开一个
             if new_thread.startswith("omt_"):
                 break
             await asyncio.sleep(1)

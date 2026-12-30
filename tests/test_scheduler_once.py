@@ -241,6 +241,41 @@ def test_spawn_failure_after_topic_exists_is_not_retried(env):
     assert "one_shot" not in env.cfg.read_text(encoding="utf-8")
 
 
+def test_session_that_never_started_is_reported_not_logged_as_done(env, capsys):
+    """spawn 不抛异常，没起来是返回 (False, 原因)。2026-12-30 09:15 普通群里那条就是这样：
+    话题 id 拿不到被拒，这里照样打 done，条目已经删了，谁也不知道它没跑。"""
+
+    async def refused(bot, **kw):
+        return (False, "thread_id 转换失败：mget 返回空 thread_id")
+
+    env.write(_entry("one_shot", "0 10 27 12 *"))
+    scheduler.reload_tasks()
+    task = scheduler._load_tasks(str(env.cfg))[0]
+
+    env.loop.run_until_complete(scheduler._make_async_fire(task, env.bot, refused)())
+
+    out = capsys.readouterr().out
+    assert "没跑起来: thread_id 转换失败" in out and "] done" not in out
+    (reply,) = env.bot.feishu.replies
+    assert reply[0] == "om_anchor_1" and "没能跑起来" in reply[1] and "mget 返回空" in reply[1]
+
+
+def test_run_that_started_and_then_failed_is_left_to_its_own_card(env, capsys):
+    """跑起来以后失败或被人停了：话题里的卡片已经写明，不再补一句「没能跑起来」。"""
+
+    async def stopped(bot, **kw):
+        return (False, "agent 运行失败或被停止（详见子话题卡片）")
+
+    env.write(_entry("one_shot", "0 10 27 12 *"))
+    scheduler.reload_tasks()
+    task = scheduler._load_tasks(str(env.cfg))[0]
+
+    env.loop.run_until_complete(scheduler._make_async_fire(task, env.bot, stopped)())
+
+    assert env.bot.feishu.replies == []
+    assert "] done" in capsys.readouterr().out
+
+
 def test_missed_while_offline_is_caught_up_with_a_note(env):
     env.write(_entry("one_shot", "0 10 27 12 *"))
     scheduler.reload_tasks()

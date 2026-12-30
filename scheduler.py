@@ -467,6 +467,23 @@ def _once_after_load(tasks: list[ScheduledTask], bots: dict, missed: dict[str, s
             )
 
 
+def _spawn_never_started(result) -> str:
+    """spawn_fn 的返回值里「会话根本没起来」的原因，起来过（跑完 / 跑到一半出错 / 被人停了）返回空串。
+
+    spawn_fn（relay.spawning.handle_spawn）不抛异常，失败是返回 (False, 原因)。以前这里不看返回值，
+    话题 id 拿不到、占位卡发不出去都照样打一行 done：2026-12-30 09:15 一条一次性任务就这样没了，
+    条目删了、会话没起、也没人被告知。跑起来之后才失败的，话题里的卡片已经写明，这里不再多说。
+    """
+    if not (isinstance(result, tuple) and len(result) == 2 and result[0] is False):
+        return ""
+    reason = str(result[1] or "没有给出原因")
+    return "" if reason.startswith(_SPAWN_RAN_PREFIX) else reason[:200]
+
+
+# handle_spawn 在「会话起来过、但跑失败或被停了」时返回的原因以这几个字开头（两边一起改）
+_SPAWN_RAN_PREFIX = "agent 运行失败"
+
+
 async def _once_failed(task: ScheduledTask, bot, *, anchor: str, err: str) -> None:
     """一次性任务这一发没成之后怎么办：话题没开出来就重试，开出来了就在话题里说明。
 
@@ -1705,7 +1722,7 @@ def _make_async_fire(task: ScheduledTask, bot, spawn_fn: SpawnFn, *, late_from: 
                     "（bot 正在重启或不在线），现在补跑。和时间有关的判断请按现在的实际时间来。）\n\n" + prompt
                 )
             # /spawn 服务端会把 om_xxx 自动转成 omt_xxx
-            await spawn_fn(
+            result = await spawn_fn(
                 bot,
                 user_id=task.user_id,
                 chat_id_raw=task.chat_id,
@@ -1716,7 +1733,8 @@ def _make_async_fire(task: ScheduledTask, bot, spawn_fn: SpawnFn, *, late_from: 
                 effort=task.effort,
                 cron=task.name,  # 进 runs.jsonl，按任务算成本用
             )
-            print(f"{tag} done", flush=True)
+            err = _spawn_never_started(result)
+            print(f"{tag} ❌ 没跑起来: {err}" if err else f"{tag} done", flush=True)
         except Exception as e:
             err = f"{type(e).__name__}: {e}"[:200]
             print(f"{tag} ❌ 异常: {type(e).__name__}: {e}", flush=True)

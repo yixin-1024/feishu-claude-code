@@ -14,6 +14,7 @@ import task_routes
 import user_acl
 from bot_config import is_model_compatible_with_runner, normalize_effort, normalize_model, normalize_model_for_runner
 from bot_instance import BotInstance
+from feishu_client import ensure_thread
 from log_util import log
 from relay import batches, shared, spawning
 
@@ -164,9 +165,10 @@ async def dispatch_task(
         if cross:
             hint = f"（跨 agent 派发：确认 {child_bot.profile.name}[{child_bot.profile.runner}] 这个 bot 已被拉进本群）"
         return {"ok": False, "error": f"建话题失败: {type(e).__name__}: {e}{hint}"}
+    # 先拿话题再贴说明：普通群里顶楼还没有话题，_topic_of 会就地开一个，之后的回复才落在话题里
+    thread_id = await _topic_of(child_bot, anchor)
     if show_prompt:  # 先于子会话贴出来，话题里的顺序就是：标题 → 任务说明 → 运行卡片
         await _post_brief(child_bot, anchor, format_dispatch_body(prompt, body_header))
-    thread_id = await _topic_of(child_bot, anchor)
 
     # Persist before scheduling the worker: even a queued/failed startup belongs to it.
     try:
@@ -292,7 +294,7 @@ async def _post_brief(bot: BotInstance, anchor: str, body: str) -> None:
 
 async def _topic_of(bot: BotInstance, anchor: str) -> str:
     try:
-        return await bot.feishu.get_message_thread_id(anchor) or anchor
+        return await ensure_thread(bot.feishu, anchor) or anchor
     except Exception:
         return anchor
 

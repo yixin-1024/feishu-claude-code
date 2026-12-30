@@ -177,6 +177,22 @@ def _write_file(path: str, content: bytes) -> None:
         f.write(content)
 
 
+async def ensure_thread(client, message_id: str) -> str:
+    """这条消息所在的话题；它还没有话题（普通群里刚发的顶楼）就在它下面开一个。拿不到返回空串。
+
+    开新话题的三处都用它：定时任务 / 派活（relay.spawning、relay.tasks）、/fork。
+    client 是「像 FeishuClient 的东西」：Telegram 的 client 没有 open_thread（它没有话题群
+    和普通群之分），对它就只是查一下。
+    """
+    thread_id = await client.get_message_thread_id(message_id)
+    if thread_id:
+        return thread_id
+    opener = getattr(client, "open_thread", None)
+    if opener is None:
+        return ""
+    return await opener(message_id) or ""
+
+
 def _dedup_id() -> str:
     """一次发送的去重 id（Lark 的 uuid 参数）：同一个 id 一小时内最多发出一条消息，
     重复的请求直接拿回第一条的 message_id。
@@ -1075,6 +1091,47 @@ class FeishuClient:
             print(f"[thread] 发送响应里没带 thread_id，现查 {message_id[:14]}...", flush=True)
         msg = await self.get_message(message_id)
         return (msg.thread_id or "") if msg else ""
+
+    async def open_thread(
+        self, message_id: str, text: str = "🧵 在这条消息的话题里处理，进展和结果都回在这里。"
+    ) -> str:
+        """在一条还没有话题的消息下面开一个话题，返回它的 thread_id（开不出来返回空串）。
+
+        话题群的顶楼一发出去就自带话题，用不着这个。普通群不是：顶楼只是一条普通消息，要有一条
+        「以话题形式」的回复才长出话题。2026-12-30 在只有 bot 的普通群里实测：
+          · 顶楼的发送响应和事后查询都没有 thread_id；普通回复也不会长出话题
+          · 带 reply_in_thread=true 的回复，响应里就有 thread_id，之后再查顶楼也有了
+          · 话题长出来以后，往顶楼的普通回复（运行卡片、任务说明）都落在话题里
+        那天 09:15 一条一次性定时任务在普通群里就是这样没跑起来的：顶楼发了，话题 id 查不到，
+        会话被拒，条目却已经删了。
+        """
+        dedup = _dedup_id()
+
+        async def _reply():
+            req = (
+                ReplyMessageRequest.builder()
+                .message_id(message_id)
+                .request_body(
+                    ReplyMessageRequestBody.builder()
+                    .msg_type("text")
+                    .content(json.dumps({"text": text}))
+                    .reply_in_thread(True)
+                    .uuid(dedup)
+                    .build()
+                )
+                .build()
+            )
+            resp = await self.client.im.v1.message.areply(req)
+            if not resp.success():
+                raise FeishuApiError("开话题失败", resp.code, resp.msg)
+            self._sent(resp.data)
+            thread_id = getattr(resp.data, "thread_id", None)
+            return thread_id if isinstance(thread_id, str) else ""
+
+        thread_id = await self._retry_with_backoff(_reply, max_retries=2)
+        if thread_id:  # 顶楼现在也在这个话题里了，下次问不用再查
+            self._remember_bounded(self._sent_threads, message_id, thread_id)
+        return thread_id
 
     async def is_bot_in_chat(self, chat_id: str) -> tuple[bool, str]:
         """bot 自己是不是该群成员（GET /im/v1/chats/{id}/members/is_in_chat，tenant 身份）。
