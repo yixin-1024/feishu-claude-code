@@ -99,7 +99,7 @@ async def wake_thread_internal(
 
     是 wake_thread_as_user 的兜底——后者靠 `lark-cli --as user` 发消息，要求对应 profile
     的 lark-cli 有 user 身份，线上只有 spx 有。与 handle_spawn 的区别：不开新 session
-    （父上下文保留）、不 reject-if-busy。返回是否成功投递并跑完；异常只 log 不冒泡。"""
+    （父上下文保留）、话题忙时一直等（spawn 等到上限就放弃）。返回是否成功投递并跑完；异常只 log 不冒泡。"""
     tag = bot.profile.name
     if not (user_id and chat_id_raw and thread_id):
         log(

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import sys
+import time
 import traceback
 
 import pending_start
@@ -113,7 +114,7 @@ async def _handle_spawn(
     "群 → workspace" 由配置钉死，所以在这里显式落一次，不依赖 env 里那份映射。
 
     返回 (ok, text)：ok=True 时 text 是子会话最终响应文本；ok=False 时 text 是
-    失败原因（忙被拒 / 卡片失败 / agent 出错等）。此前所有失败路径都裸 return None，
+    失败原因（话题一直忙、等到上限 / 卡片失败 / agent 出错等）。此前所有失败路径都裸 return None，
     dispatch_task 的 done-callback 无法区分"跑完了"和"根本没跑"，掉活会被记成 ✅。
     """
     tag = bot.profile.name
@@ -158,15 +159,10 @@ async def _handle_spawn(
         run_metrics.RUN_CRON[chat_id] = cron
 
     lock = bot._ensure_chat_lock(chat_id)
-    if lock.locked():
-        try:
-            await bot.feishu.reply_text(anchor_message_id, "⚠️ 这条话题里已有任务在跑，spawn 已忽略")
-        except Exception:
-            pass
-        log(tag, "spawn", "warn", f"拒绝：目标话题忙 chat={chat_id_raw[:10]}... thread={thread_id[:10]}...")
+    if not await _acquire_topic(bot, lock, chat_id_raw, thread_id, anchor_message_id):
         return (False, "目标话题已有任务在跑，spawn 被拒（忙）")
 
-    async with lock:
+    try:
         try:
             await bot.store.new_session(user_id, chat_id)
             if runner:
@@ -247,3 +243,69 @@ async def _handle_spawn(
             traceback.print_exc(file=sys.stdout)
             sys.stdout.flush()
             return (False, f"内部异常：{type(e).__name__}: {e}")
+    finally:
+        lock.release()
+
+
+def _busy_wait_s() -> int:
+    """目标话题正忙时最多等多久（秒）。0 = 不等，当场拒绝（2026-12-30 之前的行为）。"""
+    return shared.env_int("CC_LARK_SPAWN_BUSY_WAIT_S", 600)
+
+
+async def _acquire_topic(
+    bot: BotInstance, lock: asyncio.Lock, chat_id_raw: str, thread_id: str, anchor_message_id: str
+) -> bool:
+    """拿到这条话题的会话锁才返回 True（调用方负责 release）。话题正忙就排队等它跑完。
+
+    以前忙了当场拒绝，而 /spawn 接口早已回了 ok，调用方不知道这一条没跑：套利群预警核实
+    12-20~12-30 有 13 批预警这样丢了，调用方还以为在跑、干等 15 分钟才发下一批。唤醒一直是
+    排队等锁（wakeups.wake_thread_internal），这里跟它一样，只多一个上限：话题里要是有跑
+    几小时的任务，等到那时再跑已经没用，还会攒下一串过期的一起开跑。
+    """
+    tag = bot.profile.name
+    where = f"chat={chat_id_raw[:10]}... thread={thread_id[:10]}..."
+    busy = lock.locked()
+    wait_s = _busy_wait_s()
+    if busy and wait_s <= 0:
+        await _reply_quietly(bot, anchor_message_id, "⚠️ 这条话题里已有任务在跑，这一条没有处理。")
+        log(tag, "spawn", "warn", f"拒绝：目标话题忙 {where}")
+        return False
+    if busy:
+        log(tag, "spawn", "info", f"目标话题忙，排队等它跑完（最多 {wait_s}s） {where}")
+        # 先排上队再说话：回复要等网络，等它回来再排的话，晚到的会插到前面
+        _in_background(_reply_quietly(bot, anchor_message_id, "⏳ 这条话题里有任务在跑，等它跑完就接着处理这一条。"))
+
+    started = time.monotonic()
+    try:
+        # 没人在跑也带着上限：锁刚放开、排在前面的还没接手的那一瞬间进来，同样是排队
+        async with asyncio.timeout(wait_s if wait_s > 0 else None):
+            await lock.acquire()
+    except TimeoutError:
+        await _reply_quietly(
+            bot, anchor_message_id, f"⚠️ 等了 {_minutes(wait_s)}，这条话题里的任务还没跑完，这一条没有处理。"
+        )
+        log(tag, "spawn", "warn", f"拒绝：目标话题忙，等了 {wait_s}s 还没轮到 {where}")
+        return False
+    if busy:
+        log(tag, "spawn", "info", f"排到了，等了 {time.monotonic() - started:.0f}s {where}")
+    return True
+
+
+def _minutes(seconds: int) -> str:
+    return f"{seconds // 60} 分钟" if seconds >= 60 and seconds % 60 == 0 else f"{seconds} 秒"
+
+
+_BACKGROUND: set[asyncio.Future] = set()  # 留个引用，免得还没跑完就被回收
+
+
+def _in_background(coro) -> None:
+    task = asyncio.ensure_future(coro)
+    _BACKGROUND.add(task)
+    task.add_done_callback(_BACKGROUND.discard)
+
+
+async def _reply_quietly(bot: BotInstance, anchor_message_id: str, text: str) -> None:
+    try:
+        await bot.feishu.reply_text(anchor_message_id, text)
+    except Exception:
+        pass

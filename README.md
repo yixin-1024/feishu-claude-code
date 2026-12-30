@@ -422,6 +422,7 @@ python3 main.py
 | `CC_LARK_QUEUE_MAX_WAIT_SEC` | 否 | `0` | 排队最长等待秒数，超时放弃本次任务并在卡片说明；`0` = 一直等（保证不丢活） |
 | `CC_LARK_HUMAN_RESERVED_RUNS` | 否 | 上限的 1/5 | **留给人的路数**：机器自己起的任务（派出去的子任务、定时任务、唤醒、别的 bot @ 过来的消息）最多占「上限 − 这个数」，剩下的只给人发的消息用；有空位时人发的排在机器起的前面。`0` = 不留 |
 | `CC_LARK_NOW_EXTRA_RUNS` | 否 | `3` | `/now` 的任务最多能在上限之外再多跑几个；借满了就排在队伍最前面。`0` = 不许超过上限 |
+| `CC_LARK_SPAWN_BUSY_WAIT_S` | 否 | `600` | 往一条**正在跑任务的话题**里 `/spawn` 时最多排队等几秒（等前面的跑完再开新会话，话题里回一句「⏳ 等它跑完就接着处理」）；等满了还没轮到才放弃并在话题里说明。`0` = 不等，忙就不跑 |
 | `CC_LARK_RESUME_AFTER_RESTART` | 否 | `1` | **重启后自动续跑**：`/restart`、崩溃、机器重启打断的任务，下次启动自动投回原话题接着跑（带原指令 + 中断前进度，并要求先核实写操作是否已生效）。`0` = 关掉，回到「请再发一遍」 |
 | `CC_LARK_RESUME_DELAY_SEC` / `CC_LARK_RESUME_STAGGER_SEC` | 否 | `15` / `5` | 启动后隔多久投第一条续跑、多条之间的间隔（留时间给入站通道连上，也别一开机顶满并发闸门） |
 | `CC_LARK_RESUME_MAX_ATTEMPTS` / `CC_LARK_RESUME_MAX_AGE_MIN` | 否 | `3` / `120` | 同一条任务连续被打断几次后不再自动重投 / 中断超过多少分钟就不再续跑（只在原话题提示一句）。两道闸都是防「续跑→又崩→再续跑」空烧额度 |
@@ -617,7 +618,7 @@ mkdir prompts && vim prompts/work_daily_briefing.md
 | `GET /trigger` | 列出已注册任务 |
 | `GET /trigger?name=xxx` 或 `POST /trigger` | 手动触发任务（绕过 cron） |
 | `GET/POST /reload` | 热加载 yaml + prompt 文件，不打断进行中的任务 |
-| `POST /spawn` | 派单进独立 session |
+| `POST /spawn` | 派单进独立 session。回 `ok` 只表示收下了；目标话题正忙时排队等它跑完（见 `CC_LARK_SPAWN_BUSY_WAIT_S`） |
 | `POST /dispatch` | 派子任务（跑完回报派发方）|
 | `POST /handover_task` | 移交整项任务的所有权（不回报）|
 | `GET /handover` | CLI session 接管（与上一行是两件事）|

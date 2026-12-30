@@ -195,7 +195,7 @@ async def test_wake_thread_internal_resumes_thread_via_process_message(monkeypat
 
 @pytest.mark.asyncio
 async def test_wake_thread_internal_waits_for_busy_thread(monkeypatch):
-    """父 thread 正在跑别的 turn 时：排队等锁，而不是像 handle_spawn 那样 reject。"""
+    """父 thread 正在跑别的 turn 时：排队等锁，一直等到轮到为止。"""
     bot = _Bot()
     lock = bot._ensure_chat_lock("oc_group:omt_parent")
     order = []

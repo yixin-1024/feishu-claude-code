@@ -356,8 +356,8 @@ async def _dispatch_wake_parent(grp: dict) -> None:
     """父的子任务批次全部完成 → 唤醒父 agent 一次去收口（监工闭环）。
 
     走「bot 贴一行公告 + 进程内直投」（wake_thread_announced）而不是 handle_spawn——后者
-    reject-if-busy 会被 "话题已有任务在跑，已忽略" 丢掉（实测闭环就栽在这）；前者等 per-chat
-    锁排队不丢、且 resume 父 session。**唤醒消息内联每个子任务的实际结果**（grp["results"] 里存的子会话最终响应
+    会开新 session，话题忙的时候等久了还会放弃（早先是当场丢掉，实测闭环就栽在这）；前者等
+    per-chat 锁排队不丢、且 resume 父 session。**唤醒消息内联每个子任务的实际结果**（grp["results"] 里存的子会话最终响应
     文本），主 agent 醒来即拿到全部内容，无需再 read_thread。"""
     bot = grp["bot"]
     results = grp.get("results", [])
