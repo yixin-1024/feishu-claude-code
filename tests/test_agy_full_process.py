@@ -11,7 +11,7 @@ import agent_runner
 from auto_continue import IncompleteTaskError
 from bot_config import Profile
 from display_pages import publish_full_display, split_display_pages
-from feishu_client import _card_json
+from feishu_client import FeishuApiError, _card_json
 from relay import run_entry, run_text
 
 
@@ -30,12 +30,16 @@ def test_pages_are_lossless_and_fit_serialized_card_budget(text, mode, monkeypat
         assert len(payload.encode()) < 28000
 
 
-async def exercise(monkeypatch, process, result="最终完成。", *, runner="agy", error=False, fail_delivery=False):
+async def exercise(
+    monkeypatch, process, result="最终完成。", *, runner="agy", error=False, fail_delivery=False, fail_original=None
+):
     client = AsyncMock()
     client.reply_card.return_value = "continuation"
     client.save_outbox = Mock(return_value="saved")
     if fail_delivery:
         client.reply_card.side_effect = RuntimeError("delivery failed")
+    if fail_original:
+        client.update_card_final.side_effect = fail_original
     active = Mock(stop_requested=False, last_body="")
     active.card_update_lock = asyncio.Lock()
     bot = Mock(
@@ -121,6 +125,43 @@ async def test_failed_continuation_is_saved_and_does_not_claim_success(monkeypat
     assert "最终完成。" in client.save_outbox.call_args.args[0]
     assert all(c.args[1] != "✅" for c in client.reply_text.await_args_list)
     assert "发送未完成" in client.reply_text.await_args.args[1]
+
+
+_REFUSED = FeishuApiError(
+    "patch 卡片失败",
+    230020,
+    "This operation triggers the frequency limit, ext=Update the single messages too frequently",
+)
+
+
+async def test_original_card_refused_sends_first_page_as_a_new_card(monkeypatch):
+    """12-31：原卡被 Lark 的单条消息限频拒了，整份结果只落了本机 outbox（没人补发），用户只看到一张
+    停在「运行中」的卡。现在第一页也另发一张，一页不少。"""
+    process = "过程内容\n" * 2000
+    client = await exercise(monkeypatch, process, fail_original=_REFUSED)
+    pages = [call.kwargs["content"] for call in client.reply_card.await_args_list]
+    assert pages[0] == client.update_card_final.await_args.args[1]  # 原卡没收下的那一页
+    body = "".join(map(unlabel, pages))
+    assert process in body and body.count("最终完成。") == 1
+    assert all(c.args[0] == "anchor" for c in client.reply_card.await_args_list)
+    client.save_outbox.assert_not_called()
+    assert client.reply_text.await_args.args[1] == "✅"
+
+
+async def test_short_reply_refused_by_original_card_is_sent_as_a_new_card(monkeypatch):
+    client = await exercise(monkeypatch, "", "一句话。", fail_original=_REFUSED)
+    assert [call.kwargs["content"] for call in client.reply_card.await_args_list] == ["一句话。"]
+    client.save_outbox.assert_not_called()
+
+
+async def test_original_card_gone_is_not_resent_elsewhere(monkeypatch):
+    """卡片被撤回 / 话题被删：用户不想在那儿看到它，不换个地方再发，只留底。"""
+    gone = FeishuApiError("patch 卡片失败", 230011, "The message was withdrawn.")
+    client = await exercise(monkeypatch, "过程内容\n" * 2000, fail_original=gone)
+    client.reply_card.assert_not_awaited()
+    client.save_outbox.assert_called_once()
+    assert "最终完成。" in client.save_outbox.call_args.args[0]
+    assert all(c.args[1] != "✅" for c in client.reply_text.await_args_list)
 
 
 async def test_buttons_are_attached_to_last_page(monkeypatch):

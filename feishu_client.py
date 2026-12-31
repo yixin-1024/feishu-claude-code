@@ -258,6 +258,10 @@ PERMANENT_CODES = frozenset(
 _MESSAGE_LIMIT_DELAYS = (3.0, 8.0, 20.0)
 
 
+# 终态卡当场重试完还是没写上：隔这么多秒各补写一次（见 card_confirm.retry_later）。上面那 31 秒
+# 是从第一次写终态算的，而锁可能更早就开始了，也可能不止半分钟（12-31 一张卡 48 秒后还被拒）
+_LATE_FINAL_DELAYS = (30.0, 60.0, 120.0)
+
 # 读消息时带上它，卡片消息才返回正文（发送时的 JSON、更新后的最新内容），见 card_reader
 _CARD_CONTENT = "user_card_content"
 
@@ -282,6 +286,14 @@ def is_message_gone(err: BaseException) -> bool:
 def is_message_rate_limited(err: BaseException) -> bool:
     """同一条消息更新得太频繁（230020 的一种；另一种是整个群的限频，隔一两秒就过）。"""
     return getattr(err, "code", None) == 230020 and "single message" in str(err)
+
+
+def _final_is_hopeless(err: BaseException) -> bool:
+    """终态卡没写上的这个错，过一阵再写也不会成（卡没了、内容本身被拒、额度用完）。"""
+    if is_message_gone(err) or _is_table_limit_error(err) or _is_invalid_at_error(err):
+        return True
+    code = getattr(err, "code", None)
+    return code is not None and (code in PERMANENT_CODES or code in NON_RETRYABLE_CODES)
 
 
 def _card_mode() -> str:
@@ -945,13 +957,32 @@ class FeishuClient:
         """
         if not _use_v1_card():
             self._kit.start(message_id)
-        await self.update_card(message_id, content, card=card)
-        self._confirm_later(message_id, self._renderer(message_id, content, card))
+        render = self._renderer(message_id, content, card)
+        try:
+            await self.update_card(message_id, content, card=card)
+        except Exception as e:
+            self._final_later(message_id, render, e)
+            raise
+        self._confirm_later(message_id, render)
 
     def _confirm_later(self, message_id: str, render) -> None:
         if not self._kit.uses(message_id):
             write = lambda: self._send_update(message_id, render(), False)  # noqa: E731
             self._confirms.schedule(message_id, write, self._FINAL_CONFIRM_DELAY)
+
+    def _final_later(self, message_id: str, render, err: BaseException) -> None:
+        """终态没写上：过一阵在后台补写（调用方照旧报错、另发结果）。不补的话这张卡一直停在
+        「运行中」，还挂着停止按钮。重启会丢掉还没补的，那张卡就留着了。"""
+        if _final_is_hopeless(err):
+            return
+        print(
+            f"[card] [{self.label}] 终态卡没写上，隔 {'/'.join(f'{d:.0f}' for d in _LATE_FINAL_DELAYS)} 秒各补写一次 "
+            f"msg={message_id[:16]}: {_err_desc(err)}",
+            flush=True,
+        )
+        # live=True：每次只发一下，隔多久再发由 retry_later 管
+        write = lambda: self._send_update(message_id, render(), True)  # noqa: E731
+        self._confirms.retry_later(message_id, write, _LATE_FINAL_DELAYS, _final_is_hopeless)
 
     # ── 富卡片（标题栏 / 折叠面板 / 停止按钮 …）────────────────────
     def _render_rich(self, message_id: str, card: dict) -> str:
@@ -1376,7 +1407,11 @@ class FeishuClient:
             # 自定义元素里可能还有别的回调（下拉框等），统一签名 + 归一 markdown
             return self._render_rich(message_id, card) if rich else _serialize_card(card)
 
-        await self._write_card(message_id, _render)
+        try:
+            await self._write_card(message_id, _render)
+        except Exception as e:
+            self._final_later(message_id, _render, e)
+            raise
         self._remember_card_text(message_id, full_text)
         self._confirm_later(message_id, _render)
 

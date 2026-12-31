@@ -137,3 +137,105 @@ async def test_done_mark_and_session_lock_do_not_wait_for_the_confirm(lark_):
     assert replies == [("✅", ["patch", "patch"])], "运行中一帧 + 终态，之后立刻 ✅"
     await asyncio.sleep(0.6)
     assert lark_.calls == ["patch"] * 3 and "结论" in lark_.shown
+
+
+# ── 终态压根没写上：过一阵在后台补写（card_confirm.retry_later）──────────────
+
+_SINGLE_LIMIT = (230020, "This operation triggers the frequency limit, ext=Update the single messages too frequently")
+
+
+@pytest.fixture
+def late(monkeypatch):
+    """当场重试不等；补写隔 0.03 秒一次，共三次。"""
+    import feishu_client
+
+    monkeypatch.setattr(feishu_client, "_MESSAGE_LIMIT_DELAYS", (0.0, 0.0, 0.0))
+    monkeypatch.setattr(feishu_client, "_LATE_FINAL_DELAYS", (0.03, 0.03, 0.03))
+
+
+async def test_final_card_locked_out_is_written_later(lark_, late, capsys):
+    """12-31：单条消息限频把收尾的四次全拒了，卡片停在「运行中」再没人管。调用方照旧拿到异常
+    （它去另发结果），原卡过一阵补写成终态。"""
+    c = _client(lark_)
+    lark_.shown = "运行中"
+    lark_.fail["patch"] = [_SINGLE_LIMIT] * 5  # 当场 4 次 + 第一次补写
+    with pytest.raises(Exception, match="single messages"):
+        await c.update_card_final("om_1", "结论")
+    assert lark_.calls == ["patch"] * 4 and lark_.shown == "运行中"
+    assert not pending_start.is_busy()  # 等的这段不拖住重启
+    await asyncio.sleep(0.15)
+    assert lark_.calls == ["patch"] * 6 and "结论" in lark_.shown  # 第二次补写上了，不再发第三次
+    out = capsys.readouterr().out
+    assert "终态卡没写上" in out and "补写第 1 次没成 " in out and "补写上了（第 2 次" in out
+    assert not c._confirms._tasks and not c._confirms._sending
+
+
+async def test_cardkit_card_refused_both_ways_is_written_later(lark_, late, monkeypatch):
+    """12-31 的原样：CardKit 连报 300308，换 PATCH 又被单条消息限频拒。"""
+    monkeypatch.setenv("LARK_CARDKIT", "main")
+    c = _client(lark_)
+    lark_.fail["put"] = [(300308, "Server Internal Error")] * 9
+    lark_.fail["patch"] = [_SINGLE_LIMIT] * 4
+    with pytest.raises(Exception, match="single messages"):
+        await c.update_card_final("om_1", "结论")
+    assert "结论" not in lark_.shown
+    await asyncio.sleep(0.1)
+    assert lark_.calls[-1] == "patch" and "结论" in lark_.shown
+
+
+async def test_buttons_card_locked_out_is_written_later(lark_, late):
+    c = _client(lark_)
+    lark_.fail["patch"] = [_SINGLE_LIMIT] * 4
+    with pytest.raises(Exception, match="single messages"):
+        await c.update_card_with_buttons("om_1", "选", [{"text": "好", "value": {"reply": "好", "_cc_uid": "ou_1"}}])
+    await asyncio.sleep(0.1)
+    assert lark_.calls == ["patch"] * 5 and '"button"' in lark_.shown
+
+
+async def test_newer_write_cancels_the_late_final(lark_, late):
+    """补写之前这张卡又被改成了别的（点了停止、续跑接着推帧）：旧结论不能再盖回来。"""
+    c = _client(lark_)
+    lark_.fail["patch"] = [_SINGLE_LIMIT] * 4
+    with pytest.raises(Exception, match="single messages"):
+        await c.update_card_final("om_1", "结论")
+    await c.update_card("om_1", "已停止")
+    await asyncio.sleep(0.15)
+    assert lark_.calls == ["patch"] * 5 and "已停止" in lark_.shown
+    assert not c._confirms._tasks
+
+
+async def test_late_final_gives_up_after_the_last_try(lark_, late, capsys):
+    c = _client(lark_)
+    lark_.fail["patch"] = [_SINGLE_LIMIT] * 9
+    with pytest.raises(Exception, match="single messages"):
+        await c.update_card_final("om_1", "结论")
+    await asyncio.sleep(0.2)
+    assert lark_.calls == ["patch"] * 7  # 当场 4 次 + 补写 3 次，每次补写只发一下
+    assert "补写第 3 次没成，不再试" in capsys.readouterr().out
+    assert not c._confirms._tasks and not pending_start.is_busy()
+
+
+async def test_late_final_stops_once_the_card_is_gone(lark_, late, capsys):
+    c = _client(lark_)
+    lark_.fail["patch"] = [_SINGLE_LIMIT] * 4
+    with pytest.raises(Exception, match="single messages"):
+        await c.update_card_final("om_1", "结论")
+    lark_.withdrawn = True
+    await asyncio.sleep(0.2)
+    assert lark_.calls == ["patch"] * 5
+    assert "补写第 1 次没成，不再试" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "err", [(230011, "The message was withdrawn."), (230031, "message too old"), (99991403, "quota exhausted")]
+)
+async def test_final_that_can_never_land_is_not_retried_later(lark_, late, err, capsys):
+    """卡没了、超过 14 天、额度用完：过一阵再写也是这个结果。"""
+    c = _client(lark_)
+    lark_.fail["patch"] = [err] * 9
+    with pytest.raises(Exception, match=str(err[0])):
+        await c.update_card_final("om_1", "结论")
+    sent = len(lark_.calls)
+    await asyncio.sleep(0.15)
+    assert len(lark_.calls) == sent and "终态卡没写上" not in capsys.readouterr().out
+    assert not c._confirms._tasks

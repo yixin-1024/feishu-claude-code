@@ -276,6 +276,7 @@ async def _publish_full(run: run_state.Run, text: str, **kwargs) -> bool:
         reply_to=run.notify_msg_id if run.is_group else None,
         user_id=run.user_id,
         stopped=run.stopping,
+        gone=is_message_gone,
         **kwargs,
     )
 
