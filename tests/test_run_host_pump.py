@@ -38,11 +38,7 @@ def test_enospc_retries_then_writes_everything(monkeypatch):
     monkeypatch.setattr(run_host.os, "write", fake.write)
     stalls, resumes = [], []
     ok = run_host._write_all(
-        7,
-        b"hello world",
-        on_stall=stalls.append,
-        on_resume=lambda: resumes.append(1),
-        _sleep=lambda *_: None,
+        7, b"hello world", on_stall=stalls.append, on_resume=lambda: resumes.append(1), _sleep=lambda *_: None
     )
     assert ok is True
     assert bytes(fake.buf) == b"hello world"  # 一个字节都没丢
