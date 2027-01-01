@@ -11,6 +11,8 @@ import os
 import sys
 from unittest import mock
 
+import pytest
+
 os.environ.setdefault("FEISHU_APP_ID", "test-app-id")
 os.environ.setdefault("FEISHU_APP_SECRET", "test-app-secret")
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -108,6 +110,35 @@ async def test_card_failure_falls_back_to_plain_text_reply():
     bot.feishu.reply_card.assert_not_awaited()
     texts = [c.args[1] for c in bot.feishu.reply_text.await_args_list]
     assert any("最终答案 42" in t for t in texts), texts
+
+
+@pytest.mark.parametrize("write_error", [None, FeishuApiError("patch 卡片失败", 230099, "render")])
+async def test_failed_run_logs_whether_the_error_card_was_written(write_error, capsys):
+    """报错那条路也留一句「收尾完成 patched=…」。以前写报错卡失败被整个吞掉，
+    日志里看不出那张卡有没有从「运行中」翻成终态。"""
+    bot = _bot()
+    bot.feishu.update_card_final.side_effect = write_error
+
+    async def fake_run_agent(**kwargs):
+        raise RuntimeError("后端炸了")
+
+    with mock.patch.object(agent_runner, "run_agent", fake_run_agent):
+        await run_entry.run_and_display(
+            bot,
+            user_id="u1",
+            chat_id="c1",
+            is_group=True,
+            text="hi",
+            card_msg_id="card_1",
+            session=_session(),
+            notify_msg_id="msg_1",
+        )
+
+    out = capsys.readouterr().out
+    assert f"收尾完成 patched={write_error is None}" in out and "（报错卡）" in out
+    assert ("报错卡没写上" in out) is (write_error is not None)
+    # 写没写上，那句 ❌ 都照发
+    assert any("异常退出" in c.args[1] for c in bot.feishu.reply_text.await_args_list)
     bot.feishu.save_outbox.assert_not_called()
 
 

@@ -243,6 +243,7 @@ def _process_snapshot(rate_limits: dict, send_fn: Callable[[str], None]) -> None
     msgs = []
     if reset_blocks:
         msgs.append("♻️ **Codex 额度已重置**\n\n" + "\n".join(reset_blocks) + "\n\n可以继续用 Codex 了 🎉")
+        print(f"[codex_quota_watcher] 重置通报：{' / '.join(b.splitlines()[0] for b in reset_blocks)}", flush=True)
     if warn_blocks:
         msgs.append("⚠️ **Codex 额度快用完了**\n\n" + "\n".join(warn_blocks) + "\n" + _spare_line())
         print(f"[codex_quota_watcher] 快用完提醒：{' / '.join(b.splitlines()[0] for b in warn_blocks)}", flush=True)

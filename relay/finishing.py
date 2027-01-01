@@ -57,14 +57,18 @@ async def show_failure(run: run_state.Run) -> None:
     async with run.active_run.card_update_lock:
         if run.stopping():
             return
+        patched = False
         try:
             # 终态（报错）卡同样走确认写，防止停在流式快照（见 update_card_final）。
             if run.full_process:
-                await _publish_full(run, text)
+                patched = await _publish_full(run, text)
             else:
                 await run.bot.feishu.update_card_final(run.card_msg_id, text, card=run_view.assemble(parts))
-        except Exception:
-            pass
+                patched = True
+        except Exception as e:
+            run.log("card", "warn", f"报错卡没写上: {type(e).__name__}: {e}")
+        # 和成功路径同一句：日志里数「收尾完成 patched=False」就知道哪几轮的卡没翻成终态
+        run.log("card", "info", f"收尾完成 patched={patched} 总耗时={time.time() - run.shown.start_ts:.0f}s（报错卡）")
         if run.stopping():
             return
         # 卡片是 in-place patch，不会触发 Lark 新消息通知。异常退出时额外发一条

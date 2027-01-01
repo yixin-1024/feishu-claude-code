@@ -35,7 +35,7 @@ def test_first_run_is_silent(monkeypatch):
     assert holder["state"]["primary"]["used"] == 100.0
 
 
-def test_reset_via_used_percent_drop_notifies(monkeypatch):
+def test_reset_via_used_percent_drop_notifies(monkeypatch, capsys):
     holder = {"state": {"primary": {"used": 100.0, "resets": None}}}
     _patch_state(monkeypatch, holder)
     _patch_rate_limits(monkeypatch, {"primary": {"usedPercent": 3, "windowDurationMins": 10080}})
@@ -44,6 +44,8 @@ def test_reset_via_used_percent_drop_notifies(monkeypatch):
     assert len(sent) == 1
     assert "已重置" in sent[0]
     assert "7天窗口" in sent[0]
+    # 发了重置通报，日志里也要有一行（以前只有「快用完」有，重置发没发得去翻私聊）
+    assert "[codex_quota_watcher] 重置通报：**7天窗口**：当前 3.0%（之前 100%）" in capsys.readouterr().out
 
 
 def test_reset_via_resets_at_advance_notifies(monkeypatch):
