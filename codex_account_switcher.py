@@ -636,6 +636,22 @@ def _mark_walled(state: dict, name: str, reset_at: int | None) -> None:
             walled.pop(k, None)
 
 
+def spare_accounts() -> list[str]:
+    """撞墙时还能切过去的已存号：不是当前这个、也不在「最近撞过墙」的冷却里。
+
+    只读本地文件、不查各号额度（那要走网络）；自动切换关着 / 出错都算没有。
+    """
+    if not switch_on_limit_enabled():
+        return []
+    try:
+        active = current_account_name()
+        now = time.time()
+        walled = _load_state().get("walled") or {}
+        return [n for n in list_account_files() if n != active and not walled.get(n, 0) > now]
+    except Exception:
+        return []
+
+
 def emergency_switch_on_limit(run_account: str = "", exclude: tuple = ()) -> dict:
     """codex 撞周额度墙：挑一个额度没满的已存号切过去。
 

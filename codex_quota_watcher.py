@@ -1,10 +1,15 @@
 """
-Codex 用量监控：后台每 30 min 拉一次 Codex 额度快照，检测到窗口重置就主动通报。
+Codex 用量监控：后台每 30 min 拉一次 Codex 额度快照，窗口重置了、或者快用完了，就主动通报。
 
 背景：Codex Pro 现在只有一个 7 天固定窗口（没有 5h 窗口了），到 `resets_at` 时刻
 整段回血。用户常年顶到 100% 被限流，最关心的就是"什么时候能接着用"。所以这个
-watcher 只做一件事：检测到某个窗口的 used_percent 确实从高位回落（并结合
+watcher 先做的是：检测到某个窗口的 used_percent 确实从高位回落（并结合
 resets_at 跳变辅助判断）时，给 owner 发一条 Lark 私信提醒可以继续用了。
+
+2027-01-01 加「快用完」提醒：用量到 80% / 95% 而且照这个窗口到现在的平均速度撑不到
+重置，各私信一次（一个窗口最多两条），写明大约多久后用完、有没有备用号可切。起因是
+一个 codex bot 的用量几天里翻了五倍，两天用掉一周额度的 86%，离重置还有 5 天，而撞墙
+之前没有任何东西会告诉 owner。撑得到重置的不提醒；`CODEX_QUOTA_WARN=0` 关掉。
 
 reset 判据必须能看到真实额度恢复：
 - used_percent 从高位显著回落；或
@@ -46,6 +51,12 @@ _RESET_MIN_PREV = 50.0
 _RESET_AVAILABLE_MAX = 50.0
 # resets_at 向后跳超过这么多秒 = 窗口滚到下一段（忽略 1~2s 的微漂移）
 _RESET_ADVANCE_SEC = 3600
+
+# 「快用完」提醒：到这些水位各提醒一次（每个窗口），前提是照现在的速度撑不到重置
+_WARN_LEVELS = (80.0, 95.0)
+# 预计用完的时刻比重置早不到这么多秒就不提醒（只差一两个小时，不值得打扰）
+_WARN_MIN_SHORTFALL_SEC = 2 * 3600
+_FALSY = ("0", "false", "no", "off")
 
 _STATE_DIR = os.path.expanduser("~/.feishu-claude")
 _STATE_FILE = os.path.join(_STATE_DIR, "codex_quota_state.json")
@@ -98,6 +109,68 @@ def _detect_reset(prev_used: float | None, cur_used: float, prev_resets: int | N
     return dropped or advanced_with_recovery
 
 
+def warn_enabled() -> bool:
+    """.env 里 CODEX_QUOTA_WARN=0 关掉「快用完」提醒，重置通报不受影响。
+
+    每次现读 os.environ；.env 热重读（bot_config._LIVE_ENV_MODEL_KEYS）会把改动同步进来，不用重启。
+    """
+    return (os.getenv("CODEX_QUOTA_WARN") or "1").strip().lower() not in _FALSY
+
+
+def _warn_level(used: float) -> float:
+    """used 落在哪一档提醒水位；最低一档都没到 = 0。"""
+    return max((lv for lv in _WARN_LEVELS if used >= lv), default=0.0)
+
+
+def _runs_out_in(used: float, resets: int | None, window_mins, now: float) -> float | None:
+    """照这个窗口到现在的平均速度，还要多少秒用完。缺重置时刻 / 窗口时长就算不出来，返回 None。"""
+    if not resets or not window_mins:
+        return None
+    if used >= 100:
+        return 0.0
+    elapsed = now - (resets - float(window_mins) * 60)
+    if elapsed <= 0 or used <= 0:
+        return None
+    return (100.0 - used) * elapsed / used
+
+
+def _fmt_span(secs: float) -> str:
+    """秒数 → 「7 小时」/「4 天 18 小时」/「40 分钟」。"""
+    secs = max(0, int(secs))
+    days, hours, minutes = secs // 86400, secs % 86400 // 3600, secs % 3600 // 60
+    if days:
+        return f"{days} 天 {hours} 小时" if hours else f"{days} 天"
+    if hours:
+        return f"{hours} 小时"
+    return f"{minutes} 分钟"
+
+
+def _spare_line() -> str:
+    """撞墙以后怎么办：有备用号就说会自动切，没有就说要等到重置。"""
+    spare = codex_account_switcher.spare_accounts()
+    if spare:
+        return f"用完后会自动切到备用号（另存了 {len(spare)} 个）。"
+    return "没有能切的备用号：用完后本机的 Codex bot 都要等到重置。"
+
+
+def _warn_block(window: dict, used: float, resets: int | None, now: float) -> str | None:
+    """这个窗口要不要发「快用完」提醒；要发就返回那一段文字，不发返回 None。"""
+    eta = _runs_out_in(used, resets, window.get("windowDurationMins"), now)
+    if eta is not None and resets - now - eta < _WARN_MIN_SHORTFALL_SEC:
+        return None  # 撑得到重置（或只差一点）
+    label = codex_quota.codex_window_label(window.get("windowDurationMins"))
+    block = f"**{label}窗口**：已用 {used:.0f}%"
+    if resets:
+        block += f"，下次重置 {quota_format.fmt_codex_reset_ts(resets)}"
+    if eta is None:
+        return block
+    if eta <= 0:
+        return block + f"\n已经用完，离重置还有 {_fmt_span(resets - now)}。"
+    return block + (
+        f"\n照这个窗口到现在的平均速度，约 {_fmt_span(eta)}后用完，比重置早 {_fmt_span(resets - now - eta)}。"
+    )
+
+
 def _current_account_key() -> str:
     """当前 ~/.codex/auth.json 是哪个号（account_id + email 的短哈希，不落明文）。"""
     try:
@@ -110,8 +183,10 @@ def _current_account_key() -> str:
 
 
 def _process_snapshot(rate_limits: dict, send_fn: Callable[[str], None]) -> None:
-    """比对一份额度快照和 state：检测到重置就 send_fn。poll 和运行中推送共用。"""
+    """比对一份额度快照和 state：检测到重置、或者快用完了，就 send_fn。poll 和运行中推送共用。"""
     reset_blocks: list[str] = []
+    warn_blocks: list[str] = []
+    now = time.time()
     account = _current_account_key()
     # 只串行化本地 state 的读改写，避免慢请求长期占锁。
     with _state_lock():
@@ -136,6 +211,7 @@ def _process_snapshot(rate_limits: dict, send_fn: Callable[[str], None]) -> None
             prev_used = win_state.get("used")
             prev_resets = win_state.get("resets")
 
+            warned = float(win_state.get("warned") or 0)
             if _detect_reset(prev_used, used, prev_resets, resets):
                 label = codex_quota.codex_window_label(window.get("windowDurationMins"))
                 prev_txt = f"（之前 {prev_used:.0f}%）" if prev_used is not None else ""
@@ -143,14 +219,34 @@ def _process_snapshot(rate_limits: dict, send_fn: Callable[[str], None]) -> None
                 if resets:
                     block += f"\n  下次重置：{quota_format.fmt_codex_reset_ts(resets)}"
                 reset_blocks.append(block)
+                warned = 0.0
 
-            state[key] = {"used": used, "resets": resets}
+            # 快用完：每一档只提醒一次。没有上一份水位（冷启动 / 刚换号）只记档位不提醒，
+            # 和重置通报一个规矩；撑得到重置的先不记，之后速度上来了还能在同一档补提醒。
+            level = _warn_level(used)
+            if level < warned:
+                warned = level  # 水位回落（没被认成重置的回血）：下次再涨上来要重新提醒
+            elif level > warned:
+                if prev_used is None:
+                    warned = level
+                elif warn_enabled():
+                    block = _warn_block(window, used, resets, now)
+                    if block:
+                        warn_blocks.append(block)
+                        warned = level
+
+            state[key] = {"used": used, "resets": resets, "warned": warned}
 
         # 必须在释放锁前持久化；下一条并发 poll 才能看到本次已处理的快照。
         _save_state(state)
 
+    msgs = []
     if reset_blocks:
-        msg = "♻️ **Codex 额度已重置**\n\n" + "\n".join(reset_blocks) + "\n\n可以继续用 Codex 了 🎉"
+        msgs.append("♻️ **Codex 额度已重置**\n\n" + "\n".join(reset_blocks) + "\n\n可以继续用 Codex 了 🎉")
+    if warn_blocks:
+        msgs.append("⚠️ **Codex 额度快用完了**\n\n" + "\n".join(warn_blocks) + "\n" + _spare_line())
+        print(f"[codex_quota_watcher] 快用完提醒：{' / '.join(b.splitlines()[0] for b in warn_blocks)}", flush=True)
+    for msg in msgs:
         try:
             send_fn(msg)
         except Exception as e:
@@ -158,7 +254,7 @@ def _process_snapshot(rate_limits: dict, send_fn: Callable[[str], None]) -> None
 
 
 def poll_once(send_fn: Callable[[str], None]) -> None:
-    """跑一次：拉 codex 额度 → 比对 state → 检测到重置就 send_fn。"""
+    """跑一次：拉 codex 额度 → 比对 state → 重置了 / 快用完了就 send_fn。"""
     rate_limits = codex_quota.get_codex_rate_limits()
     if not rate_limits:
         # 拉取失败（codex 未登录 / app-server 起不来）——跳过这轮，不改 state
@@ -171,7 +267,7 @@ def poll_once(send_fn: Callable[[str], None]) -> None:
 def start_watcher_thread(send_fn: Callable[[str], None], interval: int = DEFAULT_INTERVAL_SEC) -> threading.Thread:
     """起后台线程定期 poll。send_fn 同步签名，内部自己 schedule 到 bot_loop。
 
-    同时登记到 codex_quota：运行中推送来的快照也当场查一次重置，不用干等下一轮 poll。
+    同时登记到 codex_quota：运行中推送来的快照也当场比对一次，不用干等下一轮 poll。
     """
     codex_quota.on_pushed(lambda record: _process_snapshot(record, send_fn))
 
@@ -187,5 +283,5 @@ def start_watcher_thread(send_fn: Callable[[str], None], interval: int = DEFAULT
 
     t = threading.Thread(target=_loop, daemon=True, name="codex-quota-watcher")
     t.start()
-    print(f"[codex_quota_watcher] 已启动，每 {interval}s 查一次 Codex 额度（重置即通报）", flush=True)
+    print(f"[codex_quota_watcher] 已启动，每 {interval}s 查一次 Codex 额度（重置、快用完都通报）", flush=True)
     return t

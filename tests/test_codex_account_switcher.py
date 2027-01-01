@@ -346,6 +346,31 @@ def test_emergency_switch_disabled_by_env(home, monkeypatch):
     assert cas.emergency_switch_on_limit(run_account="a")["switched"] is None
 
 
+def test_spare_accounts_lists_what_a_wall_could_switch_to(home, monkeypatch):
+    """「快用完」提醒里那句「有没有备用号」：别的已存号、没在撞墙冷却里的才算；不查网络。"""
+    monkeypatch.delenv("CODEX_ACCOUNT_SWITCH_ON_LIMIT", raising=False)
+    monkeypatch.setattr(cas, "fetch_usage", lambda *a, **k: pytest.fail("不该查额度"))
+    assert cas.spare_accounts() == []  # 一个号都没存
+    _seed(home, {"a": 90, "b": 10, "c": None}, active="a")
+    assert cas.spare_accounts() == ["b", "c"]
+    # b 刚撞过墙（冷却中）不算；冷却过了又算
+    state = {}
+    cas._mark_walled(state, "b", None)
+    cas._atomic_write_json(cas._state_path(), state)
+    assert cas.spare_accounts() == ["c"]
+    cas._atomic_write_json(cas._state_path(), {"walled": {"b": int(time.time()) - 5}})
+    assert cas.spare_accounts() == ["b", "c"]
+    # 自动切换关着：撞墙不会切，就当没有备用号
+    monkeypatch.setenv("CODEX_ACCOUNT_SWITCH_ON_LIMIT", "0")
+    assert cas.spare_accounts() == []
+
+
+def test_spare_accounts_empty_when_only_the_current_one_is_saved(home, monkeypatch):
+    monkeypatch.delenv("CODEX_ACCOUNT_SWITCH_ON_LIMIT", raising=False)
+    _seed(home, {"a": 90}, active="a")
+    assert cas.spare_accounts() == []
+
+
 # ── 设备码登录 ──────────────────────────────────────────────
 
 
