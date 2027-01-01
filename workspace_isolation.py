@@ -216,15 +216,20 @@ def codex_hook_flags(extra_env: dict | None) -> tuple[list[str], list[str]]:
 
 
 def codex_process_env(extra_env: dict | None) -> dict[str, str]:
-    """给 codex 进程的 env。隔离模式下再补工作区根 / lark profile / 群号：
-    系统级钩子靠它们查 lark-cli 的 profile 和群号。"""
-    env = extra_env or {}
+    """给 codex 进程的 env：bot 自己的环境（去掉密钥）加上这一轮的会话上下文（CC_LARK_*）。
+
+    codex 的 shell 继承这个进程的环境。系统提示对所有后端都写「Bash 里可以直接用
+    $CC_LARK_MESSAGE_ID / $CC_LARK_USER_ID / $CC_LARK_THREAD_ID」，claude / agy / pi 都是整份
+    会话上下文进环境；codex 以前只在独立空间里带四个键，于是照提示词发
+    `lark-cli … --message-id "$CC_LARK_MESSAGE_ID"` 时变量是空的，报「--message-id is required」
+    再重发一遍（2026-12-30 ~ 2027-01-01 三天 206 次）。
+    独立空间的系统级钩子也靠其中的工作区根 / lark profile / 群号查权限。
+
+    CC_LARK_CONTROL_TOKEN 不从这里放：bot 自己环境里的那份已经在 child_env() 里了。"""
     out = child_env()
-    if not (env.get("CC_LARK_ISOLATED_ROOT") or "").strip():
-        return out
-    for key in ("CC_LARK_ISOLATED_ROOT", "CC_LARK_ISOLATED_CLAUDE_HOME", "CC_LARK_CLI_PROFILE", "CC_LARK_CHAT_ID"):
-        if env.get(key):
-            out[key] = str(env[key])
+    for key, value in (extra_env or {}).items():
+        if key.startswith("CC_LARK_") and key != "CC_LARK_CONTROL_TOKEN" and value is not None:
+            out[key] = str(value)
     return out
 
 

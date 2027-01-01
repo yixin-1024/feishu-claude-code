@@ -8,6 +8,7 @@ import asyncio
 import json
 import os
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -569,6 +570,19 @@ def test_mcp_flags_are_passed_to_app_server(fake, monkeypatch):
     assert argv[0] == "app-server"
     assert any(a.startswith("mcp_servers.cc-lark.command=") for a in argv)
     assert 'mcp_servers.cc-lark.env.CC_LARK_THREAD_ID="omt_x"' in argv
+
+
+def test_turn_context_is_in_the_app_server_process_env(fake, tmp_path):
+    """codex 的 shell 继承 app-server 进程的环境：这一轮的消息 id / 提问者 / 话题要在里面，
+    提示词里写的 `--message-id "$CC_LARK_MESSAGE_ID"` 才不是空的。"""
+    codex_bin, _ = fake({"turns": [{"fixture": "turn_resume_recall.json"}]})
+    seen = tmp_path / "process_env.txt"
+    wrapper = Path(codex_bin)
+    dump = f'printf "%s|%s|%s" "$CC_LARK_MESSAGE_ID" "$CC_LARK_USER_ID" "$CC_LARK_THREAD_ID" > "{seen}"\n'
+    wrapper.write_text(wrapper.read_text().replace("exec ", dump + "exec ", 1))
+    turn = {"CC_LARK_MESSAGE_ID": "om_turn", "CC_LARK_USER_ID": "ou_asker", "CC_LARK_THREAD_ID": "omt_x"}
+    _run(message="hi", codex_bin=codex_bin, extra_env={**turn, "CC_LARK_PROFILE": "p"})
+    assert seen.read_text() == "om_turn|ou_asker|omt_x"
 
 
 def test_dangerous_bypass_maps_to_full_access_and_never(fake):

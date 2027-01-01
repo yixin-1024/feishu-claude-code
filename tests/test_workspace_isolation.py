@@ -371,7 +371,7 @@ def test_codex_hook_flags(ws, monkeypatch):
 def test_codex_process_env(ws, monkeypatch):
     for k in [k for k in os.environ if k.startswith("CC_LARK_")]:
         monkeypatch.delenv(k)
-    assert "CC_LARK_CHAT_ID" not in wi.codex_process_env({"CC_LARK_PROFILE": "fscodex", "CC_LARK_CHAT_ID": CHAT})
+    assert "CC_LARK_ISOLATED_ROOT" not in wi.codex_process_env({"CC_LARK_PROFILE": "fscodex", "CC_LARK_CHAT_ID": CHAT})
     env = wi.codex_process_env(
         {
             "CC_LARK_ISOLATED_ROOT": ws,
@@ -381,8 +381,39 @@ def test_codex_process_env(ws, monkeypatch):
         }
     )
     assert env["CC_LARK_ISOLATED_ROOT"] == ws and env["CC_LARK_CLI_PROFILE"] == "fscodex"
-    assert env["CC_LARK_CHAT_ID"] == CHAT and "CC_LARK_THREAD_ID" not in env
+    assert env["CC_LARK_CHAT_ID"] == CHAT and env["CC_LARK_THREAD_ID"] == "omt_x"
     assert env.get("PATH") == os.environ.get("PATH")
+
+
+def test_codex_process_env_carries_the_turn_context_outside_isolated_spaces(monkeypatch):
+    """提示词对所有后端都说 shell 里能用 $CC_LARK_MESSAGE_ID 这几个变量：codex 不在独立空间里也得有。"""
+    for k in [k for k in os.environ if k.startswith("CC_LARK_")]:
+        monkeypatch.delenv(k)
+    monkeypatch.setenv("CC_LARK_CONTROL_TOKEN", "the-bot-own-copy")
+    env = wi.codex_process_env(
+        {
+            "CC_LARK_PROFILE": "larkgpt",
+            "CC_LARK_CHAT_ID": CHAT,
+            "CC_LARK_THREAD_ID": "omt_x",
+            "CC_LARK_MESSAGE_ID": "om_turn",
+            "CC_LARK_USER_ID": "ou_asker",
+            "CC_LARK_IS_GROUP": 1,
+            "CC_LARK_ANCHOR": None,
+            "CC_LARK_CONTROL_TOKEN": "from-the-turn-context",
+            "CODEX_REASONING_EFFORT": "low",
+        }
+    )
+    assert (env["CC_LARK_MESSAGE_ID"], env["CC_LARK_USER_ID"], env["CC_LARK_THREAD_ID"]) == (
+        "om_turn",
+        "ou_asker",
+        "omt_x",
+    )
+    assert env["CC_LARK_CHAT_ID"] == CHAT and env["CC_LARK_IS_GROUP"] == "1"
+    # 没值的不放；控制口令只留 bot 自己环境里的那份；不是会话上下文的键不从这里进
+    assert "CC_LARK_ANCHOR" not in env and "CC_LARK_ISOLATED_ROOT" not in env
+    assert env["CC_LARK_CONTROL_TOKEN"] == "the-bot-own-copy"
+    assert env.get("CODEX_REASONING_EFFORT") == os.environ.get("CODEX_REASONING_EFFORT")
+    assert wi.codex_process_env(None).get("PATH") == os.environ.get("PATH")
 
 
 def test_codex_system_hooks_spec():
