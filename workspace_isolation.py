@@ -222,7 +222,7 @@ def codex_process_env(extra_env: dict | None) -> dict[str, str]:
     $CC_LARK_MESSAGE_ID / $CC_LARK_USER_ID / $CC_LARK_THREAD_ID」，claude / agy / pi 都是整份
     会话上下文进环境；codex 以前只在独立空间里带四个键，于是照提示词发
     `lark-cli … --message-id "$CC_LARK_MESSAGE_ID"` 时变量是空的，报「--message-id is required」
-    再重发一遍（2026-12-30 ~ 2027-01-01 三天 206 次）。
+    再重发一遍（2026-12-30 ~ 2027-01-01 三天 70 次，按调用 id 去重后的数）。
     独立空间的系统级钩子也靠其中的工作区根 / lark profile / 群号查权限。
 
     CC_LARK_CONTROL_TOKEN 不从这里放：bot 自己环境里的那份已经在 child_env() 里了。"""
