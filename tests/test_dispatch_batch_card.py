@@ -84,10 +84,14 @@ def world(monkeypatch):
     return NS(bot=bot, feishu=bot.feishu, ends=ends, woke=woke)
 
 
-async def _settle():
+async def _settle(until=None):
     for _ in range(10):
         await asyncio.sleep(0)
     await asyncio.sleep(0.02)
+    for _ in range(250):  # 机器忙的时候 20 毫秒不够：等到 until() 成立为止，最多 5 秒
+        if until is None or until():
+            break
+        await asyncio.sleep(0.02)
 
 
 async def _dispatch(world, name, **kwargs):
@@ -154,7 +158,7 @@ async def test_a_card_that_cannot_be_updated_is_replaced_at_the_end(world):
     await _dispatch(world, "查日志")
     await _settle()
     world.ends["查日志"].set_result((True, "好了"))
-    await _settle()
+    await _settle(lambda: world.woke)  # 唤醒父话题是最后一步
     assert [mid for _, mid in world.feishu.sent] == ["om_batch1", "om_batch2"]
     assert world.feishu.patches == [("om_batch2", "green", "🔔 子任务全部跑完 · 1/1 完成")]
     assert len(world.woke) == 1

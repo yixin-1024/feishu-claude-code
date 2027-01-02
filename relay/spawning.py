@@ -6,6 +6,7 @@ import asyncio
 import sys
 import time
 import traceback
+from collections.abc import Callable
 
 import pending_start
 import run_card
@@ -159,7 +160,14 @@ async def _handle_spawn(
         run_metrics.RUN_CRON[chat_id] = cron
 
     lock = bot._ensure_chat_lock(chat_id)
-    if not await _acquire_topic(bot, lock, chat_id_raw, thread_id, anchor_message_id):
+    if not await _acquire_topic(
+        bot,
+        lock,
+        chat_id_raw,
+        thread_id,
+        anchor_message_id,
+        ahead_is_queued=lambda: _ahead_is_queued(bot, user_id, chat_id),
+    ):
         return (False, "目标话题已有任务在跑，spawn 被拒（忙）")
 
     try:
@@ -252,8 +260,62 @@ def _busy_wait_s() -> int:
     return shared.env_int("CC_LARK_SPAWN_BUSY_WAIT_S", 600)
 
 
+def _ahead_is_queued(bot: BotInstance, user_id: str, chat_id: str) -> bool:
+    """话题里拿着会话锁的那个任务，是不是还在全机并发闸门前排队（一行都没跑）。"""
+    registry = getattr(bot, "active_runs", None)
+    run = registry.get_run(user_id, chat_id) if registry is not None else None
+    return getattr(run, "gate_waiting", False) is True
+
+
+# 等话题锁的时候隔多久看一眼「前面那个是在跑还是在排队」
+_TURN_POLL_S = 1.0
+
+
+async def _wait_turn(
+    lock: asyncio.Lock, wait_s: float, ahead_is_queued: Callable[[], bool]
+) -> tuple[bool, float, float]:
+    """排队等话题锁。返回（拿到没有，一共等了几秒，其中前面的任务在排并发的几秒）。
+
+    wait_s 只算「前面的任务真在跑」的时间，它在并发闸门前排队的那段不算；wait_s <= 0 = 一直等。
+    全程只排一次队（中途重排会把位置让给后来的）。放弃时把排队位撤掉，锁要是正好在那一刻
+    到手就还回去，否则这条话题以后谁也进不来。
+    """
+    acquiring = asyncio.ensure_future(lock.acquire())
+    started = last = time.monotonic()
+    ran = queued = 0.0
+    try:
+        while not acquiring.done() and (wait_s <= 0 or ran < wait_s):
+            step = _TURN_POLL_S if wait_s <= 0 else min(_TURN_POLL_S, wait_s - ran)
+            await asyncio.wait([acquiring], timeout=step)
+            now = time.monotonic()
+            if ahead_is_queued():
+                queued += now - last
+            else:
+                ran += now - last
+            last = now
+    except BaseException:
+        _leave_turn(lock, acquiring)  # 等的这个任务自己被取消了
+        raise
+    got = acquiring.done() and not acquiring.cancelled()
+    if not got:
+        _leave_turn(lock, acquiring)
+    return got, time.monotonic() - started, queued
+
+
+def _leave_turn(lock: asyncio.Lock, acquiring: asyncio.Future) -> None:
+    if acquiring.cancel():
+        return  # 还在排：取消后 asyncio.Lock 自己会把位置让给下一个
+    if not acquiring.cancelled() and acquiring.exception() is None:
+        lock.release()  # 锁刚好到手
+
+
 async def _acquire_topic(
-    bot: BotInstance, lock: asyncio.Lock, chat_id_raw: str, thread_id: str, anchor_message_id: str
+    bot: BotInstance,
+    lock: asyncio.Lock,
+    chat_id_raw: str,
+    thread_id: str,
+    anchor_message_id: str,
+    ahead_is_queued: Callable[[], bool] = lambda: False,
 ) -> bool:
     """拿到这条话题的会话锁才返回 True（调用方负责 release）。话题正忙就排队等它跑完。
 
@@ -261,6 +323,10 @@ async def _acquire_topic(
     12-20~12-30 有 13 批预警这样丢了，调用方还以为在跑、干等 15 分钟才发下一批。唤醒一直是
     排队等锁（wakeups.wake_thread_internal），这里跟它一样，只多一个上限：话题里要是有跑
     几小时的任务，等到那时再跑已经没用，还会攒下一串过期的一起开跑。
+
+    上限只算前面的任务真在跑的时间。它拿着话题锁、自己却在全机并发闸门前排队时不算：
+    2027-01-02 早上机器起的 12 路全满，预警话题里排在前面的唤醒在闸门前排了 580 秒，后面
+    那批预警的 600 秒就这样耗光被丢了，其实话题里一行都没在跑。闸门排队从不丢活，这里也一样。
     """
     tag = bot.profile.name
     where = f"chat={chat_id_raw[:10]}... thread={thread_id[:10]}..."
@@ -275,24 +341,22 @@ async def _acquire_topic(
         # 先排上队再说话：回复要等网络，等它回来再排的话，晚到的会插到前面
         _in_background(_reply_quietly(bot, anchor_message_id, "⏳ 这条话题里有任务在跑，等它跑完就接着处理这一条。"))
 
-    started = time.monotonic()
-    try:
-        # 没人在跑也带着上限：锁刚放开、排在前面的还没接手的那一瞬间进来，同样是排队
-        async with asyncio.timeout(wait_s if wait_s > 0 else None):
-            await lock.acquire()
-    except TimeoutError:
+    # 没人在跑也带着上限：锁刚放开、排在前面的还没接手的那一瞬间进来，同样是排队
+    got, waited, queued = await _wait_turn(lock, wait_s, ahead_is_queued)
+    in_queue = f"（其中前面的任务排并发 {queued:.0f}s，不算在上限里）" if queued >= 1 else ""
+    if not got:
         await _reply_quietly(
-            bot, anchor_message_id, f"⚠️ 等了 {_minutes(wait_s)}，这条话题里的任务还没跑完，这一条没有处理。"
+            bot, anchor_message_id, f"⚠️ 等了 {_minutes(waited)}，这条话题里的任务还没跑完，这一条没有处理。"
         )
-        log(tag, "spawn", "warn", f"拒绝：目标话题忙，等了 {wait_s}s 还没轮到 {where}")
+        log(tag, "spawn", "warn", f"拒绝：目标话题忙，等了 {waited:.0f}s 还没轮到{in_queue} {where}")
         return False
     if busy:
-        log(tag, "spawn", "info", f"排到了，等了 {time.monotonic() - started:.0f}s {where}")
+        log(tag, "spawn", "info", f"排到了，等了 {waited:.0f}s{in_queue} {where}")
     return True
 
 
-def _minutes(seconds: int) -> str:
-    return f"{seconds // 60} 分钟" if seconds >= 60 and seconds % 60 == 0 else f"{seconds} 秒"
+def _minutes(seconds: float) -> str:
+    return f"{round(seconds / 60)} 分钟" if seconds >= 60 else f"{round(seconds)} 秒"
 
 
 _BACKGROUND: set[asyncio.Future] = set()  # 留个引用，免得还没跑完就被回收

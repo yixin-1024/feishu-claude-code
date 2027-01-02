@@ -182,6 +182,68 @@ async def test_giving_up_hands_the_turn_to_whoever_is_waiting_behind(world, monk
     assert world.events == ["start:等得起的", "end:等得起的"]
 
 
+def _task_ahead(world, monkeypatch, *, queued: bool):
+    """话题里拿着锁的那个任务：queued=True 表示它还在全机并发闸门前排队，一行都没跑。"""
+    ahead = NS(gate_waiting=queued)
+    world.bot.active_runs = NS(get_run=lambda _user, chat_id: ahead if chat_id == CHAT else None)
+    monkeypatch.setattr(spawning, "_TURN_POLL_S", 0.01)
+    return ahead
+
+
+async def test_time_the_task_ahead_spends_queued_at_the_gate_does_not_count(world, monkeypatch):
+    """2027-01-02：机器起的 12 路全满，预警话题里排在前面的唤醒拿着话题锁在闸门前排了 580 秒，
+    后面那批预警的 600 秒上限就这样耗光被丢了。话题里其实一行都没在跑，这段不该算。"""
+    monkeypatch.setattr(spawning, "_busy_wait_s", lambda: 0.1)
+    ahead = _task_ahead(world, monkeypatch, queued=True)
+    await world.lock.acquire()
+    task = asyncio.create_task(_spawn(world.bot))
+
+    await asyncio.sleep(0.3)  # 前面那个排并发排了上限的三倍
+    assert not task.done(), "前面的任务还在排并发，不能算它「跑了太久」"
+
+    ahead.gate_waiting = False  # 排到了，开跑
+    await asyncio.sleep(0.03)
+    world.lock.release()  # 很快跑完
+
+    assert await asyncio.wait_for(task, 1) == (True, "done")
+    assert world.events == ["start:核实这批预警", "end:核实这批预警"]
+    assert not any("没有处理" in text for _mid, text in world.bot.feishu.texts)
+
+
+async def test_the_limit_still_applies_once_the_task_ahead_is_really_running(world, monkeypatch):
+    monkeypatch.setattr(spawning, "_busy_wait_s", lambda: 0.1)
+    ahead = _task_ahead(world, monkeypatch, queued=True)
+    await world.lock.acquire()
+    task = asyncio.create_task(_spawn(world.bot))
+    await asyncio.sleep(0.2)
+    ahead.gate_waiting = False  # 开跑以后一直不完
+
+    ok, reason = await asyncio.wait_for(task, 1)
+
+    assert ok is False and "忙" in reason
+    assert world.events == []
+    assert world.lock.locked() is True, "锁还在前面那个任务手里"
+    world.lock.release()
+    assert await _spawn(world.bot, prompt="下一批") == (True, "done"), "放弃排队的那个没有把位置占着"
+
+
+async def test_a_spawn_cancelled_while_waiting_does_not_walk_off_with_the_topic(world, monkeypatch):
+    """等锁的那个 spawn 自己被取消（服务退出这类）：不能留一个还在排队的，之后拿了锁不还。"""
+    _task_ahead(world, monkeypatch, queued=True)
+    await world.lock.acquire()
+    task = asyncio.create_task(_spawn(world.bot))
+    await asyncio.sleep(0.03)
+
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    world.lock.release()
+    await asyncio.sleep(0.03)
+
+    assert world.lock.locked() is False
+    assert world.events == []
+
+
 async def test_wait_of_zero_refuses_on_the_spot(world, monkeypatch):
     """CC_LARK_SPAWN_BUSY_WAIT_S=0：退回以前的做法，忙就不跑。"""
     monkeypatch.setenv("CC_LARK_SPAWN_BUSY_WAIT_S", "0")
