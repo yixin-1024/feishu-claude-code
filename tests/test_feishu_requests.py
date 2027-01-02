@@ -159,6 +159,16 @@ async def test_membership_check_fails_closed():
         await boom.is_bot_in_chat("oc_1")
 
 
+async def test_chat_member_names_reads_every_page():
+    pages = [
+        _ok(NS(items=[NS(member_id="ou_1", name=" Ann ")], has_more=True, page_token="p2")),
+        _ok(NS(items=[NS(member_id="ou_2", name=None)], has_more=False, page_token="")),
+    ]
+    aget = mock.AsyncMock(side_effect=pages)
+    assert await _client(chat_members=NS(aget=aget)).chat_member_names("oc_1") == {"ou_1": "Ann", "ou_2": ""}
+    assert [c.args[0].page_token for c in aget.await_args_list] == [None, "p2"]
+
+
 async def test_speech_to_text_request(monkeypatch):
     call = mock.AsyncMock(return_value=_ok(NS(recognition_text=" 你好 ")))
     c = _client(client_speech_to_text=NS(v1=NS(speech=NS(afile_recognize=call))))

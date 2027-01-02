@@ -21,6 +21,7 @@ from lark_oapi.api.contact.v3 import BatchUserRequest
 from lark_oapi.api.im.v1.model import (
     CreateMessageRequest,
     CreateMessageRequestBody,
+    GetChatMembersRequest,
     GetMessageRequest,
     GetMessageResourceRequest,
     IsInChatChatMembersRequest,
@@ -1176,6 +1177,21 @@ class FeishuClient:
             return False, f"lark code={resp.code} msg={str(resp.msg or '')[:200]}"
         in_chat = bool(resp.data and resp.data.is_in_chat)
         return in_chat, "" if in_chat else "bot is not a member of this chat"
+
+    async def chat_member_names(self, chat_id: str) -> dict[str, str]:
+        """群里的人：{open_id: 名字}，最多 1000 个。bot 在群里就能读，不用通讯录权限（名单里没有 bot）。"""
+        names: dict[str, str] = {}
+        token = ""
+        for _ in range(10):
+            builder = GetChatMembersRequest.builder().chat_id(chat_id).member_id_type("open_id").page_size(100)
+            if token:
+                builder = builder.page_token(token)
+            resp = await self._read("list chat members 失败", self.client.im.v1.chat_members.aget, builder.build())
+            names.update({m.member_id: (m.name or "").strip() for m in (resp.data.items or []) if m.member_id})
+            token = (resp.data.page_token or "") if resp.data.has_more else ""
+            if not token:
+                break
+        return names
 
     async def _read(self, action: str, call, req):
         """调一个读接口（SDK 的 a* 方法），瞬时错误重试两次，返回成功的 resp。

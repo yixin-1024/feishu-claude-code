@@ -975,6 +975,10 @@ class TelegramClient:
         """外部 API 的动态群登记只认 Lark 话题群；Telegram profile 一律按「不在群」拒绝。"""
         return False, "telegram profiles do not support dynamic chat registration"
 
+    async def chat_member_names(self, chat_id: str) -> dict[str, str]:
+        """Bot API 列不出群成员；Telegram 的 id 各 bot 通用，派活也用不着查（见 relay.tasks._same_person）。"""
+        return {}
+
     async def batch_resolve_names(self, open_ids: list[str]) -> dict[str, str]:
         return self.buffer.names(list(open_ids or []))
 

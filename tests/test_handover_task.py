@@ -248,9 +248,8 @@ async def test_cross_agent_handover_runs_on_target_bot(bots):
     result = await _handover(bots, target_bot=bots.target, model="gpt-5.5")
 
     assert result["agent"] == "gpt" and result["agent_runner"] == "codex"
-    # 话题由接手方 bot 建、子会话在接手方 bot 名下跑，@ 的也是它自己的归属人
+    # 话题由接手方 bot 建、子会话在接手方 bot 名下跑（@ 谁见 test_dispatch_mention.py）
     bots.target.feishu.send_post_to_chat.assert_awaited_once()
-    assert bots.target.feishu.send_post_to_chat.await_args.kwargs["mention_open_id"] == "ou_gpt"
     assert bots.spawns[0]["bot"] is bots.target
     # 移交标记仍由移交方 bot 贴回自己的原话题
     bots.caller.feishu.reply_text.assert_awaited_once()

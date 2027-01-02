@@ -60,6 +60,35 @@ def format_dispatch_body(prompt: str, header: str = "", show_prompt: bool = True
     return f"{header.strip() or '（cc-lark 子任务已派发，正在独立处理…）'}\n\n【完整任务提示词】\n{prompt.strip()}"
 
 
+# (目标 bot, 派活人在派发方 bot 这边的 id) → 同一个人在目标 bot 那边的 id
+_SAME_PERSON: dict[tuple[str, str], str] = {}
+
+
+async def _same_person(bot: BotInstance, target: BotInstance, user: str, chat_id: str) -> str:
+    """派活的人在 target 那边的 id；对不上返回空串，不猜。
+
+    Lark 的 open_id 每个应用各一套。两个 bot 列同一个群的成员，同一个人的名字是一样的，就按
+    名字对；群里有重名的算对不上。Telegram 的 id 各 bot 通用，原样返回。"""
+    if not user.startswith("ou_"):
+        return user if getattr(target.profile, "platform", "") == "telegram" else ""
+    key = (target.profile.name, user)
+    if key not in _SAME_PERSON:
+        try:
+            here, there = await asyncio.wait_for(
+                asyncio.gather(bot.feishu.chat_member_names(chat_id), target.feishu.chat_member_names(chat_id)), 10
+            )
+        except Exception as e:  # 只影响 @ 谁，不能拦住派活
+            log(bot.profile.name, "dispatch", "warn", f"查不到派活人在 {target.profile.name} 的 id: {e!r}")
+            return ""
+        name = here.get(user, "")
+        same = [uid for uid, n in there.items() if n == name]
+        if not name or len(same) != 1 or list(here.values()).count(name) != 1:
+            log(bot.profile.name, "dispatch", "info", f"派活人在 {target.profile.name} 那边对不上号，顶楼不 @ 人")
+            return ""
+        _SAME_PERSON[key] = same[0]
+    return _SAME_PERSON[key]
+
+
 @pending_start.busy_call  # 建话题 → 登记 → 起子会话，一气做完再让重启走
 async def dispatch_task(
     bot: BotInstance,
@@ -109,7 +138,7 @@ async def dispatch_task(
     cwd/workspace/body_header：外部事件触发 API（external_api）用——workspace 由
     route 配置钉死并强制落到子会话，body_header 换掉那行状态说明以标出触发来源。
 
-    话题顶楼只放标题（+ @ 归属人），任务说明贴成话题里的第一条回帖：群列表里一眼看出
+    话题顶楼只放标题（+ @ 派活的人），任务说明贴成话题里的第一条回帖：群列表里一眼看出
     话题是干什么的，不会被长提示词刷屏（yixin 2026-12-28）。show_prompt=False 本来就
     只有一行，照旧放顶楼。
     """
@@ -141,9 +170,11 @@ async def dispatch_task(
     # 跨 agent：子会话在 child_bot 名下跑；缺省同 bot（原行为）。
     child_bot = target_bot or bot
     cross = child_bot is not bot
-    # open_id 是按 app 维度的——父的 open_id 在异 app 子 bot 里无效。跨 agent 时
-    # 用子 bot 自己的 primary user 作 @/session 归属；拿不到就拒绝，不能借父 open_id。
-    child_user = user if not cross else (child_bot.store.find_primary_user() or "")
+    # open_id 是按 app 维度的——父的 open_id 在异 app 子 bot 里无效，要换成子 bot 那边的。
+    # 换不出来时会话归子 bot 的 primary user，但不 @ 他：那只是第一个私聊过这个 bot 的人，
+    # 不一定是派活的人（2027-01-01 Charlie 派活，每次都 @ 了 yixin）。
+    mention = user if not cross else await _same_person(bot, child_bot, user, group_chat_id)
+    child_user = mention or child_bot.store.find_primary_user() or ""
     if not child_user:
         return {"ok": False, "error": "无法确定目标 bot 侧的 user_id，不能复用调用方 open_id"}
 
@@ -158,7 +189,7 @@ async def dispatch_task(
             chat_id=group_chat_id,
             title=f"🤖 {topic_title}",
             body_text="" if show_prompt else format_dispatch_body(prompt, body_header, show_prompt),
-            mention_open_id=child_user,
+            mention_open_id=mention,
         )
     except Exception as e:
         hint = ""
